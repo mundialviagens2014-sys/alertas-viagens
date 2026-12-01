@@ -4,6 +4,7 @@ from datetime import datetime
 from io import BytesIO
 from pathlib import Path
 
+import httpx
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from sqlalchemy import select
@@ -126,6 +127,10 @@ async def _ler_arquivo(request: Request, db: Session, arquivos: list[UploadFile]
         ia.registrar_uso(db)
     except ia.CotaExcedida:
         raise bilhetes.PedidoInvalido("A cota gratuita de leituras por IA acabou por hoje. Tente amanhã.") from None
+    except ia.IAFalhou as erro:
+        raise bilhetes.PedidoInvalido(f"Não consegui ler: {erro}.") from None
+    except httpx.TimeoutException:
+        raise bilhetes.PedidoInvalido("A IA demorou demais para responder. Tente de novo (ou com menos prints).") from None
     except Exception as erro:  # rede, resposta estranha da IA
         raise bilhetes.PedidoInvalido(f"Não consegui ler agora ({type(erro).__name__}). Tente de novo.") from None
     if not lido:

@@ -10,6 +10,7 @@ Gemini, que devolve os dados organizados em JSON (tipo, trecho ou lugar, preço,
 """
 import base64
 import json
+import time
 import logging
 import re
 from dataclasses import dataclass
@@ -31,6 +32,25 @@ CHAVE_CONTAGEM = "ia:leituras:{dia}"
 
 class IANaoConfigurada(RuntimeError):
     pass
+
+
+class IAFalhou(httpx.HTTPStatusError):
+    """O Gemini respondeu com erro. A mensagem já vem em português, para mostrar na tela."""
+
+
+def _motivo_gemini(r: httpx.Response) -> str:
+    try:
+        erro = r.json().get("error") or {}
+        texto, situacao = str(erro.get("message") or "")[:200], str(erro.get("status") or "")
+    except ValueError:
+        texto, situacao = r.text[:200], ""
+    if r.status_code in (500, 502, 503, 504) or situacao in ("UNAVAILABLE", "INTERNAL"):
+        return "a IA do Google está sobrecarregada agora; tente de novo em um minuto"
+    if r.status_code in (401, 403) or situacao in ("PERMISSION_DENIED", "UNAUTHENTICATED"):
+        return "a chave GEMINI_API_KEY foi recusada (confira no Render)"
+    if r.status_code == 413 or "too large" in texto.lower() or "size" in texto.lower():
+        return "os arquivos ficaram grandes demais para a IA; mande menos prints ou prints menores"
+    return f"a IA recusou a leitura ({r.status_code}{': ' + texto if texto else ''})"
 
 
 class CotaExcedida(RuntimeError):
@@ -208,14 +228,21 @@ def gerar_json(partes: list[dict], esquema: dict, cliente_http: httpx.Client | N
     cliente_http = cliente_http or httpx.Client(timeout=timeout)
     global _modelo_que_funciona
     try:
-        # o Google aposenta modelos (e fecha os antigos para chaves novas) respondendo 404: tenta o próximo da lista
-        for modelo in _modelos():
+        # 404: o Google aposentou o modelo (ou fechou para chaves novas); 5xx: modelo sobrecarregado.
+        # Nos dois casos tenta o próximo da lista (no 5xx, com uma pausa curta antes).
+        for n, modelo in enumerate(_modelos()):
             r = cliente_http.post(URL.format(modelo=modelo), json=corpo, headers={"x-goog-api-key": settings.gemini_api_key})
-            if r.status_code != 404:
-                if r.status_code < 400:
-                    _modelo_que_funciona = modelo
+            if r.status_code < 400:
+                _modelo_que_funciona = modelo
                 break
-            log.warning("Gemini: modelo %s indisponível (404), tentando o próximo", modelo)
+            if r.status_code == 404:
+                log.warning("Gemini: modelo %s indisponível (404), tentando o próximo", modelo)
+                continue
+            if r.status_code in (500, 502, 503, 504) and n < 3:
+                log.warning("Gemini: modelo %s sobrecarregado (%s), tentando o próximo", modelo, r.status_code)
+                time.sleep(1.5)
+                continue
+            break
     finally:
         if proprio:
             cliente_http.close()
@@ -223,6 +250,7 @@ def gerar_json(partes: list[dict], esquema: dict, cliente_http: httpx.Client | N
         raise CotaExcedida("O Gemini recusou a leitura: limite de uso do plano gratuito atingido.")
     if r.status_code >= 400:   # guarda o motivo no log do Render (ex.: esquema recusado, chave inválida)
         log.warning("Gemini respondeu %s: %s", r.status_code, r.text[:500])
+        raise IAFalhou(_motivo_gemini(r), request=r.request, response=r)
     r.raise_for_status()
     try:
         candidatos = r.json().get("candidates") or []

@@ -310,3 +310,31 @@ def test_codigo_da_companhia():
     assert bilhetes.codigo_companhia("Operado pela Azul") == "AD"
     assert bilhetes.codigo_companhia("TP") == "TP"
     assert bilhetes.codigo_companhia("") is None
+
+
+def test_gemini_sobrecarregado_tenta_outro_modelo_e_explica_o_erro(monkeypatch):
+    import httpx
+
+    from app import ia
+    from app.config import settings
+    monkeypatch.setattr(settings, "gemini_api_key", "teste")
+    monkeypatch.setattr(ia.time, "sleep", lambda s: None)
+    monkeypatch.setattr(ia, "_modelo_que_funciona", None)
+    vistos = []
+
+    def resposta(pedido):
+        vistos.append(pedido.url.path)
+        if len(vistos) == 1:
+            return httpx.Response(503, json={"error": {"status": "UNAVAILABLE", "message": "overloaded"}})
+        return httpx.Response(200, json={"candidates": [{"content": {"parts": [{"text": '{"ok": true}'}]}}]})
+
+    assert ia.gerar_json([{"text": "x"}], {"type": "OBJECT"},
+                         cliente_http=httpx.Client(transport=httpx.MockTransport(resposta))) == {"ok": True}
+    assert len(vistos) == 2 and vistos[0] != vistos[1]
+
+    def recusa(pedido):
+        return httpx.Response(400, json={"error": {"status": "INVALID_ARGUMENT", "message": "Request payload invalid"}})
+
+    with pytest.raises(ia.IAFalhou) as erro:
+        ia.gerar_json([{"text": "x"}], {"type": "OBJECT"}, cliente_http=httpx.Client(transport=httpx.MockTransport(recusa)))
+    assert "a IA recusou a leitura (400: Request payload invalid)" in str(erro.value)
