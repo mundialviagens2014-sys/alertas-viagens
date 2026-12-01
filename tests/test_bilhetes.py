@@ -353,3 +353,14 @@ def test_comprovante_latam_com_nome_do_aeroporto_e_data_curta():
     ida, volta = dados["trechos"]
     assert (ida["voos"][0]["origem"], ida["voos"][0]["destino"], ida["voos"][0]["partida"]) == ("CGH", "VIX", "2027-04-23T07:05")
     assert (volta["tipo"], volta["voos"][0]["origem"], volta["voos"][0]["partida"]) == ("volta", "VIX", "2027-04-26T16:30")
+
+
+def test_localizador_e_o_codigo_da_reserva_nao_o_numero_da_ordem():
+    from app.mvo.bilhetes import localizador_do_print
+
+    assert localizador_do_print({"localizador": "YFDYKE"}) == "YFDYKE"
+    lido = {"localizador": "LA9575277XOSV", "codigos": [
+        {"rotulo": "Nº de orden", "valor": "LA9575277XOSV"}, {"rotulo": "Código da reserva", "valor": "YFDYKE"},
+        {"rotulo": "Documento de Identificação", "valor": "08533055609"}]}
+    assert localizador_do_print(lido) == "YFDYKE"
+    assert localizador_do_print({"localizador": "", "codigos": [{"rotulo": "Nº de orden", "valor": "LA9575277XOSV"}]}) is None

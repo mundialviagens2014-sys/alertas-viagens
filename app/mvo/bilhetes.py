@@ -375,8 +375,12 @@ ESQUEMA_PRINT = {
     "type": "OBJECT",
     "properties": {
         "e_reserva": {"type": "BOOLEAN", "description": "false se o arquivo não mostra uma reserva de voo"},
-        "localizador": {"type": "STRING", "description": "código da reserva (5 a 8 letras/números, ex.: DZUBSZ); "
-                                                        "não confundir com o número do bilhete (13 dígitos)"},
+        "localizador": {"type": "STRING", "description": "localizador = 'Código da reserva' / 'Código de reserva' / "
+                                                        "'Reserva' / 'PNR' / 'Booking code': 5 a 8 letras/números, ex.: "
+                                                        "YFDYKE, DZUBSZ. NÃO é o 'Nº de orden'/'Nº do pedido' (ex.: "
+                                                        "LA9575277XOSV) nem o número do bilhete (13 dígitos)"},
+        "codigos": {"type": "ARRAY", "description": "todos os códigos que aparecem com o rótulo ao lado",
+                    "items": {"type": "OBJECT", "properties": {"rotulo": {"type": "STRING"}, "valor": {"type": "STRING"}}}},
         "companhia": {"type": "STRING", "description": "nome da companhia aérea da reserva (ex.: LATAM, GOL, Azul, Avianca)"},
         "companhia_codigo": {"type": "STRING", "description": "código IATA de 2 letras da companhia (LA, G3, AD, AV...)"},
         "trechos": {"type": "ARRAY", "items": {"type": "OBJECT", "properties": {
@@ -449,10 +453,31 @@ def ler_print(arquivo: bytes | None = None, mime: str = "", texto: str | None = 
     return lido
 
 
+ROTULOS_LOCALIZADOR = ("CODIGO DA RESERVA", "CODIGO DE RESERVA", "LOCALIZADOR", "PNR", "BOOKING", "RESERVA")
+
+
+def localizador_do_print(lido: dict) -> str | None:
+    """O 'Código da reserva' (YFDYKE), nunca o 'Nº de orden' (LA9575277XOSV) nem o número do bilhete."""
+    from ..aeroportos import sem_acento
+
+    def valido(v) -> str | None:
+        v = re.sub(r"[^A-Z0-9]", "", str(v or "").upper())
+        return v if 5 <= len(v) <= 8 and not v.isdigit() else None
+
+    loc = valido(lido.get("localizador"))
+    if loc:
+        return loc
+    for rotulo in ROTULOS_LOCALIZADOR:    # a IA trouxe o código certo, mas na lista de códigos
+        for c in lido.get("codigos") or []:
+            if rotulo in sem_acento(str(c.get("rotulo") or "")).upper() and valido(c.get("valor")):
+                return valido(c.get("valor"))
+    return None
+
+
 def criar_pelo_print(db: Session, lido: dict, companhia: str = "", usuario=None) -> ConsultaReserva:
     """Bilhete direto do print (sem pedir ao robô): localizador, companhia e sobrenome saem da própria reserva."""
-    loc = re.sub(r"[^A-Z0-9]", "", str(lido.get("localizador") or "").upper())
-    if not 5 <= len(loc) <= 8:
+    loc = localizador_do_print(lido)
+    if not loc:
         raise PedidoInvalido("Não achei o localizador (código de 6 letras/números) no print. Mande um print em que "
                              "ele apareça, ou peça a consulta pelo localizador e envie o print na tela do bilhete.")
     cia = (codigo_companhia(companhia) or codigo_companhia(str(lido.get("companhia_codigo") or ""))
