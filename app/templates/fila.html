@@ -18,13 +18,13 @@
 {# no app (celular): as fontes de promoção em quadradinhos numa bandeja sobre o topo; tocar lê a fonte na hora #}
 <div class="am-stories am-fontes" aria-label="Buscar promoções">
   <a class="am-fonte colar" href="/promocoes/nova" aria-label="Colar promoção" title="Colar promoção">
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></a>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span class="am-fonte-rotulo" aria-hidden="true">Colar</span></a>
   {% if tem_telegram %}<form method="post" action="/coletar/telegram" data-am-story><button class="am-fonte telegram" aria-label="Ler o Telegram agora" title="Ler o Telegram agora">
-    <img src="/static/app/fonte-telegram.svg?v={{ versao }}" alt=""></button></form>{% endif %}
+    <img src="/static/app/fonte-telegram.svg?v={{ versao }}" alt=""><span class="am-fonte-rotulo" aria-hidden="true">Telegram</span></button></form>{% endif %}
   {% if tem_google %}<form method="post" action="/coletar/google_flights" data-am-story><button class="am-fonte google" aria-label="Buscar no Google Flights" title="Buscar no Google Flights">
-    <img src="/static/app/fonte-google.svg?v={{ versao }}" alt=""></button></form>{% endif %}
+    <img src="/static/app/fonte-google.svg?v={{ versao }}" alt=""><span class="am-fonte-rotulo" aria-hidden="true">Flights</span></button></form>{% endif %}
   {% if tem_site %}<form method="post" action="/coletar/site" data-am-story><button class="am-fonte site" aria-label="Ler o site da agência agora" title="Ler o site da agência agora">
-    <img src="/static/app/fonte-site.svg?v={{ versao }}" alt=""></button></form>{% endif %}
+    <img src="/static/app/fonte-site.svg?v={{ versao }}" alt=""><span class="am-fonte-rotulo" aria-hidden="true">Site</span></button></form>{% endif %}
 </div>
 
 <div class="numeros">

@@ -731,3 +731,152 @@ body[data-pagina="fila"] .painel-filtros + * { margin-top: 1rem; }
 .am-criar { background: #ff9216; box-shadow: 0 8px 18px -8px rgba(255, 146, 22, .9); }
 /* botões que ficam no topo azul (ex.: "+ Cadastrar cliente" no CRM): brancos, texto índigo */
 .conteudo > .topo .btn, .conteudo > .topo button, .conteudo > .topo summary { background: #fff !important; color: var(--am-indigo-2) !important; border: 0 !important; box-shadow: 0 6px 16px -10px rgba(0, 0, 0, .5); }
+
+/* =====================================================================================================
+   Refinamento do visual novo (dez/2026, 2ª passada): mais hierarquia de cor, contraste e detalhe.
+   Cor com papel fixo — índigo = estrutura e o que está ativo · laranja = preço e criar · verde = enviar ·
+   ciano = links · cinzas em 3 níveis para o resto. Raios numa escala só (24 cartão · 16 bloco · 12 botão ·
+   999 pílula). Movimento curto (140–280 ms), sempre saindo rápido e parando devagar; nada em loop.
+   ===================================================================================================== */
+:root {
+  --am-ciano: #0a6fae;          /* 4,8:1 sobre o cinza do cartão (antes 3,2:1) */
+  --am-copiar: #555869;         /* branco por cima com 7:1 */
+  --am-tinta-2: #5b6275;        /* rótulos: "Viagem", "Datas" */
+  --am-saida: cubic-bezier(.23, 1, .32, 1);
+  --am-r-cartao: 24px; --am-r-bloco: 16px; --am-r-botao: 12px;
+}
+[data-tema="escuro"] { --am-ciano: #7cc8f5; --am-copiar: #3c4560; --am-tinta-2: #9aa5bf; }
+
+/* ---------- topo: luz suave e um arco de rota ao fundo (detalhe de viagem, bem discreto) ---------- */
+.conteudo::before {
+  background:
+    radial-gradient(60% 70% at 88% 6%, rgba(120, 132, 255, .45), transparent 70%),
+    radial-gradient(50% 60% at 0% 100%, rgba(255, 146, 22, .14), transparent 70%),
+    linear-gradient(165deg, #10006a 0%, var(--am-indigo) 40%, var(--am-indigo-2) 100%);
+}
+.conteudo > .topo { position: relative; }
+.conteudo > .topo::before {   /* arco pontilhado com um aviãozinho, por trás do título */
+  content: ""; position: absolute; left: 50%; top: -6px; width: 320px; height: 86px; margin-left: -160px; z-index: -1; pointer-events: none; opacity: .22;
+  background: no-repeat center / contain url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 320 86'%3E%3Cpath d='M8 80 Q160 -20 312 80' fill='none' stroke='%23fff' stroke-width='2' stroke-dasharray='2 7' stroke-linecap='round'/%3E%3Ccircle cx='8' cy='80' r='4' fill='%23ff9216'/%3E%3Ccircle cx='312' cy='80' r='4' fill='%23fff'/%3E%3C/svg%3E");
+}
+.conteudo > .topo h1 { text-shadow: 0 2px 18px rgba(8, 0, 60, .35); }
+
+/* ---------- bandeja de fontes: rótulo curto embaixo, toque com resposta ---------- */
+.am-stories.am-fontes { gap: 10px; padding: 12px 12px 30px; border-radius: 24px; }
+.am-fonte { position: relative; width: 60px; height: 60px; border-radius: var(--am-r-bloco);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .04), 0 6px 14px -10px rgba(0, 0, 0, .5);
+  transition: transform .16s var(--am-saida), box-shadow .16s var(--am-saida); }
+.am-fonte:active { transform: scale(.92); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .04); }
+.am-fonte.colar { background: linear-gradient(160deg, #ffa23a, #ff8500); }
+.am-fonte.telegram { background: linear-gradient(160deg, #37aee2, #1e96d1); }
+.am-fonte-rotulo { position: absolute; left: 50%; top: calc(100% + 6px); transform: translateX(-50%); white-space: nowrap;
+  font: 700 .64rem/1 var(--texto); letter-spacing: .02em; color: var(--am-tinta-2); pointer-events: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .am-fontes .am-fonte { animation: am-subir .38s var(--am-saida) both; }
+  .am-fontes > :nth-child(2) .am-fonte, .am-fontes > .am-fonte:nth-child(2) { animation-delay: 40ms; }
+  .am-fontes > :nth-child(3) .am-fonte { animation-delay: 80ms; }
+  .am-fontes > :nth-child(4) .am-fonte { animation-delay: 120ms; }
+}
+@keyframes am-subir { from { opacity: 0; transform: translateY(8px) scale(.96); } }
+
+/* ---------- números: 1 bloco principal forte, os outros brancos com número colorido (contraste de verdade) ---------- */
+.numero, .numero:last-child:nth-child(odd) { position: relative; align-items: flex-start; text-align: left; justify-content: space-between;
+  padding: 14px 14px 12px; min-height: 96px; border-radius: var(--am-r-bloco); background: var(--papel); color: var(--tinta);
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--am-indigo-2) 10%, transparent), 0 8px 18px -14px rgba(19, 0, 122, .45); }
+.numero b { color: var(--am-indigo-2); font-size: 2rem; }
+.numero span, .numero small { color: var(--am-tinta-2) !important; margin-top: 8px; font-weight: 650; font-size: .72rem; }
+.numero::after { content: ""; position: absolute; top: 14px; right: 14px; width: 8px; height: 8px; border-radius: 50%;
+  background: color-mix(in oklab, var(--am-indigo-2) 30%, transparent); }
+.numero.destaque { background: linear-gradient(155deg, #1a86d6, var(--am-azul-numero) 55%, #005c9c); box-shadow: 0 12px 24px -14px rgba(0, 92, 156, .9); }
+.numero.destaque b { color: #fff; font-size: 2.3rem; }
+.numero.destaque span, .numero.destaque small { color: rgba(255, 255, 255, .9) !important; }
+.numero.destaque::after { background: #ff9216; box-shadow: 0 0 0 4px rgba(255, 146, 22, .25); }
+[data-tema="escuro"] .numero b { color: #b9c1ff; }
+[data-tema="escuro"] .numero.destaque b { color: #fff; }
+a.numero { transition: transform .16s var(--am-saida); }
+a.numero:active { transform: scale(.97); }
+
+/* ---------- abas, busca e Enviadas ---------- */
+[data-tema] body .segmentos a { border-radius: 999px; transition: background-color .2s var(--am-saida), color .2s var(--am-saida), transform .16s var(--am-saida); }
+[data-tema] body .segmentos a:active { transform: scale(.96); }
+[data-tema] body .segmentos a.ativo { box-shadow: 0 6px 14px -8px rgba(46, 49, 146, .8); }
+.am-busca input { border: 1px solid transparent !important; transition: border-color .2s, background-color .2s, box-shadow .2s; }
+.am-busca input:focus { background: var(--papel) !important; border-color: color-mix(in oklab, var(--am-indigo-2) 45%, transparent) !important;
+  box-shadow: 0 0 0 4px color-mix(in oklab, var(--am-indigo-2) 12%, transparent) !important; }
+.am-botao-filtros { border-radius: var(--am-r-botao); color: var(--am-indigo-2); }
+.am-enviadas { background: linear-gradient(160deg, #46c457, var(--am-verde) 50%, #2a9a3a); border-radius: var(--am-r-bloco); }
+.am-enviadas::before { content: ""; width: 22px; height: 22px; margin-bottom: 4px; background: currentColor; opacity: .9;
+  -webkit-mask: no-repeat center / contain url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E");
+          mask: no-repeat center / contain url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E"); }
+
+/* ---------- cartão da promoção: canhoto de passagem ---------- */
+.bilhete { border-radius: var(--am-r-cartao); background: var(--papel);
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--am-indigo-2) 8%, transparent), 0 14px 30px -22px rgba(19, 0, 122, .55); }
+.bilhete::before {   /* faixa de cor no topo: índigo → laranja, como o arco da rota */
+  content: ""; position: absolute; inset: 0 0 auto; height: 4px; background: linear-gradient(90deg, var(--am-indigo-2), #ff9216); opacity: .9; }
+.bilhete .canhoto { padding: 18px 18px 14px; }
+.bilhete .cabeca-canhoto .valor { color: #f08200; font-size: 2.1rem; }
+.bilhete .cabeca-canhoto .valor small, .bilhete .cabeca-canhoto .valor span { color: var(--am-tinta-2); }
+.bilhete .detalhes { gap: 6px; margin-top: 6px; }
+.bilhete .detalhes li { padding: 5px 9px; border-radius: 9px; background: var(--am-cinza); font-size: .76rem; }
+.bilhete .detalhes li b { color: var(--am-tinta-2); }
+.bilhete .detalhes li.largo { flex-basis: auto; }
+.bilhete .linha-fonte .etiqueta { border-radius: 999px; padding: 3px 9px; }
+/* picote entre a promoção e o cliente, com os dois "furos" do canhoto */
+.bilhete .destinatarios { position: relative; background: var(--am-cinza); border-top: 2px dashed color-mix(in oklab, var(--am-indigo-2) 18%, transparent); }
+.bilhete .destinatarios::before, .bilhete .destinatarios::after { content: ""; position: absolute; top: -11px; width: 20px; height: 20px; border-radius: 50%; background: var(--am-folha-cor); }
+.bilhete .destinatarios::before { left: -10px; }
+.bilhete .destinatarios::after { right: -10px; }
+.am-deslize, .bilhete .destinatario { background: var(--am-cinza); }
+.bilhete .cabeca-dest { padding-top: 14px; font-weight: 800; letter-spacing: .08em; color: var(--am-indigo-2); }
+[data-tema="escuro"] .bilhete .cabeca-dest { color: #b9c1ff; }
+.destinatario .nome a { color: var(--am-ciano); }
+.destinatario .info { color: var(--am-tinta-2); opacity: 1; }
+.destinatario .acoes.envio .btn { border-radius: var(--am-r-botao); transition: transform .14s var(--am-saida), filter .14s; }
+.destinatario .acoes.envio .btn:active { transform: scale(.96); filter: brightness(.94); }
+.destinatario .acoes.envio .btn.zap { background: linear-gradient(160deg, #45c256, var(--am-verde) 55%, #2c9e3c);
+  box-shadow: 0 8px 18px -10px rgba(57, 181, 74, .9); }
+.destinatario .acoes.envio .btn.zap::before { content: ""; width: 18px; height: 18px; margin-right: 8px; flex: none; background: currentColor;
+  -webkit-mask: no-repeat center / contain url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M22 2 11 13M22 2l-7 20-4-9-9-4 20-7z'/%3E%3C/svg%3E");
+          mask: no-repeat center / contain url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M22 2 11 13M22 2l-7 20-4-9-9-4 20-7z'/%3E%3C/svg%3E"); }
+.destinatario .acoes.envio .btn.zap { display: inline-flex; align-items: center; justify-content: center; }
+
+/* fechado / aberto: a setinha num círculo; ao abrir, o conteúdo desce com um fade curto */
+.bilhete.am-fechado .canhoto { padding-bottom: 38px; }
+.am-abrir-cartao { bottom: 8px; width: 30px; height: 30px; margin-left: -15px; border-radius: 50%; background: var(--am-cinza); color: var(--am-indigo-2);
+  transition: transform .16s var(--am-saida), background-color .2s; }
+.am-abrir-cartao:active { transform: scale(.9); }
+.am-abrir-cartao svg { width: 18px; height: 18px; }
+.bilhete:not(.am-fechado) .am-abrir-cartao { height: 38px; border-radius: 0; background: var(--am-cinza); }
+.bilhete.am-fechado .am-resumo-cliente { display: inline-flex; align-items: center; gap: 5px; justify-self: end; }
+.bilhete.am-fechado .am-resumo-cliente::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--am-verde); flex: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .bilhete { transition: box-shadow .2s var(--am-saida), transform .16s var(--am-saida); }
+  .bilhete.am-fechado:active { transform: scale(.985); }
+  .bilhete:not(.am-fechado) .canhoto > :not(.cabeca-canhoto),
+  .bilhete:not(.am-fechado) .destinatarios, .bilhete:not(.am-fechado) .am-deslize { animation: am-revelar .28s var(--am-saida) both; }
+  .bilhete:not(.am-fechado) .destinatarios, .bilhete:not(.am-fechado) .am-deslize { animation-delay: 50ms; }
+}
+@keyframes am-revelar { from { opacity: 0; transform: translateY(-6px); } }
+
+/* ---------- barra de baixo: ícones com peso igual, ativo com pílula clara e rótulo forte ---------- */
+.am-abas { background: linear-gradient(180deg, #34379e, var(--am-indigo-2)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .12), 0 14px 32px -12px rgba(19, 0, 122, .75); }
+.am-aba svg { width: 24px; height: 24px; stroke-width: 2; }
+.am-aba span, .am-aba small { font-weight: 650; letter-spacing: .01em; }
+.am-aba.ativa span, .am-aba.ativa small { font-weight: 800; }
+.am-pilula { background: rgba(255, 255, 255, .18); }
+.am-criar { background: linear-gradient(160deg, #ffa23a, #ff8500); box-shadow: 0 0 0 5px var(--am-indigo-2), 0 10px 20px -8px rgba(255, 133, 0, .9); }
+.am-aba:active svg, .am-criar:active { transform: scale(.9); }
+.am-aba svg, .am-criar { transition: transform .16s var(--am-saida); }
+
+/* ícones do topo: mesmo tamanho e traço */
+.am-icone-botao svg { width: 21px; height: 21px; stroke-width: 2.2; }
+.am-icone-botao:active, .am-avatar:active, .am-marca:active img { transform: scale(.92); }
+.am-icone-botao, .am-avatar, .am-marca img { transition: transform .16s var(--am-saida); }
+
+/* foco visível pelo teclado em tudo que é tocável */
+.am-fonte:focus-visible, .am-enviadas:focus-visible, .am-abrir-cartao:focus-visible, .am-aba:focus-visible, .am-icone-botao:focus-visible {
+  outline: 3px solid #ff9216; outline-offset: 3px; }
+.destinatario .acoes.envio .btn.zap { padding: 0 12px; font-size: .92rem; white-space: nowrap; overflow: hidden; }
+.destinatario .acoes.envio .btn.zap::before { position: static; inset: auto; transform: none; width: 16px; height: 16px; margin-right: 7px; opacity: 1; border: 0; border-radius: 0; }
+.destinatario .acoes.envio .btn.zap::before { content: none; }   /* o texto "Enviar no WhatsApp" já diz tudo; com ícone não cabe em 390px */
