@@ -189,13 +189,13 @@ def test_print_gera_o_bilhete_quando_o_robo_e_barrado(db, site, monkeypatch):
     site.post("/bilhetes", data={"localizador": "QWE123", "companhia": "LA", "sobrenome": "Exemplo"})
     c = db.query(ConsultaReserva).one()
     tela = site.get(f"/bilhetes/{c.id}").text
-    assert "Gerar pelo print da reserva" in tela   # LATAM: já aparece enquanto espera o robô
+    assert "Gerar pelos prints da reserva" in tela   # LATAM: já aparece enquanto espera o robô
     # o robô é barrado pelo captcha
     robo = _robo(db)
     assert robo.post("/api/robo/proximo").json()["id"] == c.id
     robo.post(f"/api/robo/consultas/{c.id}", json={"status": "ajuda", "mensagem": "O site pediu verificação (captcha)."})
     db.expire_all()
-    assert c.status == "ajuda" and "Gerar pelo print" in site.get(f"/bilhetes/{c.id}").text
+    assert c.status == "ajuda" and "Gerar pelos prints" in site.get(f"/bilhetes/{c.id}").text
 
     r = site.post(f"/bilhetes/{c.id}/ler-print", files={"arquivo": ("reserva.pdf", b"%PDF-1.4 falso", "application/pdf")})
     assert "Reserva lida do print" in r.text and recebido["mime"] == "application/pdf"
@@ -220,7 +220,7 @@ def test_print_que_nao_e_reserva_ou_arquivo_errado(db, site, monkeypatch):
     site.post("/bilhetes", data={"localizador": "QWE123", "companhia": "LA", "sobrenome": "Exemplo"})
     c = db.query(ConsultaReserva).one()
     r = site.post(f"/bilhetes/{c.id}/ler-print", files={"arquivo": ("foto.png", b"\x89PNG falso", "image/png")})
-    assert "não parece uma reserva" in r.text
+    assert "não parecem uma reserva" in r.text
     r = site.post(f"/bilhetes/{c.id}/ler-print", files={"arquivo": ("x.exe", b"MZ", "application/octet-stream")})
     assert "PDF de até 8 MB" in r.text
     db.expire_all()
@@ -244,9 +244,9 @@ def test_print_na_primeira_tela_gera_o_bilhete_sem_o_robo(db, site, monkeypatch)
     monkeypatch.setattr(bilhetes, "chamar_robo_nuvem", lambda: chamadas.append(1))
     lido = dict(LIDO_PRINT, localizador="qwe-123", companhia="")   # companhia sai do número do voo (LA3456)
     monkeypatch.setattr(ia, "gerar_json", lambda partes, esquema, **k: {**lido, "passageiros": [dict(p) for p in lido["passageiros"]]})
-    assert "Gerar pelo print da reserva" in site.get("/bilhetes").text
+    assert "Gerar pelos prints da reserva" in site.get("/bilhetes").text
     r = site.post("/bilhetes/print", files={"arquivo": ("reserva.png", b"\x89PNG falso", "image/png")})
-    assert "Bilhete gerado pelo print" in r.text
+    assert "Bilhete gerado pelos prints" in r.text
     c = db.query(ConsultaReserva).one()
     assert (c.localizador, c.companhia, c.sobrenome, c.origem, c.status) == ("QWE123", "LA", "Exemplo", "FOR", "pronta")
     assert chamadas == []   # não foi para a fila do robô
@@ -262,3 +262,51 @@ def test_print_sem_localizador_na_primeira_tela(db, site, monkeypatch):
     r = site.post("/bilhetes/print", files={"arquivo": ("reserva.png", b"\x89PNG falso", "image/png")})
     assert "Não achei o localizador" in r.text
     assert db.query(ConsultaReserva).count() == 0
+
+
+def test_varios_prints_de_qualquer_companhia_viram_um_bilhete(db, site, monkeypatch):
+    """Como a equipe faz hoje: um print com o código, outro com os voos, outro com o passageiro (ex.: Avianca)."""
+    from app import ia
+    monkeypatch.setattr(ia, "configurada", lambda: True)
+    recebido = {}
+
+    def falso_gemini(partes, esquema, **k):
+        recebido["imagens"] = [p["inline_data"]["mime_type"] for p in partes if "inline_data" in p]
+        recebido["rotulos"] = [p["text"] for p in partes if p.get("text", "").startswith("Arquivo ")]
+        return {"e_reserva": True, "localizador": "KXQ123", "companhia": "Avianca",
+                "trechos": [
+                    {"tipo": "ida", "paradas": 1, "duracao": "14h10m", "voos": [
+                        {"origem": "GRU", "destino": "MCO", "partida": "2026-11-22T00:25",
+                         "chegada": "2026-11-22T12:35", "operado_por": "Avianca", "cabine": "Light"}]},
+                    {"tipo": "volta", "paradas": 1, "duracao": "12h5m", "voos": [
+                        {"origem": "MCO", "destino": "GRU", "partida": "2026-12-05T16:00",
+                         "chegada": "2026-12-06T06:05", "operado_por": "Avianca", "cabine": "Light"}]}],
+                "passageiros": [{"nome": "Maria Exemplo"}]}
+
+    monkeypatch.setattr(ia, "gerar_json", falso_gemini)
+    assert "Clique, arraste ou cole" in site.get("/bilhetes").text
+    png = b"\x89PNG\r\n\x1a\n" + b"0" * 50
+    r = site.post("/bilhetes/print", files=[("arquivos", ("codigo.png", png, "image/png")),
+                                            ("arquivos", ("voos.png", png, "image/png")),
+                                            ("arquivos", ("passageiro.png", png, "image/png"))])
+    assert "Bilhete gerado pelos prints" in r.text
+    assert len(recebido["imagens"]) == 3 and recebido["rotulos"][0] == "Arquivo 1 de 3:"
+    c = db.query(ConsultaReserva).one()
+    assert (c.localizador, c.companhia, c.nome_companhia) == ("KXQ123", "AV", "Avianca")
+    dados = bilhetes.reserva(c)
+    assert dados["trechos"][0]["paradas"] == 1 and dados["trechos"][0]["duracao"] == "14h10m"
+    tela = site.get(f"/bilhetes/{c.id}").text
+    assert "1 parada" in tela and "14h10m" in tela
+    pdf = site.get(f"/bilhetes/{c.id}/pdf")
+    assert pdf.status_code == 200 and pdf.content.startswith(b"%PDF")
+    # mais de 10 prints: recusa antes de gastar a leitura
+    muitos = [("arquivos", (f"p{i}.png", png, "image/png")) for i in range(11)]
+    assert "no máximo 10" in site.post("/bilhetes/print", files=muitos).text
+
+
+def test_codigo_da_companhia():
+    assert bilhetes.codigo_companhia("Avianca") == "AV"
+    assert bilhetes.codigo_companhia("LATAM Airlines Brasil") == "LA"
+    assert bilhetes.codigo_companhia("Operado pela Azul") == "AD"
+    assert bilhetes.codigo_companhia("TP") == "TP"
+    assert bilhetes.codigo_companhia("") is None

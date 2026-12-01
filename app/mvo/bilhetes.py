@@ -31,7 +31,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from ..config import settings
-from ..models_mvo import COMPANHIAS_BILHETE, ConsultaReserva, Emissao
+from ..models_mvo import COMPANHIAS_BILHETE, OUTRAS_COMPANHIAS, ConsultaReserva, Emissao
 from ..servicos import gravar_estado, ler_estado
 
 # páginas oficiais de "Minhas viagens" (o cliente confere a reserva por elas; vão no bilhete)
@@ -293,7 +293,13 @@ def limpar_reserva(bruto: dict) -> dict:
                 voos.append(voo)
         if voos:
             tipo = t.get("tipo") if t.get("tipo") in ("ida", "volta") else ("ida" if not trechos else "volta")
-            trechos.append({"tipo": tipo, "voos": voos})
+            trecho = {"tipo": tipo, "voos": voos}
+            paradas = _inteiro(t.get("paradas"))
+            if paradas is not None and paradas >= len(voos) - 1:
+                trecho["paradas"] = paradas     # ex.: "1 parada" sem o aeroporto da conexão na tela
+            if _texto(t.get("duracao"), 12):
+                trecho["duracao"] = _texto(t.get("duracao"), 12)
+            trechos.append(trecho)
     passageiros = []
     for p in (bruto.get("passageiros") or [])[:9]:
         nome = _texto(p.get("nome"), 120)
@@ -314,7 +320,25 @@ def reserva(c: ConsultaReserva) -> dict | None:
 
 
 def nome_companhia(codigo: str) -> str:
-    return COMPANHIAS_BILHETE.get(codigo, codigo)
+    return COMPANHIAS_BILHETE.get(codigo) or OUTRAS_COMPANHIAS.get(codigo, codigo)
+
+
+def codigo_companhia(texto: str) -> str | None:
+    """'Avianca' → AV, 'LATAM' → LA, 'AV' → AV."""
+    limpo = re.sub(r"[^A-Z0-9]", "", (texto or "").upper())
+    if not limpo:
+        return None
+    if limpo in APELIDOS:
+        return APELIDOS[limpo]
+    if len(limpo) == 2:
+        return limpo
+    if len(limpo) < 3:
+        return None
+    for cod, nome in {**COMPANHIAS_BILHETE, **OUTRAS_COMPANHIAS}.items():
+        chave = re.sub(r"[^A-Z0-9]", "", nome.upper())
+        if chave in limpo or limpo in chave:
+            return APELIDOS.get(cod, cod)
+    return None
 
 
 # ---------------------------------------------------------------- reserva lida de um print (quando o robô é barrado)
@@ -325,9 +349,12 @@ ESQUEMA_PRINT = {
         "e_reserva": {"type": "BOOLEAN", "description": "false se o arquivo não mostra uma reserva de voo"},
         "localizador": {"type": "STRING", "description": "código da reserva (5 a 8 letras/números, ex.: DZUBSZ); "
                                                         "não confundir com o número do bilhete (13 dígitos)"},
-        "companhia": {"type": "STRING", "description": "LATAM, GOL ou Azul"},
+        "companhia": {"type": "STRING", "description": "nome da companhia aérea da reserva (ex.: LATAM, GOL, Azul, Avianca)"},
+        "companhia_codigo": {"type": "STRING", "description": "código IATA de 2 letras da companhia (LA, G3, AD, AV...)"},
         "trechos": {"type": "ARRAY", "items": {"type": "OBJECT", "properties": {
             "tipo": {"type": "STRING", "enum": ["ida", "volta"]},
+            "paradas": {"type": "INTEGER", "description": "número de paradas/conexões do trecho (0 = direto)"},
+            "duracao": {"type": "STRING", "description": "duração total do trecho como aparece, ex.: 14h10m"},
             "voos": {"type": "ARRAY", "items": {"type": "OBJECT", "properties": {
                 "numero": {"type": "STRING", "description": "código da cia + número, ex.: LA3456"},
                 "origem": {"type": "STRING", "description": "código IATA de 3 letras"},
@@ -346,18 +373,26 @@ ESQUEMA_PRINT = {
     "required": ["e_reserva", "trechos"],
 }
 INSTRUCOES_PRINT = (
-    "O arquivo é o print (ou PDF/e-mail) de uma reserva de passagem aérea no site ou app da companhia (LATAM, GOL, "
-    "Azul...). Extraia os dados exatamente como aparecem; não invente nada. Regras:\n"
-    "- cada voo é uma decolagem: uma conexão são dois voos no mesmo trecho; o trecho de retorno tem tipo 'volta';\n"
-    "- partida e chegada em AAAA-MM-DDTHH:MM (hoje é {hoje}; se o ano não aparecer, use o próximo em que a data cai);\n"
+    "Os arquivos são prints (ou PDF/e-mail) de UMA reserva de passagem aérea, em várias partes: um print pode ter o "
+    "código da reserva, outro os voos, outro os passageiros. Junte tudo numa reserva só. Extraia os dados exatamente "
+    "como aparecem; não invente nada. Regras:\n"
+    "- a companhia pode ser qualquer uma (LATAM, GOL, Azul, Avianca, Copa, TAP...);\n"
+    "- cada voo é uma decolagem: se a tela mostra as conexões, cada uma é um voo no mesmo trecho; se mostra só "
+    "'1 parada' sem dizer onde, faça UM voo da origem ao destino final do trecho e ponha paradas=1;\n"
+    "- o trecho de retorno tem tipo 'volta';\n"
+    "- partida e chegada em AAAA-MM-DDTHH:MM (hoje é {hoje}; se o ano não aparecer, use o próximo em que a data cai); "
+    "se a chegada for no dia seguinte (madrugada, voo longo), use a data do dia seguinte;\n"
+    "- tarifa/família (Light, Plus, Basic, Economy...) vai em cabine; 'Operado pela X' vai em operado_por;\n"
+    "- o mesmo passageiro em vários prints aparece uma vez só; ignore número de fidelidade;\n"
     "- bagagens: quantidade de cada tipo por passageiro, só se aparecer (senão deixe vazio);\n"
-    "- e_reserva=false se o arquivo não for uma reserva de voo.\n"
+    "- e_reserva=false se nenhum arquivo for uma reserva de voo.\n"
 )
 TIPOS_PRINT = {"image/jpeg", "image/png", "image/webp", "application/pdf"}
 
 
-def ler_print(arquivo: bytes | None = None, mime: str = "", texto: str | None = None, cliente_http=None) -> dict | None:
-    """A IA lê o print/PDF/texto da reserva e devolve no formato que o robô mandaria (None se não for reserva)."""
+def ler_print(arquivo: bytes | None = None, mime: str = "", texto: str | None = None, cliente_http=None,
+              arquivos: list[tuple[bytes, str]] | None = None) -> dict | None:
+    """A IA lê os prints/PDF/texto da reserva (vários de uma vez) e devolve no formato do robô (None se não for)."""
     import base64
     from datetime import date
 
@@ -366,8 +401,11 @@ def ler_print(arquivo: bytes | None = None, mime: str = "", texto: str | None = 
     partes = [{"text": INSTRUCOES_PRINT.format(hoje=date.today().strftime("%d/%m/%Y"))}]
     if texto:
         partes.append({"text": "Texto da reserva:\n" + texto[:30000]})
-    if arquivo:
-        partes.append({"inline_data": {"mime_type": mime, "data": base64.b64encode(arquivo).decode()}})
+    lista = list(arquivos or []) + ([(arquivo, mime)] if arquivo else [])
+    for n, (dados, tipo) in enumerate(lista, 1):
+        if len(lista) > 1:
+            partes.append({"text": f"Arquivo {n} de {len(lista)}:"})
+        partes.append({"inline_data": {"mime_type": tipo, "data": base64.b64encode(dados).decode()}})
     lido = ia.gerar_json(partes, ESQUEMA_PRINT, cliente_http=cliente_http)
     if not isinstance(lido, dict) or lido.get("e_reserva") is False:
         return None
@@ -385,13 +423,16 @@ def criar_pelo_print(db: Session, lido: dict, companhia: str = "", usuario=None)
     if not 5 <= len(loc) <= 8:
         raise PedidoInvalido("Não achei o localizador (código de 6 letras/números) no print. Mande um print em que "
                              "ele apareça, ou peça a consulta pelo localizador e envie o print na tela do bilhete.")
-    cia = APELIDOS.get(re.sub(r"[^A-Z0-9]", "", (companhia or "").upper()))
-    if not cia:
-        cia = APELIDOS.get(re.sub(r"[^A-Z0-9]", "", str(lido.get("companhia") or "").upper()))
-    if not cia:   # pelo número do primeiro voo (LA3456, G31234, AD4567)
+    cia = (codigo_companhia(companhia) or codigo_companhia(str(lido.get("companhia_codigo") or ""))
+           or codigo_companhia(str(lido.get("companhia") or "")))
+    if not cia:   # pelo número do primeiro voo (LA3456, G31234, AD4567, AV85)
         for t in lido.get("trechos") or []:
             for v in t.get("voos") or []:
-                cia = cia or APELIDOS.get(str(v.get("numero") or "").upper()[:2])
+                cia = cia or codigo_companhia(str(v.get("numero") or "").upper()[:2])
+    if not cia:   # "Operado pela Avianca"
+        for t in lido.get("trechos") or []:
+            for v in t.get("voos") or []:
+                cia = cia or codigo_companhia(str(v.get("operado_por") or ""))
     if not cia:
         raise PedidoInvalido("Não consegui saber a companhia pelo print: escolha a companhia e envie de novo.")
     nomes = [str(p.get("nome") or "").split() for p in lido.get("passageiros") or []]

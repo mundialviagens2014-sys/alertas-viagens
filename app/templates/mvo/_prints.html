@@ -1,0 +1,69 @@
+{# vários prints da mesma reserva (clicar, arrastar ou colar com Ctrl+V); a IA lê todos juntos e monta um bilhete #}
+{% macro campo_prints() -%}
+<div class="prints" data-prints>
+  <input type="file" name="arquivos" multiple accept="image/png,image/jpeg,image/webp,application/pdf" hidden>
+  <div class="area-arquivo prints-area" tabindex="0" role="button" aria-label="Escolher prints da reserva">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="14" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M7 20h11a2 2 0 0 0 2-2V8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="m6 13 3-3 2.5 2.5L13 11l2 2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    <span class="area-texto"><b>Clique, arraste ou cole (Ctrl+V)</b> os prints da reserva</span>
+    <small class="area-tipos">Pode mandar vários de uma vez (código da reserva, voos, passageiros…) · imagens ou PDF · até 10</small>
+  </div>
+  <ol class="prints-lista" aria-live="polite"></ol>
+</div>
+{%- endmacro %}
+
+{% macro script_prints() -%}
+<script>
+  (() => {
+    const MAX = 10;
+    const tipos = ['image/png', 'image/jpeg', 'image/webp', 'application/pdf'];
+    document.querySelectorAll('[data-prints]').forEach((caixa) => {
+      const campo = caixa.querySelector('input[type=file]');
+      const area = caixa.querySelector('.prints-area');
+      const lista = caixa.querySelector('.prints-lista');
+      const form = caixa.closest('form');
+      const botao = form && form.querySelector('[data-enviando]');
+      const textoBotao = botao ? botao.textContent : '';
+      let arquivos = [];
+      const tamanho = (b) => b > 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB';
+      const sincronizar = () => {
+        const dt = new DataTransfer();
+        arquivos.forEach((f) => dt.items.add(f));
+        campo.files = dt.files;
+        lista.innerHTML = '';
+        arquivos.forEach((f, i) => {
+          const li = document.createElement('li');
+          li.innerHTML = (f.type.startsWith('image/') ? '<img alt="">' : '<span class="prints-pdf">PDF</span>')
+            + '<span class="prints-nome"></span><button type="button" class="prints-tirar" aria-label="Tirar este print">×</button>';
+          if (f.type.startsWith('image/')) { const img = li.querySelector('img'); img.src = URL.createObjectURL(f); img.onload = () => URL.revokeObjectURL(img.src); }
+          li.querySelector('.prints-nome').textContent = `${i + 1}. ${f.name} · ${tamanho(f.size)}`;
+          li.querySelector('button').addEventListener('click', () => { arquivos.splice(i, 1); sincronizar(); });
+          lista.append(li);
+        });
+        area.classList.toggle('escolhido', arquivos.length > 0);
+        if (botao) botao.textContent = arquivos.length > 1 ? `Ler os ${arquivos.length} prints e gerar o bilhete` : textoBotao;
+      };
+      const adicionar = (novos) => {
+        for (const f of novos) {
+          if (!tipos.includes(f.type)) continue;
+          if (arquivos.length >= MAX) { alert(`No máximo ${MAX} prints por bilhete.`); break; }
+          const nome = f.name && f.name !== 'image.png' ? f.name : `print-${arquivos.length + 1}.png`;
+          arquivos.push(f.name === nome ? f : new File([f], nome, { type: f.type }));
+        }
+        sincronizar();
+      };
+      area.addEventListener('click', () => campo.click());
+      area.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); campo.click(); } });
+      campo.addEventListener('change', () => { const novos = [...campo.files]; adicionar(novos.filter((f) => !arquivos.includes(f))); });
+      ['dragenter', 'dragover'].forEach((t) => area.addEventListener(t, (e) => { e.preventDefault(); area.classList.add('arrastando'); }));
+      ['dragleave', 'drop'].forEach((t) => area.addEventListener(t, () => area.classList.remove('arrastando')));
+      area.addEventListener('drop', (e) => { e.preventDefault(); adicionar(e.dataTransfer.files); });
+      // colar print (Ctrl+V) em qualquer lugar da página: vai para esta caixa se ela estiver visível
+      document.addEventListener('paste', (e) => {
+        if (!caixa.offsetParent || e.target.closest('textarea, input:not([type=file])')) return;
+        const imagens = [...(e.clipboardData ? e.clipboardData.files : [])];
+        if (imagens.length) { e.preventDefault(); adicionar(imagens); area.focus(); }
+      });
+    });
+  })();
+</script>
+{%- endmacro %}

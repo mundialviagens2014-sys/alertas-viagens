@@ -566,6 +566,14 @@ class PedidoEmissao(Base):
 # ---------------------------------------------------------------- bilhetes: consulta da reserva pelo robô
 
 COMPANHIAS_BILHETE: dict[str, str] = {"LA": "LATAM", "G3": "GOL", "AD": "Azul"}
+# bilhete pelo print: qualquer companhia (o robô só consulta as três acima)
+OUTRAS_COMPANHIAS: dict[str, str] = {
+    "AV": "Avianca", "CM": "Copa Airlines", "AR": "Aerolíneas Argentinas", "H2": "Sky Airline", "JA": "JetSMART",
+    "TP": "TAP Air Portugal", "AA": "American Airlines", "UA": "United Airlines", "DL": "Delta", "AF": "Air France",
+    "KL": "KLM", "IB": "Iberia", "UX": "Air Europa", "LH": "Lufthansa", "EK": "Emirates", "QR": "Qatar Airways",
+    "TK": "Turkish Airlines", "ET": "Ethiopian", "AC": "Air Canada", "BA": "British Airways", "AM": "Aeroméxico",
+    "2Z": "Voepass", "LX": "Swiss", "AZ": "ITA Airways", "VS": "Virgin Atlantic", "B6": "JetBlue", "NK": "Spirit",
+    "Y4": "Volaris", "P5": "Wingo", "XL": "LATAM Equador", "4M": "LATAM Argentina", "JJ": "LATAM", "LP": "LATAM Peru"}
 SITUACOES_CONSULTA: dict[str, str] = {
     "pendente": "Na fila do robô",
     "lendo": "Robô consultando",
@@ -602,7 +610,7 @@ class ConsultaReserva(Base):
 
     @property
     def nome_companhia(self) -> str:
-        return COMPANHIAS_BILHETE.get(self.companhia, self.companhia)
+        return COMPANHIAS_BILHETE.get(self.companhia) or OUTRAS_COMPANHIAS.get(self.companhia, self.companhia)
 
     @property
     def nome_status(self) -> str:

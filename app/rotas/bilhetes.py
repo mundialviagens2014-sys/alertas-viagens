@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from ..database import get_db
 from ..models import Usuario
-from ..models_mvo import COMPANHIAS_BILHETE, ConsultaReserva
+from ..models_mvo import COMPANHIAS_BILHETE, OUTRAS_COMPANHIAS, ConsultaReserva
 from ..mvo import bilhetes
 from ..mvo.bilhete_pdf import gerar_pdf
 from ..mvo.contas import registrar
@@ -52,6 +52,7 @@ def tela(request: Request, db: Session = Depends(get_db), usuario: Usuario = Dep
                            .order_by(ConsultaReserva.criado_em.desc()).limit(60)).all()
     q = request.query_params
     return render(request, "mvo/bilhetes.html", usuario, consultas=consultas, companhias=COMPANHIAS_BILHETE,
+                  outras_companhias={k: v for k, v in OUTRAS_COMPANHIAS.items() if k not in ("JJ",)},
                   robo=bilhetes.situacao_robo(db),
                   previa={k: q.get(k, "") for k in ("localizador", "companhia", "sobrenome", "origem")})
 
@@ -91,60 +92,73 @@ def repetir(cid: int, request: Request, db: Session = Depends(get_db), usuario: 
     return voltar(f"/bilhetes/{cid}")
 
 
-async def _ler_arquivo(request: Request, db: Session, arquivo: UploadFile | None, texto: str) -> dict:
-    """Print/PDF/texto da reserva → leitura da IA. Levanta PedidoInvalido com a mensagem para a equipe."""
+MAX_PRINTS = 10
+
+
+async def _ler_arquivo(request: Request, db: Session, arquivos: list[UploadFile] | None, texto: str) -> dict:
+    """Prints/PDF/texto da reserva (vários de uma vez) → leitura da IA. Levanta PedidoInvalido com a mensagem."""
     from .. import ia
     from ..leitura import TAMANHO_MAX_IMAGEM
     from ..servicos import preparar_imagem
 
-    conteudo = await arquivo.read() if arquivo is not None and arquivo.filename else b""
-    mime = (arquivo.content_type or "") if arquivo is not None else ""
-    if not conteudo and not texto.strip():
-        raise bilhetes.PedidoInvalido("Escolha o print ou o PDF da reserva (ou cole o texto do e-mail).")
-    if conteudo and (len(conteudo) > TAMANHO_MAX_IMAGEM or mime not in bilhetes.TIPOS_PRINT):
-        raise bilhetes.PedidoInvalido("Envie uma imagem (JPEG, PNG, WebP) ou um PDF de até 8 MB.")
+    lista = []
+    for arquivo in [a for a in (arquivos or []) if a is not None and a.filename]:
+        conteudo = await arquivo.read()
+        mime = arquivo.content_type or ""
+        if not conteudo:
+            continue
+        if len(conteudo) > TAMANHO_MAX_IMAGEM or mime not in bilhetes.TIPOS_PRINT:
+            raise bilhetes.PedidoInvalido(f"“{arquivo.filename}” não serve: envie imagens (JPEG, PNG, WebP) ou PDF "
+                                          "de até 8 MB cada.")
+        if mime.startswith("image/"):
+            conteudo, mime = preparar_imagem(conteudo, mime)
+        lista.append((conteudo, mime))
+    if len(lista) > MAX_PRINTS:
+        raise bilhetes.PedidoInvalido(f"Mande no máximo {MAX_PRINTS} prints por bilhete.")
+    if not lista and not texto.strip():
+        raise bilhetes.PedidoInvalido("Escolha os prints ou o PDF da reserva (ou cole o texto do e-mail).")
     if not ia.configurada():
         raise bilhetes.PedidoInvalido("A leitura do print precisa da chave GEMINI_API_KEY nas variáveis do Render.")
     if not ia.cota_disponivel(db):
         raise bilhetes.PedidoInvalido("A cota gratuita de leituras por IA acabou por hoje. Tente amanhã.")
-    if conteudo and mime.startswith("image/"):
-        conteudo, mime = preparar_imagem(conteudo, mime)
     try:
-        lido = bilhetes.ler_print(conteudo or None, mime, texto.strip() or None)
+        lido = bilhetes.ler_print(texto=texto.strip() or None, arquivos=lista)
         ia.registrar_uso(db)
     except ia.CotaExcedida:
         raise bilhetes.PedidoInvalido("A cota gratuita de leituras por IA acabou por hoje. Tente amanhã.") from None
     except Exception as erro:  # rede, resposta estranha da IA
         raise bilhetes.PedidoInvalido(f"Não consegui ler agora ({type(erro).__name__}). Tente de novo.") from None
     if not lido:
-        raise bilhetes.PedidoInvalido("O arquivo não parece uma reserva de voo.")
+        raise bilhetes.PedidoInvalido("Os arquivos não parecem uma reserva de voo.")
     return lido
 
 
 @rotas.post("/bilhetes/print")
-async def criar_pelo_print(request: Request, arquivo: UploadFile | None = File(None), texto: str = Form(""),
+async def criar_pelo_print(request: Request, arquivos: list[UploadFile] | None = File(None),
+                           arquivo: UploadFile | None = File(None), texto: str = Form(""),
                            companhia: str = Form(""), db: Session = Depends(get_db),
                            usuario: Usuario = Depends(pode_operar)):
     """Primeira tela: só o print da reserva → bilhete pronto, sem passar pelo robô."""
     try:
-        lido = await _ler_arquivo(request, db, arquivo, texto)
+        lido = await _ler_arquivo(request, db, [*(arquivos or []), arquivo], texto)
         c = bilhetes.criar_pelo_print(db, lido, companhia, usuario)
     except bilhetes.PedidoInvalido as e:
         avisar(request, str(e), "erro")
         return voltar("/bilhetes")
     registrar(db, usuario, "bilhete_print", f"consulta:{c.id}", f"{c.companhia} {c.localizador}", ip_de(request))
     db.commit()
-    avisar(request, "Bilhete gerado pelo print. Confira voos e horários antes de enviar ao cliente.")
+    avisar(request, "Bilhete gerado pelos prints. Confira voos e horários antes de enviar ao cliente.")
     return voltar(f"/bilhetes/{c.id}")
 
 
 @rotas.post("/bilhetes/{cid}/ler-print")
-async def ler_print(cid: int, request: Request, arquivo: UploadFile | None = File(None), texto: str = Form(""),
+async def ler_print(cid: int, request: Request, arquivos: list[UploadFile] | None = File(None),
+                    arquivo: UploadFile | None = File(None), texto: str = Form(""),
                     db: Session = Depends(get_db), usuario: Usuario = Depends(pode_operar)):
     """Print da reserva na tela do bilhete, para quando o site da companhia barra o robô (LATAM e GOL pedem captcha)."""
     c = _consulta(db, cid)
     try:
-        bilhetes.aplicar_print(db, c, await _ler_arquivo(request, db, arquivo, texto))
+        bilhetes.aplicar_print(db, c, await _ler_arquivo(request, db, [*(arquivos or []), arquivo], texto))
     except bilhetes.PedidoInvalido as e:
         avisar(request, str(e), "erro")
         return voltar(f"/bilhetes/{cid}")

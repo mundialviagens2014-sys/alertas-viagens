@@ -195,7 +195,11 @@ def gerar_pdf(localizador: str, companhia: str, reserva: dict, agencia: str | No
         titulo = "TRECHO DE IDA" if trecho.get("tipo") != "volta" else "TRECHO DE VOLTA"
         _espaco(c, titulo, x0 + 38, y - 21, "Helvetica-Bold", 8.5, 1.6)
         primeiro = _dt(voos[0].get("partida"))
-        rotulo = "VOO DIRETO" if not conexoes else f"{conexoes} CONEX{'ÃO' if conexoes == 1 else 'ÕES'}"
+        paradas = trecho.get("paradas")
+        if paradas and len(voos) == 1:   # o site disse "1 parada" sem mostrar onde
+            rotulo = f"{paradas} PARADA{'S' if paradas > 1 else ''}"
+        else:
+            rotulo = "VOO DIRETO" if not conexoes else f"{conexoes} CONEX{'ÃO' if conexoes == 1 else 'ÕES'}"
         c.setFont("Helvetica-Bold", 7.5)
         pill_l = c.stringWidth(rotulo, "Helvetica-Bold", 7.5) + 22
         c.setFillColor(HexColor("#2a3a63"))
@@ -248,7 +252,10 @@ def gerar_pdf(localizador: str, companhia: str, reserva: dict, agencia: str | No
             c.setFillColor(TINTA_2)
             _espaco(c, (voo.get("numero") or "").upper(), meio - c.stringWidth((voo.get("numero") or "").upper(),
                     "Helvetica-Bold", 7) / 2 - 3, base - 6, "Helvetica-Bold", 7, 1.2)
-            extra = " · ".join(x for x in (_duracao(partida, chegada), voo.get("cabine")) if x)
+            # duração: a do site quando o trecho é um voo só (fusos diferentes enganam a conta pelos horários)
+            duracao = (trecho.get("duracao") if len(voos) == 1 and trecho.get("duracao") else None) \
+                or _duracao(partida, chegada)
+            extra = " · ".join(x for x in (duracao, voo.get("cabine")) if x)
             if extra:
                 c.setFont("Helvetica", 6.5)
                 c.drawCentredString(meio, base - 16, extra)
@@ -306,7 +313,8 @@ def gerar_pdf(localizador: str, companhia: str, reserva: dict, agencia: str | No
     # ---------------- aviso
     y -= 4
     aviso = [f"Faça o check-in pelo site ou aplicativo da {cia}. No embarque, apresente documento oficial com foto.",
-             "Horários, portão e bagagem podem mudar: confira sempre a reserva no site da companhia (QR Code acima)."]
+             "Horários, portão e bagagem podem mudar: confira sempre a reserva no site da companhia"
+             + (" (QR Code acima)." if pagina else ".")]
     c.setFillColor(PAPEL_2)
     c.setStrokeColor(LINHA)
     c.roundRect(M, y - 40, L - 2 * M, 40, 10, stroke=1, fill=1)

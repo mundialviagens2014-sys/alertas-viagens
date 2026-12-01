@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block titulo %}Bilhetes{% endblock %}
+{% from "mvo/_prints.html" import campo_prints, script_prints %}
 {% block conteudo %}
 <div class="topo">
   <div>
@@ -11,20 +12,20 @@
 
 {% if pode(usuario, "milhas_operar") %}
 <form class="cartao" method="post" action="/bilhetes/print" enctype="multipart/form-data" data-print>
-  <h2>Gerar pelo print da reserva</h2>
-  <p class="ajuda">Print da tela “Minhas viagens” da companhia (com o localizador aparecendo), PDF ou texto do e-mail de
-    confirmação. A IA lê localizador, voos, horários e passageiros e o bilhete sai pronto.</p>
-  <div class="grade-campos" style="margin-top:.6rem">
-    <div><label for="p-arq">Print ou PDF da reserva</label>
-      <input id="p-arq" type="file" name="arquivo" accept="image/png,image/jpeg,image/webp,application/pdf"></div>
+  <h2>Gerar pelos prints da reserva</h2>
+  <p class="ajuda">Mande todos os prints da reserva de uma vez (o do código da reserva, os dos voos, o dos passageiros…),
+    de qualquer companhia. A IA lê tudo junto e monta um bilhete só, no padrão da agência.</p>
+  {{ campo_prints() }}
+  <div class="grade-campos" style="margin-top:.8rem">
     <div><label for="p-cia">Companhia <span class="muted pequeno">(opcional)</span></label>
       <select id="p-cia" name="companhia">
-        <option value="">Descobrir pelo print</option>
+        <option value="">Descobrir pelos prints</option>
         {% for cod, nome in companhias.items() %}<option value="{{ cod }}">{{ nome }} ({{ cod }})</option>{% endfor %}
+        {% for cod, nome in outras_companhias.items()|sort(attribute=1) %}<option value="{{ cod }}">{{ nome }} ({{ cod }})</option>{% endfor %}
       </select></div>
   </div>
   <textarea name="texto" rows="2" placeholder="…ou cole aqui o texto do e-mail de confirmação" style="margin-top:.6rem"></textarea>
-  <div class="acoes" style="margin-top:1rem"><button class="btn primario" data-enviando="Lendo o print…">Ler o print e gerar o bilhete</button></div>
+  <div class="acoes" style="margin-top:1rem"><button class="btn primario" data-enviando="Lendo os prints…">Ler os prints e gerar o bilhete</button></div>
 </form>
 
 <form class="cartao" method="post" action="/bilhetes" autocomplete="off">
@@ -83,4 +84,5 @@
     const b = f.querySelector('[data-enviando]'); if (b) { b.disabled = true; b.textContent = b.dataset.enviando; }
   }));
 </script>
+{{ script_prints() }}
 {% endblock %}

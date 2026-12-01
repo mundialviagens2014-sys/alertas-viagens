@@ -5,18 +5,19 @@
   }));
 </script>
 {% endblock %}
+{% from "mvo/_prints.html" import campo_prints, script_prints %}
 {% macro hora(t) %}{% if t %}{{ t[8:10] }}/{{ t[5:7] }} às {{ t[11:16] }}{% else %}—{% endif %}{% endmacro %}
 {% macro cartao_print(c, aberto=true) %}
 {% if pode(usuario, "milhas_operar") %}
 <form class="cartao" method="post" action="/bilhetes/{{ c.id }}/ler-print" enctype="multipart/form-data" data-print>
   <details{{ ' open' if aberto }}>
-    <summary><b>Gerar pelo print da reserva</b> <span class="muted pequeno">quando o site da companhia barra o robô</span></summary>
+    <summary><b>Gerar pelos prints da reserva</b> <span class="muted pequeno">quando o site da companhia barra o robô</span></summary>
     <p class="ajuda">Abra a reserva em <a href="{{ pagina_oficial }}" target="_blank" rel="noopener">Minhas viagens da {{ c.nome_companhia }}</a>
-      (localizador {{ c.localizador }}, sobrenome {{ c.sobrenome }}), tire o print da tela com os voos (ou salve em PDF) e envie aqui.
+      (localizador {{ c.localizador }}, sobrenome {{ c.sobrenome }}), tire os prints da tela (código, voos, passageiros — quantos precisar) e envie todos aqui.
       A IA lê voos, horários e passageiros e o bilhete sai igual ao do robô.</p>
-    <input type="file" name="arquivo" accept="image/png,image/jpeg,image/webp,application/pdf" style="margin-top:.6rem">
+    <div style="margin-top:.6rem">{{ campo_prints() }}</div>
     <textarea name="texto" rows="2" placeholder="…ou cole aqui o texto do e-mail de confirmação" style="margin-top:.6rem"></textarea>
-    <div class="acoes" style="margin-top:.8rem"><button class="btn primario" data-enviando="Lendo o print…">Ler o print e gerar o bilhete</button></div>
+    <div class="acoes" style="margin-top:.8rem"><button class="btn primario" data-enviando="Lendo os prints…">Ler os prints e gerar o bilhete</button></div>
   </details>
 </form>
 {% endif %}
@@ -83,7 +84,7 @@
 {% else %}
   {% for t in r.trechos %}
   <div class="cartao">
-    <h2>{{ 'Ida' if t.tipo == 'ida' else 'Volta' }} <span class="etiqueta">{{ 'voo direto' if t.voos|length == 1 else (t.voos|length - 1) ~ ' conexão' ~ ('ões' if t.voos|length > 2 else '') }}</span></h2>
+    <h2>{{ 'Ida' if t.tipo == 'ida' else 'Volta' }} <span class="etiqueta">{% if t.paradas and t.voos|length == 1 %}{{ t.paradas }} parada{{ 's' if t.paradas > 1 }}{% elif t.voos|length == 1 %}voo direto{% else %}{{ t.voos|length - 1 }} {{ 'conexão' if t.voos|length == 2 else 'conexões' }}{% endif %}</span>{% if t.duracao %} <span class="muted pequeno">{{ t.duracao }}</span>{% endif %}</h2>
     <table class="tabela" style="margin-top:.6rem">
       <thead><tr><th>Voo</th><th>Saída</th><th>Chegada</th><th>Detalhes</th></tr></thead>
       <tbody>
@@ -142,4 +143,5 @@
     const b = f.querySelector('[data-enviando]'); if (b) { b.disabled = true; b.textContent = b.dataset.enviando; }
   }));
 </script>
+{{ script_prints() }}
 {% endblock %}
