@@ -257,8 +257,26 @@ def _texto(v, n: int) -> str | None:
 
 
 def _iata(v) -> str | None:
-    v = re.sub(r"[^A-Z]", "", str(v or "").upper())
-    return v if len(v) == 3 else None
+    """'CGH' → CGH; 'São Paulo (Congonhas)' → CGH; 'Vitoria (Eurico De Aguiar Salles)' → VIX; 'Lisboa (LIS)' → LIS.
+    Os comprovantes da LATAM e de outras companhias às vezes trazem só a cidade e o aeroporto, sem o código."""
+    texto = str(v or "").strip()
+    if not texto:
+        return None
+    codigo = re.sub(r"[^A-Z]", "", texto.upper())
+    if len(codigo) == 3 and len(texto) <= 5:
+        return codigo
+    from .. import aeroportos
+    achado = re.search(r"\b([A-Z]{3})\b", texto)          # "Lisboa (LIS)" / "GRU - Guarulhos"
+    if achado and achado.group(1) in aeroportos.AEROPORTOS:
+        return achado.group(1)
+    dentro = re.findall(r"\(([^)]*)\)", texto)              # nome do aeroporto entre parênteses
+    fora = re.sub(r"\([^)]*\)", " ", texto)
+    candidatos = dentro + [fora] + re.split(r"[-–/,]", fora)
+    for c in candidatos:
+        r = aeroportos.resolver(c.strip())
+        if r:
+            return r
+    return None
 
 
 def _quando(v) -> str | None:
@@ -268,6 +286,16 @@ def _quando(v) -> str | None:
     texto = str(v).strip()
     try:
         return datetime.fromisoformat(texto.replace("Z", "")[:19]).strftime("%Y-%m-%dT%H:%M")
+    except ValueError:
+        pass
+    # como aparece nos comprovantes: 23/04/27 07:05, 23/04/2027 às 07h05, 23-04-2027T07:05
+    m = re.match(r"(\d{1,2})[/.-](\d{1,2})[/.-](\d{2}|\d{4})\D+(\d{1,2})[:h](\d{2})", texto)
+    if not m:
+        return None
+    dia, mes, ano, hora, minuto = (int(x) for x in m.groups())
+    ano += 2000 if ano < 100 else 0
+    try:
+        return datetime(ano, mes, dia, hora, minuto).strftime("%Y-%m-%dT%H:%M")
     except ValueError:
         return None
 
@@ -357,8 +385,10 @@ ESQUEMA_PRINT = {
             "duracao": {"type": "STRING", "description": "duração total do trecho como aparece, ex.: 14h10m"},
             "voos": {"type": "ARRAY", "items": {"type": "OBJECT", "properties": {
                 "numero": {"type": "STRING", "description": "código da cia + número, ex.: LA3456"},
-                "origem": {"type": "STRING", "description": "código IATA de 3 letras"},
-                "destino": {"type": "STRING", "description": "código IATA de 3 letras"},
+                "origem": {"type": "STRING", "description": "código IATA de 3 letras do aeroporto (se a tela mostrar só a cidade "
+                                                         "e o aeroporto, converta: São Paulo (Congonhas) = CGH, "
+                                                         "Guarulhos = GRU, Vitória = VIX)"},
+                "destino": {"type": "STRING", "description": "código IATA de 3 letras do aeroporto (converta o nome, como na origem)"},
                 "partida": {"type": "STRING", "description": "AAAA-MM-DDTHH:MM (hora local do aeroporto)"},
                 "chegada": {"type": "STRING", "description": "AAAA-MM-DDTHH:MM (hora local do aeroporto)"},
                 "operado_por": {"type": "STRING"},
@@ -380,6 +410,8 @@ INSTRUCOES_PRINT = (
     "- cada voo é uma decolagem: se a tela mostra as conexões, cada uma é um voo no mesmo trecho; se mostra só "
     "'1 parada' sem dizer onde, faça UM voo da origem ao destino final do trecho e ponha paradas=1;\n"
     "- o trecho de retorno tem tipo 'volta';\n"
+    "- origem e destino SEMPRE em código IATA de 3 letras, mesmo quando a tela só mostra o nome da cidade/aeroporto;\n"
+    "- datas como 23/04/27 são dia/mês/ano (2027);\n"
     "- partida e chegada em AAAA-MM-DDTHH:MM (hoje é {hoje}; se o ano não aparecer, use o próximo em que a data cai); "
     "se a chegada for no dia seguinte (madrugada, voo longo), use a data do dia seguinte;\n"
     "- tarifa/família (Light, Plus, Basic, Economy...) vai em cabine; 'Operado pela X' vai em operado_por;\n"

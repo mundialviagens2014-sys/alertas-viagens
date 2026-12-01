@@ -15,7 +15,7 @@
 
 <header class="am-topo" data-am-topo>
   {% if raiz %}
-  <a class="am-marca" href="/" aria-label="MVO, início"><img src="/static/app/marca.svg?v={{ versao }}" alt="" width="32" height="32"><span>MVO</span></a>
+  <a class="am-marca" href="/" aria-label="MVO, início"><img src="/static/app/logo-mvo.svg?v={{ versao }}" alt="" width="36" height="36"></a>
   {% else %}
   <button type="button" class="am-voltar" data-am-voltar aria-label="Voltar">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
@@ -32,7 +32,9 @@
       {% if n_respostas %}<span class="am-ponto">{{ n_respostas }}</span>{% endif %}
     </a>
     {% endif %}
-    <button type="button" class="am-avatar" data-am-abrir="am-mais" aria-label="Menu e conta de {{ usuario.nome }}">{{ (iniciais[:2]|join)|upper }}</button>
+    <button type="button" class="am-avatar" data-am-abrir="am-mais" aria-label="Menu e conta de {{ usuario.nome }}">
+      <svg class="am-silhueta" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.2" r="4.3"/><path d="M3.5 21.5c.6-4.6 4.1-7.6 8.5-7.6s7.9 3 8.5 7.6z"/></svg>
+      <span class="am-iniciais">{{ (iniciais[:2]|join)|upper }}</span></button>
   </div>
 </header>
 

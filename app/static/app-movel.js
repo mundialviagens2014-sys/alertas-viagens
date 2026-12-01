@@ -169,7 +169,8 @@
     });
     const linha = document.createElement('div'); linha.className = 'am-busca';
     const botao = document.createElement('button');
-    botao.type = 'button'; botao.className = 'am-botao-filtros'; botao.dataset.amAbrir = folha.id; botao.innerHTML = iconeFiltros + 'Filtros';
+    botao.type = 'button'; botao.className = 'am-botao-filtros'; botao.dataset.amAbrir = folha.id; botao.setAttribute('aria-label', 'Filtros');
+    botao.innerHTML = iconeFiltros + '<span class="am-botao-filtros-rotulo">Filtros</span>';
     if (busca) { busca.removeAttribute('style'); busca.before(linha); linha.append(busca); linha.insertAdjacentHTML('afterbegin', lupa); linha.after(botao); }
     else form.prepend(botao);
     const contar = () => {
@@ -204,14 +205,55 @@
 
   // ---------- cascata: os cartões entram um depois do outro ----------
   if (!calmo() && (chegada === 'aba' || chegada === 'filtro')) {
-    document.querySelectorAll('.conteudo .numero, .conteudo .am-story, .conteudo .bilhete, .conteudo > .cartao, .conteudo .tabela.cartoes-moveis tbody tr, .conteudo .cartao-crm')
+    document.querySelectorAll('.conteudo .numero, .conteudo .am-story, .conteudo .am-fonte, .conteudo .bilhete, .conteudo > .cartao, .conteudo .tabela.cartoes-moveis tbody tr, .conteudo .cartao-crm')
       .forEach((el, i) => { if (i < 14) { el.style.setProperty('--am-i', i); el.classList.add('am-cascata'); } });
   }
 
   // ---------- stories da fila: o anel gira enquanto a fonte é lida ----------
   document.addEventListener('submit', (e) => {
     const f = e.target.closest('[data-am-story]'); if (!f) return;
-    f.querySelector('.am-story')?.classList.add('carregando'); vibrar(12);
+    f.querySelector('.am-story, .am-fonte')?.classList.add('carregando'); vibrar(12);
+  });
+
+  // ---------- fila: só a primeira promoção aberta; as outras fecham mostrando rota, preço e o primeiro cliente ----------
+  // topo azul: a folha clara começa logo abaixo do título, mesmo quando um aviso aparece em cima dele
+  const conteudoAm = document.querySelector('.conteudo'), tituloAm = conteudoAm && conteudoAm.querySelector(':scope > .topo');
+  if (tituloAm) {
+    const medir = () => {
+      let fim = tituloAm.getBoundingClientRect().bottom - conteudoAm.getBoundingClientRect().top;
+      const bandeja = tituloAm.nextElementSibling;   // na fila, a bandeja das fontes fica metade no azul, metade na folha
+      if (bandeja && bandeja.classList.contains('am-fontes')) fim = bandeja.getBoundingClientRect().top - conteudoAm.getBoundingClientRect().top + bandeja.offsetHeight / 2;
+      else fim += 6;
+      conteudoAm.style.setProperty('--am-faixa-real', Math.round(fim) + 'px');
+    };
+    medir();
+    if ('ResizeObserver' in window) new ResizeObserver(medir).observe(conteudoAm);
+    addEventListener('resize', medir);
+  }
+
+  document.querySelectorAll('.conteudo > .bilhete').forEach((cartao, i) => {
+    const cabeca = cartao.querySelector('.cabeca-canhoto'); if (!cabeca) return;
+    const nome = cartao.querySelector('.destinatario .nome');
+    const qtd = cartao.querySelectorAll('.destinatario').length;
+    const resumo = document.createElement('div'); resumo.className = 'am-resumo-cliente';
+    resumo.textContent = nome ? nome.textContent.trim() + (qtd > 1 ? ` +${qtd - 1}` : '') : '';
+    cabeca.querySelector('.valor')?.after(resumo);
+    const seta = document.createElement('button');
+    seta.type = 'button'; seta.className = 'am-abrir-cartao';
+    seta.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>';
+    cartao.append(seta);
+    const marcar = (fechado) => {
+      cartao.classList.toggle('am-fechado', fechado);
+      seta.setAttribute('aria-expanded', String(!fechado));
+      seta.setAttribute('aria-label', fechado ? 'Mostrar a promoção e os clientes' : 'Fechar a promoção');
+    };
+    marcar(i > 0);
+    seta.addEventListener('click', (e) => { e.stopPropagation(); vibrar(6); marcar(!cartao.classList.contains('am-fechado')); });
+    // fechado: tocar em qualquer parte do cartão abre
+    cartao.addEventListener('click', (e) => {
+      if (!cartao.classList.contains('am-fechado') || e.target.closest('a, button, input, select, textarea, details')) return;
+      e.preventDefault(); vibrar(6); marcar(false);
+    });
   });
 
   // ---------- fila: deslizar o cliente para a direita envia no WhatsApp; para a esquerda, pula ----------

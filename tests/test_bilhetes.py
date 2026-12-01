@@ -338,3 +338,18 @@ def test_gemini_sobrecarregado_tenta_outro_modelo_e_explica_o_erro(monkeypatch):
     with pytest.raises(ia.IAFalhou) as erro:
         ia.gerar_json([{"text": "x"}], {"type": "OBJECT"}, cliente_http=httpx.Client(transport=httpx.MockTransport(recusa)))
     assert "a IA recusou a leitura (400: Request payload invalid)" in str(erro.value)
+
+
+def test_comprovante_latam_com_nome_do_aeroporto_e_data_curta():
+    """Comprovante da LATAM: 'São Paulo (Congonhas)' e '23/04/27 07:05' em vez de código e data ISO."""
+    from app.mvo.bilhetes import limpar_reserva
+
+    dados = limpar_reserva({"trechos": [
+        {"voos": [{"numero": "LA 3640", "origem": "São Paulo (Congonhas)", "destino": "Vitoria (Eurico De Aguiar Salles)",
+                   "partida": "23/04/27 07:05", "chegada": "23/04/27 08:35"}]},
+        {"tipo": "volta", "voos": [{"numero": "LA 3645", "origem": "Vitoria (Eurico De Aguiar Salles)",
+                                    "destino": "São Paulo (Congonhas)", "partida": "26/04/2027 às 16h30",
+                                    "chegada": "26/04/27 18:15"}]}]})
+    ida, volta = dados["trechos"]
+    assert (ida["voos"][0]["origem"], ida["voos"][0]["destino"], ida["voos"][0]["partida"]) == ("CGH", "VIX", "2027-04-23T07:05")
+    assert (volta["tipo"], volta["voos"][0]["origem"], volta["voos"][0]["partida"]) == ("volta", "VIX", "2027-04-26T16:30")

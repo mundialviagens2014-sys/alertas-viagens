@@ -7,7 +7,7 @@
   <script>
   (() => {
     const raiz = document.documentElement, escuro = matchMedia('(prefers-color-scheme: dark)');
-    const padrao = matchMedia('(max-width: 900px)').matches ? 'escuro' : 'claro';   // no celular (app) o padrão é o escuro
+    const padrao = 'claro';   // celular e computador nascem claros (o visual novo do celular é claro); Escuro e Automático seguem no menu
     const escolha = () => { try { return localStorage.getItem('mvo-tema') || padrao; } catch (e) { return padrao; } };
     const aplicar = () => {
       const e = escolha();
