@@ -112,6 +112,14 @@
     </nav>
     {% endif %}
     <nav class="menu" id="menu-principal">
+      {# em destaque logo abaixo de Alertas · Manager · CRM, em qualquer um dos três #}
+      {% set ve_computador = ve_manager and pode(usuario, "senhas") %}
+      {% if ve_manager %}
+      <div class="menu-destaques{{ ' um-so' if not ve_computador }}">
+        <a href="/bilhetes" class="{{ 'ativo' if pagina in ('bilhetes', 'bilhete') }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8a2 2 0 0 0 2-2h14a2 2 0 0 0 2 2v2a2 2 0 0 0 0 4v2a2 2 0 0 0-2 2H5a2 2 0 0 0-2-2v-2a2 2 0 0 0 0-4z"/><path d="M14 6v12" stroke-dasharray="2 2.5"/></svg><span>Gerar bilhete</span></a>
+        {% if ve_computador %}<a href="/computador" class="{{ 'ativo' if pagina == 'computador' }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="3.5" width="19" height="13" rx="2"/><path d="M8 20.5h8M12 16.5v4M6.5 7.5h5"/></svg><span>Computador virtual</span></a>{% endif %}
+      </div>
+      {% endif %}
       {% if modulo == "crm" %}
       <span class="secao">CRM</span>
       <a href="/crm" class="{{ 'ativo' if pagina == 'crm' }}">Funil de vendas</a>
@@ -128,11 +136,9 @@
       <span class="secao">Movimentação</span>
       <a href="/pedidos" class="{{ 'ativo' if pagina in ('pedidos', 'pedido_form') }}">Pedidos de emissão {% if abertos %}<span class="contador">{{ abertos }}</span>{% endif %}</a>
       <a href="/emissoes" class="{{ 'ativo' if pagina in ('emissoes', 'emissao', 'emissao_form') }}">Emissões</a>
-      <a href="/bilhetes" class="menu-bilhete {{ 'ativo' if pagina in ('bilhetes', 'bilhete') }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8a2 2 0 0 0 2-2h14a2 2 0 0 0 2 2v2a2 2 0 0 0 0 4v2a2 2 0 0 0-2 2H5a2 2 0 0 0-2-2v-2a2 2 0 0 0 0-4z"/><path d="M14 6v12" stroke-dasharray="2 2.5"/></svg>Gerar bilhete</a>
       <a href="/lancamentos" class="{{ 'ativo' if pagina in ('lancamentos', 'lancamento_form', 'transferencia') }}">Lançamentos</a>
       <span class="secao">Consulta</span>
       <a href="/disponibilidade" class="{{ 'ativo' if pagina == 'disponibilidade' }}">Disponibilidade</a>
-      {% if pode(usuario, "senhas") %}<a href="/computador" class="{{ 'ativo' if pagina == 'computador' }}">Computador virtual</a>{% endif %}
       {% if ve_custo %}<a href="/comissoes" class="{{ 'ativo' if pagina == 'comissoes' }}">Comissões</a>{% endif %}
       <span class="secao">Cadastro</span>
       <a href="/manager/clientes" class="{{ 'ativo' if pagina in ('clientes_manager', 'cliente_manager', 'cliente_manager_form') }}">Clientes</a>

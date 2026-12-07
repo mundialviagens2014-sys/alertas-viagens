@@ -467,7 +467,7 @@ details summary { cursor: pointer; font-size: .82rem; color: var(--tinta-2); }
   .menu .grupo { flex-basis: 100%; }
   .menu .grupo > summary.secao { padding-top: .4rem; }
   .menu .grupo .itens { flex-direction: row; flex-wrap: wrap; }
-  .modulos { flex-basis: 100%; }
+  .modulos, .menu-destaques { flex-basis: 100%; }
   .menu a.ativo::before { display: none; }
   .rodape-menu { margin-top: 0; margin-left: auto; }
   .bilhete { grid-template-columns: 1fr; }
@@ -1273,14 +1273,20 @@ form.filtros > .segmentos + span { order: -1; }
 .login .esqueci:hover { text-decoration: underline; text-underline-offset: 3px; }
 .login .esqueci:focus-visible { outline: 2px solid var(--azul); outline-offset: 2px; }
 
-/* "Gerar bilhete" em destaque no menu do Manager */
-.menu a.menu-bilhete { display: flex; align-items: center; justify-content: flex-start; gap: .5rem; margin: .2rem 0; color: #fff; font-weight: 600;
-  background: rgba(255, 145, 77, .14); box-shadow: inset 0 0 0 1px rgba(255, 145, 77, .45); }
-.menu a.menu-bilhete svg { width: 17px; height: 17px; flex: none; color: var(--laranja); }
-.menu a.menu-bilhete:hover { background: rgba(255, 145, 77, .24); }
-.menu a.menu-bilhete.ativo { background: var(--laranja); color: var(--noite); box-shadow: none; }
-.menu a.menu-bilhete.ativo svg { color: var(--noite); }
-.menu a.menu-bilhete.ativo::before { display: none; }
+/* destaques logo abaixo de Alertas · Manager · CRM (em qualquer um dos três): Gerar bilhete e Computador virtual */
+.menu-destaques { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin: .1rem 0 .3rem; }
+.menu .menu-destaques a { flex-direction: column; justify-content: center; gap: .4rem; min-height: 4.3rem; padding: .65rem .35rem .6rem;
+  text-align: center; color: #fff; font-weight: 650; font-size: .8rem; line-height: 1.2; letter-spacing: .005em; border-radius: 11px;
+  background: linear-gradient(165deg, rgba(255, 145, 77, .3), rgba(255, 145, 77, .1) 70%); box-shadow: inset 0 0 0 1px rgba(255, 145, 77, .6); }
+.menu .menu-destaques a svg { width: 24px; height: 24px; flex: none; color: var(--laranja); transition: transform .2s var(--rapido); }
+.menu .menu-destaques a:hover { background: linear-gradient(165deg, rgba(255, 145, 77, .42), rgba(255, 145, 77, .18) 70%); color: #fff; }
+.menu .menu-destaques a:hover svg { transform: translateY(-1px); }
+.menu .menu-destaques a.ativo { background: var(--laranja); color: var(--noite); box-shadow: 0 8px 18px -10px rgba(255, 145, 77, .9); }
+.menu .menu-destaques a.ativo svg { color: var(--noite); }
+.menu .menu-destaques a::before, .menu-destaques .indicador { display: none; }
+.menu-destaques.um-so { grid-template-columns: 1fr; }
+.menu .menu-destaques.um-so a { flex-direction: row; min-height: 0; padding: .6rem .75rem; }
+@media (prefers-reduced-motion: reduce) { .menu .menu-destaques a svg { transition: none; } }
 .versao-app { margin-top: .35rem; font-size: .7rem; color: #8fa6cf; font-variant-numeric: tabular-nums; letter-spacing: .02em; }
 .btn.btn-bilhete { background: var(--laranja); border-color: var(--laranja); color: var(--noite); font-weight: 700; }
 .btn.btn-bilhete:hover { background: #ff7f33; border-color: #ff7f33; color: var(--noite); }

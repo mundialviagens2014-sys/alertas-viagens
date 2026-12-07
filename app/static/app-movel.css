@@ -232,6 +232,17 @@ dialog.am-folha[open] .am-grade-criar a:nth-child(6) { animation-delay: .15s; }
 .am-lista a.ativo { color: var(--azul-texto); font-weight: 650; }
 .am-lista .contador { margin-left: auto; min-width: 22px; height: 22px; padding: 0 7px; border-radius: 11px; background: var(--am-notificacao); color: #fff;
   font: 700 .72rem/22px var(--texto); text-align: center; }
+/* Gerar bilhete e Computador virtual: em destaque no topo da lista (vêm do menu lateral) */
+.am-lista .menu-destaques { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; padding: 12px; }
+.am-lista .menu-destaques.um-so { grid-template-columns: 1fr; }
+.am-lista .menu-destaques a { --tom: var(--laranja); display: grid; justify-items: start; align-content: center; gap: 10px; min-height: 0; padding: 14px;
+  border: 1px solid color-mix(in oklab, var(--tom) 32%, transparent); border-radius: 18px; background: color-mix(in oklab, var(--tom) 14%, var(--papel));
+  font: 700 .95rem/1.2 var(--titulo); color: var(--am-texto-forte); transition: transform .35s var(--am-ressalto); }
+.am-lista .menu-destaques a::after { display: none; }
+.am-lista .menu-destaques a:active { transform: scale(.96); background: color-mix(in oklab, var(--tom) 22%, var(--papel)); }
+.am-lista .menu-destaques svg { width: 28px; height: 28px; stroke: var(--tom); }
+.am-lista .menu-destaques a.ativo { background: var(--tom); border-color: transparent; color: #fff; }
+.am-lista .menu-destaques a.ativo svg { stroke: #fff; }
 .am-bloco { margin-top: 18px; }
 .am-rotulo-bloco { display: block; margin: 0 4px 8px; font-size: .7rem; font-weight: 700; letter-spacing: .09em; text-transform: uppercase; color: var(--tinta-2); }
 .am-tema { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
