@@ -179,6 +179,14 @@ def nomes_programas() -> list[str]:
     return sorted(tabela_programas())
 
 
+def computador_pronto() -> bool:
+    """O computador virtual está configurado (mostra o atalho na conta do programa)."""
+    from .mvo import computador
+
+    with SessionLocal() as db:
+        return computador.pronto(db)
+
+
 def _versao_estaticos() -> str:
     """Muda sempre que um arquivo de estilo/script muda: o navegador não usa versão antiga guardada."""
     pasta = APP_DIR / "static"
@@ -216,6 +224,7 @@ templates.env.globals.update(
     api_whatsapp_pronta=api_whatsapp_pronta,
     confirmacao_pela_api=confirmacao_pela_api,
     respostas_whatsapp=respostas_whatsapp,
+    computador_pronto=computador_pronto,
     agencia=settings.agencia_nome,
     tipos_viagem=TIPOS_VIAGEM,
     tipos_lancamento=TIPOS_LANCAMENTO,
@@ -314,7 +323,8 @@ PAGINAS_DO_MODULO = {
     "alertas": {"fila", "interesses", "clientes", "cliente", "cliente_form", "importar", "formulario", "promocoes",
                 "promocao_nova", "telegram", "whatsapp", "whatsapp_respostas", "historico"},
     "crm": {"crm", "reengajar"},
-    "manager": {"painel", "disponibilidade", "emissoes", "emissao", "emissao_form", "bilhetes", "bilhete", "colaboradores", "colaborador",
+    "manager": {"painel", "disponibilidade", "emissoes", "emissao", "emissao_form", "bilhetes", "bilhete", "computador",
+                "colaboradores", "colaborador",
                 "colaborador_form", "conta", "contas", "conta_form", "lancamentos", "lancamento_form", "transferencia", "fornecedores",
                 "fornecedor", "importar_manager", "clientes_manager", "cliente_manager", "cliente_manager_form",
                 "comissoes", "pedidos", "pedido_form", "agencias", "agencia", "agencia_form", "contratos",

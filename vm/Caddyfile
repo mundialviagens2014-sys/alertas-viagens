@@ -1,0 +1,48 @@
+# Computador virtual do MVO: HTTPS automático (Let's Encrypt), o porteiro na frente de tudo e o navegador atrás.
+{
+	# certificado na hora do primeiro acesso, só para os endereços que o porteiro aprovar
+	on_demand_tls {
+		ask http://porteiro:9100/mvo-certificado
+	}
+	servers {
+		protocols h1 h2
+	}
+}
+
+https:// {
+	tls {
+		on_demand
+		issuer acme {
+			# só a porta 443 precisa estar liberada na Oracle
+			disable_http_challenge
+		}
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+		-Server
+	}
+
+	# entrada, saída e verificação de saúde: o próprio porteiro responde
+	@porteiro path /mvo-entrar /mvo-conferir /mvo-sair /mvo-saude
+	handle @porteiro {
+		reverse_proxy porteiro:9100
+	}
+
+	# todo o resto (a tela do navegador): só com a sessão que o porteiro deu
+	handle {
+		forward_auth porteiro:9100 {
+			uri /mvo-verificar
+			copy_headers X-Mvo-Usuario
+		}
+		reverse_proxy navegador:3000 {
+			flush_interval -1
+		}
+	}
+}
+
+http:// {
+	redir https://{host}{uri} permanent
+}

@@ -1,0 +1,303 @@
+"""Porteiro do computador virtual do MVO.
+
+Fica na frente do navegador (Chromium) da máquina na nuvem. A cada pedido, o Caddy pergunta ao porteiro se a pessoa
+pode entrar (forward_auth). Só entra quem chega pelo MVO:
+
+1. No MVO, quem tem permissão clica em "Abrir". O MVO assina um PASSE que vale 2 minutos e manda a pessoa para
+   /mvo-entrar?passe=...
+2. O porteiro confere a assinatura (HMAC-SHA256 com o segredo que só o MVO e esta máquina conhecem), a validade e se
+   o passe já foi usado, e troca o passe por um cookie de SESSÃO de 10 horas.
+3. Sem sessão válida, a pessoa volta para o MVO (que pede o login, se for preciso).
+
+Também atende /mvo-saude (o MVO confere se a máquina está no ar e se o segredo confere) e /mvo-certificado (o Caddy
+só pede certificado HTTPS para os endereços desta máquina).
+
+Só usa a biblioteca padrão do Python: roda na imagem python:alpine sem instalar nada.
+"""
+from __future__ import annotations
+
+import base64
+import binascii
+import hashlib
+import hmac
+import html
+import json
+import os
+import secrets
+import socket
+import sys
+import threading
+import time
+from dataclasses import dataclass, field
+from http.cookies import CookieError, SimpleCookie
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, quote, urlsplit
+
+COOKIE = "mvo_pc"
+SESSAO_SEGUNDOS = 10 * 3600
+
+
+# ---------------------------------------------------------------- assinatura (a mesma do MVO: app/mvo/computador.py)
+
+
+def _b64(dados: bytes) -> str:
+    return base64.urlsafe_b64encode(dados).decode().rstrip("=")
+
+
+def _de_b64(texto: str) -> bytes:
+    return base64.urlsafe_b64decode(texto + "=" * (-len(texto) % 4))
+
+
+def assinatura(segredo: str, tipo: str, corpo: bytes) -> str:
+    """HMAC-SHA256 de "<tipo>.<corpo>": o tipo separa passe, sessão, relato e saúde (um não vale pelo outro)."""
+    return _b64(hmac.new(segredo.encode(), tipo.encode() + b"." + corpo, hashlib.sha256).digest())
+
+
+def assinar(segredo: str, tipo: str, dados: dict) -> str:
+    corpo = _b64(json.dumps(dados, separators=(",", ":"), ensure_ascii=False).encode())
+    return f"{corpo}.{assinatura(segredo, tipo, corpo.encode())}"
+
+
+def conferir(segredo: str, tipo: str, token: str, agora: float | None = None) -> dict | None:
+    """Os dados do token, se a assinatura confere e ele não venceu; senão, None."""
+    try:
+        corpo, sig = (token or "").split(".")
+        if not hmac.compare_digest(sig, assinatura(segredo, tipo, corpo.encode())):
+            return None
+        dados = json.loads(_de_b64(corpo))
+    except (ValueError, TypeError, binascii.Error, UnicodeDecodeError):  # TypeError: texto com acento no token
+        return None
+    if not isinstance(dados, dict) or not isinstance(dados.get("exp"), (int, float)):
+        return None
+    if dados["exp"] < (time.time() if agora is None else agora):
+        return None
+    return dados
+
+
+# ---------------------------------------------------------------- configuração
+
+
+@dataclass
+class Config:
+    segredo: str
+    mvo_url: str
+    origens: list[str] = field(default_factory=list)  # endereços do MVO que podem mostrar a máquina dentro da página
+    dominio_base: str = ""  # ex.: mundialviagens.com (pc.mundialviagens.com também ganha certificado)
+    dominio_sslip: str = ""  # ex.: 129-151-1-2.sslip.io (endereço automático, sem mexer em DNS)
+    ip_publico: str = ""
+    versao: str = ""
+
+    @classmethod
+    def do_ambiente(cls, env=os.environ) -> "Config":
+        segredo = env.get("SEGREDO", "").strip()
+        if len(segredo) < 32:
+            sys.exit("SEGREDO ausente ou curto demais: gere o script de novo em Configurações → Computador virtual.")
+        mvo = env.get("MVO_URL", "").strip().rstrip("/")
+        origens = [o.strip().rstrip("/") for o in env.get("MVO_ORIGENS", "").split(",") if o.strip()] or [mvo]
+        return cls(segredo=segredo, mvo_url=mvo, origens=origens,
+                   dominio_base=env.get("DOMINIO_BASE", "").strip().lower().strip("."),
+                   dominio_sslip=env.get("DOMINIO_SSLIP", "").strip().lower(),
+                   ip_publico=env.get("IP_PUBLICO", "").strip(), versao=env.get("VERSAO", "").strip()[:12])
+
+
+class PassesUsados:
+    """Cada passe entra uma vez só (quem copiar o link depois não entra)."""
+
+    def __init__(self) -> None:
+        self._vistos: dict[str, float] = {}
+        self._trava = threading.Lock()
+
+    def primeira_vez(self, nonce: str, vence: float) -> bool:
+        agora = time.time()
+        with self._trava:
+            for chave in [c for c, v in self._vistos.items() if v < agora]:
+                del self._vistos[chave]
+            if not nonce or nonce in self._vistos:
+                return False
+            self._vistos[nonce] = vence
+            return True
+
+
+# ---------------------------------------------------------------- páginas
+
+
+def _pagina(titulo: str, texto: str, link: str | None = None, rotulo: str = "", alvo: str = "_top") -> bytes:
+    botao = (f'<p><a href="{html.escape(link)}" target="{alvo}" rel="noopener">{html.escape(rotulo)}</a></p>'
+             if link else "")
+    return f"""<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>{html.escape(titulo)}</title>
+<style>body{{margin:0;min-height:100vh;display:grid;place-items:center;background:#13007a;color:#fff;
+font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}}main{{max-width:440px;padding:32px;margin:16px;
+background:#2e3192;border-radius:24px;box-shadow:0 20px 50px -20px #000}}h1{{margin:0 0 8px;font-size:1.35rem}}
+p{{margin:0 0 16px;color:#dfe2ff}}a{{display:inline-block;padding:12px 18px;border-radius:12px;background:#ff9216;
+color:#fff;font-weight:700;text-decoration:none}}</style></head><body><main><h1>{html.escape(titulo)}</h1>
+<p>{html.escape(texto)}</p>{botao}</main></body></html>""".encode()
+
+
+# ---------------------------------------------------------------- o porteiro
+
+
+class Porteiro(BaseHTTPRequestHandler):
+    server_version = "porteiro-mvo"
+    sys_version = ""
+    protocol_version = "HTTP/1.1"
+
+    @property
+    def cfg(self) -> Config:
+        return self.server.cfg  # type: ignore[attr-defined]
+
+    # --------------------------------------------- respostas
+
+    def _cabecalhos_comuns(self) -> None:
+        ancestrais = " ".join(["'self'", *self.cfg.origens])
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Content-Security-Policy",
+                         f"default-src 'none'; style-src 'unsafe-inline'; frame-ancestors {ancestrais}; "
+                         "base-uri 'none'; form-action 'none'")
+
+    def _responder(self, status: int, corpo: bytes = b"", tipo: str = "text/html; charset=utf-8",
+                   extras: list[tuple[str, str]] | None = None) -> None:
+        self.send_response(status)
+        self._cabecalhos_comuns()
+        for nome, valor in extras or []:
+            self.send_header(nome, valor)
+        self.send_header("Content-Type", tipo)
+        self.send_header("Content-Length", str(len(corpo)))
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(corpo)
+
+    def _ir(self, destino: str, status: int = 303, extras: list[tuple[str, str]] | None = None) -> None:
+        self._responder(status, b"", extras=[("Location", destino), *(extras or [])])
+
+    def log_message(self, formato, *args) -> None:  # o Caddy pergunta a cada pedido: só os fatos importantes vão ao log
+        pass
+
+    def _anotar(self, texto: str) -> None:
+        print(time.strftime("%Y-%m-%d %H:%M:%S"), texto, flush=True)
+
+    # --------------------------------------------- sessão
+
+    def _sessao(self) -> dict | None:
+        try:
+            biscoito = SimpleCookie(self.headers.get("Cookie", ""))
+        except CookieError:
+            return None
+        item = biscoito.get(COOKIE)
+        return conferir(self.cfg.segredo, "sessao", item.value) if item else None
+
+    def _cookie(self, valor: str, idade: int) -> str:
+        # SameSite=None + Partitioned: funciona também dentro da página do MVO (iframe), inclusive em navegadores
+        # que bloqueiam cookies de terceiros (o cookie fica preso ao MVO e não segue a pessoa para outros sites).
+        return f"{COOKIE}={valor}; Path=/; Max-Age={idade}; HttpOnly; Secure; SameSite=None; Partitioned"
+
+    # --------------------------------------------- rotas
+
+    def do_GET(self) -> None:  # noqa: N802 (nome exigido pelo http.server)
+        url = urlsplit(self.path)
+        consulta = parse_qs(url.query)
+        rotas = {"/mvo-verificar": self._verificar, "/mvo-entrar": self._entrar, "/mvo-conferir": self._conferir,
+                 "/mvo-sair": self._sair, "/mvo-saude": self._saude, "/mvo-certificado": self._certificado}
+        acao = rotas.get(url.path)
+        if not acao:
+            return self._responder(404, _pagina("Não encontrado", "Este endereço não existe."))
+        try:
+            acao(consulta)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
+    do_HEAD = do_GET
+
+    def _verificar(self, consulta: dict) -> None:
+        """O Caddy pergunta antes de cada pedido ao navegador: 200 = pode passar."""
+        sessao = self._sessao()
+        if sessao:
+            return self._responder(200, extras=[("X-Mvo-Usuario", quote(str(sessao.get("n", ""))[:60]))])
+        navegando = (self.headers.get("X-Forwarded-Method", "GET") == "GET" and not self.headers.get("Upgrade")
+                     and "text/html" in self.headers.get("Accept", ""))
+        if navegando:  # abriu o endereço direto: volta para o MVO buscar um passe
+            return self._ir(f"{self.cfg.mvo_url}/computador/abrir", status=302)
+        self._responder(401, b"Sem acesso. Entre pelo MVO.", tipo="text/plain; charset=utf-8")
+
+    def _entrar(self, consulta: dict) -> None:
+        passe = (consulta.get("passe") or [""])[0]
+        dados = conferir(self.cfg.segredo, "passe", passe)
+        if not dados or not self.server.passes.primeira_vez(str(dados.get("j", "")), dados["exp"]):  # type: ignore
+            self._anotar("entrada recusada: passe inválido, vencido ou repetido")
+            return self._responder(403, _pagina(
+                "Este link de entrada não vale mais",
+                "Ele vale 2 minutos e uma vez só. Volte ao MVO e clique em Abrir de novo.",
+                f"{self.cfg.mvo_url}/computador", "Voltar ao MVO"))
+        nome = str(dados.get("n", ""))[:60]
+        sessao = assinar(self.cfg.segredo, "sessao", {"u": dados.get("u"), "n": nome,
+                                                      "exp": int(time.time()) + SESSAO_SEGUNDOS,
+                                                      "j": secrets.token_hex(8)})
+        self._anotar(f"entrou: {nome} (usuário {dados.get('u')})")
+        self._ir("/mvo-conferir", extras=[("Set-Cookie", self._cookie(sessao, SESSAO_SEGUNDOS))])
+
+    def _conferir(self, consulta: dict) -> None:
+        """Depois de entrar: se o navegador guardou a sessão, abre a tela; se bloqueou, explica (em vez de ficar
+        indo e voltando entre o MVO e a máquina)."""
+        if self._sessao():
+            return self._ir("/")
+        self._responder(200, _pagina(
+            "O navegador não guardou a entrada",
+            "Isso acontece quando o computador virtual é aberto dentro de outra página. Abra numa aba nova.",
+            f"{self.cfg.mvo_url}/computador/abrir", "Abrir numa aba nova", alvo="_blank"))
+
+    def _sair(self, consulta: dict) -> None:
+        sessao = self._sessao()
+        if sessao:
+            self._anotar(f"saiu: {sessao.get('n', '')}")
+        self._responder(200, _pagina("Você saiu do computador virtual", "Para entrar de novo, use o MVO.",
+                                     f"{self.cfg.mvo_url}/computador", "Voltar ao MVO"),
+                        extras=[("Set-Cookie", self._cookie("", 0))])
+
+    def _saude(self, consulta: dict) -> None:
+        """No ar? E o segredo confere? (assina o desafio que o MVO mandou; quem não sabe o segredo não consegue)."""
+        desafio = (consulta.get("desafio") or [""])[0][:64]
+        dados = {"ok": True, "versao": self.cfg.versao}
+        if desafio:
+            dados["assinatura"] = assinatura(self.cfg.segredo, "saude", desafio.encode())
+        self._responder(200, json.dumps(dados).encode(), tipo="application/json")
+
+    def _certificado(self, consulta: dict) -> None:
+        """O Caddy pergunta antes de pedir um certificado HTTPS: só para os endereços que apontam para esta máquina."""
+        dominio = (consulta.get("domain") or [""])[0].strip().lower().rstrip(".")
+        self._responder(200 if self._dominio_permitido(dominio) else 403, b"", tipo="text/plain")
+
+    def _dominio_permitido(self, dominio: str) -> bool:
+        if not dominio or len(dominio) > 253:
+            return False
+        if self.cfg.dominio_sslip and dominio == self.cfg.dominio_sslip:
+            return True
+        base = self.cfg.dominio_base
+        if not (base and dominio.endswith("." + base) and self.cfg.ip_publico):
+            return False
+        try:  # ex.: pc.mundialviagens.com, depois que alguém criar o registro DNS apontando para esta máquina
+            enderecos = {item[4][0] for item in socket.getaddrinfo(dominio, 443, proto=socket.IPPROTO_TCP)}
+        except OSError:
+            return False
+        return self.cfg.ip_publico in enderecos
+
+
+class Servidor(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def __init__(self, endereco, cfg: Config):
+        super().__init__(endereco, Porteiro)
+        self.cfg = cfg
+        self.passes = PassesUsados()
+
+
+def main() -> None:
+    cfg = Config.do_ambiente()
+    porta = int(os.environ.get("PORTA", "9100"))
+    print(f"porteiro no ar na porta {porta} · MVO {cfg.mvo_url} · versão {cfg.versao or '?'}", flush=True)
+    Servidor(("0.0.0.0", porta), cfg).serve_forever()
+
+
+if __name__ == "__main__":
+    main()

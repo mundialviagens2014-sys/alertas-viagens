@@ -1,0 +1,116 @@
+"""Computador virtual: a tela no MVO, a entrada com passe assinado, a configuração (script para a Oracle) e o aviso
+que a máquina manda durante a instalação."""
+from fastapi import APIRouter, Depends, Form, Request
+from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse
+from sqlalchemy.orm import Session
+
+from ..database import get_db
+from ..models import Usuario
+from ..models_mvo import ContaPrograma
+from ..mvo import computador
+from ..mvo.contas import registrar
+from ..web import avisar, exigir, exigir_uma, ip_de, render, voltar
+
+rotas = APIRouter()
+pode_usar = exigir("milhas_ver", "senhas")
+pode_configurar = exigir("configurar")
+pode_ver_estado = exigir_uma("senhas", "configurar")
+SEM_CACHE = {"Cache-Control": "no-store"}
+
+
+@rotas.get("/computador")
+def tela(request: Request, conta: int | None = None, db: Session = Depends(get_db),
+         usuario: Usuario = Depends(pode_usar)):
+    endereco = computador.endereco(db)
+    conta_escolhida = db.get(ContaPrograma, conta) if conta else None
+    return render(request, "mvo/computador.html", usuario, pronto=computador.pronto(db), endereco=endereco,
+                  dentro=computador.mesmo_site(endereco, str(request.base_url)), conta=conta_escolhida,
+                  relato=computador.ler_relato(db))
+
+
+@rotas.get("/computador/abrir")
+def abrir(request: Request, quadro: int = 0, db: Session = Depends(get_db), usuario: Usuario = Depends(pode_usar)):
+    if not computador.pronto(db):
+        avisar(request, "O computador virtual ainda não foi configurado.", "erro")
+        return voltar("/computador")
+    destino = computador.url_entrada(db, usuario)
+    registrar(db, usuario, "computador_aberto", "computador", "dentro do MVO" if quadro else "em aba nova",
+              ip_de(request))
+    db.commit()
+    return RedirectResponse(destino, status_code=303, headers=SEM_CACHE)
+
+
+@rotas.get("/computador/estado")
+def estado(db: Session = Depends(get_db), usuario: Usuario = Depends(pode_ver_estado)):
+    return JSONResponse(computador.estado(db), headers=SEM_CACHE)
+
+
+# ---------------------------------------------------------------- configuração
+
+
+@rotas.get("/configuracoes/computador")
+def configurar(request: Request, db: Session = Depends(get_db), usuario: Usuario = Depends(pode_configurar)):
+    tem_segredo = bool(computador.segredo(db))
+    endereco = computador.endereco(db)
+    script = computador.script_instalacao(db, str(request.base_url)) if tem_segredo else None
+    return render(request, "mvo/computador_config.html", usuario, tem_segredo=tem_segredo, endereco=endereco,
+                  script=script, relato=computador.ler_relato(db),
+                  dentro=computador.mesmo_site(endereco, str(request.base_url)) if endereco else None,
+                  base=computador.dominio_base(request.url.hostname))
+
+
+@rotas.post("/configuracoes/computador")
+def salvar(request: Request, acao: str = Form(...), endereco: str = Form(""), db: Session = Depends(get_db),
+           usuario: Usuario = Depends(pode_configurar)):
+    if acao == "gerar":
+        if computador.segredo(db):
+            avisar(request, "O script já foi gerado. Para começar do zero, use “Apagar configuração”.", "erro")
+            return voltar("/configuracoes/computador")
+        computador.gerar_segredo(db)
+        detalhe, texto = "gerou o script", "Script gerado. Siga os passos abaixo na Oracle."
+    elif acao == "endereco":
+        try:
+            novo = computador.salvar_endereco(db, endereco)
+        except ValueError as erro:
+            avisar(request, str(erro), "erro")
+            return voltar("/configuracoes/computador#endereco")
+        detalhe, texto = f"endereço: {novo or '(apagado)'}", "Endereço salvo."
+    elif acao == "apagar":
+        computador.apagar(db)
+        detalhe, texto = "apagou a configuração", "Configuração apagada. A máquina antiga para de aceitar entradas."
+    else:
+        return voltar("/configuracoes/computador")
+    registrar(db, usuario, "computador_configurado", "computador", detalhe, ip_de(request))
+    db.commit()
+    avisar(request, texto)
+    return voltar("/configuracoes/computador")
+
+
+@rotas.get("/configuracoes/computador/inicializacao.sh")
+def baixar_script(request: Request, db: Session = Depends(get_db), usuario: Usuario = Depends(pode_configurar)):
+    try:
+        script = computador.script_instalacao(db, str(request.base_url))
+    except ValueError as erro:
+        avisar(request, str(erro), "erro")
+        return voltar("/configuracoes/computador")
+    registrar(db, usuario, "computador_configurado", "computador", "baixou o script de inicialização", ip_de(request))
+    db.commit()
+    return PlainTextResponse(script, media_type="text/x-shellscript", headers={
+        **SEM_CACHE, "Content-Disposition": 'attachment; filename="computador-virtual-mvo.sh"'})
+
+
+# ---------------------------------------------------------------- aviso da máquina (sem login: vale a assinatura)
+
+
+@rotas.post("/api/computador/relato")
+async def relato(request: Request, db: Session = Depends(get_db)):
+    tamanho = request.headers.get("content-length", "")
+    if not tamanho.isdigit() or int(tamanho) > 8000:  # o aviso tem menos de 1 KB: nem lê corpo grande
+        return JSONResponse({"erro": "relato recusado"}, status_code=413)
+    corpo = await request.body()
+    try:
+        computador.registrar_relato(db, corpo, request.headers.get("x-assinatura"))
+    except ValueError:
+        return JSONResponse({"erro": "relato recusado"}, status_code=403)
+    db.commit()
+    return {"ok": True}

@@ -462,6 +462,8 @@ ACOES_REGISTRO: dict[str, str] = {
     "bilhete_pedido": "Pediu consulta de reserva (bilhete)",
     "bilhete_baixado": "Baixou bilhete em PDF",
     "bilhete_excluido": "Excluiu consulta de reserva",
+    "computador_aberto": "Abriu o computador virtual",
+    "computador_configurado": "Alterou a configuração do computador virtual",
     "senha_link_enviado": "Pediu link de \"Esqueci minha senha\" (e-mail enviado)",
     "senha_link_falhou": "Pediu link de \"Esqueci minha senha\" (e-mail não enviado)",
     "senha_redefinida_email": "Criou senha nova pelo link do e-mail",

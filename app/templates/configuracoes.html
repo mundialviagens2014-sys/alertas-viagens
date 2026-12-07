@@ -224,6 +224,17 @@
 </div>
 {% endif %}
 
+{% if pode(usuario, "configurar") %}
+<div class="cartao" id="computador" style="display:flex; align-items:center; justify-content:space-between; gap:1rem; flex-wrap:wrap">
+  <div style="flex:1 1 320px">
+    <h2 style="margin:0 0 .25rem">Computador virtual <span class="etiqueta {{ 'ok' if computador_pronto() else 'off' }}">{{ 'configurado' if computador_pronto() else 'não configurado' }}</span></h2>
+    <p class="ajuda" style="margin:0">Um navegador na nuvem (Oracle, grátis) com endereço fixo, aberto de dentro do MVO, para entrar nas
+      contas dos programas sempre pelo mesmo “computador” e parar de receber o pedido de código a cada login.</p>
+  </div>
+  <a class="btn primario" href="/configuracoes/computador">Abrir →</a>
+</div>
+{% endif %}
+
 <div class="grade-2">
   <form class="cartao" method="post" action="/configuracoes/senha">
     <h2>Minha senha</h2>

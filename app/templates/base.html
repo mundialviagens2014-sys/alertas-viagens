@@ -131,6 +131,7 @@
       <a href="/lancamentos" class="{{ 'ativo' if pagina in ('lancamentos', 'lancamento_form', 'transferencia') }}">Lançamentos</a>
       <span class="secao">Consulta</span>
       <a href="/disponibilidade" class="{{ 'ativo' if pagina == 'disponibilidade' }}">Disponibilidade</a>
+      {% if pode(usuario, "senhas") %}<a href="/computador" class="{{ 'ativo' if pagina == 'computador' }}">Computador virtual</a>{% endif %}
       {% if ve_custo %}<a href="/comissoes" class="{{ 'ativo' if pagina == 'comissoes' }}">Comissões</a>{% endif %}
       <span class="secao">Cadastro</span>
       <a href="/manager/clientes" class="{{ 'ativo' if pagina in ('clientes_manager', 'cliente_manager', 'cliente_manager_form') }}">Clientes</a>

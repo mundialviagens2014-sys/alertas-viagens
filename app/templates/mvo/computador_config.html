@@ -1,0 +1,128 @@
+{% extends "base.html" %}
+{% block titulo %}Computador virtual · Configurações{% endblock %}
+{% block conteudo %}
+<div class="topo">
+  <div>
+    <p class="sub"><a href="/configuracoes#computador">← Configurações</a></p>
+    <h1>Computador virtual</h1>
+    <p class="sub">Um navegador na nuvem da Oracle (plano Sempre Gratuito) com endereço fixo, aberto de dentro do MVO em
+      <a href="/computador">Manager → Computador virtual</a>. Só entra quem tem acesso aos logins das contas, e cada entrada fica registrada.</p>
+  </div>
+  {% if endereco %}<div class="acoes"><span class="etiqueta off" data-pc-estado>conferindo…</span></div>{% endif %}
+</div>
+
+{% if relato %}
+<div class="cartao pc-relato">
+  <div class="pc-relato-cabeca">
+    <h2>Último aviso da máquina</h2>
+    <span class="etiqueta {{ relato.cor }}">{{ relato.nome }}</span>
+  </div>
+  <p>{{ relato.detalhe or relato.etapa }}</p>
+  <p class="muted pequeno">
+    {% if relato.recebido_em %}{{ relato.recebido_em.strftime('%d/%m/%Y às %H:%M') }}{% endif %}
+    {% if relato.etapa and relato.situacao != 'pronto' %} · etapa: {{ relato.etapa }}{% endif %}
+    {% if relato.ip %} · IP da máquina: <code>{{ relato.ip }}</code>{% endif %}
+    {% if relato.versao %} · versão {{ relato.versao[:7] }}{% endif %}
+  </p>
+</div>
+{% endif %}
+
+<div class="cartao">
+  <h2>Passo a passo</h2>
+  <ol class="passos">
+    <li><strong>Crie a conta grátis na Oracle</strong>
+      Em <a href="https://www.oracle.com/br/cloud/free/" target="_blank" rel="noopener">oracle.com/br/cloud/free</a> → <b>Comece gratuitamente</b>.
+      Na região principal, escolha <b>Brazil East (São Paulo)</b>: não dá para trocar depois.
+      <span class="obs">Se der erro no cadastro: use cartão de crédito (pré-pago e virtual costumam ser recusados), o mesmo nome e
+        endereço do cartão e nada de VPN. A Oracle às vezes leva até 24 horas para liberar a conta.</span></li>
+    <li><strong>Gere o script de inicialização</strong>
+      {% if not tem_segredo %}
+      O MVO cria um segredo só desta máquina e monta o script que a Oracle roda ao criar o computador.
+      <form method="post" action="/configuracoes/computador" style="margin-top:.6rem">
+        <button class="btn primario" name="acao" value="gerar">Gerar o script</button></form>
+      {% else %}
+      Copie e cole na Oracle no passo 3 (ou baixe o arquivo e escolha ele lá).
+      <div class="pc-script">
+        <textarea readonly rows="7" spellcheck="false" id="pc-script" aria-label="Script de inicialização">{{ script }}</textarea>
+        <div class="acoes">
+          <button type="button" class="btn primario" data-copiar-script>Copiar o script</button>
+          <a class="btn" href="/configuracoes/computador/inicializacao.sh">Baixar o arquivo .sh</a>
+        </div>
+      </div>
+      <span class="obs">O script tem o segredo da máquina: não mande por WhatsApp nem e-mail.</span>
+      {% endif %}</li>
+    <li><strong>Crie a máquina na Oracle</strong>
+      Menu → <b>Computação</b> → <b>Instâncias</b> → <b>Criar instância</b>:
+      <ul class="pc-lista">
+        <li>Imagem: <b>Canonical Ubuntu 24.04</b>.</li>
+        <li>Forma: <b>Ampere</b> → <b>VM.Standard.A1.Flex</b>, com <b>2 OCPUs</b> e <b>6 GB</b> de memória (fica no Sempre Gratuito).</li>
+        <li>Rede: deixe criar a rede nova, com sub-rede pública e <b>Atribuir endereço IPv4 público</b> ligado.</li>
+        <li>Chaves SSH: <b>Gerar par de chaves</b> e baixe a chave privada (guarde; só serve para suporte).</li>
+        <li>Em <b>Opções avançadas</b> → <b>Gerenciamento</b> → <b>Script de inicialização</b>: cole o script (ou escolha o arquivo).</li>
+      </ul>
+      <span class="obs">Se aparecer “Out of capacity” (sem capacidade), troque o domínio de disponibilidade ou tente mais tarde:
+        a Oracle libera as máquinas grátis aos poucos em São Paulo.</span></li>
+    <li><strong>Libere a porta 443</strong>
+      Na página da instância, clique na <b>sub-rede</b> → <b>Segurança</b> / <b>Listas de segurança</b> → <b>Default Security List</b>
+      → <b>Adicionar regras de entrada</b>: CIDR de origem <code>0.0.0.0/0</code>, protocolo <b>TCP</b>, faixa de portas de destino <code>443</code>.</li>
+    <li class="final"><strong>Espere uns 10 minutos</strong>
+      A máquina instala tudo sozinha e avisa aqui em cima. Quando ficar <span class="etiqueta ok">ligado</span>, é só usar
+      em <a href="/computador">Manager → Computador virtual</a>.</li>
+  </ol>
+</div>
+
+<form class="cartao" id="endereco" method="post" action="/configuracoes/computador">
+  <h2>Endereço</h2>
+  <p class="ajuda">Preenchido sozinho quando a máquina termina de instalar (um endereço automático terminado em
+    <code>sslip.io</code>, que já funciona com HTTPS).
+    {% if base %}Para a tela abrir <b>dentro</b> do MVO, use um endereço do domínio da agência: no painel do domínio
+    <b>{{ base }}</b>, crie um registro <b>A</b> com nome <code>pc</code> apontando para {% if relato and relato.ip %}<code>{{ relato.ip }}</code>{% else %}o IP da máquina{% endif %},
+    espere alguns minutos e troque aqui para <code>pc.{{ base }}</code>. O certificado HTTPS sai sozinho.{% endif %}</p>
+  {% if endereco and dentro is not none %}
+  <p class="pequeno">{% if dentro %}<span class="etiqueta ok">abre dentro do MVO</span>{% else %}<span class="etiqueta revisar">abre em aba nova</span>
+    <span class="muted">(endereço de outro domínio)</span>{% endif %}</p>
+  {% endif %}
+  <div class="campo-junto largo" style="max-width:560px">
+    <input name="endereco" type="text" value="{{ (endereco or '')|replace('https://', '') }}" placeholder="{{ 'pc.' ~ base if base else 'pc.suaagencia.com.br' }}"
+           autocomplete="off" spellcheck="false" aria-label="Endereço do computador virtual">
+    <button class="btn" name="acao" value="endereco">Salvar</button>
+  </div>
+</form>
+
+<div class="cartao">
+  <h2>Bom saber</h2>
+  <ul class="pc-lista">
+    <li><b>Grátis de verdade:</b> 2 OCPUs Ampere e 6 GB ficam dentro do Sempre Gratuito. Não aumente a máquina além disso.</li>
+    <li><b>Endereço fixo:</b> o IP fica o mesmo mesmo se a máquina for desligada e ligada; só muda se ela for apagada.</li>
+    <li><b>Pouco uso:</b> se a Oracle mandar e-mail dizendo que vai parar a máquina por estar ociosa e ela parar, entre na Oracle →
+      Instâncias → <b>Iniciar</b>. Os logins salvos continuam lá.</li>
+    <li><b>Segurança:</b> só abre pelo MVO, com um passe que vale 2 minutos; o navegador não tem terminal; e cada abertura fica em
+      Equipe e acessos → Registro.</li>
+  </ul>
+</div>
+
+{% if tem_segredo or endereco %}
+<form class="cartao" method="post" action="/configuracoes/computador">
+  <h2>Começar do zero</h2>
+  <p class="ajuda">Apaga o segredo, o endereço e o último aviso. A máquina atual para de aceitar entradas (para usar de novo,
+    crie outra com um script novo).</p>
+  <button class="btn perigo" name="acao" value="apagar" data-confirmar="Apagar a configuração do computador virtual? A máquina atual para de aceitar entradas.">Apagar configuração</button>
+</form>
+{% endif %}
+
+<script>
+(() => {
+  const chip = document.querySelector('[data-pc-estado]');
+  if (chip) fetch('/computador/estado', { headers: { 'X-Requested-With': 'fetch' } })
+    .then(r => r.json())
+    .then(j => { chip.className = 'etiqueta ' + (j.cor || 'off'); chip.textContent = j.texto || '—'; })
+    .catch(() => { chip.className = 'etiqueta revisar'; chip.textContent = 'sem resposta'; });
+  const copiar = document.querySelector('[data-copiar-script]');
+  if (copiar) copiar.addEventListener('click', () => {
+    const texto = document.getElementById('pc-script');
+    navigator.clipboard.writeText(texto.value).then(() => { copiar.textContent = 'Copiado ✓'; },
+      () => { texto.select(); document.execCommand('copy'); copiar.textContent = 'Copiado ✓'; });
+  });
+})();
+</script>
+{% endblock %}

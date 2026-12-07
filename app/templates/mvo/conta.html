@@ -88,6 +88,7 @@
       {% else %}
       <p class="muted pequeno">Nenhum login salvo para esta conta.{% if opera %} Cadastre em “Dados da conta”, abaixo.{% endif %}</p>
       {% endif %}
+      {% if computador_pronto() %}<p style="margin:.8rem 0 0"><a class="btn" href="/computador?conta={{ conta.id }}">Entrar pelo computador virtual →</a></p>{% endif %}
     </div>
     {% endif %}
 

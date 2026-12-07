@@ -61,6 +61,7 @@ from .rotas import relatorios as rotas_relatorios
 from .rotas import aplicativo as rotas_aplicativo
 from .rotas import senha as rotas_senha
 from .rotas import bilhetes as rotas_bilhetes
+from .rotas import computador as rotas_computador
 from . import email_envio
 from .mvo.bilhetes import situacao_robo
 from .rotas import assistente as rotas_assistente
@@ -242,6 +243,7 @@ app.include_router(rotas_relatorios.rotas)
 app.include_router(rotas_aplicativo.rotas)
 app.include_router(rotas_senha.rotas)
 app.include_router(rotas_bilhetes.rotas)
+app.include_router(rotas_computador.rotas)
 app.include_router(rotas_assistente.rotas)
 
 

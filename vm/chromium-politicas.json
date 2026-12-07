@@ -1,0 +1,23 @@
+{
+  "RestoreOnStartup": 1,
+  "BookmarkBarEnabled": true,
+  "ManagedBookmarks": [
+    {"toplevel_name": "Programas"},
+    {"name": "LATAM Pass", "url": "https://latampass.latam.com/pt_br/"},
+    {"name": "Smiles", "url": "https://www.smiles.com.br/"},
+    {"name": "Azul Fidelidade", "url": "https://www.voeazul.com.br/"},
+    {"name": "LATAM", "url": "https://www.latamairlines.com/br/pt"},
+    {"name": "GOL", "url": "https://www.voegol.com.br/"}
+  ],
+  "PasswordManagerEnabled": true,
+  "BrowserAddPersonEnabled": true,
+  "BrowserGuestModeEnabled": false,
+  "BrowserSignin": 0,
+  "SyncDisabled": true,
+  "MetricsReportingEnabled": false,
+  "DefaultBrowserSettingEnabled": false,
+  "PromotionalTabsEnabled": false,
+  "PrivacySandboxPromptEnabled": false,
+  "DownloadDirectory": "/config/Downloads",
+  "PromptForDownloadLocation": false
+}

@@ -1,0 +1,131 @@
+{% extends "base.html" %}
+{% block titulo %}Computador virtual{% endblock %}
+{% block conteudo %}
+<div class="topo">
+  <div>
+    <h1>Computador virtual</h1>
+    <p class="sub">Um navegador na nuvem com endereço fixo. Entre nas contas dos programas sempre por aqui: a companhia
+      reconhece o navegador e para de pedir o código de acesso a cada login.</p>
+  </div>
+  {% if pronto %}<div class="acoes"><span class="etiqueta off" data-pc-estado>conferindo…</span></div>{% endif %}
+</div>
+
+{% if not pronto %}
+<div class="cartao pc-vazio">
+  <h2>Ainda não configurado</h2>
+  {% if relato %}
+  <p>A máquina avisou: <span class="etiqueta {{ relato.cor }}">{{ relato.nome }}</span>
+    {% if relato.recebido_em %}<span class="muted pequeno">em {{ relato.recebido_em.strftime('%d/%m %H:%M') }}</span>{% endif %}</p>
+  {% endif %}
+  {% if pode(usuario, "configurar") %}
+  <p class="ajuda">Leva uns 20 minutos: criar a máquina grátis na Oracle com o script que o MVO gera e liberar uma porta.</p>
+  <p><a class="btn primario" href="/configuracoes/computador">Configurar agora →</a></p>
+  {% else %}
+  <p class="ajuda">Peça a quem administra o MVO para configurar em <b>Configurações → Computador virtual</b>.</p>
+  {% endif %}
+</div>
+{% else %}
+
+{% if conta %}
+<div class="cartao pc-conta" data-pc-conta>
+  <div class="pc-conta-cabeca">
+    <div>
+      <p class="pc-rotulo">Conta em uso</p>
+      <h2><a href="/contas/{{ conta.id }}">{{ conta.programa }} · {{ conta.colaborador.nome }}</a></h2>
+    </div>
+    <div class="pc-perfil">
+      <p class="pc-rotulo">Perfil no navegador</p>
+      <div class="campo-junto largo"><input type="text" readonly value="{{ conta.colaborador.nome }} · {{ conta.programa }}" aria-label="Nome do perfil">
+        <button type="button" class="btn mini" data-copiar="{{ conta.colaborador.nome }} · {{ conta.programa }}">Copiar</button></div>
+    </div>
+  </div>
+  {% if conta.tem_credenciais %}
+  <div class="cofre pc-cofre" data-cofre>
+    <span class="rotulo">Login</span><span class="segredo" data-login>••••••••</span>
+    <button type="button" class="btn mini" data-copiar="" data-copiar-login disabled>Copiar</button>
+    <span class="rotulo">Senha</span><span class="segredo" data-senha>••••••••</span>
+    <button type="button" class="btn mini" data-copiar="" data-copiar-senha disabled>Copiar</button>
+  </div>
+  <div class="acoes">
+    <button type="button" class="btn laranja" data-revelar="/contas/{{ conta.id }}/credenciais">Mostrar login e senha</button>
+    <span class="ajuda" data-aviso-cofre>Fica registrado com o seu nome e some em 1 minuto. Cole no navegador abaixo.</span>
+  </div>
+  {% else %}
+  <p class="muted pequeno">Nenhum login salvo nesta conta.</p>
+  {% endif %}
+</div>
+{% endif %}
+
+<div class="cartao pc-cartao">
+  <div class="pc-barra">
+    <div class="pc-barra-texto">
+      <strong>Navegador da agência</strong>
+      <span class="muted pequeno">{{ endereco|replace('https://', '') }}</span>
+    </div>
+    <div class="acoes">
+      {% if dentro %}<button type="button" class="btn primario pc-so-grande" data-pc-abrir>Abrir aqui</button>{% endif %}
+      <a class="btn {{ '' if dentro else 'primario' }}" href="/computador/abrir" target="_blank" rel="noopener" data-pc-aba>Abrir em aba nova ↗</a>
+      {% if dentro %}<button type="button" class="btn pc-so-grande" data-pc-cheia hidden>Tela cheia</button>{% endif %}
+    </div>
+  </div>
+  {% if dentro %}
+  <div class="pc-tela" data-pc-tela hidden>
+    <iframe title="Computador virtual" data-pc-quadro allow="clipboard-read; clipboard-write; fullscreen; keyboard-map"
+            referrerpolicy="no-referrer"></iframe>
+  </div>
+  {% endif %}
+  <ul class="pc-dicas">
+    <li><b>Um perfil por colaborador.</b> No canto do navegador, clique no ícone de pessoa → <i>Adicionar</i> e dê o nome
+      do colaborador e do programa. Cada perfil guarda o próprio login.</li>
+    <li><b>Na primeira entrada</b> numa conta, marque “não pedir a verificação neste navegador” (ou “lembrar este
+      dispositivo”). Nas próximas, a companhia não pede mais o código.</li>
+    <li><b>É uma tela só:</b> se duas pessoas abrirem ao mesmo tempo, as duas veem e mexem na mesma tela.</li>
+    <li><b>Para baixar um arquivo</b> (bilhete, extrato), salve no navegador e pegue no painel lateral → <i>Arquivos</i>.</li>
+  </ul>
+</div>
+{% endif %}
+
+<script>
+(() => {
+  const chip = document.querySelector('[data-pc-estado]');
+  if (chip) {
+    fetch('/computador/estado', { headers: { 'X-Requested-With': 'fetch' } })
+      .then(r => r.json())
+      .then(j => { chip.className = 'etiqueta ' + (j.cor || 'off'); chip.textContent = j.texto || '—';
+                   chip.title = j.versao ? 'Versão ' + j.versao : ''; })
+      .catch(() => { chip.className = 'etiqueta revisar'; chip.textContent = 'sem resposta'; });
+  }
+
+  const abrir = document.querySelector('[data-pc-abrir]'), tela = document.querySelector('[data-pc-tela]'),
+        quadro = document.querySelector('[data-pc-quadro]'), cheia = document.querySelector('[data-pc-cheia]');
+  if (abrir && tela) abrir.addEventListener('click', () => {
+    tela.hidden = false;
+    quadro.src = '/computador/abrir?quadro=1';
+    abrir.textContent = 'Recarregar';
+    if (cheia) cheia.hidden = false;
+    tela.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    quadro.focus();
+  });
+  if (cheia) cheia.addEventListener('click', () => (tela.requestFullscreen ? tela.requestFullscreen() : null));
+
+  // login e senha da conta (o mesmo do cadastro da conta: registrado e escondido depois de 1 minuto)
+  const revelar = document.querySelector('[data-revelar]');
+  if (revelar) revelar.addEventListener('click', async () => {
+    const cofre = document.querySelector('[data-cofre]'), aviso = document.querySelector('[data-aviso-cofre]');
+    revelar.disabled = true;
+    try {
+      const r = await fetch(revelar.dataset.revelar, { method: 'POST', headers: { 'X-Requested-With': 'fetch' } });
+      const j = await r.json();
+      if (!r.ok) { aviso.textContent = j.erro || 'Não foi possível mostrar.'; revelar.disabled = false; return; }
+      const mostrar = (campo, valor) => {
+        cofre.querySelector(`[data-${campo}]`).textContent = valor || '(vazio)';
+        const b = cofre.querySelector(`[data-copiar-${campo}]`); b.dataset.copiar = valor || ''; b.disabled = !valor;
+      };
+      ['login', 'senha'].forEach(c => mostrar(c, j[c]));
+      setTimeout(() => { ['login', 'senha'].forEach(c => mostrar(c, ''));
+        cofre.querySelectorAll('.segredo').forEach(s => s.textContent = '••••••••'); revelar.disabled = false; }, 60000);
+    } catch { revelar.disabled = false; }
+  });
+})();
+</script>
+{% endblock %}
