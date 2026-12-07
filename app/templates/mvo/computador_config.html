@@ -5,8 +5,8 @@
   <div>
     <p class="sub"><a href="/configuracoes#computador">← Configurações</a></p>
     <h1>Computador virtual</h1>
-    <p class="sub">Um navegador na nuvem da Oracle (plano Sempre Gratuito) com endereço fixo, aberto de dentro do MVO em
-      <a href="/computador">Manager → Computador virtual</a>. Só entra quem tem acesso aos logins das contas, e cada entrada fica registrada.</p>
+    <p class="sub">Um navegador sempre no mesmo lugar, aberto de dentro do MVO em <a href="/computador">Manager → Computador virtual</a>.
+      Só entra quem tem acesso aos logins das contas, e cada entrada fica registrada.</p>
   </div>
   {% if endereco %}<div class="acoes"><span class="etiqueta off" data-pc-estado>conferindo…</span></div>{% endif %}
 </div>
@@ -14,21 +14,48 @@
 {% if relato %}
 <div class="cartao pc-relato">
   <div class="pc-relato-cabeca">
-    <h2>Último aviso da máquina</h2>
+    <h2>Último aviso da máquina <span class="muted pequeno">· {{ 'Mac da agência' if modo == 'agencia' else 'nuvem da Oracle' }}</span></h2>
     <span class="etiqueta {{ relato.cor }}">{{ relato.nome }}</span>
   </div>
   <p>{{ relato.detalhe or relato.etapa }}</p>
   <p class="muted pequeno">
     {% if relato.recebido_em %}{{ relato.recebido_em.strftime('%d/%m/%Y às %H:%M') }}{% endif %}
     {% if relato.etapa and relato.situacao != 'pronto' %} · etapa: {{ relato.etapa }}{% endif %}
-    {% if relato.ip %} · IP da máquina: <code>{{ relato.ip }}</code>{% endif %}
+    {% if relato.ip %} · IP: <code>{{ relato.ip }}</code>{% endif %}
     {% if relato.versao %} · versão {{ relato.versao[:7] }}{% endif %}
   </p>
 </div>
 {% endif %}
 
+<form class="cartao pc-opcao" method="post" action="/configuracoes/computador">
+  <div class="pc-opcao-cabeca">
+    <h2>No Mac mini da agência</h2>
+    <span class="etiqueta ok">recomendado</span>
+  </div>
+  <p class="ajuda">Para os computadores da rede da agência (cabo ou Wi-Fi). As companhias veem a internet da agência, não um
+    servidor de nuvem. O mesmo Mac pode rodar o robô de bilhetes. Precisa: o Docker Desktop (grátis para a agência) e o Mac
+    sempre ligado.</p>
+  <label class="campo-check"><input type="checkbox" name="robo" value="1" checked>
+    <span>Rodar também o <b>robô de bilhetes</b> no Mac (gera um token novo do robô)</span></label>
+  <div class="acoes" style="margin-top:.9rem">
+    <button class="btn primario" name="acao" value="gerar_mac">Gerar o comando do Mac</button>
+    <span class="ajuda">A próxima tela mostra o passo a passo e o comando para colar no Terminal.</span>
+  </div>
+</form>
+
+{% if digital %}
 <div class="cartao">
-  <h2>Passo a passo</h2>
+  <h2>Certificado da rede da agência</h2>
+  <p class="ajuda">Cada computador da agência instala uma vez (o passo a passo aparece em <a href="/computador">Manager → Computador virtual</a>).
+    Ele só vale para endereços da rede local: não serve para se passar por nenhum site da internet.</p>
+  <p class="pequeno">Impressão digital (SHA-256): <code class="pc-digital">{{ digital }}</code></p>
+  <a class="btn" href="/computador/certificado.crt">Baixar o certificado</a>
+</div>
+{% endif %}
+
+<details class="cartao pc-nuvem" {{ 'open' if modo == 'nuvem' and (tem_segredo and not digital) }}>
+  <summary><h2>Na nuvem da Oracle <span class="muted pequeno">· abre de qualquer lugar</span></h2></summary>
+  <p class="ajuda">Uma máquina grátis da Oracle Cloud com endereço público. Use se a equipe precisar abrir de casa ou do celular.</p>
   <ol class="passos">
     <li><strong>Crie a conta grátis na Oracle</strong>
       Em <a href="https://www.oracle.com/br/cloud/free/" target="_blank" rel="noopener">oracle.com/br/cloud/free</a> → <b>Comece gratuitamente</b>.
@@ -39,7 +66,7 @@
       {% if not tem_segredo %}
       O MVO cria um segredo só desta máquina e monta o script que a Oracle roda ao criar o computador.
       <form method="post" action="/configuracoes/computador" style="margin-top:.6rem">
-        <button class="btn primario" name="acao" value="gerar">Gerar o script</button></form>
+        <button class="btn" name="acao" value="gerar">Gerar o script</button></form>
       {% else %}
       Copie e cole na Oracle no passo 3 (ou baixe o arquivo e escolha ele lá).
       <div class="pc-script">
@@ -60,52 +87,35 @@
         <li>Chaves SSH: <b>Gerar par de chaves</b> e baixe a chave privada (guarde; só serve para suporte).</li>
         <li>Em <b>Opções avançadas</b> → <b>Gerenciamento</b> → <b>Script de inicialização</b>: cole o script (ou escolha o arquivo).</li>
       </ul>
-      <span class="obs">Se aparecer “Out of capacity” (sem capacidade), troque o domínio de disponibilidade ou tente mais tarde:
-        a Oracle libera as máquinas grátis aos poucos em São Paulo.</span></li>
+      <span class="obs">Se aparecer “Out of capacity” (sem capacidade), troque o domínio de disponibilidade ou tente mais tarde.</span></li>
     <li><strong>Libere a porta 443</strong>
-      Na página da instância, clique na <b>sub-rede</b> → <b>Segurança</b> / <b>Listas de segurança</b> → <b>Default Security List</b>
-      → <b>Adicionar regras de entrada</b>: CIDR de origem <code>0.0.0.0/0</code>, protocolo <b>TCP</b>, faixa de portas de destino <code>443</code>.</li>
+      Na página da instância, clique na <b>sub-rede</b> → <b>Listas de segurança</b> → <b>Default Security List</b>
+      → <b>Adicionar regras de entrada</b>: CIDR de origem <code>0.0.0.0/0</code>, protocolo <b>TCP</b>, porta de destino <code>443</code>.</li>
     <li class="final"><strong>Espere uns 10 minutos</strong>
-      A máquina instala tudo sozinha e avisa aqui em cima. Quando ficar <span class="etiqueta ok">ligado</span>, é só usar
-      em <a href="/computador">Manager → Computador virtual</a>.</li>
+      A máquina instala tudo sozinha e avisa aqui em cima.</li>
   </ol>
-</div>
+  <p class="nota">Se a Oracle parar a máquina por pouco uso (ela avisa por e-mail), entre na Oracle → Instâncias → <b>Iniciar</b>.
+    O endereço e os logins salvos continuam.</p>
+</details>
 
 <form class="cartao" id="endereco" method="post" action="/configuracoes/computador">
   <h2>Endereço</h2>
-  <p class="ajuda">Preenchido sozinho quando a máquina termina de instalar (um endereço automático terminado em
-    <code>sslip.io</code>, que já funciona com HTTPS).
-    {% if base %}Para a tela abrir <b>dentro</b> do MVO, use um endereço do domínio da agência: no painel do domínio
-    <b>{{ base }}</b>, crie um registro <b>A</b> com nome <code>pc</code> apontando para {% if relato and relato.ip %}<code>{{ relato.ip }}</code>{% else %}o IP da máquina{% endif %},
-    espere alguns minutos e troque aqui para <code>pc.{{ base }}</code>. O certificado HTTPS sai sozinho.{% endif %}</p>
-  {% if endereco and dentro is not none %}
-  <p class="pequeno">{% if dentro %}<span class="etiqueta ok">abre dentro do MVO</span>{% else %}<span class="etiqueta revisar">abre em aba nova</span>
-    <span class="muted">(endereço de outro domínio)</span>{% endif %}</p>
-  {% endif %}
+  <p class="ajuda">Preenchido sozinho pela máquina: no Mac, o IP dele na rede da agência (se o roteador trocar o IP, o Mac avisa e o MVO
+    acompanha); na Oracle, um endereço terminado em <code>sslip.io</code>.
+    {% if base and modo == 'nuvem' %}Na Oracle, para a tela abrir com o endereço da agência, crie no painel do domínio <b>{{ base }}</b>
+    um registro <b>A</b> com nome <code>pc</code> apontando para o IP da máquina e troque aqui para <code>pc.{{ base }}</code>.{% endif %}</p>
   <div class="campo-junto largo" style="max-width:560px">
-    <input name="endereco" type="text" value="{{ (endereco or '')|replace('https://', '') }}" placeholder="{{ 'pc.' ~ base if base else 'pc.suaagencia.com.br' }}"
+    <input name="endereco" type="text" value="{{ (endereco or '')|replace('https://', '') }}" placeholder="{{ '192.168.0.10' if modo == 'agencia' else ('pc.' ~ base if base else 'pc.suaagencia.com.br') }}"
            autocomplete="off" spellcheck="false" aria-label="Endereço do computador virtual">
     <button class="btn" name="acao" value="endereco">Salvar</button>
   </div>
 </form>
 
-<div class="cartao">
-  <h2>Bom saber</h2>
-  <ul class="pc-lista">
-    <li><b>Grátis de verdade:</b> 2 OCPUs Ampere e 6 GB ficam dentro do Sempre Gratuito. Não aumente a máquina além disso.</li>
-    <li><b>Endereço fixo:</b> o IP fica o mesmo mesmo se a máquina for desligada e ligada; só muda se ela for apagada.</li>
-    <li><b>Pouco uso:</b> se a Oracle mandar e-mail dizendo que vai parar a máquina por estar ociosa e ela parar, entre na Oracle →
-      Instâncias → <b>Iniciar</b>. Os logins salvos continuam lá.</li>
-    <li><b>Segurança:</b> só abre pelo MVO, com um passe que vale 2 minutos; o navegador não tem terminal; e cada abertura fica em
-      Equipe e acessos → Registro.</li>
-  </ul>
-</div>
-
 {% if tem_segredo or endereco %}
 <form class="cartao" method="post" action="/configuracoes/computador">
   <h2>Começar do zero</h2>
-  <p class="ajuda">Apaga o segredo, o endereço e o último aviso. A máquina atual para de aceitar entradas (para usar de novo,
-    crie outra com um script novo).</p>
+  <p class="ajuda">Apaga o segredo, o endereço, o certificado e o último aviso. A máquina atual para de aceitar entradas (para usar de
+    novo, gere o comando ou o script outra vez e rode na máquina).</p>
   <button class="btn perigo" name="acao" value="apagar" data-confirmar="Apagar a configuração do computador virtual? A máquina atual para de aceitar entradas.">Apagar configuração</button>
 </form>
 {% endif %}

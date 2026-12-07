@@ -3,7 +3,10 @@
 Serve para a equipe entrar nas contas dos programas sempre pelo mesmo "computador": as companhias reconhecem o
 navegador e param de pedir o código de acesso a cada login.
 
-A máquina é instalada pelo script de inicialização que o MVO gera (os arquivos ficam em vm/) e fica atrás de um
+Roda em dois lugares (o mesmo pacote): no Mac mini da agência (vm/mac: só a rede da agência alcança, com um
+certificado que cada PC instala uma vez) ou numa máquina da Oracle Cloud (vm/: endereço público com HTTPS).
+
+A máquina é instalada pelo comando/script que o MVO gera e fica atrás de um
 porteiro (vm/porteiro.py): só entra quem chega pelo MVO, com um PASSE assinado (HMAC-SHA256 com o segredo que só o
 MVO e a máquina conhecem) que vale 2 minutos e vira uma sessão de 10 horas na máquina. O segredo fica cifrado no
 banco (cripto.cifrar). A assinatura é a mesma do porteiro: os testes conferem que um aceita o que o outro assina.
@@ -20,7 +23,7 @@ import os
 import re
 import secrets
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -34,6 +37,10 @@ from ..servicos import gravar_estado, ler_estado
 CHAVE_ENDERECO = "computador:endereco"
 CHAVE_SEGREDO = "computador:segredo"
 CHAVE_RELATO = "computador:relato"
+CHAVE_MODO = "computador:modo"  # nuvem | agencia (vem do aviso da máquina)
+CHAVE_CERTIFICADO = "computador:certificado"  # na agência: o certificado raiz (público) que os PCs instalam
+CHAVE_ENDERECO_AUTO = "computador:endereco_auto"  # o último endereço que a máquina avisou (o Mac muda de IP)
+AVISO_ONLINE = timedelta(minutes=12)  # o porteiro avisa a cada 5 minutos
 PASSE_SEGUNDOS = 120
 RELATO_TOLERANCIA = 15 * 60  # relógio da máquina e do MVO podem diferir um pouco
 PASTA_VM = Path(__file__).resolve().parents[2] / "vm"
@@ -51,6 +58,7 @@ _DOMINIOS_COMPARTILHADOS = ("onrender.com", "sslip.io", "nip.io", "github.io", "
 _SEGUNDO_NIVEL_BR = {"com", "net", "org", "gov", "edu", "art", "blog", "app", "eco", "emp", "ind", "inf", "tur",
                      "adv", "eng", "med", "nom", "srv", "tv", "dev", "log", "seg", "agr", "esp"}
 _ROTULO = re.compile(r"^(?!-)[a-z0-9-]{1,63}(?<!-)$")
+_REDES_LOCAIS = tuple(ipaddress.ip_network(r) for r in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))
 
 
 # ---------------------------------------------------------------- assinatura (a mesma de vm/porteiro.py)
@@ -129,6 +137,14 @@ def normalizar_endereco(texto: str) -> str:
     host = (partes.hostname or "").lower().strip(".")
     if partes.port or partes.username or partes.password or partes.query or partes.path not in ("", "/"):
         raise ValueError("Use só o endereço, sem caminho, porta ou senha (ex.: pc.mundialviagens.com).")
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        ip = None
+    if ip is not None:  # o Mac na rede da agência: só IP de rede local
+        if ip.version == 4 and any(ip in rede for rede in _REDES_LOCAIS):
+            return f"https://{host}"
+        raise ValueError("Use o IP do Mac na rede da agência (ex.: 192.168.0.10) ou um endereço como pc.mundialviagens.com.")
     rotulos = host.split(".")
     if len(rotulos) < 2 or not all(_ROTULO.match(r) for r in rotulos) or rotulos[-1].isdigit():
         raise ValueError("Endereço inválido (ex.: pc.mundialviagens.com).")
@@ -180,8 +196,38 @@ def salvar_endereco(db: Session, texto: str | None) -> str | None:
 
 
 def apagar(db: Session) -> None:
-    for chave in (CHAVE_ENDERECO, CHAVE_SEGREDO, CHAVE_RELATO):
+    for chave in (CHAVE_ENDERECO, CHAVE_SEGREDO, CHAVE_RELATO, CHAVE_MODO, CHAVE_CERTIFICADO, CHAVE_ENDERECO_AUTO):
         gravar_estado(db, chave, "")
+
+
+def modo(db: Session) -> str:
+    return "agencia" if ler_estado(db, CHAVE_MODO) == "agencia" else "nuvem"
+
+
+def certificado(db: Session) -> str | None:
+    return ler_estado(db, CHAVE_CERTIFICADO) or None
+
+
+def _certificado_raiz(pem: str):
+    """O certificado que o Mac mandou, se for mesmo um certificado de autoridade (raiz); senão, None."""
+    from cryptography import x509
+
+    try:
+        cert = x509.load_pem_x509_certificate(pem.encode())
+        restricoes = cert.extensions.get_extension_for_class(x509.BasicConstraints).value
+    except (ValueError, x509.ExtensionNotFound):
+        return None
+    return cert if restricoes.ca else None
+
+
+def impressao_digital(pem: str | None) -> str | None:
+    """SHA-256 do certificado, para conferir que o arquivo baixado é o da agência."""
+    from cryptography.hazmat.primitives import hashes
+
+    cert = _certificado_raiz(pem) if pem else None
+    if not cert:
+        return None
+    return ":".join(f"{b:02X}" for b in cert.fingerprint(hashes.SHA256()))
 
 
 # ---------------------------------------------------------------- entrar
@@ -210,20 +256,38 @@ def _commit() -> str:
     return commit if re.fullmatch(r"[0-9a-f]{7,40}", commit) else "main"
 
 
-def script_instalacao(db: Session, base_url: str) -> str:
-    """O que se cola na Oracle ao criar a máquina: grava a configuração (com o segredo) e roda vm/instalar.sh da
-    mesma versão do MVO que gerou o script."""
+def _valores_env(db: Session, base_url: str, robo_token: str | None = None) -> dict:
+    """O que vai no arquivo .env da máquina (Oracle ou Mac)."""
     seg = segredo(db)
     if not seg:
         raise ValueError("Gere o segredo primeiro.")
     origens = origens_mvo(base_url)
     principal = next((o for o in origens if o.startswith("https://")), origens[0] if origens else "")
-    base = dominio_base(urlsplit(principal).hostname) or ""
-    valores = {"MVO_URL": principal, "MVO_ORIGENS": ",".join(origens), "DOMINIO_BASE": base, "SEGREDO": seg,
+    valores = {"MVO_URL": principal, "MVO_ORIGENS": ",".join(origens),
+               "DOMINIO_BASE": dominio_base(urlsplit(principal).hostname) or "", "SEGREDO": seg,
                "REPO": settings.github_repo, "REF": _commit()}
+    if robo_token:
+        valores["ROBO_TOKEN"] = robo_token
     for nome, valor in valores.items():  # nada de aspas, espaço ou quebra de linha no arquivo .env
         if not re.fullmatch(r"[A-Za-z0-9_.:/,\-]*", valor):
             raise ValueError(f"Valor inesperado em {nome}.")
+    return valores
+
+
+def comando_mac(db: Session, base_url: str, robo_token: str | None = None) -> str:
+    """O que se cola no Terminal do Mac mini: grava a configuração e roda vm/mac/instalar.sh da mesma versão."""
+    valores = _valores_env(db, base_url, robo_token)
+    env = "\n".join(f"{k}={v}" for k, v in valores.items())
+    instalador = f"https://raw.githubusercontent.com/{valores['REPO']}/{valores['REF']}/vm/mac/instalar.sh"
+    return (f"mkdir -p ~/mvo-pc && cd ~/mvo-pc && cat > .env <<'FIM_ENV'\n{env}\nFIM_ENV\n"
+            f'chmod 600 .env && curl -fsSL "{instalador}" -o instalar.sh && bash instalar.sh\n')
+
+
+def script_instalacao(db: Session, base_url: str) -> str:
+    """O que se cola na Oracle ao criar a máquina: grava a configuração (com o segredo) e roda vm/instalar.sh da
+    mesma versão do MVO que gerou o script."""
+    valores = _valores_env(db, base_url)
+    principal = valores["MVO_URL"]
     env = "\n".join(f"{k}={v}" for k, v in valores.items())
     relatar = (PASTA_VM / "relatar.py").read_text(encoding="utf-8").rstrip("\n")
     gerado = datetime.now().strftime("%d/%m/%Y %H:%M")
@@ -273,13 +337,22 @@ def registrar_relato(db: Session, corpo: bytes, assinatura_recebida: str | None)
     relato = {"situacao": situacao, "etapa": str(dados.get("etapa", ""))[:120],
               "detalhe": str(dados.get("detalhe", ""))[:600], "ip": str(dados.get("ip", ""))[:45],
               "endereco": str(dados.get("endereco", ""))[:120], "versao": str(dados.get("versao", ""))[:12],
+              "modo": "agencia" if dados.get("modo") == "agencia" else "nuvem",
               "recebido_em": datetime.now().isoformat(timespec="seconds")}
     gravar_estado(db, CHAVE_RELATO, json.dumps(relato, ensure_ascii=False))
-    if situacao in ("pronto", "aguardando_porta") and relato["endereco"] and not endereco(db):
-        try:
-            salvar_endereco(db, relato["endereco"])  # o endereço automático (x-x-x-x.sslip.io) já vale
-        except ValueError:
-            pass
+    gravar_estado(db, CHAVE_MODO, relato["modo"])
+    pem = str(dados.get("certificado") or "")[:8000]
+    if pem and _certificado_raiz(pem) and pem != certificado(db):
+        gravar_estado(db, CHAVE_CERTIFICADO, pem)
+    if situacao in ("pronto", "aguardando_porta") and relato["endereco"]:
+        # o endereço que a máquina avisa vale, a não ser que alguém tenha escolhido outro (ex.: pc.mundialviagens.com)
+        atual, automatico = endereco(db), ler_estado(db, CHAVE_ENDERECO_AUTO) or None
+        if not atual or atual == automatico:
+            try:
+                novo = salvar_endereco(db, relato["endereco"])
+                gravar_estado(db, CHAVE_ENDERECO_AUTO, novo or "")
+            except ValueError:
+                pass
     return relato
 
 
@@ -307,8 +380,17 @@ def estado(db: Session) -> dict:
     """Pergunta à máquina se está no ar e se o segredo confere (ela assina um desafio)."""
     end, seg = endereco(db), segredo(db)
     if not (end and seg):
-        return {"configurado": False, "online": False, "segredo_ok": None, "versao": None,
+        return {"configurado": False, "online": False, "segredo_ok": None, "versao": None, "modo": modo(db),
                 "texto": "não configurado", "cor": "off"}
+    if modo(db) == "agencia":  # o MVO (na internet) não alcança a rede da agência: vale o aviso que o Mac manda
+        relato = ler_relato(db) or {}
+        visto = relato.get("recebido_em")
+        if visto and datetime.now() - visto < AVISO_ONLINE:
+            return {"configurado": True, "online": True, "segredo_ok": True, "versao": relato.get("versao"),
+                    "modo": "agencia", "texto": f"ligado na agência · {visto:%H:%M}", "cor": "ok"}
+        return {"configurado": True, "online": False, "segredo_ok": None, "versao": relato.get("versao"),
+                "modo": "agencia", "cor": "revisar",
+                "texto": "sem notícias do Mac" + (f" desde {visto:%d/%m %H:%M}" if visto else "")}
     desafio = secrets.token_hex(12)
     try:
         resposta = _buscar_saude(f"{end}/mvo-saude?desafio={desafio}")
@@ -316,8 +398,8 @@ def estado(db: Session) -> dict:
     except (httpx.HTTPError, ValueError):
         dados = {}
     if not dados.get("ok"):
-        return {"configurado": True, "online": False, "segredo_ok": None, "versao": None,
+        return {"configurado": True, "online": False, "segredo_ok": None, "versao": None, "modo": "nuvem",
                 "texto": "desligado ou sem resposta", "cor": "revisar"}
     confere = hmac.compare_digest(str(dados.get("assinatura", "")), assinatura(seg, "saude", desafio.encode()))
-    return {"configurado": True, "online": True, "segredo_ok": confere, "versao": dados.get("versao"),
+    return {"configurado": True, "online": True, "segredo_ok": confere, "versao": dados.get("versao"), "modo": "nuvem",
             "texto": "ligado" if confere else "segredo diferente do MVO", "cor": "ok" if confere else "falha"}

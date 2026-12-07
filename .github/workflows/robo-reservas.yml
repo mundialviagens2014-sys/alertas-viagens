@@ -39,9 +39,11 @@ jobs:
         id: fila
         run: |
           if [ -z "$MVO_URL" ] || [ -z "$ROBO_TOKEN" ]; then
-            echo "Faltam os segredos MVO_URL e ROBO_TOKEN (veja o topo deste arquivo)."
-            echo "### Robô de reservas: faltam os segredos MVO_URL e ROBO_TOKEN" >> "$GITHUB_STEP_SUMMARY"
-            echo "pendentes=0" >> "$GITHUB_OUTPUT"; exit 1
+            # sem os segredos, o robô da nuvem fica desligado (ex.: o robô roda no Mac da agência): termina sem erro,
+            # para o GitHub não mandar e-mail de falha a cada 10 minutos
+            echo "Robô da nuvem desligado: faltam os segredos MVO_URL e ROBO_TOKEN (veja o topo deste arquivo)."
+            echo "### Robô da nuvem desligado (sem os segredos MVO_URL e ROBO_TOKEN)" >> "$GITHUB_STEP_SUMMARY"
+            echo "pendentes=0" >> "$GITHUB_OUTPUT"; exit 0
           fi
           codigo=$(curl -s -m 90 -o resposta.json -w "%{http_code}" -X POST -H "Authorization: Bearer $ROBO_TOKEN" \
             -H "X-Robo-Maquina: GitHub Actions" "${MVO_URL%/}/api/robo/fila" || echo "sem-resposta")

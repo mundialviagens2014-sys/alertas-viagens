@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block titulo %}Comando para o Mac mini{% endblock %}
+{% block conteudo %}
+<div class="topo">
+  <div>
+    <p class="sub"><a href="/configuracoes/computador">← Computador virtual</a></p>
+    <h1>Instalar no Mac mini</h1>
+    <p class="sub">O computador virtual{{ ' e o robô de bilhetes' if com_robo }} no Mac da agência, para os PCs da rede da agência.</p>
+  </div>
+</div>
+
+<div class="cartao">
+  {% if com_robo %}<p class="aviso">Copie agora: este comando aparece uma vez só (ele leva o token novo do robô de bilhetes; o anterior parou de valer).</p>{% endif %}
+  <ol class="passos">
+    <li><strong>Instale o Docker Desktop no Mac</strong>
+      Em <a href="https://www.docker.com/products/docker-desktop/" target="_blank" rel="noopener">docker.com</a> → <b>Download for Mac</b>
+      (escolha <b>Apple chip</b> ou <b>Intel chip</b>, conforme o Mac). Abra, aceite os termos (não precisa criar conta) e, em
+      <b>Settings</b> → <b>General</b>, deixe ligado <b>Start Docker Desktop when you sign in</b>.
+      <span class="obs">É grátis para empresas com menos de 250 funcionários e menos de US$ 10 milhões de faturamento por ano.</span></li>
+    <li><strong>Deixe o Mac sempre ligado</strong>
+      <b>Ajustes do Sistema</b> → <b>Energia</b>: ligue <b>Impedir repouso automático quando a tela estiver desligada</b> e
+      <b>Iniciar automaticamente após falta de energia</b>.
+      <span class="obs">Depois de uma queda de energia, entre no usuário do Mac: o Docker abre sozinho e o resto volta em até 5 minutos.</span></li>
+    <li><strong>Cole o comando no Terminal do Mac</strong>
+      Abra o <b>Terminal</b> (Launchpad → Outros → Terminal), cole o comando abaixo e aperte <b>Enter</b>. Na primeira vez leva uns
+      10 minutos (baixa o navegador{{ ' e o robô' if com_robo }}). No fim aparece <code>=== pronto: https://… ===</code>.
+      <div class="pc-script">
+        <textarea readonly rows="8" spellcheck="false" id="pc-script" aria-label="Comando para o Terminal do Mac">{{ comando }}</textarea>
+        <div class="acoes"><button type="button" class="btn primario" data-copiar-script>Copiar o comando</button></div>
+      </div>
+      <span class="obs">O comando tem o segredo do computador virtual{{ ' e o token do robô' if com_robo }}: não mande por WhatsApp nem e-mail.</span></li>
+    <li><strong>Se o Mac perguntar, permita</strong>
+      Se aparecer “Deseja que o aplicativo Docker aceite conexões de entrada?”, clique em <b>Permitir</b>.</li>
+    <li class="final"><strong>Em cada computador da agência, uma vez</strong>
+      Abra <a href="/computador">Manager → Computador virtual</a> e siga “Primeira vez neste computador”: instalar o certificado da
+      agência e permitir o acesso à rede local no Chrome.</li>
+  </ol>
+  <p class="nota">Rodar o comando de novo atualiza a instalação sem perder os logins salvos nem o certificado.
+    {% if com_robo %}O robô da nuvem (GitHub), se estava configurado, para de funcionar: agora quem atende os bilhetes é o Mac.{% endif %}</p>
+</div>
+
+<script>
+(() => {
+  const copiar = document.querySelector('[data-copiar-script]');
+  if (copiar) copiar.addEventListener('click', () => {
+    const texto = document.getElementById('pc-script');
+    navigator.clipboard.writeText(texto.value).then(() => { copiar.textContent = 'Copiado ✓'; },
+      () => { texto.select(); document.execCommand('copy'); copiar.textContent = 'Copiado ✓'; });
+  });
+})();
+</script>
+{% endblock %}

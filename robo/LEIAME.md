@@ -7,7 +7,13 @@ passageiros e devolve para o MVO gerar o bilhete em PDF.
 Roda aqui (e não no servidor do MVO) porque os sites das companhias bloqueiam acessos vindos de servidores na
 nuvem e porque o Chrome não cabe no plano gratuito do Render.
 
-## Instalar (uma vez)
+## No Mac mini da agência (recomendado)
+
+O MVO gera um comando para o Terminal do Mac (Configurações → Computador virtual → No Mac da agência, com
+"Rodar também o robô de bilhetes"): o robô roda no Docker, junto com o computador virtual, e liga sozinho. Não
+precisa instalar Python nem seguir os passos abaixo.
+
+## Instalar num PC com Windows (uma vez)
 
 1. Instale o **Python 3** em python.org (no instalador, marque **Add python.exe to PATH**).
 2. Copie esta pasta `robo` para o computador (ex.: `C:\robo-mvo`).

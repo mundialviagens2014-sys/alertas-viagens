@@ -1,8 +1,10 @@
 """Computador virtual: passe assinado pelo MVO e conferido pelo porteiro da máquina, configuração, aviso da instalação
 e permissões."""
+import html
 import http.client
 import importlib.util
 import json
+import shutil
 import subprocess
 import sys
 import threading
@@ -263,7 +265,8 @@ def test_estado_confere_o_segredo_da_maquina(db, site, monkeypatch):
 
     monkeypatch.setattr(computador, "_buscar_saude", falsa(seg))
     assert site.get("/computador/estado").json() == {"configurado": True, "online": True, "segredo_ok": True,
-                                                      "versao": "abc1234", "texto": "ligado", "cor": "ok"}
+                                                      "versao": "abc1234", "modo": "nuvem", "texto": "ligado",
+                                                      "cor": "ok"}
     monkeypatch.setattr(computador, "_buscar_saude", falsa("outro-segredo-" + "y" * 40))
     assert site.get("/computador/estado").json()["texto"] == "segredo diferente do MVO"
 
@@ -290,9 +293,160 @@ def test_permissoes_e_atalhos(db, site):
     with TestClient(app) as emissor:  # emissor vê os logins: usa o computador, mas não configura
         emissor.post("/login", data={"login": "emissor", "senha": "senha123"})
         tela = emissor.get(f"/computador?conta={conta.id}").text
-        assert "Bia Lima · LATAM Pass" in tela and "Abrir aqui" not in tela  # pc.exemplo.com.br ≠ testserver
+        assert "Bia Lima · LATAM Pass" in tela and "data-pc-abrir" in tela
+        assert "Primeira vez neste computador" not in tela  # na nuvem não tem certificado para instalar
         assert emissor.get("/computador/abrir", follow_redirects=False).status_code == 303
         assert emissor.get("/configuracoes/computador").status_code == 403
         assert emissor.get("/configuracoes/computador/inicializacao.sh").status_code == 403
     assert 'href="/computador"' in site.get("/manager").text
     assert f'/computador?conta={conta.id}' in site.get(f"/contas/{conta.id}").text
+
+
+# ---------------------------------------------------------------- Mac mini da agência
+
+
+def _certificado_ca() -> str:
+    """Um certificado raiz de teste (como o que o Mac cria com vm/mac/raiz.cnf)."""
+    from datetime import datetime, timedelta, timezone
+
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.x509.oid import NameOID
+
+    chave = ec.generate_private_key(ec.SECP256R1())
+    nome = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "MVO Computador virtual (teste)")])
+    agora = datetime.now(timezone.utc)
+    cert = (x509.CertificateBuilder().subject_name(nome).issuer_name(nome).public_key(chave.public_key())
+            .serial_number(x509.random_serial_number()).not_valid_before(agora)
+            .not_valid_after(agora + timedelta(days=30))
+            .add_extension(x509.BasicConstraints(ca=True, path_length=1), critical=True)
+            .sign(chave, hashes.SHA256()))
+    return cert.public_bytes(serialization.Encoding.PEM).decode()
+
+
+def _aviso_do_mac(seg, ip, certificado=None):
+    cfg = porteiro.Config(segredo=seg, mvo_url="http://testserver", origens=["http://testserver"], modo="agencia",
+                          ip_lan=ip, versao="abc1234")
+    if certificado:
+        arquivo = Path(__file__).parent / f"_raiz_teste_{ip}.crt"
+        arquivo.write_text(certificado)
+        cfg.certificado_arquivo = str(arquivo)
+    try:
+        return porteiro.montar_aviso(cfg, "pronto", f"Ligado na rede da agência ({ip}).")
+    finally:
+        if certificado:
+            arquivo.unlink()
+
+
+def test_mac_avisa_endereco_da_rede_e_certificado(db, site):
+    seg = computador.gerar_segredo(db)
+    pem = _certificado_ca()
+    corpo, sig = _aviso_do_mac(seg, "192.168.0.10", pem)
+    assert site.post("/api/computador/relato", content=corpo, headers={"X-Assinatura": sig}).json() == {"ok": True}
+    assert computador.endereco(db) == "https://192.168.0.10" and computador.modo(db) == "agencia"
+    pem = pem.strip()
+    assert computador.certificado(db) == pem and len(computador.impressao_digital(pem).split(":")) == 32
+
+    # o roteador trocou o IP do Mac: o MVO acompanha
+    corpo, sig = _aviso_do_mac(seg, "192.168.0.23")
+    site.post("/api/computador/relato", content=corpo, headers={"X-Assinatura": sig})
+    assert computador.endereco(db) == "https://192.168.0.23"
+    assert computador.certificado(db) == pem  # aviso sem certificado não apaga o que já veio
+
+    # situação pelo aviso periódico (o MVO na internet não alcança a rede da agência)
+    estado = site.get("/computador/estado").json()
+    assert estado["online"] and estado["modo"] == "agencia" and estado["texto"].startswith("ligado na agência")
+    relato = json.loads(computador.ler_estado(db, computador.CHAVE_RELATO))
+    relato["recebido_em"] = "2020-01-01T08:00:00"
+    computador.gravar_estado(db, computador.CHAVE_RELATO, json.dumps(relato))
+    assert site.get("/computador/estado").json()["texto"] == "sem notícias do Mac desde 01/01 08:00"
+
+    # certificado para os PCs da agência, com o passo a passo na tela
+    arquivo = site.get("/computador/certificado.crt")
+    assert arquivo.status_code == 200 and arquivo.text.strip() == pem.strip()
+    assert "attachment" in arquivo.headers["content-disposition"]
+    tela = site.get("/computador").text
+    assert "Primeira vez neste computador" in tela and "Autoridades de Certificação Raiz Confiáveis" in tela
+    assert "192.168.0.23" in tela
+
+    # um certificado que não é de autoridade, ou lixo, não entra
+    corpo, sig = _aviso_do_mac(seg, "192.168.0.23", "-----BEGIN CERTIFICATE-----\nlixo\n-----END CERTIFICATE-----")
+    site.post("/api/computador/relato", content=corpo, headers={"X-Assinatura": sig})
+    assert computador.certificado(db) == pem
+
+
+def test_comando_do_mac_com_robo(db, site, tmp_path):
+    from app.mvo import bilhetes
+
+    r = site.post("/configuracoes/computador", data={"acao": "gerar_mac", "robo": "1"})
+    assert r.status_code == 200 and "Instalar no Mac mini" in r.text and r.headers["cache-control"] == "no-store"
+    comando = r.text.split('id="pc-script"', 1)[1].split(">", 1)[1].split("</textarea>", 1)[0]
+    comando = html.unescape(comando)
+    seg = computador.segredo(db)
+    assert f"SEGREDO={seg}" in comando and "vm/mac/instalar.sh" in comando and "~/mvo-pc" in comando
+    token = comando.split("ROBO_TOKEN=", 1)[1].split("\n", 1)[0]
+    assert bilhetes.token_valido(db, token)
+    script = tmp_path / "comando.sh"
+    script.write_text(comando)
+    assert subprocess.run(["bash", "-n", str(script)], capture_output=True).returncode == 0
+    for arquivo in ("instalar.sh", "atualizar-ip.sh"):
+        assert subprocess.run(["bash", "-n", str(VM / "mac" / arquivo)], capture_output=True).returncode == 0
+
+    # sem o robô: o token do robô não muda e o comando não leva token
+    r = site.post("/configuracoes/computador", data={"acao": "gerar_mac"})
+    assert "ROBO_TOKEN" not in r.text and bilhetes.token_valido(db, token)
+    assert computador.segredo(db) == seg  # o mesmo segredo
+
+
+def test_endereco_da_rede_local():
+    assert computador.normalizar_endereco("192.168.0.10") == "https://192.168.0.10"
+    assert computador.normalizar_endereco("https://10.1.2.3/") == "https://10.1.2.3"
+    for ruim in ("8.8.8.8", "127.0.0.1", "169.254.1.1", "100.64.0.1", "192.168.0.10:8443"):
+        with pytest.raises(ValueError):
+            computador.normalizar_endereco(ruim)
+
+
+def test_porteiro_responde_a_checagem_so_para_o_mvo(maquina):
+    r, _ = maquina("/mvo-saude", {"Origin": "https://mvo.exemplo.com.br"})
+    assert r.getheader("Access-Control-Allow-Origin") == "https://mvo.exemplo.com.br"
+    r, _ = maquina("/mvo-saude", {"Origin": "https://outro-site.com"})
+    assert r.getheader("Access-Control-Allow-Origin") is None
+
+
+@pytest.mark.skipif(not shutil.which("openssl"), reason="sem openssl")
+def test_certificado_da_agencia_so_vale_na_rede_local(tmp_path):
+    """O certificado raiz que o Mac cria (vm/mac/raiz.cnf) assina o IP da rede, mas não um site da internet."""
+    def rodar(*args):
+        return subprocess.run(["openssl", *args], cwd=tmp_path, capture_output=True, text=True)
+
+    shutil.copy(VM / "mac" / "raiz.cnf", tmp_path / "raiz.cnf")
+    assert rodar("req", "-x509", "-newkey", "rsa:2048", "-nodes", "-sha256", "-days", "30", "-config", "raiz.cnf",
+                 "-keyout", "raiz.key", "-out", "raiz.crt").returncode == 0
+    (tmp_path / "ext.cnf").write_text("[inter]\nbasicConstraints=critical,CA:true,pathlen:0\n"
+                                      "keyUsage=critical,keyCertSign,cRLSign\n"
+                                      "[rede]\nsubjectAltName=IP:192.168.0.10\n"
+                                      "[internet]\nsubjectAltName=DNS:www.google.com\n")
+    rodar("req", "-new", "-newkey", "rsa:2048", "-nodes", "-keyout", "inter.key", "-subj", "/CN=inter", "-out", "inter.csr")
+    rodar("x509", "-req", "-in", "inter.csr", "-CA", "raiz.crt", "-CAkey", "raiz.key", "-CAcreateserial", "-days", "7",
+          "-extfile", "ext.cnf", "-extensions", "inter", "-out", "inter.crt")
+    resultado = {}
+    for nome in ("rede", "internet"):
+        rodar("req", "-new", "-newkey", "rsa:2048", "-nodes", "-keyout", f"{nome}.key", "-subj", "/", "-out", f"{nome}.csr")
+        rodar("x509", "-req", "-in", f"{nome}.csr", "-CA", "inter.crt", "-CAkey", "inter.key", "-CAcreateserial",
+              "-days", "1", "-extfile", "ext.cnf", "-extensions", nome, "-out", f"{nome}.crt")
+        resultado[nome] = rodar("verify", "-CAfile", "raiz.crt", "-untrusted", "inter.crt", f"{nome}.crt").returncode
+    assert resultado == {"rede": 0, "internet": 2}
+
+
+def test_robo_le_a_configuracao_do_ambiente(monkeypatch):
+    pasta = Path(__file__).resolve().parents[1] / "robo"
+    monkeypatch.syspath_prepend(str(pasta))
+    spec = importlib.util.spec_from_file_location("robo_reservas_teste", pasta / "robo_reservas.py")
+    robo = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(robo)
+    monkeypatch.setenv("MVO_URL", "https://mvo.exemplo.com.br/")
+    monkeypatch.setenv("ROBO_TOKEN", "mvo_robo_abc")
+    monkeypatch.setenv("ROBO_MAQUINA", "Mac mini da agência")
+    assert robo.ler_config() == {"mvo": "https://mvo.exemplo.com.br", "token": "mvo_robo_abc", "visivel": True}
+    assert robo.cliente_mvo(robo.ler_config()).headers["X-Robo-Maquina"] == "Mac mini da agencia"  # só ASCII

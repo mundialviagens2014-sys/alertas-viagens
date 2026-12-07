@@ -1,7 +1,12 @@
 # Computador virtual do MVO
 
-Um navegador (Chromium) numa máquina da Oracle Cloud, com endereço fixo, que a equipe abre de dentro do MVO
-(Manager → Computador virtual). Serve para entrar nas contas dos programas (LATAM Pass, Smiles, Azul) sempre pelo
+Um navegador (Chromium) sempre no mesmo lugar, que a equipe abre de dentro do MVO (Manager → Computador virtual).
+Roda em um de dois lugares, com o mesmo porteiro:
+
+- **No Mac mini da agência** (pasta `mac/`): só os computadores da rede da agência abrem. Docker Desktop no Mac,
+  HTTPS com um certificado criado na instalação (só vale para IPs da rede local; cada PC instala uma vez) e, junto,
+  o robô de bilhetes. O comando para o Terminal sai do MVO.
+- **Numa máquina da Oracle Cloud** (esta pasta): endereço público com HTTPS automático (Let's Encrypt). Serve para entrar nas contas dos programas (LATAM Pass, Smiles, Azul) sempre pelo
 mesmo "computador": as companhias reconhecem o navegador e param de pedir o código de acesso a cada login.
 
 O passo a passo para criar a máquina está no próprio MVO: **Configurações → Computador virtual**. O MVO gera o
@@ -15,6 +20,10 @@ script de inicialização (com o segredo da máquina) para colar na Oracle; nada
 | `Caddyfile` | HTTPS automático (Let's Encrypt) para o endereço `x-x-x-x.sslip.io` e para um subdomínio da agência. |
 | `chromium-politicas.json` | Favoritos dos programas, gerenciador de senhas ligado, sem login do Google. |
 | `relatar.py` | Avisa o MVO de como vai a instalação (assinado com o segredo). |
+| `mac/instalar.sh` | No Mac: confere o Docker, descobre o IP na rede, baixa os arquivos, cria o certificado da agência e liga. |
+| `mac/docker-compose.yml` | No Mac: navegador, porteiro, Caddy (certificado da agência, porta 443 da rede local) e o robô de bilhetes. |
+| `mac/atualizar-ip.sh` | No Mac, a cada 5 minutos (LaunchAgent): se o roteador trocou o IP do Mac, religa com o novo. |
+| `mac/raiz.cnf` | O certificado raiz da agência: com restrição de nomes, só vale para endereços da rede local. |
 
 Segurança: o navegador não tem terminal nem `sudo` (HARDEN_DESKTOP), só a porta 443 fica aberta e toda entrada fica
 registrada no MVO (Equipe e acessos → Registro). O segredo fica em `/opt/mvo-pc/.env` (só o root lê).

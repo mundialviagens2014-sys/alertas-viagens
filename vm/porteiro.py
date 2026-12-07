@@ -9,8 +9,10 @@ pode entrar (forward_auth). Só entra quem chega pelo MVO:
    o passe já foi usado, e troca o passe por um cookie de SESSÃO de 10 horas.
 3. Sem sessão válida, a pessoa volta para o MVO (que pede o login, se for preciso).
 
-Também atende /mvo-saude (o MVO confere se a máquina está no ar e se o segredo confere) e /mvo-certificado (o Caddy
-só pede certificado HTTPS para os endereços desta máquina).
+Também atende /mvo-saude (o MVO e o navegador de quem vai usar conferem se a máquina está no ar e se o segredo
+confere) e /mvo-certificado (o Caddy só pede certificado HTTPS para os endereços desta máquina). E avisa o MVO a cada
+5 minutos que está no ar, com o endereço atual (no Mac da agência, o IP da rede muda quando o roteador quer) e, na
+rede da agência, o certificado que os computadores da equipe instalam uma vez.
 
 Só usa a biblioteca padrão do Python: roda na imagem python:alpine sem instalar nada.
 """
@@ -28,6 +30,7 @@ import socket
 import sys
 import threading
 import time
+import urllib.request
 from dataclasses import dataclass, field
 from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -35,6 +38,7 @@ from urllib.parse import parse_qs, quote, urlsplit
 
 COOKIE = "mvo_pc"
 SESSAO_SEGUNDOS = 10 * 3600
+AVISO_SEGUNDOS = 5 * 60
 
 
 # ---------------------------------------------------------------- assinatura (a mesma do MVO: app/mvo/computador.py)
@@ -86,6 +90,15 @@ class Config:
     dominio_sslip: str = ""  # ex.: 129-151-1-2.sslip.io (endereço automático, sem mexer em DNS)
     ip_publico: str = ""
     versao: str = ""
+    modo: str = "nuvem"  # nuvem (Oracle, endereço público) | agencia (Mac na rede da agência)
+    ip_lan: str = ""
+    certificado_arquivo: str = ""  # na agência: o certificado raiz (só a parte pública) que os PCs instalam
+
+    @property
+    def endereco(self) -> str:
+        if self.modo == "agencia" and self.ip_lan:
+            return f"https://{self.ip_lan}"
+        return f"https://{self.dominio_sslip}" if self.dominio_sslip else ""
 
     @classmethod
     def do_ambiente(cls, env=os.environ) -> "Config":
@@ -97,7 +110,10 @@ class Config:
         return cls(segredo=segredo, mvo_url=mvo, origens=origens,
                    dominio_base=env.get("DOMINIO_BASE", "").strip().lower().strip("."),
                    dominio_sslip=env.get("DOMINIO_SSLIP", "").strip().lower(),
-                   ip_publico=env.get("IP_PUBLICO", "").strip(), versao=env.get("VERSAO", "").strip()[:12])
+                   ip_publico=env.get("IP_PUBLICO", "").strip(), versao=env.get("VERSAO", "").strip()[:12],
+                   modo="agencia" if env.get("MODO", "").strip().lower() == "agencia" else "nuvem",
+                   ip_lan=env.get("IP_LAN", "").strip(),
+                   certificado_arquivo=env.get("CERTIFICADO_ARQUIVO", "").strip())
 
 
 class PassesUsados:
@@ -258,10 +274,14 @@ class Porteiro(BaseHTTPRequestHandler):
     def _saude(self, consulta: dict) -> None:
         """No ar? E o segredo confere? (assina o desafio que o MVO mandou; quem não sabe o segredo não consegue)."""
         desafio = (consulta.get("desafio") or [""])[0][:64]
-        dados = {"ok": True, "versao": self.cfg.versao}
+        dados = {"ok": True, "versao": self.cfg.versao, "modo": self.cfg.modo}
         if desafio:
             dados["assinatura"] = assinatura(self.cfg.segredo, "saude", desafio.encode())
-        self._responder(200, json.dumps(dados).encode(), tipo="application/json")
+        extras = []
+        origem = self.headers.get("Origin", "").rstrip("/")
+        if origem and origem in self.cfg.origens:  # a página do MVO confere, do computador da pessoa, se alcança a máquina
+            extras = [("Access-Control-Allow-Origin", origem), ("Vary", "Origin")]
+        self._responder(200, json.dumps(dados).encode(), tipo="application/json", extras=extras)
 
     def _certificado(self, consulta: dict) -> None:
         """O Caddy pergunta antes de pedir um certificado HTTPS: só para os endereços que apontam para esta máquina."""
@@ -283,6 +303,50 @@ class Porteiro(BaseHTTPRequestHandler):
         return self.cfg.ip_publico in enderecos
 
 
+# ---------------------------------------------------------------- aviso periódico ao MVO
+
+
+def ler_certificado(cfg: Config) -> str:
+    if not cfg.certificado_arquivo:
+        return ""
+    try:
+        with open(cfg.certificado_arquivo, encoding="ascii") as arquivo:
+            texto = arquivo.read(8000).strip()
+    except (OSError, UnicodeDecodeError):
+        return ""
+    return texto if texto.startswith("-----BEGIN CERTIFICATE-----") else ""
+
+
+def montar_aviso(cfg: Config, situacao: str = "pronto", detalhe: str = "") -> tuple[bytes, str]:
+    """O mesmo formato de relatar.py (instalação): o MVO confere a assinatura e guarda o endereço atual."""
+    dados = {"situacao": situacao, "etapa": "no ar", "detalhe": detalhe[-600:], "ip": cfg.ip_lan or cfg.ip_publico,
+             "endereco": cfg.endereco, "versao": cfg.versao, "modo": cfg.modo, "ts": int(time.time())}
+    certificado = ler_certificado(cfg)
+    if certificado:
+        dados["certificado"] = certificado
+    corpo = json.dumps(dados, ensure_ascii=False).encode()
+    return corpo, assinatura(cfg.segredo, "relato", corpo)
+
+
+def avisar_mvo(cfg: Config) -> bool:
+    detalhe = (f"Ligado na rede da agência ({cfg.ip_lan})." if cfg.modo == "agencia"
+               else f"Ligado em {cfg.endereco}.")
+    corpo, sig = montar_aviso(cfg, "pronto", detalhe)
+    pedido = urllib.request.Request(f"{cfg.mvo_url}/api/computador/relato", data=corpo, method="POST",
+                                    headers={"Content-Type": "application/json", "X-Assinatura": sig})
+    try:
+        with urllib.request.urlopen(pedido, timeout=90):
+            return True
+    except Exception as erro:  # noqa: BLE001 (o MVO gratuito dorme e acorda devagar: tenta na próxima)
+        print(time.strftime("%Y-%m-%d %H:%M:%S"), f"aviso ao MVO falhou: {erro}", flush=True)
+        return False
+
+
+def avisar_sempre(cfg: Config, parar: threading.Event) -> None:
+    while not parar.is_set():
+        parar.wait(AVISO_SEGUNDOS if avisar_mvo(cfg) else 60)
+
+
 class Servidor(ThreadingHTTPServer):
     daemon_threads = True
 
@@ -295,7 +359,10 @@ class Servidor(ThreadingHTTPServer):
 def main() -> None:
     cfg = Config.do_ambiente()
     porta = int(os.environ.get("PORTA", "9100"))
-    print(f"porteiro no ar na porta {porta} · MVO {cfg.mvo_url} · versão {cfg.versao or '?'}", flush=True)
+    print(f"porteiro no ar na porta {porta} · {cfg.modo} · {cfg.endereco or 'sem endereço'} · MVO {cfg.mvo_url} · "
+          f"versão {cfg.versao or '?'}", flush=True)
+    if cfg.mvo_url and cfg.endereco:
+        threading.Thread(target=avisar_sempre, args=(cfg, threading.Event()), daemon=True).start()
     Servidor(("0.0.0.0", porta), cfg).serve_forever()
 
 

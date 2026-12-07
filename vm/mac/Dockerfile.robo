@@ -1,0 +1,8 @@
+# Robô de reservas do MVO no Mac da agência: o Chromium do Playwright numa tela virtual (xvfb), sem instalar Python
+# no Mac. As consultas saem pela internet da agência.
+FROM mcr.microsoft.com/playwright/python:v1.65.3-noble
+RUN pip install --no-cache-dir "playwright==1.65.3" "httpx>=0.27"
+WORKDIR /robo
+COPY robo_reservas.py companhias.py leitura.py ./
+ENV PYTHONUNBUFFERED=1
+CMD ["xvfb-run", "-a", "python", "robo_reservas.py"]

@@ -1326,3 +1326,18 @@ form.filtros > .segmentos + span { order: -1; }
   .pc-perfil { flex-basis: 100%; }
 }
 .campo-junto.largo input[type=text] { max-width: none; flex: 1 1 auto; min-width: 0; }
+.pc-primeira { margin-top: 1rem; padding: 1rem 1.1rem; border-radius: var(--raio); background: var(--papel-2); border: 1px solid var(--linha); }
+.pc-primeira h3 { margin: 0 0 .25rem; font-family: var(--titulo); font-size: 1rem; color: var(--forte); }
+.pc-primeira .passos { margin-bottom: .8rem; }
+.pc-primeira .btn.mini { margin: .1rem 0 .2rem; }
+.pc-digital { display: inline-block; max-width: 100%; overflow-wrap: anywhere; font-size: .72em; }
+.pc-opcao-cabeca { display: flex; align-items: center; justify-content: space-between; gap: .6rem; flex-wrap: wrap; }
+.pc-opcao-cabeca h2 { margin: 0; }
+.pc-opcao .campo-check { margin-top: .4rem; }
+details.pc-nuvem > summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: .5rem; }
+details.pc-nuvem > summary::-webkit-details-marker { display: none; }
+details.pc-nuvem > summary::before { content: "▸"; color: var(--tinta-2); transition: transform .2s; }
+details.pc-nuvem[open] > summary::before { transform: rotate(90deg); }
+details.pc-nuvem > summary h2 { margin: 0; }
+details.pc-nuvem[open] > summary { margin-bottom: .6rem; }
+.pc-cartao [hidden], .pc-cartao[hidden] { display: none !important; }   /* .btn e .obs têm display próprio */

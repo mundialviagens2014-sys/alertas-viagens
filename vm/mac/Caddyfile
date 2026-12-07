@@ -1,0 +1,47 @@
+# Computador virtual do MVO no Mac da agência: HTTPS na rede local com o certificado desta instalação (raiz/), o
+# porteiro na frente de tudo e o navegador atrás. IP_LAN é o IP do Mac na rede (atualizar-ip.sh cuida quando muda).
+{
+	# quem abre pelo IP não manda o nome (SNI): vale o certificado do IP do Mac
+	default_sni {$IP_LAN}
+	skip_install_trust
+	pki {
+		ca local {
+			name "MVO Computador virtual"
+			root {
+				cert /raiz/raiz.crt
+				key /raiz/raiz.key
+			}
+		}
+	}
+	servers {
+		protocols h1 h2
+	}
+}
+
+https://{$IP_LAN} {
+	tls internal
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+		-Server
+	}
+
+	# entrada, saída e verificação de saúde: o próprio porteiro responde
+	@porteiro path /mvo-entrar /mvo-conferir /mvo-sair /mvo-saude
+	handle @porteiro {
+		reverse_proxy porteiro:9100
+	}
+
+	# todo o resto (a tela do navegador): só com a sessão que o porteiro deu
+	handle {
+		forward_auth porteiro:9100 {
+			uri /mvo-verificar
+			copy_headers X-Mvo-Usuario
+		}
+		reverse_proxy navegador:3000 {
+			flush_interval -1
+		}
+	}
+}

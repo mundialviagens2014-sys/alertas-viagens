@@ -1,0 +1,18 @@
+# Certificado raiz do computador virtual na rede da agência (gerado no Mac, uma vez, pelo instalar.sh).
+# Os computadores da equipe instalam só a parte pública (raiz.crt). A restrição de nomes faz ele valer apenas para
+# endereços da rede local: mesmo instalado, não serve para se passar por nenhum site da internet.
+[req]
+distinguished_name = dn
+x509_extensions = v3_ca
+prompt = no
+utf8 = yes
+
+[dn]
+CN = MVO Computador virtual (rede da agencia)
+O = Mundial Viagens
+
+[v3_ca]
+basicConstraints = critical, CA:true, pathlen:1
+keyUsage = critical, keyCertSign, cRLSign
+subjectKeyIdentifier = hash
+nameConstraints = critical, permitted;IP:10.0.0.0/255.0.0.0, permitted;IP:172.16.0.0/255.240.0.0, permitted;IP:192.168.0.0/255.255.0.0, permitted;DNS:mvo-pc.invalid

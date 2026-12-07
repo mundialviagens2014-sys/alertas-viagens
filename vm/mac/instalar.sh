@@ -1,0 +1,160 @@
+#!/bin/bash
+# Computador virtual do MVO (e robô de bilhetes) no Mac mini da agência. Roda no Terminal do Mac, sem sudo, e pode
+# rodar de novo (atualiza sem perder os logins salvos nem o certificado).
+# Quem chama: o comando que o MVO gera em Configurações → Computador virtual → No Mac da agência. Ele grava
+# ~/mvo-pc/.env (MVO_URL, MVO_ORIGENS, SEGREDO, REPO, REF e, com o robô, ROBO_TOKEN) e chama este arquivo.
+# Compatível com o bash 3.2 do macOS.
+set -Eeuo pipefail
+
+PASTA="$HOME/mvo-pc"
+cd "$PASTA"
+exec > >(tee -a "$PASTA/instalacao.log") 2>&1
+set -a
+# shellcheck disable=SC1091
+. ./.env
+set +a
+export PATH="/usr/local/bin:/opt/homebrew/bin:$HOME/.docker/bin:/Applications/Docker.app/Contents/Resources/bin:$PATH"
+RAW="https://raw.githubusercontent.com/${REPO}/${REF}"
+ETAPA="começo"
+IP_LAN=""
+
+# ---------------------------------------------------------------- aviso ao MVO (assinado com o segredo)
+json_texto() {
+  local t
+  t=$(printf '%s' "$1" | tr '\n\r\t' '   ' | LC_ALL=C tr -d '\000-\037')
+  t=${t//\\/\\\\}
+  t=${t//\"/\\\"}
+  printf '%s' "$t"
+}
+
+relatar() {
+  local situacao="$1" detalhe="${2:-}" endereco="" corpo assinatura
+  if [ -n "$IP_LAN" ]; then endereco="https://$IP_LAN"; fi
+  if [ ${#detalhe} -gt 600 ]; then detalhe=${detalhe:$((${#detalhe} - 600))}; fi   # os últimos 600 caracteres
+  corpo=$(printf '{"situacao":"%s","etapa":"%s","detalhe":"%s","ip":"%s","endereco":"%s","versao":"%s","modo":"agencia","ts":%s}' \
+    "$situacao" "$(json_texto "$ETAPA")" "$(json_texto "$detalhe")" "$IP_LAN" "$endereco" "${REF:0:12}" "$(date +%s)")
+  assinatura=$(printf 'relato.%s' "$corpo" | openssl dgst -sha256 -hmac "$SEGREDO" -binary | base64 | tr '+/' '-_' | tr -d '=\n')
+  curl -fsS --max-time 90 --retry 2 -X POST -H "Content-Type: application/json" -H "X-Assinatura: $assinatura" \
+    --data-binary "$corpo" "${MVO_URL%/}/api/computador/relato" >/dev/null 2>&1 || echo "(não consegui avisar o MVO agora)"
+}
+
+falhou() {
+  relatar falhou "Parou em: $ETAPA (linha $1). $(tail -n 4 "$PASTA/instalacao.log" | tr '\n' ' ' | cut -c1-400)"
+}
+trap 'falhou $LINENO' ERR
+
+ip_da_rede() {
+  local interface
+  interface=$(route -n get default 2>/dev/null | awk '/interface:/ {print $2; exit}')
+  ipconfig getifaddr "${interface:-en0}" 2>/dev/null || true
+}
+
+gravar_env() {  # gravar_env NOME valor (troca a linha, sem duplicar)
+  { grep -v "^$1=" .env || true; if [ -n "$2" ]; then echo "$1=$2"; fi; } > .env.novo
+  mv .env.novo .env
+  chmod 600 .env
+}
+
+echo "=== $(date '+%d/%m/%Y %H:%M') computador virtual do MVO no Mac (versão ${REF:0:7}) ==="
+
+ETAPA="conferir o Docker Desktop"
+if ! command -v docker >/dev/null 2>&1; then
+  echo "Não achei o Docker. Instale o Docker Desktop (docker.com, Download para Mac), abra uma vez e rode o comando de novo."
+  false
+fi
+if ! docker info >/dev/null 2>&1; then
+  echo "Abrindo o Docker Desktop…"
+  open -a Docker || true
+  for _ in $(seq 1 60); do
+    if docker info >/dev/null 2>&1; then break; fi
+    sleep 3
+  done
+  if ! docker info >/dev/null 2>&1; then
+    echo "O Docker Desktop não abriu. Abra ele pelo Launchpad e rode o comando de novo."
+    false
+  fi
+fi
+
+ETAPA="descobrir o endereço do Mac na rede da agência"
+IP_LAN=$(ip_da_rede)
+case "$IP_LAN" in
+  10.*|192.168.*|172.1[6-9].*|172.2[0-9].*|172.3[0-1].*) ;;
+  *) echo "Não achei o IP do Mac na rede da agência (achei: '${IP_LAN}'). Ligue o Mac no cabo ou no Wi-Fi da agência."
+     false ;;
+esac
+gravar_env IP_LAN "$IP_LAN"
+echo "Endereço na rede da agência: https://$IP_LAN"
+relatar instalando "Começou a instalar no Mac"
+
+ETAPA="baixar os arquivos do MVO"
+mkdir -p robo/perfil-chrome navegador caddy/dados caddy/config raiz
+baixar() {
+  curl -fsSL --retry 5 --retry-delay 5 "$RAW/$1" -o "$2.novo"
+  mv "$2.novo" "$2"
+  chmod 644 "$2"
+}
+baixar vm/porteiro.py porteiro.py
+baixar vm/chromium-politicas.json chromium-politicas.json
+baixar vm/mac/docker-compose.yml docker-compose.yml
+baixar vm/mac/Caddyfile Caddyfile
+baixar vm/mac/atualizar-ip.sh atualizar-ip.sh
+baixar vm/mac/raiz.cnf raiz/raiz.cnf
+baixar vm/mac/Dockerfile.robo robo/Dockerfile
+for arquivo in robo_reservas.py companhias.py leitura.py; do
+  baixar "robo/$arquivo" "robo/$arquivo"
+done
+chmod 755 atualizar-ip.sh
+printf 'perfil-chrome\n' > robo/.dockerignore
+
+ETAPA="criar o certificado da rede da agência"
+if [ ! -s raiz/raiz.crt ] || [ ! -s raiz/raiz.key ]; then
+  docker run --rm -v "$PASTA/raiz:/raiz" python:3.12-alpine sh -c \
+    'apk add --no-cache -q openssl >/dev/null && openssl req -x509 -newkey rsa:2048 -nodes -sha256 -days 3650 -config /raiz/raiz.cnf -keyout /raiz/raiz.key -out /raiz/raiz.crt'
+  chmod 600 raiz/raiz.key
+  echo "Certificado novo criado: cada computador da equipe instala uma vez (o MVO mostra como)."
+fi
+
+ETAPA="robô de bilhetes"
+if [ -n "${ROBO_TOKEN:-}" ]; then
+  gravar_env COMPOSE_PROFILES robo
+  echo "Robô de bilhetes: ligado."
+else
+  gravar_env COMPOSE_PROFILES ""
+fi
+
+ETAPA="baixar e ligar (na primeira vez leva alguns minutos)"
+docker compose pull --ignore-buildable -q
+docker compose up -d --build --remove-orphans
+
+ETAPA="atualizar o IP sozinho"
+PLIST="$HOME/Library/LaunchAgents/com.mundialviagens.mvo-pc.plist"
+mkdir -p "$HOME/Library/LaunchAgents"
+cat > "$PLIST" <<FIM
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.mundialviagens.mvo-pc</string>
+  <key>ProgramArguments</key><array><string>/bin/bash</string><string>$PASTA/atualizar-ip.sh</string></array>
+  <key>StartInterval</key><integer>300</integer>
+  <key>RunAtLoad</key><true/>
+  <key>StandardOutPath</key><string>$PASTA/atualizar-ip.log</string>
+  <key>StandardErrorPath</key><string>$PASTA/atualizar-ip.log</string>
+</dict>
+</plist>
+FIM
+launchctl unload "$PLIST" 2>/dev/null || true
+launchctl load -w "$PLIST" || echo "(não consegui ligar o atualizador de IP agora: ele liga sozinho no próximo login do Mac)"
+
+ETAPA="conferir o endereço https://$IP_LAN"
+for _ in $(seq 1 36); do
+  if curl -fsSk --max-time 10 "https://$IP_LAN/mvo-saude" >/dev/null 2>&1; then
+    echo "=== pronto: https://$IP_LAN ==="
+    relatar pronto "Instalado no Mac. Endereço na rede da agência: https://$IP_LAN"
+    exit 0
+  fi
+  sleep 5
+done
+echo "Instalei, mas https://$IP_LAN não respondeu. Se o Mac perguntou se o Docker pode receber conexões, clique em Permitir."
+relatar falhou "Instalado, mas https://$IP_LAN não respondeu no próprio Mac. Confira se o Mac pediu para permitir conexões do Docker."
+exit 1

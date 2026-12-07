@@ -1,0 +1,82 @@
+# Computador virtual do MVO no Mac mini da agência (Docker Desktop). Os valores ${...} vêm do arquivo .env desta
+# pasta (o comando do MVO cria). Só a rede da agência alcança: a porta 443 do Mac, com o certificado da agência.
+name: mvo-pc
+
+services:
+  # o navegador: Chromium numa tela que abre pelo navegador de quem está no MVO (Selkies, da linuxserver.io)
+  navegador:
+    image: lscr.io/linuxserver/chromium:latest
+    environment:
+      PUID: "1000"
+      PGID: "1000"
+      TZ: America/Sao_Paulo
+      LC_ALL: pt_BR.UTF-8
+      TITLE: Computador virtual · MVO
+      CHROME_CLI: --lang=pt-BR --no-first-run --no-default-browser-check
+      # sem terminal, sem sudo e com o Chromium reaberto sozinho se alguém fechar
+      HARDEN_DESKTOP: "true"
+      HARDEN_OPENBOX: "true"
+      # baixar e mandar arquivos pelo painel lateral (Arquivos = a pasta Downloads do Chromium)
+      SELKIES_FILE_TRANSFERS: upload,download
+      SELKIES_UI_SIDEBAR_SHOW_FILES: "true"
+      FILE_MANAGER_PATH: /config/Downloads
+      SELKIES_ENABLE_SHARED: "false"
+      SELKIES_AUDIO_ENABLED: "false"
+      NO_GAMEPAD: "true"
+      SELKIES_FRAMERATE: 30,8-60
+      # quem pode mostrar a tela dentro da página: a própria máquina e o MVO
+      SELKIES_FRAME_ANCESTORS: "'self',${MVO_ORIGENS}"
+    volumes:
+      - ./navegador:/config
+      - ./chromium-politicas.json:/etc/chromium/policies/managed/mvo.json:ro
+    shm_size: 1gb
+    restart: unless-stopped
+
+  # o porteiro: só deixa entrar quem chega pelo MVO e avisa o MVO do endereço atual (veja porteiro.py)
+  porteiro:
+    image: python:3.12-alpine
+    command: ["python", "-u", "/porteiro/porteiro.py"]
+    environment:
+      SEGREDO: ${SEGREDO}
+      MVO_URL: ${MVO_URL}
+      MVO_ORIGENS: ${MVO_ORIGENS}
+      MODO: agencia
+      IP_LAN: ${IP_LAN}
+      CERTIFICADO_ARQUIVO: /raiz/raiz.crt
+      VERSAO: ${REF:-}
+    volumes:
+      - ./porteiro.py:/porteiro/porteiro.py:ro
+      - ./raiz/raiz.crt:/raiz/raiz.crt:ro
+    restart: unless-stopped
+
+  # o Caddy: HTTPS na rede da agência, com o certificado raiz desta instalação (pasta raiz/)
+  caddy:
+    image: caddy:2
+    environment:
+      IP_LAN: ${IP_LAN}
+    ports:
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./raiz:/raiz:ro
+      - ./caddy/dados:/data
+      - ./caddy/config:/config
+    depends_on:
+      - porteiro
+      - navegador
+    restart: unless-stopped
+
+  # o robô de reservas (Bilhetes): consulta LATAM, GOL e Azul pela internet da agência
+  robo:
+    profiles: ["robo"]
+    build:
+      context: ./robo
+    environment:
+      MVO_URL: ${MVO_URL}
+      ROBO_TOKEN: ${ROBO_TOKEN:-}
+      ROBO_MAQUINA: Mac mini da agencia
+      ROBO_VISIVEL: "1"
+    volumes:
+      - ./robo/perfil-chrome:/robo/perfil-chrome
+    shm_size: 1gb
+    restart: unless-stopped

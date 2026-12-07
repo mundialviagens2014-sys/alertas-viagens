@@ -4,8 +4,8 @@
 <div class="topo">
   <div>
     <h1>Computador virtual</h1>
-    <p class="sub">Um navegador na nuvem com endereço fixo. Entre nas contas dos programas sempre por aqui: a companhia
-      reconhece o navegador e para de pedir o código de acesso a cada login.</p>
+    <p class="sub">Um navegador sempre no mesmo lugar. Entre nas contas dos programas sempre por aqui: a companhia reconhece o
+      navegador e para de pedir o código de acesso a cada login.</p>
   </div>
   {% if pronto %}<div class="acoes"><span class="etiqueta off" data-pc-estado>conferindo…</span></div>{% endif %}
 </div>
@@ -18,7 +18,7 @@
     {% if relato.recebido_em %}<span class="muted pequeno">em {{ relato.recebido_em.strftime('%d/%m %H:%M') }}</span>{% endif %}</p>
   {% endif %}
   {% if pode(usuario, "configurar") %}
-  <p class="ajuda">Leva uns 20 minutos: criar a máquina grátis na Oracle com o script que o MVO gera e liberar uma porta.</p>
+  <p class="ajuda">No Mac mini da agência: instalar o Docker Desktop e colar no Terminal o comando que o MVO gera.</p>
   <p><a class="btn primario" href="/configuracoes/computador">Configurar agora →</a></p>
   {% else %}
   <p class="ajuda">Peça a quem administra o MVO para configurar em <b>Configurações → Computador virtual</b>.</p>
@@ -56,24 +56,53 @@
 </div>
 {% endif %}
 
-<div class="cartao pc-cartao">
+<div class="cartao pc-cartao" data-pc data-endereco="{{ endereco }}">
   <div class="pc-barra">
     <div class="pc-barra-texto">
       <strong>Navegador da agência</strong>
-      <span class="muted pequeno">{{ endereco|replace('https://', '') }}</span>
+      <span class="muted pequeno">{{ endereco|replace('https://', '') }} · {{ 'Mac da agência' if modo == 'agencia' else 'nuvem' }}</span>
     </div>
     <div class="acoes">
-      {% if dentro %}<button type="button" class="btn primario pc-so-grande" data-pc-abrir>Abrir aqui</button>{% endif %}
-      <a class="btn {{ '' if dentro else 'primario' }}" href="/computador/abrir" target="_blank" rel="noopener" data-pc-aba>Abrir em aba nova ↗</a>
-      {% if dentro %}<button type="button" class="btn pc-so-grande" data-pc-cheia hidden>Tela cheia</button>{% endif %}
+      <span class="etiqueta off" data-pc-aqui>conferindo este computador…</span>
+      <button type="button" class="btn primario pc-so-grande" data-pc-abrir disabled>Abrir aqui</button>
+      <a class="btn" href="/computador/abrir" target="_blank" rel="noopener">Abrir em aba nova ↗</a>
+      <button type="button" class="btn pc-so-grande" data-pc-cheia hidden>Tela cheia</button>
     </div>
   </div>
-  {% if dentro %}
-  <div class="pc-tela" data-pc-tela hidden>
-    <iframe title="Computador virtual" data-pc-quadro allow="clipboard-read; clipboard-write; fullscreen; keyboard-map"
-            referrerpolicy="no-referrer"></iframe>
+
+  <div class="pc-primeira" data-pc-primeira hidden>
+    {% if modo == 'agencia' %}
+    <h3>Primeira vez neste computador?</h3>
+    <p class="ajuda">Este computador ainda não abre o Mac da agência. Faça uma vez só:</p>
+    <ol class="passos compacto">
+      <li><strong>Esteja na rede da agência</strong>
+        No cabo ou no Wi-Fi da agência: de fora ele não abre.</li>
+      <li><strong>Instale o certificado da agência</strong>
+        {% if tem_certificado %}<a class="btn mini" href="/computador/certificado.crt">Baixar o certificado</a>
+        <span class="obs"><b>Windows</b>: dois cliques no arquivo → <b>Instalar Certificado</b> → <b>Usuário Atual</b> → <b>Avançar</b> →
+          <b>Colocar todos os certificados no repositório a seguir</b> → <b>Procurar</b> → <b>Autoridades de Certificação Raiz Confiáveis</b>
+          → <b>OK</b> → <b>Avançar</b> → <b>Concluir</b> → <b>Sim</b>.</span>
+        <span class="obs"><b>Mac</b>: dois cliques no arquivo (abre o Acesso às Chaves) → dois cliques em “MVO Computador virtual” →
+          <b>Confiar</b> → “Ao usar este certificado”: <b>Confiar Sempre</b>.</span>
+        {% if digital %}<span class="obs">Impressão digital: <code class="pc-digital">{{ digital }}</code></span>{% endif %}
+        {% else %}<span class="obs">O Mac ainda não mandou o certificado: confira em Configurações → Computador virtual se ele está ligado.</span>{% endif %}</li>
+      <li><strong>Feche e abra o Chrome</strong>
+        Volte nesta página. Se o Chrome perguntar se o MVO pode <i>procurar e se conectar a dispositivos da rede local</i>, clique em
+        <b>Permitir</b>.
+        <span class="obs" data-pc-lna-negado hidden>O Chrome está bloqueando o acesso à rede local para o MVO: clique no ícone à esquerda do
+          endereço do MVO → <b>Configurações do site</b> → <b>Acesso à rede local</b> → <b>Permitir</b>.</span></li>
+    </ol>
+    {% else %}
+    <h3>A máquina não respondeu deste computador</h3>
+    <p class="ajuda">Confira em Configurações → Computador virtual se ela está ligada. “Abrir em aba nova” mostra o erro, se houver.</p>
+    {% endif %}
+    <button type="button" class="btn" data-pc-conferir>Conferir de novo</button>
   </div>
-  {% endif %}
+
+  <div class="pc-tela" data-pc-tela hidden>
+    <iframe title="Computador virtual" data-pc-quadro referrerpolicy="no-referrer"
+            allow="clipboard-read; clipboard-write; fullscreen; keyboard-map; local-network-access; local-network"></iframe>
+  </div>
   <ul class="pc-dicas">
     <li><b>Um perfil por colaborador.</b> No canto do navegador, clique no ícone de pessoa → <i>Adicionar</i> e dê o nome
       do colaborador e do programa. Cada perfil guarda o próprio login.</li>
@@ -96,8 +125,33 @@
       .catch(() => { chip.className = 'etiqueta revisar'; chip.textContent = 'sem resposta'; });
   }
 
+  // este computador alcança a máquina? (rede da agência, certificado instalado e acesso à rede local permitido)
+  const caixa = document.querySelector('[data-pc]');
   const abrir = document.querySelector('[data-pc-abrir]'), tela = document.querySelector('[data-pc-tela]'),
-        quadro = document.querySelector('[data-pc-quadro]'), cheia = document.querySelector('[data-pc-cheia]');
+        quadro = document.querySelector('[data-pc-quadro]'), cheia = document.querySelector('[data-pc-cheia]'),
+        aqui = document.querySelector('[data-pc-aqui]'), primeira = document.querySelector('[data-pc-primeira]');
+  const conferir = () => {
+    if (!caixa) return;
+    aqui.className = 'etiqueta off'; aqui.textContent = 'conferindo este computador…';
+    const parar = new AbortController(), limite = setTimeout(() => parar.abort(), 20000);
+    fetch(caixa.dataset.endereco + '/mvo-saude', { mode: 'cors', cache: 'no-store', credentials: 'omit', signal: parar.signal })
+      .then(r => (r.ok ? r.json() : Promise.reject()))
+      .then(() => { aqui.className = 'etiqueta ok'; aqui.textContent = 'pronto neste computador';
+                    if (abrir) abrir.disabled = false; primeira.hidden = true; })
+      .catch(() => { aqui.className = 'etiqueta revisar'; aqui.textContent = 'não abre daqui';
+                     if (abrir) abrir.disabled = true; primeira.hidden = false; })
+      .finally(() => clearTimeout(limite));
+  };
+  conferir();
+  const deNovo = document.querySelector('[data-pc-conferir]');
+  if (deNovo) deNovo.addEventListener('click', conferir);
+  try {
+    navigator.permissions.query({ name: 'local-network-access' }).then(p => {
+      const negado = document.querySelector('[data-pc-lna-negado]');
+      if (negado) negado.hidden = p.state !== 'denied';
+    }).catch(() => {});
+  } catch (e) { /* navegador sem essa permissão */ }
+
   if (abrir && tela) abrir.addEventListener('click', () => {
     tela.hidden = false;
     quadro.src = '/computador/abrir?quadro=1';

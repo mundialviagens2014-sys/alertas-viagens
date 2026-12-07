@@ -1,6 +1,7 @@
 """Robô de reservas do MVO.
 
-Roda num computador da agência (Windows ou Mac). Pergunta ao MVO se há pedido de bilhete, abre o site da companhia
+Roda num computador da agência (Windows ou Mac; no Mac mini, dentro do Docker, junto com o computador virtual: veja
+vm/mac). Pergunta ao MVO se há pedido de bilhete, abre o site da companhia
 (LATAM, GOL ou Azul) no Chrome deste computador, consulta a reserva com localizador + sobrenome, lê os voos e
 passageiros e devolve para o MVO, que gera o bilhete em PDF.
 
@@ -24,6 +25,7 @@ import platform
 import random
 import sys
 import time
+import unicodedata
 from pathlib import Path
 
 import httpx
@@ -41,6 +43,9 @@ PAUSA_ENTRE_CONSULTAS = (8, 15)        # segundos, sorteado: não martela o site
 
 
 def ler_config() -> dict:
+    if os.environ.get("MVO_URL") and os.environ.get("ROBO_TOKEN"):  # no Mac da agência (Docker): vem do ambiente
+        return {"mvo": os.environ["MVO_URL"].rstrip("/"), "token": os.environ["ROBO_TOKEN"].strip(),
+                "visivel": os.environ.get("ROBO_VISIVEL", "1") != "0"}
     if not CONFIG.exists():
         sys.exit("Rode primeiro:  python robo_reservas.py --configurar")
     return json.loads(CONFIG.read_text(encoding="utf-8"))
@@ -63,7 +68,12 @@ def configurar() -> None:
 def cliente_mvo(conf: dict) -> httpx.Client:
     return httpx.Client(base_url=conf["mvo"], timeout=30, headers={
         "Authorization": f"Bearer {conf['token']}", "X-Robo-Versao": VERSAO,
-        "X-Robo-Maquina": platform.node()[:60] or "robo"})
+        "X-Robo-Maquina": _ascii(os.environ.get("ROBO_MAQUINA") or platform.node() or "robo")[:60]})
+
+
+def _ascii(texto: str) -> str:
+    """Cabeçalho HTTP só aceita ASCII: 'agência' vira 'agencia'."""
+    return unicodedata.normalize("NFKD", texto).encode("ascii", "ignore").decode()
 
 
 def abrir_navegador(pw, visivel: bool):

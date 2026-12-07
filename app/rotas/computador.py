@@ -1,13 +1,13 @@
 """Computador virtual: a tela no MVO, a entrada com passe assinado, a configuração (script para a Oracle) e o aviso
 que a máquina manda durante a instalação."""
 from fastapi import APIRouter, Depends, Form, Request
-from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse
+from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse, Response
 from sqlalchemy.orm import Session
 
 from ..database import get_db
 from ..models import Usuario
 from ..models_mvo import ContaPrograma
-from ..mvo import computador
+from ..mvo import bilhetes, computador
 from ..mvo.contas import registrar
 from ..web import avisar, exigir, exigir_uma, ip_de, render, voltar
 
@@ -23,9 +23,21 @@ def tela(request: Request, conta: int | None = None, db: Session = Depends(get_d
          usuario: Usuario = Depends(pode_usar)):
     endereco = computador.endereco(db)
     conta_escolhida = db.get(ContaPrograma, conta) if conta else None
+    pem = computador.certificado(db)
     return render(request, "mvo/computador.html", usuario, pronto=computador.pronto(db), endereco=endereco,
-                  dentro=computador.mesmo_site(endereco, str(request.base_url)), conta=conta_escolhida,
-                  relato=computador.ler_relato(db))
+                  modo=computador.modo(db), tem_certificado=bool(pem), digital=computador.impressao_digital(pem),
+                  conta=conta_escolhida, relato=computador.ler_relato(db))
+
+
+@rotas.get("/computador/certificado.crt")
+def baixar_certificado(request: Request, db: Session = Depends(get_db), usuario: Usuario = Depends(pode_usar)):
+    """O certificado da rede da agência (só a parte pública): cada PC instala uma vez para abrir o Mac sem aviso."""
+    pem = computador.certificado(db)
+    if not pem:
+        avisar(request, "O Mac ainda não mandou o certificado. Confira em Configurações → Computador virtual.", "erro")
+        return voltar("/computador")
+    return Response(pem.strip() + "\n", media_type="application/x-x509-ca-cert", headers={
+        **SEM_CACHE, "Content-Disposition": 'attachment; filename="certificado-computador-virtual-mvo.crt"'})
 
 
 @rotas.get("/computador/abrir")
@@ -53,15 +65,28 @@ def configurar(request: Request, db: Session = Depends(get_db), usuario: Usuario
     tem_segredo = bool(computador.segredo(db))
     endereco = computador.endereco(db)
     script = computador.script_instalacao(db, str(request.base_url)) if tem_segredo else None
+    pem = computador.certificado(db)
     return render(request, "mvo/computador_config.html", usuario, tem_segredo=tem_segredo, endereco=endereco,
-                  script=script, relato=computador.ler_relato(db),
+                  script=script, relato=computador.ler_relato(db), modo=computador.modo(db),
+                  digital=computador.impressao_digital(pem),
                   dentro=computador.mesmo_site(endereco, str(request.base_url)) if endereco else None,
                   base=computador.dominio_base(request.url.hostname))
 
 
 @rotas.post("/configuracoes/computador")
-def salvar(request: Request, acao: str = Form(...), endereco: str = Form(""), db: Session = Depends(get_db),
-           usuario: Usuario = Depends(pode_configurar)):
+def salvar(request: Request, acao: str = Form(...), endereco: str = Form(""), robo: str = Form(""),
+           db: Session = Depends(get_db), usuario: Usuario = Depends(pode_configurar)):
+    if acao == "gerar_mac":
+        if not computador.segredo(db):
+            computador.gerar_segredo(db)
+        token = bilhetes.gerar_token(db) if robo == "1" else None  # o token do robô aparece só nesta tela
+        comando = computador.comando_mac(db, str(request.base_url), token)
+        registrar(db, usuario, "computador_configurado", "computador",
+                  "gerou o comando do Mac" + (" (com o robô de bilhetes)" if token else ""), ip_de(request))
+        db.commit()
+        resposta = render(request, "mvo/computador_mac.html", usuario, comando=comando, com_robo=bool(token))
+        resposta.headers["Cache-Control"] = "no-store"
+        return resposta
     if acao == "gerar":
         if computador.segredo(db):
             avisar(request, "O script já foi gerado. Para começar do zero, use “Apagar configuração”.", "erro")
