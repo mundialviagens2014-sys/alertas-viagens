@@ -76,8 +76,9 @@
     "eagerness": "moderate"}]}
   </script>
   {% endif %}
-  <link rel="icon" type="image/png" href="/static/favicon.png">
-  <link rel="apple-touch-icon" href="/static/icone-180.png">
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg?v={{ versao }}">
+  <link rel="icon" type="image/png" sizes="64x64" href="/static/favicon.png?v={{ versao }}">
+  <link rel="apple-touch-icon" href="/static/icone-180.png?v={{ versao }}">
   <meta name="theme-color" content="#0b1f4b">
   {# app instalável (PWA): ícone na tela inicial, abre em tela cheia — ver app/rotas/aplicativo.py #}
   <link rel="manifest" href="/manifest.webmanifest?v={{ versao }}">
@@ -97,7 +98,7 @@
   <aside class="lateral">
     <a class="marca" href="/" title="MVO — Mundial Viagens Organização">
       <img src="/static/logo-claro.png?v={{ versao }}" alt="{{ agencia }}" width="200" height="66" style="max-width:200px; height:auto">
-      <small>MVO · Organização</small>
+      <small><img src="/static/app/logo-mvo.svg?v={{ versao }}" alt="" width="20" height="20"> MVO · Organização</small>
     </a>
     {% set ve_alertas = pode(usuario, "alertas") %}
     {% set ve_manager = pode(usuario, "milhas_ver") %}
