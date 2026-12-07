@@ -40,6 +40,7 @@ CHAVE_RELATO = "computador:relato"
 CHAVE_MODO = "computador:modo"  # nuvem | agencia (vem do aviso da máquina)
 CHAVE_CERTIFICADO = "computador:certificado"  # na agência: o certificado raiz (público) que os PCs instalam
 CHAVE_ENDERECO_AUTO = "computador:endereco_auto"  # o último endereço que a máquina avisou (o Mac muda de IP)
+CHAVE_INSTALACAO = "computador:instalacao"  # o último aviso do instalador (o aviso de 5 em 5 minutos não apaga)
 AVISO_ONLINE = timedelta(minutes=12)  # o porteiro avisa a cada 5 minutos
 PASSE_SEGUNDOS = 120
 RELATO_TOLERANCIA = 15 * 60  # relógio da máquina e do MVO podem diferir um pouco
@@ -125,7 +126,8 @@ def mesmo_site(url_a: str | None, url_b: str | None) -> bool:
 
 
 def normalizar_endereco(texto: str) -> str:
-    """'pc.mundialviagens.com' ou 'https://pc.mundialviagens.com/' → 'https://pc.mundialviagens.com'."""
+    """'pc.mundialviagens.com' ou 'https://pc.mundialviagens.com/' → 'https://pc.mundialviagens.com'. O Mac da
+    agência é um IP da rede local, com a porta (8443) quando não é a 443: '192.168.0.10:8443'."""
     texto = (texto or "").strip()
     if not texto:
         raise ValueError("Informe o endereço.")
@@ -135,16 +137,22 @@ def normalizar_endereco(texto: str) -> str:
     if partes.scheme != "https":
         raise ValueError("O endereço precisa ser https://")
     host = (partes.hostname or "").lower().strip(".")
-    if partes.port or partes.username or partes.password or partes.query or partes.path not in ("", "/"):
-        raise ValueError("Use só o endereço, sem caminho, porta ou senha (ex.: pc.mundialviagens.com).")
+    try:
+        porta = partes.port
+    except ValueError:
+        porta = 0
+    if porta == 0 or partes.username or partes.password or partes.query or partes.path not in ("", "/"):
+        raise ValueError("Use só o endereço, sem caminho ou senha (ex.: pc.mundialviagens.com ou 192.168.0.10:8443).")
     try:
         ip = ipaddress.ip_address(host)
     except ValueError:
         ip = None
     if ip is not None:  # o Mac na rede da agência: só IP de rede local
         if ip.version == 4 and any(ip in rede for rede in _REDES_LOCAIS):
-            return f"https://{host}"
-        raise ValueError("Use o IP do Mac na rede da agência (ex.: 192.168.0.10) ou um endereço como pc.mundialviagens.com.")
+            return f"https://{host}" + (f":{porta}" if porta and porta != 443 else "")
+        raise ValueError("Use o IP do Mac na rede da agência (ex.: 192.168.0.10:8443) ou um endereço como pc.mundialviagens.com.")
+    if porta:
+        raise ValueError("Use só o endereço, sem porta (ex.: pc.mundialviagens.com).")
     rotulos = host.split(".")
     if len(rotulos) < 2 or not all(_ROTULO.match(r) for r in rotulos) or rotulos[-1].isdigit():
         raise ValueError("Endereço inválido (ex.: pc.mundialviagens.com).")
@@ -196,7 +204,8 @@ def salvar_endereco(db: Session, texto: str | None) -> str | None:
 
 
 def apagar(db: Session) -> None:
-    for chave in (CHAVE_ENDERECO, CHAVE_SEGREDO, CHAVE_RELATO, CHAVE_MODO, CHAVE_CERTIFICADO, CHAVE_ENDERECO_AUTO):
+    for chave in (CHAVE_ENDERECO, CHAVE_SEGREDO, CHAVE_RELATO, CHAVE_MODO, CHAVE_CERTIFICADO, CHAVE_ENDERECO_AUTO,
+                  CHAVE_INSTALACAO):
         gravar_estado(db, chave, "")
 
 
@@ -340,6 +349,8 @@ def registrar_relato(db: Session, corpo: bytes, assinatura_recebida: str | None)
               "modo": "agencia" if dados.get("modo") == "agencia" else "nuvem",
               "recebido_em": datetime.now().isoformat(timespec="seconds")}
     gravar_estado(db, CHAVE_RELATO, json.dumps(relato, ensure_ascii=False))
+    if relato["etapa"] != "no ar":  # do instalador (o aviso de 5 em 5 minutos do porteiro diz "no ar")
+        gravar_estado(db, CHAVE_INSTALACAO, json.dumps(relato, ensure_ascii=False))
     gravar_estado(db, CHAVE_MODO, relato["modo"])
     pem = str(dados.get("certificado") or "")[:8000]
     if pem and _certificado_raiz(pem) and pem != certificado(db):
@@ -356,9 +367,9 @@ def registrar_relato(db: Session, corpo: bytes, assinatura_recebida: str | None)
     return relato
 
 
-def ler_relato(db: Session) -> dict | None:
+def ler_relato(db: Session, chave: str = CHAVE_RELATO) -> dict | None:
     try:
-        relato = json.loads(ler_estado(db, CHAVE_RELATO) or "null")
+        relato = json.loads(ler_estado(db, chave) or "null")
     except ValueError:
         return None
     if not isinstance(relato, dict):
@@ -370,6 +381,15 @@ def ler_relato(db: Session) -> dict | None:
     nome, cor = SITUACOES.get(relato.get("situacao"), ("?", "off"))
     relato.update(nome=nome, cor=cor)
     return relato
+
+
+def problema_na_instalacao(db: Session) -> dict | None:
+    """A última instalação parou ou terminou sem o endereço responder, e depois disso a máquina continuou avisando que
+    está ligada: o problema da instalação continua na tela até a próxima instalação dar certo."""
+    ultimo, instalacao = ler_relato(db), ler_relato(db, CHAVE_INSTALACAO)
+    if not instalacao or instalacao.get("situacao") != "falhou":
+        return None
+    return instalacao if ultimo and ultimo.get("etapa") == "no ar" else None
 
 
 def _buscar_saude(url: str) -> httpx.Response:

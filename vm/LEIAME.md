@@ -21,9 +21,9 @@ script de inicialização (com o segredo da máquina) para colar na Oracle; nada
 | `chromium-politicas.json` | Favoritos dos programas, gerenciador de senhas ligado, sem login do Google. |
 | `relatar.py` | Avisa o MVO de como vai a instalação (assinado com o segredo). |
 | `mac/instalar.sh` | No Mac: confere o Docker, descobre o IP na rede, baixa os arquivos, cria o certificado da agência e liga. |
-| `mac/docker-compose.yml` | No Mac: navegador, porteiro, Caddy (certificado da agência, porta 443 da rede local) e o robô de bilhetes. |
+| `mac/docker-compose.yml` | No Mac: navegador, porteiro, Caddy (certificado da agência, porta 8443 da rede local: o Docker Desktop não repassa a 443 para a rede) e o robô de bilhetes. |
 | `mac/atualizar-ip.sh` | No Mac, a cada 5 minutos (LaunchAgent): se o roteador trocou o IP do Mac, religa com o novo. |
 | `mac/raiz.cnf` | O certificado raiz da agência: com restrição de nomes, só vale para endereços da rede local. |
 
-Segurança: o navegador não tem terminal nem `sudo` (HARDEN_DESKTOP), só a porta 443 fica aberta e toda entrada fica
+Segurança: o navegador não tem terminal nem `sudo` (HARDEN_DESKTOP), só a porta 443 (no Mac, 8443) fica aberta e toda entrada fica
 registrada no MVO (Equipe e acessos → Registro). O segredo fica em `/opt/mvo-pc/.env` (só o root lê).

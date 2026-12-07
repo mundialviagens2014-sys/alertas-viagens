@@ -17,6 +17,7 @@ export PATH="/usr/local/bin:/opt/homebrew/bin:$HOME/.docker/bin:/Applications/Do
 RAW="https://raw.githubusercontent.com/${REPO}/${REF}"
 ETAPA="começo"
 IP_LAN=""
+ENDERECO=""   # https://IP:PORTA na rede da agência (a porta é a 8443: o Docker Desktop não repassa a 443 para a rede)
 
 # ---------------------------------------------------------------- aviso ao MVO (assinado com o segredo)
 json_texto() {
@@ -28,8 +29,7 @@ json_texto() {
 }
 
 relatar() {
-  local situacao="$1" detalhe="${2:-}" endereco="" corpo assinatura
-  if [ -n "$IP_LAN" ]; then endereco="https://$IP_LAN"; fi
+  local situacao="$1" detalhe="${2:-}" endereco="$ENDERECO" corpo assinatura
   if [ ${#detalhe} -gt 600 ]; then detalhe=${detalhe:$((${#detalhe} - 600))}; fi   # os últimos 600 caracteres
   corpo=$(printf '{"situacao":"%s","etapa":"%s","detalhe":"%s","ip":"%s","endereco":"%s","versao":"%s","modo":"agencia","ts":%s}' \
     "$situacao" "$(json_texto "$ETAPA")" "$(json_texto "$detalhe")" "$IP_LAN" "$endereco" "${REF:0:12}" "$(date +%s)")
@@ -83,7 +83,12 @@ case "$IP_LAN" in
      false ;;
 esac
 gravar_env IP_LAN "$IP_LAN"
-echo "Endereço na rede da agência: https://$IP_LAN"
+PORTA_LAN="${PORTA_LAN:-8443}"
+case "$PORTA_LAN" in ''|*[!0-9]*) PORTA_LAN=8443 ;; esac
+gravar_env PORTA_LAN "$PORTA_LAN"
+ENDERECO="https://$IP_LAN"
+if [ "$PORTA_LAN" != 443 ]; then ENDERECO="$ENDERECO:$PORTA_LAN"; fi
+echo "Endereço na rede da agência: $ENDERECO"
 relatar instalando "Começou a instalar no Mac"
 
 ETAPA="baixar os arquivos do MVO"
@@ -146,15 +151,21 @@ FIM
 launchctl unload "$PLIST" 2>/dev/null || true
 launchctl load -w "$PLIST" || echo "(não consegui ligar o atualizador de IP agora: ele liga sozinho no próximo login do Mac)"
 
-ETAPA="conferir o endereço https://$IP_LAN"
+# o mesmo caminho dos PCs da agência: pelo IP do Mac na rede (não pelo 127.0.0.1)
+ETAPA="conferir o endereço $ENDERECO pela rede"
 for _ in $(seq 1 36); do
-  if curl -fsSk --max-time 10 "https://$IP_LAN/mvo-saude" >/dev/null 2>&1; then
-    echo "=== pronto: https://$IP_LAN ==="
-    relatar pronto "Instalado no Mac. Endereço na rede da agência: https://$IP_LAN"
+  if curl -fsSk --max-time 10 "$ENDERECO/mvo-saude" >/dev/null 2>&1; then
+    echo "=== pronto: $ENDERECO ==="
+    relatar pronto "Instalado no Mac. Endereço na rede da agência: $ENDERECO"
     exit 0
   fi
   sleep 5
 done
-echo "Instalei, mas https://$IP_LAN não respondeu. Se o Mac perguntou se o Docker pode receber conexões, clique em Permitir."
-relatar falhou "Instalado, mas https://$IP_LAN não respondeu no próprio Mac. Confira se o Mac pediu para permitir conexões do Docker."
+if curl -fsSk --max-time 10 -H "Host: $IP_LAN" "https://127.0.0.1:$PORTA_LAN/mvo-saude" >/dev/null 2>&1; then
+  aviso="Ligou, mas $ENDERECO não responde pela rede (pelo próprio Mac, no 127.0.0.1, responde). No Mac: Ajustes do Sistema → Rede → Firewall → Opções: desligue \"Bloquear todas as conexões de entrada\"; Privacidade e Segurança → Rede Local: ligue o Docker. Se o Mac perguntar se o Docker pode receber conexões, clique em Permitir. Depois feche e abra o Docker Desktop e rode o comando de novo."
+else
+  aviso="Instalei, mas o computador virtual não respondeu nem no próprio Mac. Situação: $(docker compose ps -a --format '{{.Service}}={{.State}}' 2>/dev/null | tr '\n' ' ' || true)"
+fi
+echo "$aviso"
+relatar falhou "$aviso"
 exit 1

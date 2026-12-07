@@ -1,5 +1,6 @@
 # Computador virtual do MVO no Mac da agência: HTTPS na rede local com o certificado desta instalação (raiz/), o
 # porteiro na frente de tudo e o navegador atrás. IP_LAN é o IP do Mac na rede (atualizar-ip.sh cuida quando muda).
+# Aqui dentro é a 443; no Mac, a porta da rede é outra (PORTA_LAN, 8443) e o Docker liga uma na outra.
 {
 	# quem abre pelo IP não manda o nome (SNI): vale o certificado do IP do Mac
 	default_sni {$IP_LAN}

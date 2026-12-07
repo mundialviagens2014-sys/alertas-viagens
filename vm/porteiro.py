@@ -81,6 +81,11 @@ def conferir(segredo: str, tipo: str, token: str, agora: float | None = None) ->
 # ---------------------------------------------------------------- configuração
 
 
+def _porta(texto: str) -> int:
+    texto = (texto or "").strip()
+    return int(texto) if texto.isdigit() and 0 < int(texto) < 65536 else 443
+
+
 @dataclass
 class Config:
     segredo: str
@@ -93,11 +98,12 @@ class Config:
     modo: str = "nuvem"  # nuvem (Oracle, endereço público) | agencia (Mac na rede da agência)
     ip_lan: str = ""
     certificado_arquivo: str = ""  # na agência: o certificado raiz (só a parte pública) que os PCs instalam
+    porta_lan: int = 443  # na agência: a porta do Mac (o Docker Desktop não repassa a 443 para a rede: usa 8443)
 
     @property
     def endereco(self) -> str:
         if self.modo == "agencia" and self.ip_lan:
-            return f"https://{self.ip_lan}"
+            return f"https://{self.ip_lan}" + ("" if self.porta_lan == 443 else f":{self.porta_lan}")
         return f"https://{self.dominio_sslip}" if self.dominio_sslip else ""
 
     @classmethod
@@ -113,7 +119,8 @@ class Config:
                    ip_publico=env.get("IP_PUBLICO", "").strip(), versao=env.get("VERSAO", "").strip()[:12],
                    modo="agencia" if env.get("MODO", "").strip().lower() == "agencia" else "nuvem",
                    ip_lan=env.get("IP_LAN", "").strip(),
-                   certificado_arquivo=env.get("CERTIFICADO_ARQUIVO", "").strip())
+                   certificado_arquivo=env.get("CERTIFICADO_ARQUIVO", "").strip(),
+                   porta_lan=_porta(env.get("PORTA_LAN", "")))
 
 
 class PassesUsados:
@@ -329,7 +336,7 @@ def montar_aviso(cfg: Config, situacao: str = "pronto", detalhe: str = "") -> tu
 
 
 def avisar_mvo(cfg: Config) -> bool:
-    detalhe = (f"Ligado na rede da agência ({cfg.ip_lan})." if cfg.modo == "agencia"
+    detalhe = (f"Ligado na rede da agência ({cfg.endereco.removeprefix('https://')})." if cfg.modo == "agencia"
                else f"Ligado em {cfg.endereco}.")
     corpo, sig = montar_aviso(cfg, "pronto", detalhe)
     pedido = urllib.request.Request(f"{cfg.mvo_url}/api/computador/relato", data=corpo, method="POST",

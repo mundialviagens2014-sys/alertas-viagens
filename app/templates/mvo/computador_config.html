@@ -27,6 +27,21 @@
 </div>
 {% endif %}
 
+{% if problema %}
+<div class="cartao pc-relato">
+  <div class="pc-relato-cabeca">
+    <h2>A última instalação avisou um problema</h2>
+    <span class="etiqueta {{ problema.cor }}">{{ problema.nome }}</span>
+  </div>
+  <p>{{ problema.detalhe or problema.etapa }}</p>
+  <p class="muted pequeno">
+    {% if problema.recebido_em %}{{ problema.recebido_em.strftime('%d/%m/%Y às %H:%M') }}{% endif %}
+    {% if problema.versao %} · versão {{ problema.versao[:7] }}{% endif %}
+    · o Mac continua ligado, mas este aviso fica aqui até a próxima instalação terminar bem
+  </p>
+</div>
+{% endif %}
+
 <form class="cartao pc-opcao" method="post" action="/configuracoes/computador">
   <div class="pc-opcao-cabeca">
     <h2>No Mac mini da agência</h2>

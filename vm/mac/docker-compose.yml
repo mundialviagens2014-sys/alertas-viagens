@@ -1,5 +1,6 @@
 # Computador virtual do MVO no Mac mini da agência (Docker Desktop). Os valores ${...} vêm do arquivo .env desta
-# pasta (o comando do MVO cria). Só a rede da agência alcança: a porta 443 do Mac, com o certificado da agência.
+# pasta (o comando do MVO cria). Só a rede da agência alcança: a porta 8443 do Mac, com o certificado da agência.
+# (Não é a 443: o Docker Desktop do Mac aceita conexões da rede nessa porta, mas não as repassa ao Caddy.)
 name: mvo-pc
 
 services:
@@ -42,6 +43,7 @@ services:
       MVO_ORIGENS: ${MVO_ORIGENS}
       MODO: agencia
       IP_LAN: ${IP_LAN}
+      PORTA_LAN: ${PORTA_LAN:-8443}
       CERTIFICADO_ARQUIVO: /raiz/raiz.crt
       VERSAO: ${REF:-}
     volumes:
@@ -55,7 +57,7 @@ services:
     environment:
       IP_LAN: ${IP_LAN}
     ports:
-      - "443:443"
+      - "${PORTA_LAN:-8443}:443"
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - ./raiz:/raiz:ro

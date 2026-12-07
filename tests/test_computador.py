@@ -402,9 +402,51 @@ def test_comando_do_mac_com_robo(db, site, tmp_path):
 def test_endereco_da_rede_local():
     assert computador.normalizar_endereco("192.168.0.10") == "https://192.168.0.10"
     assert computador.normalizar_endereco("https://10.1.2.3/") == "https://10.1.2.3"
-    for ruim in ("8.8.8.8", "127.0.0.1", "169.254.1.1", "100.64.0.1", "192.168.0.10:8443"):
+    # o Mac usa a 8443 (o Docker Desktop não repassa a 443 para a rede)
+    assert computador.normalizar_endereco("192.168.0.10:8443") == "https://192.168.0.10:8443"
+    assert computador.normalizar_endereco("https://192.168.0.10:443/") == "https://192.168.0.10"
+    for ruim in ("8.8.8.8", "127.0.0.1", "169.254.1.1", "100.64.0.1", "8.8.8.8:8443", "pc.exemplo.com.br:8443",
+                 "192.168.0.10:0", "192.168.0.10:99999", "192.168.0.10:abc"):
         with pytest.raises(ValueError):
             computador.normalizar_endereco(ruim)
+
+
+def _relato_do_instalador(seg, situacao, detalhe):
+    """O que o relatar() do vm/mac/instalar.sh manda."""
+    corpo = json.dumps({"situacao": situacao, "etapa": "conferir o endereço https://192.168.1.108:8443 pela rede",
+                        "detalhe": detalhe, "ip": "192.168.1.108", "endereco": "https://192.168.1.108:8443",
+                        "versao": "abc1234", "modo": "agencia", "ts": int(time.time())}).encode()
+    return corpo, computador.assinatura(seg, "relato", corpo)
+
+
+def test_mac_na_porta_8443_e_problema_da_instalacao_fica_na_tela(db, site):
+    seg = computador.gerar_segredo(db)
+    ambiente = {"SEGREDO": seg, "MVO_URL": "http://testserver", "MODO": "agencia", "IP_LAN": "192.168.1.108"}
+    cfg = porteiro.Config.do_ambiente({**ambiente, "PORTA_LAN": "8443"})
+    assert cfg.endereco == "https://192.168.1.108:8443"
+    for porta in ("443", "", "lixo", "70000"):
+        assert porteiro.Config.do_ambiente({**ambiente, "PORTA_LAN": porta}).endereco == "https://192.168.1.108"
+
+    # o instalador avisa que o endereço não respondeu pela rede: o próprio aviso já é o que aparece
+    corpo, sig = _relato_do_instalador(seg, "falhou", "Ligou, mas https://192.168.1.108:8443 não responde pela rede.")
+    assert site.post("/api/computador/relato", content=corpo, headers={"X-Assinatura": sig}).json() == {"ok": True}
+    assert computador.problema_na_instalacao(db) is None
+
+    # o porteiro continua avisando que está ligado: vale o endereço com a porta, e o problema continua na tela
+    corpo, sig = porteiro.montar_aviso(cfg, "pronto", "Ligado na rede da agência.")
+    assert site.post("/api/computador/relato", content=corpo, headers={"X-Assinatura": sig}).json() == {"ok": True}
+    assert computador.endereco(db) == "https://192.168.1.108:8443"
+    assert computador.problema_na_instalacao(db)["situacao"] == "falhou"
+    tela = site.get("/configuracoes/computador").text
+    assert "A última instalação avisou um problema" in tela and "não responde pela rede" in tela
+    assert "192.168.1.108:8443" in site.get("/computador").text
+
+    # a instalação seguinte terminou bem: o aviso some
+    for corpo, sig in (_relato_do_instalador(seg, "pronto", "Instalado no Mac."),
+                       porteiro.montar_aviso(cfg, "pronto", "Ligado na rede da agência.")):
+        site.post("/api/computador/relato", content=corpo, headers={"X-Assinatura": sig})
+    assert computador.problema_na_instalacao(db) is None
+    assert "A última instalação avisou um problema" not in site.get("/configuracoes/computador").text
 
 
 def test_porteiro_responde_a_checagem_so_para_o_mvo(maquina):

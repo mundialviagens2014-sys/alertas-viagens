@@ -68,6 +68,7 @@ def configurar(request: Request, db: Session = Depends(get_db), usuario: Usuario
     pem = computador.certificado(db)
     return render(request, "mvo/computador_config.html", usuario, tem_segredo=tem_segredo, endereco=endereco,
                   script=script, relato=computador.ler_relato(db), modo=computador.modo(db),
+                  problema=computador.problema_na_instalacao(db),
                   digital=computador.impressao_digital(pem),
                   dentro=computador.mesmo_site(endereco, str(request.base_url)) if endereco else None,
                   base=computador.dominio_base(request.url.hostname))
