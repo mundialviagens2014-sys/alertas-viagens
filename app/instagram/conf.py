@@ -1,0 +1,134 @@
+"""Configuração do Instagram (Configurações → Instagram): a conta conectada, a chave do Pexels, o automático e a
+legenda. Fica no estado do sistema, como a do WhatsApp; o token e a chave do Pexels ficam cifrados."""
+from __future__ import annotations
+
+import re
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from .. import cripto
+from ..models import EstadoColetor
+from ..servicos import gravar_estado
+from .artes import FORMATOS, MODELOS
+
+PREFIXO = "instagram:"
+CIFRADOS = ("token", "pexels")
+CAMPOS = ("token", "usuario_id", "usuario", "token_renovado_em", "pexels", "automatico", "aprovar", "horarios",
+          "max_por_dia", "formatos", "modelos", "legenda", "hashtags", "chamada", "creditar_foto", "tipos",
+          "proximo_modelo")
+LEGENDA_PADRAO = (
+    "✈️ {trecho}\n"
+    "💰 {valor} {tipo_viagem}\n"
+    "📅 {datas}\n"
+    "🛫 {companhia}\n"
+    "{resumo}\n"
+    "\n"
+    "📲 {chamada}: {contato}\n"
+    "⚠️ Valores sujeitos a alteração e à disponibilidade.\n"
+    "\n"
+    "{hashtags} {hashtag_destino}\n"
+    "{credito}"
+)
+PADROES = {
+    "automatico": "0", "aprovar": "1", "horarios": "09:00, 13:00, 19:00", "max_por_dia": "3", "formatos": "feed",
+    "modelos": ",".join(MODELOS), "legenda": LEGENDA_PADRAO, "chamada": "Reserve pelo WhatsApp",
+    "hashtags": "#promocao #passagensaereas #viagem #ferias #mundialviagens", "creditar_foto": "1",
+    "tipos": "passagem,pacote,hotel,cruzeiro",
+}
+VARIAVEIS_LEGENDA = {
+    "trecho": "Fortaleza → Lisboa, ou o nome da oferta", "destino": "a cidade ou o lugar", "origem": "a cidade de saída",
+    "valor": "R$ 2.389, 12x de R$ 389,90 ou 24.000 milhas", "tipo_viagem": "(ida e volta) ou (somente ida)",
+    "datas": "as datas", "companhia": "companhia ou operadora", "resumo": "o que inclui (pacotes)",
+    "chamada": "o texto da chamada", "contato": "o WhatsApp da agência", "perfil": "o @ da conta",
+    "agencia": "o nome da agência", "hashtags": "as hashtags fixas", "hashtag_destino": "#lisboa (do destino)",
+    "credito": "o crédito da foto (Pexels)",
+}
+
+
+def configuracao(db: Session) -> dict[str, str]:
+    guardado = dict(db.execute(
+        select(EstadoColetor.chave, EstadoColetor.valor).where(EstadoColetor.chave.in_([PREFIXO + c for c in CAMPOS]))
+    ).all())
+    conf = {}
+    for campo in CAMPOS:
+        valor = guardado.get(PREFIXO + campo) or ""
+        if campo in CIFRADOS and valor:
+            try:
+                valor = cripto.decifrar(valor)
+            except cripto.SenhaIlegivel:
+                valor = ""
+        conf[campo] = valor or PADROES.get(campo, "")
+    return conf
+
+
+def gravar(db: Session, campo: str, valor: str) -> None:
+    if campo in CIFRADOS:
+        valor = cripto.cifrar(valor) or "" if valor else ""
+    gravar_estado(db, PREFIXO + campo, valor)
+
+
+def salvar(db: Session, dados: dict[str, str]) -> None:
+    """Grava o que veio da tela. Token e chave do Pexels em branco: fica o que já estava (nunca são mostrados)."""
+    for campo, valor in dados.items():
+        if campo not in CAMPOS:
+            continue
+        valor = (valor or "").strip()
+        if campo in CIFRADOS and not valor:
+            continue
+        if campo == "horarios":
+            valor = ", ".join(horarios(valor)) or PADROES["horarios"]
+        elif campo == "max_por_dia":
+            valor = str(min(25, max(1, _inteiro(valor, 3))))
+        elif campo == "formatos":
+            valor = valor if valor in ("feed", "story", "feed,story") else "feed"
+        elif campo == "modelos":
+            escolhidos = [m for m in re.split(r"[,\s]+", valor) if m in MODELOS]
+            valor = ",".join(escolhidos) or PADROES["modelos"]
+        elif campo == "legenda":
+            valor = valor.replace("\r\n", "\n") or LEGENDA_PADRAO
+        gravar(db, campo, valor)
+
+
+def _inteiro(valor: str, padrao: int) -> int:
+    try:
+        return int(str(valor).strip())
+    except ValueError:
+        return padrao
+
+
+def horarios(texto: str) -> list[str]:
+    """"9h, 13:30 e 19" → ["09:00", "13:30", "19:00"] (em ordem, sem repetir)."""
+    achados = set()
+    for h, mnt in re.findall(r"(\d{1,2})\s*(?:[:h]\s*(\d{2}))?", texto or ""):
+        hora, minuto = int(h), int(mnt or 0)
+        if hora < 24 and minuto < 60:
+            achados.add(f"{hora:02d}:{minuto:02d}")
+    return sorted(achados)
+
+
+def conectada(conf: dict) -> bool:
+    return bool(conf.get("token") and conf.get("usuario_id"))
+
+
+def automatico_ligado(conf: dict) -> bool:
+    return conectada(conf) and conf.get("automatico") == "1"
+
+
+def formatos(conf: dict) -> list[str]:
+    return [f for f in (conf.get("formatos") or "feed").split(",") if f in FORMATOS] or ["feed"]
+
+
+def modelos(conf: dict) -> list[str]:
+    return [m for m in (conf.get("modelos") or "").split(",") if m in MODELOS] or list(MODELOS)
+
+
+def tipos(conf: dict) -> list[str]:
+    return [t for t in (conf.get("tipos") or "").split(",") if t] or ["passagem"]
+
+
+def apagar_segredos(db: Session) -> None:
+    """Desconecta a conta (token vazado, troca de conta): tira o token e desliga o automático."""
+    for campo in ("token", "usuario_id", "usuario", "token_renovado_em"):
+        gravar_estado(db, PREFIXO + campo, "")
+    gravar_estado(db, PREFIXO + "automatico", "0")

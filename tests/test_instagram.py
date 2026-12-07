@@ -1,0 +1,394 @@
+"""Instagram: artes, legenda, fotos do Pexels, publicação pela API (com a Meta simulada) e o automático."""
+import io
+import json
+from datetime import date, datetime, timedelta
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+from PIL import Image
+
+from app import aeroportos
+from app.instagram import api, artes, automatico, fotos, posts
+from app.instagram.conf import LEGENDA_PADRAO, configuracao, gravar, horarios, salvar
+from app.main import app
+from app.models import FotoDestino, PostInstagram, Promocao
+
+
+@pytest.fixture()
+def site(db):
+    with TestClient(app) as cliente:
+        cliente.post("/login", data={"login": "admin", "senha": "admin123"})
+        yield cliente
+
+
+def _jpeg(cor=(40, 120, 200), tamanho=(1200, 1600)) -> bytes:
+    saida = io.BytesIO()
+    Image.new("RGB", tamanho, cor).save(saida, "JPEG")
+    return saida.getvalue()
+
+
+def _passagem(db, **campos) -> Promocao:
+    dados = dict(fonte="telegram", tipo="passagem", origem="FOR", destino="LIS", preco=2389.0, tipo_viagem="ida_volta",
+                 data_inicio=date(2027, 3, 1), data_fim=date(2027, 6, 30), companhia="TAP", confianca=1.0)
+    dados.update(campos)
+    p = Promocao(**dados)
+    db.add(p)
+    db.commit()
+    return p
+
+
+def _conectar(db, **extra):
+    gravar(db, "token", "IGAA-token-de-teste")
+    gravar(db, "usuario_id", "17841400000000000")
+    gravar(db, "usuario", "mundialviagens")
+    gravar(db, "token_renovado_em", datetime.now().isoformat(timespec="seconds"))
+    for campo, valor in extra.items():
+        gravar(db, campo, valor)
+    db.commit()
+
+
+class Meta:
+    """A API do Instagram simulada: guarda o que chegou e responde como a Meta."""
+
+    def __init__(self, erro_publicar: dict | None = None):
+        self.pedidos: list[httpx.Request] = []
+        self.erro_publicar = erro_publicar
+
+    def __call__(self, pedido: httpx.Request) -> httpx.Response:
+        self.pedidos.append(pedido)
+        caminho = pedido.url.path
+        if caminho.endswith("/media") and pedido.method == "POST":
+            if self.erro_publicar:
+                return httpx.Response(400, json={"error": self.erro_publicar})
+            return httpx.Response(200, json={"id": "c-111"})
+        if caminho.endswith("/c-111"):
+            return httpx.Response(200, json={"status_code": "FINISHED", "id": "c-111"})
+        if caminho.endswith("/media_publish"):
+            return httpx.Response(200, json={"id": "m-222"})
+        if caminho.endswith("/m-222"):
+            return httpx.Response(200, json={"permalink": "https://www.instagram.com/p/ABC123/", "id": "m-222"})
+        if caminho.endswith("/me"):
+            return httpx.Response(200, json={"user_id": "17841400000000000", "username": "mundialviagens",
+                                             "account_type": "BUSINESS"})
+        if caminho.endswith("/refresh_access_token"):
+            return httpx.Response(200, json={"access_token": "IGAA-renovado", "token_type": "bearer", "expires_in": 5183944})
+        return httpx.Response(404, json={"error": {"message": "desconhecido"}})
+
+    def corpos(self, fim: str) -> list[dict]:
+        return [json.loads(p.content or b"{}") for p in self.pedidos if p.url.path.endswith(fim) and p.method == "POST"]
+
+
+# ---------------------------------------------------------------- artes
+
+
+def test_artes_em_todos_os_modelos_e_formatos():
+    d = artes.Dados(titulo="Fernando de Noronha", sobre_titulo="SAINDO DE SÃO PAULO", cod_origem="GRU", cod_destino="FEN",
+                    cidade_origem="São Paulo", cidade_destino="Fernando de Noronha", valor_pre="R$", valor="1.234",
+                    viagem="Ida e volta", datas="março a junho/2027", companhia="Azul", contato="(85) 99812-3456",
+                    perfil="@mundialviagens")
+    pacote = artes.Dados(titulo="Porto de Galinhas", sob_titulo="Resort com tudo incluído", selo="PACOTE",
+                         lugar_etiqueta="Porto de Galinhas", valor_pre="12x de R$", valor="389,90")
+    foto = Image.open(io.BytesIO(_jpeg()))
+    for dados in (d, pacote):
+        for modelo in artes.MODELOS:
+            for formato, tamanho in artes.FORMATOS.items():
+                for imagem in (foto, None):
+                    jpeg = artes.gerar(dados, modelo, formato, imagem)
+                    pronta = Image.open(io.BytesIO(jpeg))
+                    assert pronta.format == "JPEG" and pronta.size == tamanho, (modelo, formato)
+
+
+def test_texto_da_arte_e_legenda(db):
+    p = _passagem(db)
+    conf = configuracao(db)
+    d = posts.dados_da_promocao(db, p, conf, contato="(85) 99812-3456")
+    assert (d.titulo, d.cod_origem, d.cod_destino, d.cidade_origem) == ("Lisboa", "FOR", "LIS", "Fortaleza")
+    assert (d.valor_pre, d.valor, d.viagem, d.rotulo_completo) == ("R$", "2.389", "Ida e volta", "IDA E VOLTA · A PARTIR DE")
+    assert d.detalhes == ["março/2027 a junho/2027", "TAP"]
+    texto = posts.legenda(p, d, conf)
+    assert "✈️ Fortaleza → Lisboa" in texto and "💰 R$ 2.389 (ida e volta)" in texto and "#lisboa" in texto
+    assert "(85) 99812-3456" in texto and "{" not in texto
+    assert "\n\n\n" not in texto and "🛫 TAP" in texto
+    assert posts.titulo_do_post(d) == "Fortaleza → Lisboa · R$ 2.389"
+
+    pacote = Promocao(fonte="manual", tipo="pacote", lugar="Porto de Galinhas", titulo="Resort Vila Galé com tudo incluído",
+                      preco=389.9, parcelas=12, resumo="5 noites com aéreo", confianca=1.0)
+    db.add(pacote)
+    db.commit()
+    d = posts.dados_da_promocao(db, pacote, conf, contato="")
+    assert (d.titulo, d.sob_titulo, d.selo, d.valor_pre, d.valor) == (
+        "Porto de Galinhas", "Resort Vila Galé com tudo incluído", "PACOTE", "12x de R$", "389,90")
+    texto = posts.legenda(pacote, d, conf)
+    assert "5 noites com aéreo" in texto and "📲" not in texto  # sem número, a linha do contato some
+
+
+def test_milhas_sem_valor_do_programa_e_telefone(db):
+    p = _passagem(db, preco=None, milhas=24000, programa="Programa sem valor")
+    d = posts.dados_da_promocao(db, p, configuracao(db), contato="")
+    assert (d.valor_pre, d.valor, d.valor_pos) == ("", "24.000", "milhas")
+    assert posts.telefone_bonito("5585998123456") == "(85) 99812-3456"
+    assert posts.telefone_bonito("8532123456") == "(85) 3212-3456"
+
+
+def test_modelo_da_legenda_e_horarios():
+    texto = posts.aplicar_modelo("A {x}\n{vazio}\nB {x} {vazio}\n\n\n\nC", {"x": "1", "vazio": ""})
+    assert texto == "A 1\nB 1\n\nC"
+    assert horarios("9h, 13:30 e 19") == ["09:00", "13:30", "19:00"]
+    assert horarios("25:00, 7:61, 08:00") == ["08:00"]
+
+
+def test_brasil_na_busca_da_foto(db):
+    assert "FOR" in aeroportos.BRASIL and "LIS" not in aeroportos.BRASIL
+    assert fotos.chave_e_nome(Promocao(tipo="passagem", origem="FOR", destino="NAT"))[2] == "Natal Brasil"
+    assert fotos.chave_e_nome(Promocao(tipo="passagem", origem="FOR", destino="GRU"))[:2] == ("SAO", "São Paulo")
+    assert fotos.chave_e_nome(Promocao(tipo="passagem", origem="FOR", destino="LIS"))[2] == "Lisboa"
+    assert fotos.chave_e_nome(Promocao(tipo="pacote", destino="REC", lugar="Porto de Galinhas"))[0] == "lugar:porto de galinhas"
+
+
+# ---------------------------------------------------------------- fotos
+
+
+def test_foto_do_pexels_buscada_uma_vez(db):
+    p = _passagem(db)
+    chamadas = []
+
+    def pexels(pedido: httpx.Request) -> httpx.Response:
+        chamadas.append(str(pedido.url))
+        if pedido.url.host == "api.pexels.com":
+            assert pedido.headers["Authorization"] == "chave-pexels"
+            assert pedido.url.params["query"] == "Lisboa" and pedido.url.params["orientation"] == "portrait"
+            return httpx.Response(200, json={"photos": [{
+                "id": 123, "width": 3000, "height": 4000, "url": "https://www.pexels.com/photo/lisboa-123/",
+                "photographer": "Ana Souza", "alt": "Bonde em Lisboa",
+                "src": {"original": "https://images.pexels.com/photos/123/pexels-photo-123.jpeg", "medium": "https://images.pexels.com/m.jpg"}}]})
+        assert pedido.url.host == "images.pexels.com" and "w=1600" in str(pedido.url)
+        return httpx.Response(200, content=_jpeg(tamanho=(2400, 3200)))
+
+    cliente = httpx.Client(transport=httpx.MockTransport(pexels))
+    foto = fotos.foto_da_promocao(db, p, "chave-pexels", cliente_http=cliente)
+    db.commit()
+    assert foto.escolhida and foto.credito == "Foto: Ana Souza / Pexels" and foto.chave == "LIS"
+    assert max(foto.largura, foto.altura) == 1600 and foto.externo_id == "123"
+    assert len(chamadas) == 2
+    assert fotos.foto_da_promocao(db, p, "chave-pexels", cliente_http=cliente).id == foto.id
+    assert len(chamadas) == 2  # já estava guardada
+    # a legenda credita o fotógrafo
+    texto = posts.legenda(p, posts.dados_da_promocao(db, p, configuracao(db), contato=""), configuracao(db), foto)
+    assert texto.endswith("📷 Foto: Ana Souza / Pexels")
+
+
+def test_pexels_com_chave_errada_nao_impede_a_arte(db):
+    p = _passagem(db)
+    cliente = httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(401, json={})))
+    assert fotos.foto_da_promocao(db, p, "errada", cliente_http=cliente) is None
+    with pytest.raises(fotos.FotoFalhou, match="recusou a chave"):
+        fotos.buscar_pexels("errada", "Lisboa", cliente_http=cliente)
+    post = posts.criar_post(db, p, "destaque", "feed", "Equipe", texto_legenda="oi")
+    assert post.imagem and post.foto_id is None
+
+
+# ---------------------------------------------------------------- publicação
+
+
+def test_publicar_feed_e_story(db):
+    _conectar(db)
+    p = _passagem(db)
+    meta = Meta()
+    cliente = httpx.Client(transport=httpx.MockTransport(meta))
+    feed = posts.criar_post(db, p, "bilhete", "feed", "Equipe")
+    api.publicar(db, feed, "https://mvo.exemplo.com.br", cliente_http=cliente, espera=0)
+    assert (feed.status, feed.media_id, feed.permalink) == ("publicado", "m-222", "https://www.instagram.com/p/ABC123/")
+    corpo = meta.corpos("/media")[0]
+    assert corpo["image_url"] == f"https://mvo.exemplo.com.br/instagram/arte/{feed.token}.jpg"
+    assert "Fortaleza → Lisboa" in corpo["caption"] and "media_type" not in corpo
+    assert meta.corpos("/media_publish") == [{"creation_id": "c-111"}]
+    assert all(r.headers["Authorization"] == "Bearer IGAA-token-de-teste" for r in meta.pedidos)
+    assert all(r.url.host == "graph.instagram.com" for r in meta.pedidos)
+
+    story = posts.criar_post(db, p, "faixa", "story", "Equipe")
+    api.publicar(db, story, "https://mvo.exemplo.com.br", cliente_http=cliente, espera=0)
+    corpo = meta.corpos("/media")[-1]
+    assert corpo["media_type"] == "STORIES" and "caption" not in corpo and story.status == "publicado"
+
+
+def test_publicar_com_token_vencido(db):
+    _conectar(db)
+    p = _passagem(db)
+    meta = Meta(erro_publicar={"code": 190, "message": "Error validating access token"})
+    post = posts.criar_post(db, p, "destaque", "feed", "Equipe")
+    with pytest.raises(api.FalhaInstagram, match="token do Instagram venceu"):
+        api.publicar(db, post, "https://mvo.exemplo.com.br", cliente_http=httpx.Client(transport=httpx.MockTransport(meta)))
+    assert post.status == "falhou" and "venceu" in post.erro
+    limite = Meta(erro_publicar={"code": 9, "error_subcode": 2207042, "message": "limit"})
+    with pytest.raises(api.FalhaInstagram, match="100 por dia"):
+        api.publicar(db, post, "https://x.com.br", cliente_http=httpx.Client(transport=httpx.MockTransport(limite)))
+
+
+def test_conectar_e_renovar_token(db):
+    meta = Meta()
+    cliente = httpx.Client(transport=httpx.MockTransport(meta))
+    dados = api.conectar(db, "IGAA-novo", cliente_http=cliente)
+    db.commit()
+    conf = configuracao(db)
+    assert dados["username"] == "mundialviagens"
+    assert (conf["token"], conf["usuario_id"], conf["usuario"]) == ("IGAA-novo", "17841400000000000", "mundialviagens")
+    assert not api.renovar_token(db, cliente_http=cliente)  # renovado agora há pouco
+    assert api.renovar_token(db, cliente_http=cliente, agora=datetime.now() + timedelta(days=8))
+    assert configuracao(db)["token"] == "IGAA-renovado"
+
+
+# ---------------------------------------------------------------- automático
+
+
+def test_automatico_nos_horarios(db):
+    _conectar(db, automatico="1", aprovar="0", horarios="09:00, 15:00", max_por_dia="3", formatos="feed,story",
+              modelos="destaque,moldura")
+    _passagem(db)
+    _passagem(db, destino="MAD", origem="REC", preco=3100.0)
+    meta = Meta()
+    cliente = httpx.Client(transport=httpx.MockTransport(meta))
+    manha = datetime.now().replace(hour=8, minute=0)
+    assert automatico.rodar(db, "https://mvo.exemplo.com.br", agora=manha, cliente_http=cliente)["criados"] == 0
+
+    dez = manha.replace(hour=10)
+    resumo = automatico.rodar(db, "https://mvo.exemplo.com.br", agora=dez, cliente_http=cliente)
+    assert (resumo["criados"], resumo["publicados"]) == (2, 2)  # feed e story da mesma promoção
+    feitos = db.query(PostInstagram).all()
+    assert {x.formato for x in feitos} == {"feed", "story"} and all(x.status == "publicado" and x.automatico for x in feitos)
+    assert {x.modelo for x in feitos} == {"destaque"}
+
+    # mesmo horário de novo: nada (um por horário)
+    assert automatico.rodar(db, "https://mvo.exemplo.com.br", agora=dez.replace(hour=12), cliente_http=cliente)["criados"] == 0
+    # 15h: a outra promoção (outro destino), com o próximo modelo
+    for post in feitos:
+        post.criado_em = dez - timedelta(hours=2)
+    db.commit()
+    resumo = automatico.rodar(db, "https://mvo.exemplo.com.br", agora=dez.replace(hour=15, minute=5), cliente_http=cliente)
+    assert resumo["criados"] == 2
+    novos = db.query(PostInstagram).order_by(PostInstagram.id.desc()).limit(2).all()
+    assert {x.modelo for x in novos} == {"moldura"} and novos[0].promocao_id != feitos[0].promocao_id
+
+
+def test_automatico_com_aprovacao_e_agendado(db):
+    _conectar(db, automatico="1", aprovar="1", horarios="09:00")
+    _passagem(db)
+    meta = Meta()
+    cliente = httpx.Client(transport=httpx.MockTransport(meta))
+    dez = datetime.now().replace(hour=10, minute=0)
+    resumo = automatico.rodar(db, "https://mvo.exemplo.com.br", agora=dez, cliente_http=cliente)
+    assert (resumo["criados"], resumo["publicados"]) == (1, 0) and not meta.pedidos
+    post = db.query(PostInstagram).one()
+    assert post.status == "pronto"
+    post.status, post.agendado_para = "agendado", dez + timedelta(hours=1)
+    db.commit()
+    assert automatico.rodar(db, "https://mvo.exemplo.com.br", agora=dez + timedelta(minutes=30), cliente_http=cliente)["publicados"] == 0
+    assert automatico.rodar(db, "https://mvo.exemplo.com.br", agora=dez + timedelta(hours=1, minutes=2), cliente_http=cliente)["publicados"] == 1
+    db.refresh(post)
+    assert post.status == "publicado"
+
+
+def test_automatico_nao_pega_promocao_para_revisar_nem_sem_preco(db):
+    _conectar(db, automatico="1", horarios="00:00")
+    _passagem(db, alerta="possível erro tarifário")
+    _passagem(db, preco=None, destino="MAD")
+    assert posts.proxima_para_o_automatico(db, configuracao(db)) is None
+
+
+def test_limpar_imagens_antigas(db):
+    p = _passagem(db)
+    velho = posts.criar_post(db, p, "destaque", "feed", "Equipe", status="publicado")
+    novo = posts.criar_post(db, p, "destaque", "feed", "Equipe", status="publicado")
+    velho.criado_em = datetime.now() - timedelta(days=40)
+    db.commit()
+    assert posts.limpar_imagens(db) == 1
+    db.commit()
+    assert db.get(PostInstagram, velho.id).imagem is None and db.get(PostInstagram, novo.id).imagem
+
+
+# ---------------------------------------------------------------- telas
+
+
+def test_telas_do_instagram(db, site):
+    p = _passagem(db)
+    tela = site.get("/instagram").text
+    assert "Promoções para postar" in tela and "Fortaleza → Lisboa" in tela and f"/instagram/promocao/{p.id}" in tela
+    tela = site.get(f"/instagram/promocao/{p.id}").text
+    for nome in artes.MODELOS.values():
+        assert nome in tela
+    assert "Fortaleza → Lisboa" in tela and "Conecte" in tela or "conecte" in tela
+    previa = site.get(f"/instagram/previa/{p.id}.jpg?modelo=moldura&formato=story")
+    assert previa.headers["content-type"] == "image/jpeg" and Image.open(io.BytesIO(previa.content)).size == (1080, 1920)
+    baixar = site.post(f"/instagram/promocao/{p.id}", data={"acao": "baixar", "modelo": "faixa", "formato": "feed"})
+    assert "attachment" in baixar.headers["content-disposition"] and baixar.content[:2] == b"\xff\xd8"
+
+    # sem conta conectada, "publicar" salva para aprovar
+    r = site.post(f"/instagram/promocao/{p.id}", data={"acao": "publicar", "modelo": "bilhete", "formato": "feed",
+                                                        "legenda": "Minha legenda"}, follow_redirects=False)
+    assert r.status_code == 303
+    post = db.query(PostInstagram).one()
+    assert (post.status, post.modelo, post.legenda, post.criado_por) == ("pronto", "bilhete", "Minha legenda", "Administrador")
+    assert "Prontos para aprovar" in site.get("/instagram").text
+
+    # a imagem pública (o Instagram baixa sem login) e a descartada some
+    anonimo = TestClient(app)
+    assert anonimo.get(f"/instagram/arte/{post.token}.jpg").status_code == 200
+    assert anonimo.get(f"/instagram/post/{post.id}.jpg", follow_redirects=False).status_code in (303, 307, 401)
+    site.post(f"/instagram/post/{post.id}", data={"acao": "descartar"})
+    db.refresh(post)
+    assert post.status == "descartado" and anonimo.get(f"/instagram/arte/{post.token}.jpg").status_code == 404
+
+
+def test_publicar_pela_tela(db, site, monkeypatch):
+    _conectar(db)
+    p = _passagem(db)
+    meta = Meta()
+    original = httpx.Client
+
+    def cliente_meta(*args, **kwargs):
+        kwargs["transport"] = httpx.MockTransport(meta)
+        return original(*args, **kwargs)
+    monkeypatch.setattr(api.httpx, "Client", cliente_meta)
+    monkeypatch.setattr(api.time, "sleep", lambda s: None)
+    site.post(f"/instagram/promocao/{p.id}", data={"acao": "publicar", "modelo": "destaque", "formato": "feed",
+                                                    "legenda": "Partiu Lisboa"})
+    post = db.query(PostInstagram).one()
+    assert post.status == "publicado" and post.permalink and meta.corpos("/media")[0]["caption"] == "Partiu Lisboa"
+    assert "Ver no Instagram" in site.get("/instagram").text
+
+
+def test_trocar_foto_pela_tela(db, site):
+    p = _passagem(db)
+    png = io.BytesIO()
+    Image.new("RGB", (800, 600), (200, 80, 40)).save(png, "PNG")
+    site.post(f"/instagram/promocao/{p.id}/foto", data={"acao": "enviar"},
+              files={"arquivo": ("lisboa.png", png.getvalue(), "image/png")})
+    foto = db.query(FotoDestino).one()
+    assert foto.escolhida and foto.chave == "LIS" and foto.fonte == "agencia"
+    assert site.get(f"/instagram/foto/{foto.id}.jpg?mini=1").headers["content-type"] == "image/jpeg"
+    # endereço que não é do Pexels não é baixado
+    r = site.post(f"/instagram/promocao/{p.id}/foto", data={"acao": "pexels", "endereco": "https://exemplo.com/x.jpg"})
+    assert r.status_code == 400
+
+
+def test_configuracoes_do_instagram(db, site):
+    tela = site.get("/configuracoes/instagram").text
+    assert "Como conectar" in tela and "Pexels" in tela
+    site.post("/configuracoes/instagram", data={"acao": "salvar", "automatico": "1", "aprovar": "1",
+                                                "horarios": "8h, 12:30", "max_por_dia": "99", "formato": ["feed", "story"],
+                                                "modelo": ["bilhete", "faixa"], "tipo": ["passagem", "pacote"],
+                                                "legenda": "{trecho}\n{valor}", "hashtags": "#viaje", "chamada": "Chame já"})
+    conf = configuracao(db)
+    assert conf["automatico"] == "0"  # sem conta conectada, não liga
+    assert (conf["horarios"], conf["max_por_dia"], conf["formatos"], conf["modelos"], conf["tipos"]) == (
+        "08:00, 12:30", "25", "feed,story", "bilhete,faixa", "passagem,pacote")
+    assert (conf["legenda"], conf["chamada"]) == ("{trecho}\n{valor}", "Chame já")
+    site.post("/configuracoes/instagram", data={"acao": "salvar_pexels", "pexels": "minha-chave", "creditar_foto": ""})
+    conf = configuracao(db)
+    assert conf["pexels"] == "minha-chave" and conf["creditar_foto"] == "0" and conf["chamada"] == "Chame já"
+    site.post("/configuracoes/instagram", data={"acao": "salvar", "legenda_padrao": "1"})
+    assert configuracao(db)["legenda"] == LEGENDA_PADRAO
+    # o token não aparece na tela
+    salvar(db, {"token": "IGAA-segredo"})
+    db.commit()
+    assert "IGAA-segredo" not in site.get("/configuracoes/instagram").text

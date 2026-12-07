@@ -171,6 +171,8 @@
       <a href="/interesses" class="{{ 'ativo' if pagina == 'interesses' }}">Por interesse</a>
       <a href="/clientes" class="{{ 'ativo' if pagina in ('clientes', 'cliente', 'cliente_form', 'importar', 'formulario') }}">Clientes</a>
       <a href="/promocoes" class="{{ 'ativo' if pagina in ('promocoes', 'promocao_nova') }}">Promoções</a>
+      {% set ig = instagram_prontos() %}
+      <a href="/instagram" class="{{ 'ativo' if pagina == 'instagram' }}">Instagram {% if ig %}<span class="contador">{{ ig }}</span>{% endif %}</a>
       <a href="/telegram" class="{{ 'ativo' if pagina == 'telegram' }}">Grupos do Telegram</a>
       <a href="/whatsapp" class="{{ 'ativo' if pagina == 'whatsapp' }}">Grupos do WhatsApp</a>
       {% if api_whatsapp_pronta() %}{% set resp = respostas_whatsapp() %}

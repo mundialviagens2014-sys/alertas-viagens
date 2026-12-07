@@ -1,0 +1,157 @@
+{% extends "base.html" %}
+{% block titulo %}Instagram{% endblock %}
+{% block conteudo %}
+<div class="topo">
+  <div>
+    <h1>Instagram</h1>
+    <p class="sub">As promoções viram artes com a foto do destino, prontas para o feed e o story da agência.</p>
+  </div>
+  {% if pode(usuario, "configurar") %}<a class="btn" href="/configuracoes/instagram">Configurar</a>{% endif %}
+</div>
+
+<div class="cartao ig-situacao">
+  <div class="ig-situacao-itens">
+    <div>
+      <span class="rotulo-campo">Conta</span>
+      {% if conectada %}<span class="etiqueta ok">@{{ conf.usuario or "conectada" }}</span>
+      {% else %}<span class="etiqueta off">não conectada</span>{% endif %}
+    </div>
+    <div>
+      <span class="rotulo-campo">Automático</span>
+      {% if conectada and conf.automatico == "1" %}
+        <span class="etiqueta ok">ligado</span>
+        <small>{{ horarios|join(", ") }} · até {{ conf.max_por_dia }} por dia · {{ "com a sua aprovação" if conf.aprovar == "1" else "publica sozinho" }}</small>
+      {% else %}<span class="etiqueta revisar">desligado</span>{% endif %}
+    </div>
+    <div>
+      <span class="rotulo-campo">Fotos dos destinos</span>
+      {% if conf.pexels %}<span class="etiqueta ok">Pexels</span>{% else %}<span class="etiqueta revisar">só as enviadas</span>{% endif %}
+    </div>
+  </div>
+  {% if not conectada %}
+  <p class="ajuda" style="margin:.8rem 0 0">Sem a conta conectada, dá para criar a arte e <b>baixar</b> para postar pelo celular.
+    Para publicar daqui (ou sozinho, nos horários), conecte a conta em <a href="/configuracoes/instagram">Configurações → Instagram</a>.</p>
+  {% elif conf.automatico == "1" and not agendador %}
+  <p class="ajuda" style="margin:.8rem 0 0">O automático depende das leituras automáticas do site (COLETA_AUTOMATICA), que estão desligadas.</p>
+  {% endif %}
+</div>
+
+{% if prontos %}
+<h2 class="ig-secao">Prontos para aprovar <span class="contador">{{ prontos|length }}</span></h2>
+<div class="ig-posts">
+  {% for post in prontos %}
+  <article class="cartao ig-post">
+    <a class="ig-post-img {{ post.formato }}" href="/instagram/post/{{ post.id }}.jpg" target="_blank" rel="noopener">
+      <img src="/instagram/post/{{ post.id }}.jpg" alt="Arte: {{ post.titulo }}" loading="lazy">
+    </a>
+    <form class="ig-post-corpo" method="post" action="/instagram/post/{{ post.id }}">
+      <b class="ig-post-titulo">{{ post.titulo }}</b>
+      <small class="muted">{{ nomes_modelos.get(post.modelo, post.modelo) }} · {{ nomes_formatos.get(post.formato, post.formato) }} ·
+        {{ "criado pelo automático" if post.automatico else post.criado_por }} · {{ post.criado_em.strftime("%d/%m %H:%M") }}</small>
+      {% if post.formato == "feed" %}
+      <details class="ig-legenda">
+        <summary>Legenda</summary>
+        <textarea name="legenda" rows="9">{{ post.legenda }}</textarea>
+        <button class="btn mini" name="acao" value="legenda">Salvar a legenda</button>
+      </details>
+      {% else %}
+      <small class="muted">Story não leva legenda.</small>
+      {% endif %}
+      <div class="ig-acoes">
+        <button class="btn primario mini" name="acao" value="publicar" {{ "disabled" if not conectada }}>Publicar agora</button>
+        <a class="btn mini" href="/instagram/post/{{ post.id }}.jpg?baixar=1">Baixar</a>
+        <button class="btn mini perigo" name="acao" value="descartar">Descartar</button>
+      </div>
+      {% if conectada %}
+      <div class="ig-agendar">
+        <input type="datetime-local" name="quando" aria-label="Dia e horário para publicar">
+        <button class="btn mini" name="acao" value="agendar">Agendar</button>
+      </div>
+      {% endif %}
+    </form>
+  </article>
+  {% endfor %}
+</div>
+{% endif %}
+
+{% if agendados %}
+<h2 class="ig-secao">Agendados</h2>
+<div class="cartao ig-linhas">
+  {% for post in agendados %}
+  <form class="ig-linha" method="post" action="/instagram/post/{{ post.id }}">
+    <img src="/instagram/post/{{ post.id }}.jpg" alt="" loading="lazy" class="ig-mini {{ post.formato }}">
+    <div>
+      <b>{{ post.titulo }}</b>
+      <small class="muted">{{ nomes_formatos.get(post.formato, post.formato) }} ·
+        {% if post.status == "publicando" %}publicando agora{% else %}{{ post.agendado_para.strftime("%d/%m às %H:%M") if post.agendado_para }}{% endif %}</small>
+    </div>
+    {% if post.status == "agendado" %}
+    <div class="ig-acoes">
+      <button class="btn mini" name="acao" value="voltar">Voltar para aprovação</button>
+      <button class="btn mini perigo" name="acao" value="descartar">Descartar</button>
+    </div>
+    {% endif %}
+  </form>
+  {% endfor %}
+</div>
+{% endif %}
+
+{% if falhas %}
+<h2 class="ig-secao">Não publicaram</h2>
+<div class="cartao ig-linhas">
+  {% for post in falhas %}
+  <form class="ig-linha" method="post" action="/instagram/post/{{ post.id }}">
+    <img src="/instagram/post/{{ post.id }}.jpg" alt="" loading="lazy" class="ig-mini {{ post.formato }}">
+    <div>
+      <b>{{ post.titulo }}</b>
+      <small class="ig-erro">{{ post.erro or "Falhou." }}</small>
+    </div>
+    <div class="ig-acoes">
+      <button class="btn mini primario" name="acao" value="publicar" {{ "disabled" if not conectada }}>Tentar de novo</button>
+      <button class="btn mini perigo" name="acao" value="descartar">Descartar</button>
+    </div>
+  </form>
+  {% endfor %}
+</div>
+{% endif %}
+
+<h2 class="ig-secao">Promoções para postar</h2>
+{% if itens %}
+<div class="ig-promos">
+  {% for item in itens %}{% set p = item.p %}{% set d = item.dados %}
+  <a class="ig-promo" href="/instagram/promocao/{{ p.id }}">
+    <span class="ig-promo-foto">
+      {% if item.foto_id %}<img src="/instagram/foto/{{ item.foto_id }}.jpg?mini=1" alt="" loading="lazy">{% endif %}
+      <span class="ig-promo-selo">{{ d.cidade_destino or d.titulo }}</span>
+      {% if item.postada %}<span class="etiqueta ok ig-ja">já tem arte</span>{% endif %}
+    </span>
+    <span class="ig-promo-texto">
+      <b>{% if d.passagem %}{{ d.cidade_origem }} → {{ d.cidade_destino }}{% else %}{{ d.titulo }}{% endif %}</b>
+      <span class="ig-promo-valor">{{ d.valor_pre }} {{ d.valor }} {{ d.valor_pos }}</span>
+      <small class="muted">{{ tipos_promocao.get(p.tipo or "passagem", "Promoção") }}{% if d.datas %} · {{ d.datas }}{% endif %} · {{ p.coletada_em.strftime("%d/%m") }}</small>
+    </span>
+    <span class="btn mini ig-promo-acao">Criar arte →</span>
+  </a>
+  {% endfor %}
+</div>
+{% else %}
+<div class="vazio"><b>Nenhuma promoção para postar</b>As promoções conferidas dos últimos 7 dias, com preço e destino, aparecem aqui.</div>
+{% endif %}
+
+{% if publicados %}
+<h2 class="ig-secao">Publicados</h2>
+<div class="cartao ig-linhas">
+  {% for post in publicados %}
+  <div class="ig-linha">
+    <span class="ig-mini-vazia {{ post.formato }}" aria-hidden="true"></span>
+    <div>
+      <b>{{ post.titulo }}</b>
+      <small class="muted">{{ nomes_formatos.get(post.formato, post.formato) }} · {{ post.publicado_em.strftime("%d/%m às %H:%M") if post.publicado_em }}
+        · {{ "automático" if post.automatico else post.criado_por }}</small>
+    </div>
+    {% if post.permalink %}<a class="btn mini" href="{{ post.permalink }}" target="_blank" rel="noopener">Ver no Instagram ↗</a>{% endif %}
+  </div>
+  {% endfor %}
+</div>
+{% endif %}
+{% endblock %}

@@ -179,6 +179,16 @@ def nomes_programas() -> list[str]:
     return sorted(tabela_programas())
 
 
+def instagram_prontos() -> int:
+    """Artes do Instagram esperando aprovação (aparece no menu)."""
+    from sqlalchemy import func, select
+
+    from .models import PostInstagram
+
+    with SessionLocal() as db:
+        return db.scalar(select(func.count(PostInstagram.id)).where(PostInstagram.status == "pronto")) or 0
+
+
 def computador_pronto() -> bool:
     """O computador virtual está configurado (mostra o atalho na conta do programa)."""
     from .mvo import computador
@@ -225,6 +235,7 @@ templates.env.globals.update(
     confirmacao_pela_api=confirmacao_pela_api,
     respostas_whatsapp=respostas_whatsapp,
     computador_pronto=computador_pronto,
+    instagram_prontos=instagram_prontos,
     agencia=settings.agencia_nome,
     tipos_viagem=TIPOS_VIAGEM,
     tipos_lancamento=TIPOS_LANCAMENTO,
@@ -321,7 +332,7 @@ MODULOS = {
 }
 PAGINAS_DO_MODULO = {
     "alertas": {"fila", "interesses", "clientes", "cliente", "cliente_form", "importar", "formulario", "promocoes",
-                "promocao_nova", "telegram", "whatsapp", "whatsapp_respostas", "historico"},
+                "promocao_nova", "telegram", "whatsapp", "whatsapp_respostas", "historico", "instagram"},
     "crm": {"crm", "reengajar"},
     "manager": {"painel", "disponibilidade", "emissoes", "emissao", "emissao_form", "bilhetes", "bilhete", "computador",
                 "colaboradores", "colaborador",

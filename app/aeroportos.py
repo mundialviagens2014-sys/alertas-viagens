@@ -188,6 +188,10 @@ APELIDOS: dict[str, str] = {
     "pequim": "PEK", "bangkok": "BKK", "singapura": "SIN", "maldivas": "MLE", "sydney": "SYD",
 }
 
+# Os códigos do Brasil: a primeira parte da tabela, até a América do Sul ("BUE"). A busca de fotos dos destinos
+# acrescenta "Brasil" ao nome (Natal, Salvador e Bonito, sozinhos, trazem outra coisa).
+BRASIL = frozenset(list(AEROPORTOS)[:list(AEROPORTOS).index("BUE")])
+
 # Códigos de cidade que também são palavras comuns em maiúsculas; não são lidos
 # como sigla solta no texto (ex.: "R$ 2 MIL"). Continuam válidos no cadastro.
 SIGLAS_AMBIGUAS = {"MIL", "PAR", "ROM", "WAS", "SIN"}

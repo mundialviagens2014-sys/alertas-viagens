@@ -421,3 +421,52 @@ class EstadoColetor(Base):
     chave: Mapped[str] = mapped_column(String(200), primary_key=True)
     valor: Mapped[str] = mapped_column(Text)  # o token da API da Meta cifrado passa de 500 caracteres
     atualizado_em: Mapped[datetime] = mapped_column(DateTime, default=agora, onupdate=agora)
+
+
+class FotoDestino(Base):
+    """Foto de um destino para as artes do Instagram: buscada no Pexels ou enviada pela agência. Fica guardada (a
+    mesma foto serve a todas as promoções do destino) e a agência pode trocar."""
+
+    __tablename__ = "fotos_destino"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    chave: Mapped[str] = mapped_column(String(80), index=True)  # "LIS" (a cidade) ou "lugar:porto de galinhas"
+    nome: Mapped[str] = mapped_column(String(120), default="")  # "Lisboa"
+    fonte: Mapped[str] = mapped_column(String(20), default="agencia")  # "pexels" ou "agencia"
+    externo_id: Mapped[str | None] = mapped_column(String(40))  # o número da foto no Pexels
+    credito: Mapped[str | None] = mapped_column(String(200))  # "Foto: Fulano / Pexels"
+    link: Mapped[str | None] = mapped_column(String(400))  # a página da foto no Pexels
+    largura: Mapped[int] = mapped_column(Integer, default=0)
+    altura: Mapped[int] = mapped_column(Integer, default=0)
+    dados: Mapped[bytes] = mapped_column(LargeBinary, deferred=True)  # JPEG com até 1600 px no lado maior
+    escolhida: Mapped[bool] = mapped_column(Boolean, default=False)  # a que vai nas artes do destino
+    criado_em: Mapped[datetime] = mapped_column(DateTime, default=agora)
+
+
+class PostInstagram(Base):
+    """Uma arte para o Instagram: pronta para aprovar, agendada, publicada ou que falhou. A imagem fica guardada: o
+    que vai para o Instagram é exatamente o que a equipe viu (e o Instagram a busca pelo endereço com o `token`)."""
+
+    __tablename__ = "posts_instagram"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    promocao_id: Mapped[int | None] = mapped_column(ForeignKey("promocoes.id", ondelete="SET NULL"), index=True)
+    titulo: Mapped[str] = mapped_column(String(200), default="")  # "Fortaleza → Lisboa · R$ 2.389", para as listas
+    modelo: Mapped[str] = mapped_column(String(20), default="destaque")
+    formato: Mapped[str] = mapped_column(String(10), default="feed")  # feed ou story
+    legenda: Mapped[str] = mapped_column(Text, default="")
+    # pronto (esperando aprovação), agendado, publicando, publicado, falhou, descartado
+    status: Mapped[str] = mapped_column(String(12), default="pronto", index=True)
+    agendado_para: Mapped[datetime | None] = mapped_column(DateTime, index=True)
+    publicado_em: Mapped[datetime | None] = mapped_column(DateTime)
+    media_id: Mapped[str | None] = mapped_column(String(40))
+    permalink: Mapped[str | None] = mapped_column(String(400))
+    erro: Mapped[str | None] = mapped_column(String(400))
+    token: Mapped[str] = mapped_column(String(40), unique=True, default=novo_token)
+    imagem: Mapped[bytes | None] = mapped_column(LargeBinary, deferred=True)  # apagada um tempo depois de publicada
+    foto_id: Mapped[int | None] = mapped_column(ForeignKey("fotos_destino.id", ondelete="SET NULL"))
+    automatico: Mapped[bool] = mapped_column(Boolean, default=False)
+    criado_por: Mapped[str] = mapped_column(String(80), default="")
+    criado_em: Mapped[datetime] = mapped_column(DateTime, default=agora, index=True)
+
+    promocao: Mapped["Promocao | None"] = relationship()

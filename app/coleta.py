@@ -63,9 +63,13 @@ def _atualizar_saldos_do_dia() -> int:
     from .mvo.contas import recalcular_vencidos
     from .servicos import limpar_imagens_antigas
 
+    from .instagram.posts import limpar_imagens
+
     with SessionLocal() as db:
         refeitas = recalcular_vencidos(db)
         apagadas = limpar_imagens_antigas(db)
+        apagadas += limpar_imagens(db)
+        db.commit()
     if refeitas:
         log.info("Saldos atualizados com lançamentos do dia: %s conta(s)", refeitas)
     if apagadas:
@@ -91,6 +95,21 @@ def _enviar_whatsapp_automatico() -> None:
         log.info("WhatsApp automático: %s promoções, %s confirmações, %s falhas, %s para depois",
                  resumo["promocoes"], resumo["confirmacoes"], resumo["falhas"], resumo["pulados"])
     ultima_execucao["whatsapp_api"] = {**resumo, "em": datetime.now().strftime("%d/%m %H:%M")}
+
+
+def _instagram() -> None:
+    """Instagram: posts agendados, o automático nos horários de Configurações → Instagram e as fotos dos destinos."""
+    from .instagram import automatico
+
+    with SessionLocal() as db:
+        try:
+            resumo = automatico.rodar(db, settings.site_url)
+        except Exception:
+            log.exception("Falha no Instagram automático")
+            return
+    if resumo["criados"] or resumo["publicados"] or resumo["falhas"]:
+        log.info("Instagram: %s artes, %s publicadas, %s falhas", resumo["criados"], resumo["publicados"], resumo["falhas"])
+    ultima_execucao["instagram"] = {**resumo, "em": datetime.now().strftime("%d/%m %H:%M")}
 
 
 def _classificar_respostas_whatsapp() -> None:
@@ -141,6 +160,7 @@ def iniciar_agendador():
                       id="whatsapp_api", max_instances=1, coalesce=True)
     agendador.add_job(_classificar_respostas_whatsapp, "interval", minutes=5, id="crm_intencoes", max_instances=1,
                       coalesce=True)
+    agendador.add_job(_instagram, "interval", minutes=5, id="instagram", max_instances=1, coalesce=True)
     # pontos com data futura (ex.: bônus que cai no dia 15) entram no saldo na data
     agendador.add_job(_atualizar_saldos_do_dia, "cron", hour=0, minute=5, id="saldos", max_instances=1, coalesce=True)
     agendador.start()

@@ -22,3 +22,11 @@
 - `app/fontes_imagem/*.ttf` — as mesmas Barlow (OFL) de `app/static/fontes/`, convertidas de woff2 para TTF com fontTools,
   para o servidor desenhar a "Imagem com a logo" (`app/imagem_promocao.py`) que vai no cabeçalho do modelo da Meta quando a
   promoção não tem imagem própria. Licença em `app/fontes_imagem/LICENSE-barlow.txt`.
+- `app/fontes_imagem/jakarta-700.ttf`, `jakarta-800.ttf` — Plus Jakarta Sans (Tokotype), `barlow-condensed-600.ttf` e
+  `barlow-condensed-800.ttf` — Barlow Condensed, e `kaushan-400.ttf` — Kaushan Script (Pablo Impallari e Igino Marini):
+  todas SIL Open Font License 1.1, subconjunto latino dos pacotes npm `@fontsource/*` 5.3.1, convertidas de woff2 para TTF
+  com fontTools (07/12/2026), para o servidor desenhar as artes do Instagram (`app/instagram/artes.py`). Licenças em
+  `app/fontes_imagem/LICENSE-*.txt`.
+- Artes do Instagram — desenhadas no servidor a partir dos dados da promoção, de `logo-claro.png` e da foto do destino:
+  enviada pela agência ou baixada do Pexels (licença do Pexels: uso comercial grátis; o crédito do fotógrafo fica guardado
+  e vai na legenda, se a agência deixar ligado). Sem foto, o fundo é desenhado com as cores da marca.
