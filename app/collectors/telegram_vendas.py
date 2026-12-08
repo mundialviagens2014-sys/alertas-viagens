@@ -1,6 +1,6 @@
 """Robô de venda de milhas no Telegram (a conta da agência, a mesma que lê as promoções).
 
-Cada rodada (a cada 3 minutos, com o robô ligado):
+Cada rodada (a cada 30 segundos, com o robô ligado; o pedido é respondido em menos de 1 minuto):
   1. Lê as mensagens novas dos grupos de compradores. Pedido de compra ("compro Smiles 100k") recebe, em resposta
      à mensagem, só o preço do programa (respeitando os limites: por grupo, por pessoa e por hora).
   2. Quem responde a uma mensagem do robô no grupo vira interessado no MVO.
@@ -8,9 +8,13 @@ Cada rodada (a cada 3 minutos, com o robô ligado):
 
 Na primeira leitura de um grupo, o robô só marca onde parou: não responde o que já passou. Pedido com mais de
 30 minutos (robô parado, site fora do ar) também fica sem resposta.
+
+Rápido de propósito: o endereço de cada grupo fica guardado (não carrega a lista inteira de conversas a cada rodada)
+e, enquanto a leitura das promoções está com o Telegram, ela mesma roda o robô no meio, com a mesma conexão.
 """
 import asyncio
 import logging
+import time
 from datetime import datetime
 
 from sqlalchemy import select
@@ -24,6 +28,65 @@ from . import telegram
 log = logging.getLogger(__name__)
 
 LIMITE_POR_GRUPO = 100  # mensagens lidas de um grupo por rodada
+INTERVALO_SEGUNDOS = 30
+CONVERSAS_RECENTES = 20  # o privado novo está sempre entre as conversas mais recentes da conta
+_ultima_vez = 0.0  # quando a última rodada começou (o agendador e a leitura das promoções se revezam)
+_eu: dict[str, int] = {}  # o id da conta da agência, por login
+
+
+def _guardar_peer(peer) -> str | None:
+    """O grupo como texto (canal:id:hash ou chat:id), para a próxima rodada não precisar procurar."""
+    nome = type(peer).__name__
+    if nome == "InputPeerChannel":
+        return f"canal:{peer.channel_id}:{peer.access_hash}"
+    if nome == "InputPeerChat":
+        return f"chat:{peer.chat_id}"
+    return None
+
+
+def _ler_peer(texto: str | None):
+    if not texto:
+        return None
+    from telethon.tl.types import InputPeerChannel, InputPeerChat
+
+    partes = texto.split(":")
+    try:
+        if partes[0] == "canal" and len(partes) == 3:
+            return InputPeerChannel(int(partes[1]), int(partes[2]))
+        if partes[0] == "chat" and len(partes) == 2:
+            return InputPeerChat(int(partes[1]))
+    except ValueError:
+        return None
+    return None
+
+
+async def _endereco(client, grupo: GrupoCompradores):
+    """O grupo para ler e responder: o endereço guardado ou, na primeira vez, procurado na conta (e guardado)."""
+    guardado = _ler_peer(grupo.peer)
+    if guardado is not None:
+        return guardado
+    ident = telegram._entidade(grupo.identificador)
+    try:
+        entidade = await client.get_entity(ident)
+    except ValueError:  # grupo privado (-100...) ainda não visto nesta conexão: carrega as conversas e procura de novo
+        await client.get_dialogs()
+        entidade = await client.get_entity(ident)
+    grupo.nome = grupo.nome or getattr(entidade, "title", None) or getattr(entidade, "first_name", None)
+    try:
+        from telethon import utils
+
+        grupo.peer = _guardar_peer(utils.get_input_peer(entidade))
+    except Exception:  # (nos testes, um Telegram de mentira)
+        pass
+    return entidade
+
+
+async def _meu_id(client) -> int:
+    chave = telegram.sessao_salva() or ""
+    if chave not in _eu:
+        _eu.clear()
+        _eu[chave] = (await client.get_me()).id
+    return _eu[chave]
 
 
 def _nome(autor) -> str | None:
@@ -46,9 +109,7 @@ async def _grupo(db: Session, client, grupo: GrupoCompradores, conf: dict, preco
                  resumo: dict, agora: datetime, pode_enviar: list) -> None:
     chave = f"{vm.PREFIXO}grupo:{grupo.id}:ultimo_id"
     ultimo = int(ler_estado(db, chave) or 0)
-    entidade = await client.get_entity(telegram._entidade(grupo.identificador))
-    if not grupo.nome:
-        grupo.nome = getattr(entidade, "title", None) or getattr(entidade, "first_name", None)
+    entidade = await _endereco(client, grupo)
     if not ultimo:  # primeira vez: só marca onde parou
         recentes = [m async for m in client.iter_messages(entidade, limit=1)]
         gravar_estado(db, chave, str(recentes[0].id if recentes else 1))
@@ -139,21 +200,22 @@ async def rodada(db: Session, client, agora: datetime | None = None) -> dict:
     resumo = {"lidas": 0, "pedidos": 0, "respondidas": 0, "puladas": 0, "interessados": 0, "erros": []}
     conf = vm.configuracao(db)
     precos = {p.programa: p for p in vm.tabela_precos(db, conf) if p.vender and p.preco}
-    eu = await client.get_me()
-    dialogos = await client.get_dialogs()  # carrega os grupos privados (o login guardado não traz) e o privado
+    eu_id = await _meu_id(client)
     pode_enviar = [True]
     grupos = db.scalars(select(GrupoCompradores).where(GrupoCompradores.ativo.is_(True))).all()
     for grupo in grupos:
         try:
-            await _grupo(db, client, grupo, conf, precos, eu.id, resumo, agora, pode_enviar)
+            await _grupo(db, client, grupo, conf, precos, eu_id, resumo, agora, pode_enviar)
             grupo.ultima_leitura, grupo.ultimo_erro = datetime.now(), None
         except Exception as erro:  # grupo apagado, conta fora do grupo...
             log.warning("Venda de milhas: falha no grupo %s: %s", grupo.identificador, erro)
             grupo.ultimo_erro = str(erro)[:300]
+            grupo.peer = None  # na próxima rodada procura o grupo de novo
             resumo["erros"].append(f"{grupo.nome or grupo.identificador}: {erro}")
         db.commit()
     try:
-        await _privado(db, client, dialogos, precos, eu.id, resumo)
+        dialogos = await client.get_dialogs(limit=CONVERSAS_RECENTES)
+        await _privado(db, client, dialogos, precos, eu_id, resumo)
     except Exception as erro:
         log.warning("Venda de milhas: falha ao ler o privado: %s", erro)
         resumo["erros"].append(f"privado: {erro}")
@@ -170,6 +232,28 @@ async def _rodar(db: Session) -> dict:
 
 def rodar(db: Session) -> dict:
     """Roda uma rodada e guarda o resumo (aparece em Venda de milhas)."""
+    global _ultima_vez
+    if time.monotonic() - _ultima_vez < INTERVALO_SEGUNDOS / 2:  # a leitura das promoções acabou de rodar o robô
+        return {"lidas": 0, "pedidos": 0, "respondidas": 0, "puladas": 0, "interessados": 0, "erros": []}
+    _ultima_vez = time.monotonic()
     resumo = asyncio.run(_rodar(db))
     vm.guardar_rodada(db, resumo)
     return resumo
+
+
+async def vender_se_for_hora(client) -> None:
+    """Chamado pela leitura das promoções, que pode levar minutos com o Telegram: roda o robô com a mesma conexão,
+    de 30 em 30 segundos, para o comprador não esperar a leitura acabar."""
+    global _ultima_vez
+    if time.monotonic() - _ultima_vez < INTERVALO_SEGUNDOS:
+        return
+    _ultima_vez = time.monotonic()
+    from ..database import SessionLocal
+
+    with SessionLocal() as db:
+        try:
+            if not vm.pronto_para_rodar(db):
+                return
+            vm.guardar_rodada(db, await rodada(db, client))
+        except Exception:  # o robô não pode atrapalhar a leitura das promoções
+            log.exception("Venda de milhas (durante a leitura das promoções)")

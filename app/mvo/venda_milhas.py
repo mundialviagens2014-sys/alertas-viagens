@@ -33,8 +33,8 @@ PADROES = {
     "ligado": "0",
     "margem": "12",  # % sobre o custo médio
     "mensagem": MENSAGEM_PADRAO,
-    "intervalo_grupo": "5",  # minutos entre duas respostas no mesmo grupo
-    "max_hora": "20",  # respostas por hora, somando os grupos
+    "intervalo_grupo": "1",  # minutos entre duas respostas no mesmo grupo
+    "max_hora": "30",  # respostas por hora, somando os grupos
     "repetir_horas": "12",  # a mesma pessoa só recebe de novo depois disso
     "fora": "",  # programas que o robô não vende (separados por |)
 }
@@ -84,7 +84,7 @@ def salvar(db: Session, valores: dict) -> None:
     if "mensagem" in valores:
         texto = (valores["mensagem"] or "").replace("\r\n", "\n").strip()[:300]
         valores["mensagem"] = texto if "{preco}" in texto else MENSAGEM_PADRAO
-    for campo, (padrao, minimo, maximo) in {"intervalo_grupo": (5, 0, 1440), "max_hora": (20, 1, 200),
+    for campo, (padrao, minimo, maximo) in {"intervalo_grupo": (1, 0, 1440), "max_hora": (30, 1, 200),
                                              "repetir_horas": (12, 0, 720)}.items():
         if campo in valores:
             valores[campo] = f"{int(_numero(valores[campo], padrao, minimo, maximo))}"
@@ -238,10 +238,10 @@ def motivo_para_pular(db: Session, grupo_id: int, autor_id: int | None, conf: di
     tratada como spam pelo Telegram."""
     agora = agora or datetime.now()
     enviadas = select(func.count(RespostaVendaMilhas.id)).where(RespostaVendaMilhas.situacao == "enviada")
-    maximo = int(_numero(conf.get("max_hora"), 20, 1, 200))
+    maximo = int(_numero(conf.get("max_hora"), 30, 1, 200))
     if db.scalar(enviadas.where(RespostaVendaMilhas.criado_em >= agora - timedelta(hours=1))) >= maximo:
         return f"limite de {maximo} respostas por hora"
-    minutos = int(_numero(conf.get("intervalo_grupo"), 5, 0, 1440))
+    minutos = int(_numero(conf.get("intervalo_grupo"), 1, 0, 1440))
     if minutos and db.scalar(enviadas.where(RespostaVendaMilhas.grupo_id == grupo_id,
                                             RespostaVendaMilhas.criado_em >= agora - timedelta(minutes=minutos))):
         return f"respondeu neste grupo há menos de {minutos} min"

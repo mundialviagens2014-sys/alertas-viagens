@@ -122,13 +122,15 @@ class TelegramFalso:
         self.privado: dict[int, list[Msg]] = {}
         self.enviadas: list[tuple[str, str, int]] = []
         self.dialogos: list[Dialogo] = []
+        self.pedidos_de_conversas: list = []
         self.proximo_id = 1000
 
     async def get_me(self):
         return Pessoa(999, "Agência")
 
-    async def get_dialogs(self):
-        return self.dialogos
+    async def get_dialogs(self, limit=None):
+        self.pedidos_de_conversas.append(limit)
+        return self.dialogos[:limit] if limit else self.dialogos
 
     async def get_entity(self, ident):
         return Grupo(ident, "Compradores de Milhas")
@@ -180,7 +182,7 @@ def test_robo_responde_com_o_preco_e_avisa_quem_quer_comprar(db):
     enviada, pulada = db.query(RespostaVendaMilhas).order_by(RespostaVendaMilhas.id).all()
     assert (enviada.situacao, enviada.autor_nome, enviada.autor_usuario, enviada.resposta_id) == (
         "enviada", "João Silva", "joaosilva", 1001)
-    assert pulada.situacao == "pulada" and "menos de 5 min" in pulada.motivo and pulada.programas == "LATAM Pass"
+    assert pulada.situacao == "pulada" and "menos de 1 min" in pulada.motivo and pulada.programas == "LATAM Pass"
     assert enviada.link is None or "compradores/3" in enviada.link
 
     # quem responde ao preço no grupo e quem chama no privado viram interessados (o resto do privado, não)
@@ -195,6 +197,7 @@ def test_robo_responde_com_o_preco_e_avisa_quem_quer_comprar(db):
                       Dialogo(Pessoa(40, "Antigo"), agora - timedelta(days=3))]
     resumo = _rodada(db, falso)
     assert resumo["interessados"] == 3 and len(falso.enviadas) == 1
+    assert set(falso.pedidos_de_conversas) == {20}  # só as conversas recentes, nunca a lista inteira
     interessados = {i.autor_nome: i for i in db.query(InteressadoMilhas).all()}
     assert set(interessados) == {"Paula", "João Silva", "Rui"}
     assert interessados["Paula"].origem == "grupo" and interessados["Paula"].link_conversa == "https://t.me/paulamilhas"
@@ -206,6 +209,41 @@ def test_robo_responde_com_o_preco_e_avisa_quem_quer_comprar(db):
     _rodada(db, falso)
     joao_interessado = db.query(InteressadoMilhas).filter_by(autor_id=10).one()
     assert joao_interessado.texto == "oi, fecho as 100k\npode ser pix?"
+
+
+def test_endereco_do_grupo_guardado():
+    from telethon.tl.types import InputPeerChannel, InputPeerChat
+
+    texto = telegram_vendas._guardar_peer(InputPeerChannel(1234567890, -987654321))
+    assert texto == "canal:1234567890:-987654321"
+    assert telegram_vendas._ler_peer(texto) == InputPeerChannel(1234567890, -987654321)
+    assert telegram_vendas._ler_peer(telegram_vendas._guardar_peer(InputPeerChat(42))) == InputPeerChat(42)
+    assert telegram_vendas._ler_peer("lixo:1") is None and telegram_vendas._ler_peer(None) is None
+
+
+def test_robo_roda_a_cada_30_segundos_e_dentro_da_leitura(db, monkeypatch):
+    from app import coleta
+
+    assert coleta.telegram_vendas_intervalo() == 30
+    chamadas = []
+
+    async def rodada_falsa(db_, client):
+        chamadas.append(client)
+        return {"lidas": 0, "pedidos": 0, "respondidas": 0, "puladas": 0, "interessados": 0, "erros": []}
+
+    monkeypatch.setattr(telegram_vendas, "rodada", rodada_falsa)
+    monkeypatch.setattr(telegram_vendas, "_ultima_vez", 0.0)
+    asyncio.run(telegram_vendas.vender_se_for_hora("conexão da leitura"))
+    assert chamadas == []  # robô desligado: nada
+    db.add(GrupoCompradores(identificador="@compradores"))
+    db.commit()
+    vm.salvar(db, {"ligado": "1"})
+    monkeypatch.setattr(telegram_vendas, "_ultima_vez", 0.0)
+    asyncio.run(telegram_vendas.vender_se_for_hora("conexão da leitura"))
+    asyncio.run(telegram_vendas.vender_se_for_hora("conexão da leitura"))  # menos de 30 s depois: espera
+    assert chamadas == ["conexão da leitura"] and vm.ultima_rodada(db)["respondidas"] == 0
+    # a leitura das promoções com o Telegram não trava o robô por causa do Google Flights (outra trava)
+    assert coleta._trava is not coleta._trava_telegram
 
 
 def test_limites_contra_spam(db):

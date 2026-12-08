@@ -636,6 +636,9 @@ class GrupoCompradores(Base):
     criado_em: Mapped[datetime] = mapped_column(DateTime, default=agora)
     ultima_leitura: Mapped[datetime | None] = mapped_column(DateTime)
     ultimo_erro: Mapped[str | None] = mapped_column(String(300))
+    # o endereço do grupo no Telegram (tipo:id:hash), guardado na 1ª leitura: as rodadas de 30 em 30 segundos não
+    # precisam carregar a lista inteira de conversas da conta para achar o grupo
+    peer: Mapped[str | None] = mapped_column(String(80))
 
 
 class RespostaVendaMilhas(Base):

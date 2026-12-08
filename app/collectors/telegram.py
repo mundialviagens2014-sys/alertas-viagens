@@ -150,10 +150,13 @@ async def _coletar(db: Session, reler: bool = False, so_canal: int | None = None
         raise TelegramNaoConfigurado("Nenhum grupo cadastrado. Adicione em “Grupos do Telegram”.")
 
     client = await _conectar()
+    from . import telegram_vendas
+
     try:
         # o login guardado no banco não traz a lista de grupos: carrega antes (necessário para grupos privados)
         await client.get_dialogs()
         for canal in canais:
+            await telegram_vendas.vender_se_for_hora(client)  # o comprador não espera a leitura acabar
             ident = canal.identificador
             chave = f"telegram:{ident}:ultimo_id"
             ultimo = 0 if reler else int(ler_estado(db, chave) or 0)
@@ -174,6 +177,7 @@ async def _coletar(db: Session, reler: bool = False, so_canal: int | None = None
                 continue
 
             for msg in reversed(mensagens):  # da mais antiga para a mais nova
+                await telegram_vendas.vender_se_for_hora(client)
                 texto = msg.message or ""
                 resumo["lidas"] += 1
                 mime = _eh_imagem(msg)

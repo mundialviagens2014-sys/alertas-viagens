@@ -7,7 +7,10 @@ from .config import settings
 from .database import SessionLocal
 
 log = logging.getLogger(__name__)
-_trava = threading.Lock()
+_trava = threading.Lock()  # uma coleta de cada vez
+# a sessão do Telegram não aceita dois acessos ao mesmo tempo: leitura das promoções, lista de grupos e o robô de
+# venda de milhas se revezam por esta trava (o robô não espera o Google Flights nem o site)
+_trava_telegram = threading.Lock()
 ultima_execucao: dict[str, dict] = {}
 
 
@@ -24,6 +27,10 @@ def executar(fonte: str, reler: bool = False, so_canal: int | None = None) -> di
     }[fonte]
     if not _trava.acquire(blocking=False):
         return {"erro": "Já existe uma coleta em andamento. Tente de novo em instantes."}
+    com_telegram = fonte == "telegram"
+    if com_telegram and not _trava_telegram.acquire(timeout=60):
+        _trava.release()
+        return {"erro": "O Telegram está ocupado com o robô de venda de milhas. Tente de novo em instantes."}
     db = SessionLocal()
     try:
         resumo = coletor(db)
@@ -32,6 +39,8 @@ def executar(fonte: str, reler: bool = False, so_canal: int | None = None) -> di
         resumo = {"erro": str(erro)}
     finally:
         db.close()
+        if com_telegram:
+            _trava_telegram.release()
         _trava.release()
     resumo["em"] = datetime.now().strftime("%d/%m %H:%M")
     ultima_execucao[fonte] = resumo
@@ -39,15 +48,15 @@ def executar(fonte: str, reler: bool = False, so_canal: int | None = None) -> di
 
 
 def listar_grupos_telegram() -> list[dict]:
-    """Grupos da conta do Telegram (usa a mesma trava das coletas: a sessão não aceita dois acessos)."""
+    """Grupos da conta do Telegram (usa a trava do Telegram: a sessão não aceita dois acessos)."""
     from .collectors import telegram
 
-    if not _trava.acquire(timeout=60):
-        raise RuntimeError("Uma coleta está em andamento. Tente de novo em instantes.")
+    if not _trava_telegram.acquire(timeout=60):
+        raise RuntimeError("Uma leitura do Telegram está em andamento. Tente de novo em instantes.")
     try:
         return telegram.listar_grupos()
     finally:
-        _trava.release()
+        _trava_telegram.release()
 
 
 def _sincronizar_formulario_se_configurado() -> None:
@@ -114,15 +123,15 @@ def _instagram() -> None:
 
 def _venda_milhas() -> None:
     """Robô de venda de milhas: responde os pedidos de compra nos grupos do Telegram e avisa quem quer comprar.
-    Usa a mesma trava das coletas (a sessão do Telegram não aceita dois acessos ao mesmo tempo): se a leitura das
-    promoções estiver rodando, fica para a próxima rodada."""
+    A cada 30 segundos. Se a leitura das promoções estiver com o Telegram, é ela que roda o robô no meio da leitura
+    (com a mesma conexão), então a resposta não espera a leitura acabar."""
     from .collectors import telegram_vendas
     from .mvo import venda_milhas
 
     with SessionLocal() as db:
         if not venda_milhas.pronto_para_rodar(db):
             return
-    if not _trava.acquire(blocking=False):
+    if not _trava_telegram.acquire(blocking=False):
         return
     try:
         with SessionLocal() as db:
@@ -133,7 +142,7 @@ def _venda_milhas() -> None:
         with SessionLocal() as db:
             venda_milhas.guardar_rodada(db, {"erros": [str(erro)[:300]]})
     finally:
-        _trava.release()
+        _trava_telegram.release()
     if resumo.get("respondidas") or resumo.get("interessados"):
         log.info("Venda de milhas: %s respostas, %s interessados", resumo.get("respondidas"), resumo.get("interessados"))
     ultima_execucao["venda_milhas"] = {**resumo, "em": datetime.now().strftime("%d/%m %H:%M")}
@@ -167,6 +176,12 @@ def _google_se_for_hora():
     executar("google_flights")
 
 
+def telegram_vendas_intervalo() -> int:
+    from .collectors.telegram_vendas import INTERVALO_SEGUNDOS
+
+    return INTERVALO_SEGUNDOS
+
+
 def iniciar_agendador():
     """Agenda as coletas dentro do processo do site (COLETA_AUTOMATICA=true)."""
     from apscheduler.schedulers.background import BackgroundScheduler
@@ -176,7 +191,8 @@ def iniciar_agendador():
     if settings.telegram_api_id:
         agendador.add_job(executar, "interval", args=["telegram"], minutes=settings.intervalo_telegram_min,
                           next_run_time=agora, id="telegram", max_instances=1, coalesce=True)
-        agendador.add_job(_venda_milhas, "interval", minutes=3, id="venda_milhas", max_instances=1, coalesce=True)
+        agendador.add_job(_venda_milhas, "interval", seconds=telegram_vendas_intervalo(), id="venda_milhas",
+                          max_instances=1, coalesce=True)
     if settings.serpapi_key:
         agendador.add_job(_google_se_for_hora, "interval", minutes=5, id="google_flights", max_instances=1, coalesce=True)
     if settings.site_firebase_projeto:

@@ -87,7 +87,7 @@
   <h2 style="margin-top:1.5rem">Robô</h2>
   <label class="campo-check"><input type="checkbox" name="ligado" value="1" {{ "checked" if conf.ligado == "1" }} {{ "disabled" if not pode_mudar }}>
     <span><b>Responder os compradores sozinho</b><br>
-    <small class="muted">A cada 3 minutos o robô lê os grupos abaixo e responde, na mesma conversa, quem pede milhas. Pedido com mais de 30 minutos fica sem resposta.</small></span></label>
+    <small class="muted">A cada 30 segundos o robô lê os grupos abaixo e responde, na mesma conversa, quem pede milhas: a resposta sai em menos de 1 minuto. Pedido com mais de 30 minutos fica sem resposta.</small></span></label>
   <label for="margem" style="margin-top:1rem">Margem sobre o custo (%)</label>
   <input id="margem" name="margem" type="number" step="0.1" min="0" max="300" value="{{ conf.margem }}" style="max-width:120px" {{ "disabled" if not pode_mudar }}>
   <label for="mensagem" style="margin-top:.8rem">Mensagem (uma linha por programa)</label>
