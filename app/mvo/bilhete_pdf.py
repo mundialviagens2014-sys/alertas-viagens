@@ -113,7 +113,8 @@ def _qr(c: Canvas, url: str, x: float, y: float, tam: float) -> None:
 
 
 def gerar_pdf(localizador: str, companhia: str, reserva: dict, agencia: str | None = None,
-              contato: str | None = None, emitido_em: datetime | None = None) -> bytes:
+              contato: str | None = None, emitido_em: datetime | None = None, com_logo: bool = True) -> bytes:
+    """com_logo=False: o mesmo bilhete sem a imagem da logo da agência (o nome e o contato continuam no rodapé)."""
     agencia = agencia or settings.agencia_nome
     emitido_em = emitido_em or datetime.now()
     cia = nome_companhia(companhia)
@@ -126,14 +127,17 @@ def gerar_pdf(localizador: str, companhia: str, reserva: dict, agencia: str | No
 
     # ---------------- cabeçalho: marca da agência | localizador + QR da página oficial
     topo = A - M
-    if LOGO.exists():
+    titulo_x = M
+    if com_logo and LOGO.exists():
         c.drawImage(ImageReader(str(LOGO)), M, topo - 44, width=104, height=44, mask="auto")
+        titulo_x = M + 116
     c.setFillColor(TINTA)
     c.setFont("Helvetica-Bold", 13.5)
-    c.drawString(M + 116, topo - 20, "COMPROVANTE DE RESERVA")
+    c.drawString(titulo_x, topo - 20, "COMPROVANTE DE RESERVA")
     c.setFillColor(TINTA_2)
     c.setFont("Helvetica", 8.5)
-    c.drawString(M + 116, topo - 34, _cortar(c, f"Voo {cia} · emitido por {agencia}", "Helvetica", 8.5, 200))
+    c.drawString(titulo_x, topo - 34, _cortar(c, f"Voo {cia} · emitido por {agencia}", "Helvetica", 8.5,
+                                              316 - (titulo_x - M)))
 
     qr_tam = 64
     qr_x = L - M - qr_tam

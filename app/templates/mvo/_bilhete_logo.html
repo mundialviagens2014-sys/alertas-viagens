@@ -1,0 +1,33 @@
+{# Antes de ver, baixar ou enviar o bilhete: com ou sem a logo da agência? (links com data-bilhete-pdf) #}
+<dialog class="cartao" id="bilhete-logo" aria-labelledby="bilhete-logo-titulo" style="max-width:380px; border:0; padding:1.4rem">
+  <h2 id="bilhete-logo-titulo" style="margin-top:0">Colocar a logo da empresa no bilhete?</h2>
+  <p class="ajuda">O nome da agência e o contato continuam no rodapé nas duas opções.</p>
+  <div class="acoes" style="margin-top:1rem; justify-content:flex-end">
+    <button class="btn" type="button" data-logo="cancelar">Cancelar</button>
+    <button class="btn" type="button" data-logo="0">Sem logo</button>
+    <button class="btn primario" type="button" data-logo="1" autofocus>Com logo</button>
+  </div>
+</dialog>
+<script>
+(() => {
+  const caixa = document.getElementById('bilhete-logo');
+  if (!caixa || !caixa.showModal) { window.mvoPerguntarLogo = async () => '1'; return; }
+  // devolve '1' (com logo), '0' (sem logo) ou null (cancelou)
+  window.mvoPerguntarLogo = () => new Promise(resolver => {
+    const escolher = (valor) => { caixa.close(); resolver(valor); };
+    caixa.querySelectorAll('[data-logo]').forEach(b => {
+      b.onclick = () => escolher(b.dataset.logo === 'cancelar' ? null : b.dataset.logo);
+    });
+    caixa.oncancel = (e) => { e.preventDefault(); escolher(null); };
+    caixa.showModal();
+  });
+  document.querySelectorAll('a[data-bilhete-pdf]').forEach(link => link.addEventListener('click', async (e) => {
+    e.preventDefault();
+    const logo = await window.mvoPerguntarLogo();
+    if (logo === null) return;
+    const url = new URL(link.href, location.href);
+    url.searchParams.set('logo', logo);
+    if (link.target === '_blank') window.open(url, '_blank', 'noopener'); else location.href = url;
+  }));
+})();
+</script>

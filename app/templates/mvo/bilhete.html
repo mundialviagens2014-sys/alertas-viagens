@@ -32,9 +32,9 @@
   </div>
   <div class="acoes">
     {% if c.status == 'pronta' %}
-      <a class="btn" href="/bilhetes/{{ c.id }}/pdf?ver=1" target="_blank" rel="noopener">Ver PDF</a>
+      <a class="btn" href="/bilhetes/{{ c.id }}/pdf?ver=1" target="_blank" rel="noopener" data-bilhete-pdf>Ver PDF</a>
       <button class="btn zap" type="button" data-compartilhar hidden>Enviar ao cliente</button>
-      <a class="btn primario" href="/bilhetes/{{ c.id }}/pdf">Baixar PDF</a>
+      <a class="btn primario" href="/bilhetes/{{ c.id }}/pdf" data-bilhete-pdf>Baixar PDF</a>
     {% endif %}
   </div>
 </div>
@@ -128,9 +128,11 @@
     if (!navigator.canShare({ files: [teste] })) return;
     botao.hidden = false;
     botao.addEventListener('click', async () => {
+      const logo = await window.mvoPerguntarLogo();
+      if (logo === null) return;
       botao.disabled = true;
       try {
-        const r = await fetch('/bilhetes/{{ c.id }}/pdf');
+        const r = await fetch('/bilhetes/{{ c.id }}/pdf?logo=' + logo);
         const arquivo = new File([await r.blob()], '{{ arquivo }}', { type: 'application/pdf' });
         await navigator.share({ files: [arquivo], title: 'Bilhete {{ c.localizador }}' });
       } catch (e) {} finally { botao.disabled = false; }
@@ -144,4 +146,5 @@
   }));
 </script>
 {{ script_prints() }}
+{% include "mvo/_bilhete_logo.html" %}
 {% endblock %}

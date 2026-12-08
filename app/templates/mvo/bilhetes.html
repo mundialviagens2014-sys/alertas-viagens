@@ -70,7 +70,7 @@
           <span class="etiqueta {{ cor }}">{{ c.nome_status }}</span></td>
         <td data-rotulo="Pedido" class="pequeno">{{ c.criado_em.strftime('%d/%m %H:%M') }}<div class="muted">{{ c.pedido_por or '' }}</div></td>
         <td style="text-align:right">
-          {% if c.status == 'pronta' %}<a class="btn mini primario" href="/bilhetes/{{ c.id }}/pdf">Baixar PDF</a>
+          {% if c.status == 'pronta' %}<a class="btn mini primario" href="/bilhetes/{{ c.id }}/pdf" data-bilhete-pdf>Baixar PDF</a>
           {% else %}<a class="btn mini" href="/bilhetes/{{ c.id }}">Abrir</a>{% endif %}</td>
       </tr>
     {% else %}
@@ -85,4 +85,5 @@
   }));
 </script>
 {{ script_prints() }}
+{% include "mvo/_bilhete_logo.html" %}
 {% endblock %}

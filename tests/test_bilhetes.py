@@ -69,6 +69,14 @@ def test_fluxo_completo(db, site):
     assert pdf.status_code == 200 and pdf.content.startswith(b"%PDF")
     assert 'filename="Bilhete_ABC123.pdf"' in pdf.headers["content-disposition"]
 
+    # antes de baixar, a página pergunta se vai com a logo; sem logo, o PDF não leva a imagem
+    assert 'id="bilhete-logo"' in tela and "data-bilhete-pdf" in tela
+    assert 'id="bilhete-logo"' in site.get("/bilhetes").text
+    sem_logo = site.get(f"/bilhetes/{pedido['id']}/pdf?logo=0")
+    assert sem_logo.status_code == 200 and sem_logo.content.startswith(b"%PDF")
+    assert pdf.content.count(b"/Subtype /Image") > sem_logo.content.count(b"/Subtype /Image")
+    assert site.get(f"/bilhetes/{pedido['id']}/pdf?logo=1").content.count(b"/Subtype /Image") ==         pdf.content.count(b"/Subtype /Image")
+
 
 def test_robo_sem_reserva_ou_captcha(db, site):
     site.post("/bilhetes", data={"localizador": "XYZ789", "companhia": "G3", "sobrenome": "Silva"})

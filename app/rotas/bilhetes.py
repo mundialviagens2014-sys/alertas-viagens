@@ -189,8 +189,10 @@ def pdf(cid: int, request: Request, db: Session = Depends(get_db), usuario: Usua
     r = bilhetes.reserva(c)
     if c.status != "pronta" or not r:
         raise HTTPException(409, "A reserva ainda não foi lida.")
-    conteudo = gerar_pdf(c.localizador, c.companhia, r, contato=_contato(db))
-    registrar(db, usuario, "bilhete_baixado", f"consulta:{c.id}", f"{c.companhia} {c.localizador}", ip_de(request))
+    com_logo = request.query_params.get("logo", "1") != "0"  # a página pergunta antes de baixar
+    conteudo = gerar_pdf(c.localizador, c.companhia, r, contato=_contato(db), com_logo=com_logo)
+    registrar(db, usuario, "bilhete_baixado", f"consulta:{c.id}",
+              f"{c.companhia} {c.localizador}" + ("" if com_logo else " (sem logo)"), ip_de(request))
     db.commit()
     modo = "inline" if request.query_params.get("ver") else "attachment"
     return Response(conteudo, media_type="application/pdf",
