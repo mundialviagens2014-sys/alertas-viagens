@@ -1,6 +1,7 @@
 # Computador virtual do MVO no Mac da agência: HTTPS na rede local com o certificado desta instalação (raiz/), o
 # porteiro na frente de tudo e o navegador atrás. IP_LAN é o IP do Mac na rede (atualizar-ip.sh cuida quando muda).
 # Aqui dentro é a 443; no Mac, a porta da rede é outra (PORTA_LAN, 8443) e o Docker liga uma na outra.
+# Com o acesso de fora ligado, o túnel da Cloudflare (serviço "tunel") entra pela 8080, só dentro do Docker.
 {
 	# quem abre pelo IP não manda o nome (SNI): vale o certificado do IP do Mac
 	default_sni {$IP_LAN}
@@ -19,9 +20,7 @@
 	}
 }
 
-https://{$IP_LAN} {
-	tls internal
-
+(rotas) {
 	header {
 		Strict-Transport-Security "max-age=31536000"
 		X-Content-Type-Options "nosniff"
@@ -45,4 +44,18 @@ https://{$IP_LAN} {
 			flush_interval -1
 		}
 	}
+}
+
+# rede da agência
+https://{$IP_LAN} {
+	tls internal
+	request_header X-Mvo-Via lan
+	import rotas
+}
+
+# fora da agência: o túnel da Cloudflare entrega o HTTPS na internet e repassa para cá. A 8080 não aparece no Mac
+# (docker-compose.yml): só o túnel, dentro do Docker, chega nela. X-Mvo-Via avisa o porteiro por onde a pessoa veio.
+http://:8080 {
+	request_header X-Mvo-Via fora
+	import rotas
 }

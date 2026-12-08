@@ -2,7 +2,8 @@
 # Computador virtual do MVO (e robô de bilhetes) no Mac mini da agência. Roda no Terminal do Mac, sem sudo, e pode
 # rodar de novo (atualiza sem perder os logins salvos nem o certificado).
 # Quem chama: o comando que o MVO gera em Configurações → Computador virtual → No Mac da agência. Ele grava
-# ~/mvo-pc/.env (MVO_URL, MVO_ORIGENS, SEGREDO, REPO, REF e, com o robô, ROBO_TOKEN) e chama este arquivo.
+# ~/mvo-pc/.env (MVO_URL, MVO_ORIGENS, SEGREDO, REPO, REF e, com o robô, ROBO_TOKEN; com o acesso de fora da
+# agência, FORA=1) e chama este arquivo.
 # Compatível com o bash 3.2 do macOS.
 set -Eeuo pipefail
 
@@ -119,17 +120,28 @@ if [ ! -s raiz/raiz.crt ] || [ ! -s raiz/raiz.key ]; then
   echo "Certificado novo criado: cada computador da equipe instala uma vez (o MVO mostra como)."
 fi
 
-ETAPA="robô de bilhetes"
+ETAPA="robô de bilhetes e acesso de fora"
+PERFIS=""
 if [ -n "${ROBO_TOKEN:-}" ]; then
-  gravar_env COMPOSE_PROFILES robo
+  PERFIS="robo"
   echo "Robô de bilhetes: ligado."
-else
-  gravar_env COMPOSE_PROFILES ""
 fi
+TUNEL=""
+if [ "${FORA:-}" = "1" ]; then   # túnel grátis da Cloudflare, sem conta: nada a instalar nos computadores de fora
+  PERFIS="${PERFIS:+$PERFIS,}fora"
+  TUNEL="http://tunel:2000"
+  echo "Acesso de fora da agência: ligado (túnel grátis da Cloudflare)."
+fi
+gravar_env COMPOSE_PROFILES "$PERFIS"
+gravar_env TUNEL "$TUNEL"
+export COMPOSE_PROFILES="$PERFIS" TUNEL   # vale o que foi escolhido agora, não o que veio do .env antigo
 
 ETAPA="baixar e ligar (na primeira vez leva alguns minutos)"
 docker compose pull --ignore-buildable -q
 docker compose up -d --build --remove-orphans
+if [ "${FORA:-}" != "1" ]; then   # sem acesso de fora: o túnel (se estava ligado) para, e o MVO esquece o endereço
+  docker compose --profile fora rm -sf tunel >/dev/null 2>&1 || true
+fi
 
 ETAPA="atualizar o IP sozinho"
 PLIST="$HOME/Library/LaunchAgents/com.mundialviagens.mvo-pc.plist"
@@ -153,19 +165,47 @@ launchctl load -w "$PLIST" || echo "(não consegui ligar o atualizador de IP ago
 
 # o mesmo caminho dos PCs da agência: pelo IP do Mac na rede (não pelo 127.0.0.1)
 ETAPA="conferir o endereço $ENDERECO pela rede"
+LAN_OK=""
 for _ in $(seq 1 36); do
-  if curl -fsSk --max-time 10 "$ENDERECO/mvo-saude" >/dev/null 2>&1; then
-    echo "=== pronto: $ENDERECO ==="
-    relatar pronto "Instalado no Mac. Endereço na rede da agência: $ENDERECO"
-    exit 0
-  fi
+  if curl -fsSk --max-time 10 "$ENDERECO/mvo-saude" >/dev/null 2>&1; then LAN_OK=1; break; fi
   sleep 5
 done
+
+# de fora: o túnel ganha um endereço …trycloudflare.com ao ligar (o porteiro avisa o MVO). Confere pela internet.
+ENDERECO_FORA=""
+FORA_TEXTO=""
+if [ "${FORA:-}" = "1" ]; then
+  ETAPA="conferir o acesso de fora da agência"
+  for _ in $(seq 1 24); do
+    resposta=$(docker compose exec -T porteiro wget -qO- -T 5 http://tunel:2000/quicktunnel 2>/dev/null || true)
+    nome=$(printf '%s' "$resposta" | sed -n 's/.*"hostname": *"\([a-z0-9.-]*\)".*/\1/p')
+    if [ -n "$nome" ] && curl -fsS --max-time 10 "https://$nome/mvo-saude" >/dev/null 2>&1; then
+      ENDERECO_FORA="https://$nome"
+      break
+    fi
+    sleep 5
+  done
+  if [ -n "$ENDERECO_FORA" ]; then
+    FORA_TEXTO=" De fora da agência: $ENDERECO_FORA (muda quando o Mac reinicia; o MVO acompanha sozinho)."
+  else
+    FORA_TEXTO=" O acesso de fora ainda não respondeu: o Mac continua tentando sozinho e avisa o MVO quando ligar."
+  fi
+fi
+
+if [ -n "$LAN_OK" ]; then
+  echo "=== pronto: $ENDERECO ==="
+  if [ -n "$ENDERECO_FORA" ]; then echo "=== de fora da agência: $ENDERECO_FORA ==="; fi
+  if [ -z "$ENDERECO_FORA" ] && [ -n "$FORA_TEXTO" ]; then echo "${FORA_TEXTO# }"; fi
+  relatar pronto "Instalado no Mac. Endereço na rede da agência: $ENDERECO.$FORA_TEXTO"
+  exit 0
+fi
+ETAPA="conferir o endereço $ENDERECO pela rede"
 if curl -fsSk --max-time 10 -H "Host: $IP_LAN" "https://127.0.0.1:$PORTA_LAN/mvo-saude" >/dev/null 2>&1; then
   aviso="Ligou, mas $ENDERECO não responde pela rede (pelo próprio Mac, no 127.0.0.1, responde). No Mac: Ajustes do Sistema → Rede → Firewall → Opções: desligue \"Bloquear todas as conexões de entrada\"; Privacidade e Segurança → Rede Local: ligue o Docker. Se o Mac perguntar se o Docker pode receber conexões, clique em Permitir. Depois feche e abra o Docker Desktop e rode o comando de novo."
 else
   aviso="Instalei, mas o computador virtual não respondeu nem no próprio Mac. Situação: $(docker compose ps -a --format '{{.Service}}={{.State}}' 2>/dev/null | tr '\n' ' ' || true)"
 fi
 echo "$aviso"
-relatar falhou "$aviso"
+if [ -n "$ENDERECO_FORA" ]; then echo "(De fora da agência ele abre: $ENDERECO_FORA)"; fi
+relatar falhou "$aviso$FORA_TEXTO"
 exit 1

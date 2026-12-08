@@ -26,7 +26,8 @@ def tela(request: Request, conta: int | None = None, db: Session = Depends(get_d
     pem = computador.certificado(db)
     return render(request, "mvo/computador.html", usuario, pronto=computador.pronto(db), endereco=endereco,
                   modo=computador.modo(db), tem_certificado=bool(pem), digital=computador.impressao_digital(pem),
-                  conta=conta_escolhida, relato=computador.ler_relato(db))
+                  conta=conta_escolhida, relato=computador.ler_relato(db), fora=computador.endereco_fora(db),
+                  dentro=computador.na_agencia(db, ip_de(request)))
 
 
 @rotas.get("/computador/certificado.crt")
@@ -41,13 +42,23 @@ def baixar_certificado(request: Request, db: Session = Depends(get_db), usuario:
 
 
 @rotas.get("/computador/abrir")
-def abrir(request: Request, quadro: int = 0, db: Session = Depends(get_db), usuario: Usuario = Depends(pode_usar)):
+def abrir(request: Request, quadro: int = 0, onde: str = "", db: Session = Depends(get_db),
+          usuario: Usuario = Depends(pode_usar)):
+    """onde: 'lan' (rede da agência), 'fora' (pela internet, se o acesso de fora estiver ligado) ou nada: a página
+    escolhe depois de conferir o que este computador alcança; sem escolha, só vai pela internet quem claramente não
+    está na agência."""
     if not computador.pronto(db):
         avisar(request, "O computador virtual ainda não foi configurado.", "erro")
         return voltar("/computador")
-    destino = computador.url_entrada(db, usuario)
-    registrar(db, usuario, "computador_aberto", "computador", "dentro do MVO" if quadro else "em aba nova",
-              ip_de(request))
+    ip = ip_de(request)
+    if onde in ("fora", "lan"):
+        fora = onde == "fora"
+    else:
+        fora = computador.na_agencia(db, ip) == "nao"
+    fora = fora and bool(computador.endereco_fora(db))
+    destino = computador.url_entrada(db, usuario, fora=fora)
+    detalhe = ("dentro do MVO" if quadro else "em aba nova") + (" · de fora da agência" if fora else "")
+    registrar(db, usuario, "computador_aberto", "computador", detalhe, ip)
     db.commit()
     return RedirectResponse(destino, status_code=303, headers=SEM_CACHE)
 
@@ -68,6 +79,7 @@ def configurar(request: Request, db: Session = Depends(get_db), usuario: Usuario
     pem = computador.certificado(db)
     return render(request, "mvo/computador_config.html", usuario, tem_segredo=tem_segredo, endereco=endereco,
                   script=script, relato=computador.ler_relato(db), modo=computador.modo(db),
+                  fora=computador.endereco_fora(db),
                   problema=computador.problema_na_instalacao(db),
                   digital=computador.impressao_digital(pem),
                   dentro=computador.mesmo_site(endereco, str(request.base_url)) if endereco else None,
@@ -76,16 +88,20 @@ def configurar(request: Request, db: Session = Depends(get_db), usuario: Usuario
 
 @rotas.post("/configuracoes/computador")
 def salvar(request: Request, acao: str = Form(...), endereco: str = Form(""), robo: str = Form(""),
-           db: Session = Depends(get_db), usuario: Usuario = Depends(pode_configurar)):
+           fora: str = Form(""), db: Session = Depends(get_db), usuario: Usuario = Depends(pode_configurar)):
     if acao == "gerar_mac":
         if not computador.segredo(db):
             computador.gerar_segredo(db)
         token = bilhetes.gerar_token(db) if robo == "1" else None  # o token do robô aparece só nesta tela
-        comando = computador.comando_mac(db, str(request.base_url), token)
+        com_fora = fora == "1"
+        comando = computador.comando_mac(db, str(request.base_url), token, com_fora)
+        extras = [texto for texto, ligado in (("o robô de bilhetes", token), ("o acesso de fora da agência", com_fora))
+                  if ligado]
         registrar(db, usuario, "computador_configurado", "computador",
-                  "gerou o comando do Mac" + (" (com o robô de bilhetes)" if token else ""), ip_de(request))
+                  "gerou o comando do Mac" + (f" (com {' e '.join(extras)})" if extras else ""), ip_de(request))
         db.commit()
-        resposta = render(request, "mvo/computador_mac.html", usuario, comando=comando, com_robo=bool(token))
+        resposta = render(request, "mvo/computador_mac.html", usuario, comando=comando, com_robo=bool(token),
+                          com_fora=com_fora)
         resposta.headers["Cache-Control"] = "no-store"
         return resposta
     if acao == "gerar":
@@ -135,7 +151,7 @@ async def relato(request: Request, db: Session = Depends(get_db)):
         return JSONResponse({"erro": "relato recusado"}, status_code=413)
     corpo = await request.body()
     try:
-        computador.registrar_relato(db, corpo, request.headers.get("x-assinatura"))
+        computador.registrar_relato(db, corpo, request.headers.get("x-assinatura"), ip_de(request))
     except ValueError:
         return JSONResponse({"erro": "relato recusado"}, status_code=403)
     db.commit()

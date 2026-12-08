@@ -1,5 +1,25 @@
 {% extends "base.html" %}
 {% block titulo %}Computador virtual{% endblock %}
+{% macro passos_rede(fora) %}
+<ol class="passos compacto">
+  <li><strong>Esteja na rede da agência</strong>
+    No cabo ou no Wi-Fi da agência{{ ': de fora, ele abre pela internet.' if fora else ': de fora ele não abre.' }}</li>
+  <li><strong>Instale o certificado da agência</strong>
+    {% if tem_certificado %}<a class="btn mini" href="/computador/certificado.crt">Baixar o certificado</a>
+    <span class="obs"><b>Windows</b>: dois cliques no arquivo → <b>Instalar Certificado</b> → <b>Usuário Atual</b> → <b>Avançar</b> →
+      <b>Colocar todos os certificados no repositório a seguir</b> → <b>Procurar</b> → <b>Autoridades de Certificação Raiz Confiáveis</b>
+      → <b>OK</b> → <b>Avançar</b> → <b>Concluir</b> → <b>Sim</b>.</span>
+    <span class="obs"><b>Mac</b>: dois cliques no arquivo (abre o Acesso às Chaves) → dois cliques em “MVO Computador virtual” →
+      <b>Confiar</b> → “Ao usar este certificado”: <b>Confiar Sempre</b>.</span>
+    {% if digital %}<span class="obs">Impressão digital: <code class="pc-digital">{{ digital }}</code></span>{% endif %}
+    {% else %}<span class="obs">O Mac ainda não mandou o certificado: confira em Configurações → Computador virtual se ele está ligado.</span>{% endif %}</li>
+  <li><strong>Confira e permita</strong>
+    Clique em <b>{{ 'Usar a rede da agência' if fora else 'Conferir de novo' }}</b> aqui embaixo. Se o Chrome perguntar se o MVO pode
+    <i>acessar outros dispositivos na sua rede local</i>, clique em <b>Permitir</b> (se mesmo assim não abrir, feche e abra o Chrome).
+    <span class="obs" data-pc-lna-negado hidden>O Chrome está bloqueando o acesso à rede local para o MVO: clique no ícone à esquerda do
+      endereço do MVO → <b>Configurações do site</b> → <b>Acesso à rede local</b> → <b>Permitir</b>.</span></li>
+</ol>
+{% endmacro %}
 {% block conteudo %}
 <div class="topo">
   <div>
@@ -56,48 +76,48 @@
 </div>
 {% endif %}
 
-<div class="cartao pc-cartao" data-pc data-endereco="{{ endereco }}">
+<div class="cartao pc-cartao" data-pc data-modo="{{ modo }}" data-endereco="{{ endereco }}" data-fora="{{ fora or '' }}"
+     data-dentro="{{ dentro }}">
   <div class="pc-barra">
     <div class="pc-barra-texto">
       <strong>Navegador da agência</strong>
-      <span class="muted pequeno">{{ endereco|replace('https://', '') }} · {{ 'Mac da agência' if modo == 'agencia' else 'nuvem' }}</span>
+      <span class="muted pequeno" data-pc-rotulo>{{ endereco|replace('https://', '') }} · {{ 'Mac da agência' if modo == 'agencia' else 'nuvem' }}</span>
     </div>
     <div class="acoes">
       <span class="etiqueta off" data-pc-aqui>conferindo este computador…</span>
       <button type="button" class="btn primario pc-so-grande" data-pc-abrir disabled>Abrir aqui</button>
-      <a class="btn" href="/computador/abrir" target="_blank" rel="noopener">Abrir em aba nova ↗</a>
+      <a class="btn" href="/computador/abrir" target="_blank" rel="noopener" data-pc-nova>Abrir em aba nova ↗</a>
       <button type="button" class="btn pc-so-grande" data-pc-cheia hidden>Tela cheia</button>
     </div>
   </div>
 
   <div class="pc-primeira" data-pc-primeira hidden>
-    {% if modo == 'agencia' %}
+    {% if modo == 'agencia' and fora %}
+    <h3>Não abriu deste computador</h3>
+    <p class="ajuda">Nem pela rede da agência nem pela internet. Confira se o Mac da agência está ligado e com internet
+      (o aviso dele aparece em Configurações → Computador virtual) e clique em Conferir de novo.</p>
+    {% elif modo == 'agencia' %}
     <h3>Primeira vez neste computador?</h3>
     <p class="ajuda">Este computador ainda não abre o Mac da agência. Faça uma vez só:</p>
-    <ol class="passos compacto">
-      <li><strong>Esteja na rede da agência</strong>
-        No cabo ou no Wi-Fi da agência: de fora ele não abre.</li>
-      <li><strong>Instale o certificado da agência</strong>
-        {% if tem_certificado %}<a class="btn mini" href="/computador/certificado.crt">Baixar o certificado</a>
-        <span class="obs"><b>Windows</b>: dois cliques no arquivo → <b>Instalar Certificado</b> → <b>Usuário Atual</b> → <b>Avançar</b> →
-          <b>Colocar todos os certificados no repositório a seguir</b> → <b>Procurar</b> → <b>Autoridades de Certificação Raiz Confiáveis</b>
-          → <b>OK</b> → <b>Avançar</b> → <b>Concluir</b> → <b>Sim</b>.</span>
-        <span class="obs"><b>Mac</b>: dois cliques no arquivo (abre o Acesso às Chaves) → dois cliques em “MVO Computador virtual” →
-          <b>Confiar</b> → “Ao usar este certificado”: <b>Confiar Sempre</b>.</span>
-        {% if digital %}<span class="obs">Impressão digital: <code class="pc-digital">{{ digital }}</code></span>{% endif %}
-        {% else %}<span class="obs">O Mac ainda não mandou o certificado: confira em Configurações → Computador virtual se ele está ligado.</span>{% endif %}</li>
-      <li><strong>Feche e abra o Chrome</strong>
-        Volte nesta página. Se o Chrome perguntar se o MVO pode <i>procurar e se conectar a dispositivos da rede local</i>, clique em
-        <b>Permitir</b>.
-        <span class="obs" data-pc-lna-negado hidden>O Chrome está bloqueando o acesso à rede local para o MVO: clique no ícone à esquerda do
-          endereço do MVO → <b>Configurações do site</b> → <b>Acesso à rede local</b> → <b>Permitir</b>.</span></li>
-    </ol>
+    {{ passos_rede(false) }}
+    <p class="muted pequeno">Para abrir também de fora da agência (de casa, do celular), quem administra o MVO liga o acesso de fora em
+      Configurações → Computador virtual.</p>
     {% else %}
     <h3>A máquina não respondeu deste computador</h3>
     <p class="ajuda">Confira em Configurações → Computador virtual se ela está ligada. “Abrir em aba nova” mostra o erro, se houver.</p>
     {% endif %}
     <button type="button" class="btn" data-pc-conferir>Conferir de novo</button>
   </div>
+
+  {% if modo == 'agencia' and fora %}
+  <details class="pc-primeira pc-rede" data-pc-rede hidden>
+    <summary><h3>Está na agência? Abra pela rede local, mais rápido</h3></summary>
+    <p class="ajuda">Pela internet funciona de qualquer lugar. Na agência, pela rede local a tela responde mais rápido. Uma vez só em cada computador:</p>
+    {{ passos_rede(true) }}
+    <button type="button" class="btn" data-pc-usar-rede>Usar a rede da agência</button>
+    <span class="muted pequeno" data-pc-rede-aviso></span>
+  </details>
+  {% endif %}
 
   <div class="pc-tela" data-pc-tela hidden>
     <iframe title="Computador virtual" data-pc-quadro referrerpolicy="no-referrer"
@@ -125,36 +145,72 @@
       .catch(() => { chip.className = 'etiqueta revisar'; chip.textContent = 'sem resposta'; });
   }
 
-  // este computador alcança a máquina? (rede da agência, certificado instalado e acesso à rede local permitido)
+  // Este computador alcança a máquina? Pela rede da agência (certificado instalado e acesso à rede local permitido)
+  // ou, com o acesso de fora ligado, pela internet (nada para instalar). Na agência, a rede local tem preferência.
   const caixa = document.querySelector('[data-pc]');
   const abrir = document.querySelector('[data-pc-abrir]'), tela = document.querySelector('[data-pc-tela]'),
         quadro = document.querySelector('[data-pc-quadro]'), cheia = document.querySelector('[data-pc-cheia]'),
-        aqui = document.querySelector('[data-pc-aqui]'), primeira = document.querySelector('[data-pc-primeira]');
-  const conferir = () => {
+        aqui = document.querySelector('[data-pc-aqui]'), primeira = document.querySelector('[data-pc-primeira]'),
+        rotulo = document.querySelector('[data-pc-rotulo]'), novaAba = document.querySelector('[data-pc-nova]'),
+        rede = document.querySelector('[data-pc-rede]'), redeAviso = document.querySelector('[data-pc-rede-aviso]');
+  let caminho = '';  // 'lan' (rede da agência) ou 'fora' (internet)
+
+  const checar = (base, limite) => {
+    const parar = new AbortController(), relogio = setTimeout(() => parar.abort(), limite);
+    return fetch(base + '/mvo-saude', { mode: 'cors', cache: 'no-store', credentials: 'omit', signal: parar.signal })
+      .then(r => (r.ok ? r.json() : null)).then(j => Boolean(j && j.ok)).catch(() => false)
+      .finally(() => clearTimeout(relogio));
+  };
+  // a permissão do Chrome para a rede local: 'granted', 'prompt', 'denied' ou '' (navegador sem essa permissão)
+  const permissaoRede = async () => {
+    for (const nome of ['local-network-access', 'local-network']) {
+      try { return (await navigator.permissions.query({ name: nome })).state; } catch (e) { /* nome desconhecido */ }
+    }
+    return '';
+  };
+  const usar = (onde) => {
+    caminho = onde;
+    const fora = onde === 'fora', agencia = caixa.dataset.modo === 'agencia';
+    aqui.className = 'etiqueta ok';
+    aqui.textContent = !agencia ? 'pronto neste computador' : fora ? 'pronto · pela internet' : 'pronto · rede da agência';
+    if (agencia) rotulo.textContent = (fora ? caixa.dataset.fora : caixa.dataset.endereco).replace('https://', '') +
+      (fora ? ' · de fora da agência, pela internet' : ' · rede da agência');
+    novaAba.href = '/computador/abrir?onde=' + onde;
+    if (abrir) abrir.disabled = false;
+    primeira.hidden = true;
+    // pela internet, mas talvez na agência: oferece a rede local (mais rápida)
+    if (rede) rede.hidden = !(fora && caixa.dataset.dentro !== 'nao');
+  };
+  const conferir = async (forcarRede = false) => {
     if (!caixa) return;
     aqui.className = 'etiqueta off'; aqui.textContent = 'conferindo este computador…';
-    const parar = new AbortController(), limite = setTimeout(() => parar.abort(), 20000);
-    fetch(caixa.dataset.endereco + '/mvo-saude', { mode: 'cors', cache: 'no-store', credentials: 'omit', signal: parar.signal })
-      .then(r => (r.ok ? r.json() : Promise.reject()))
-      .then(() => { aqui.className = 'etiqueta ok'; aqui.textContent = 'pronto neste computador';
-                    if (abrir) abrir.disabled = false; primeira.hidden = true; })
-      .catch(() => { aqui.className = 'etiqueta revisar'; aqui.textContent = 'não abre daqui';
-                     if (abrir) abrir.disabled = true; primeira.hidden = false; })
-      .finally(() => clearTimeout(limite));
+    const lan = caixa.dataset.endereco, fora = caixa.dataset.fora, dentro = caixa.dataset.dentro;
+    const permissao = await permissaoRede();
+    const negado = document.querySelector('[data-pc-lna-negado]');
+    if (negado) negado.hidden = permissao !== 'denied';
+    // com o acesso de fora, a rede local só é tentada sem pedir nada ao Chrome (já permitida, ou navegador sem esse
+    // aviso e talvez na agência), a não ser que a pessoa peça (Usar a rede da agência)
+    const tentarRede = !fora || forcarRede || permissao === 'granted' || (permissao === '' && dentro !== 'nao');
+    const pelaRede = tentarRede ? checar(lan, fora && !forcarRede ? 4000 : 20000) : Promise.resolve(false);
+    const pelaInternet = fora ? checar(fora, 15000) : Promise.resolve(false);
+    if (await pelaRede) return usar('lan');
+    if (forcarRede && redeAviso) redeAviso.textContent = 'Pela rede da agência ainda não abriu: confira os passos acima.';
+    if (await pelaInternet) return usar('fora');
+    caminho = '';
+    aqui.className = 'etiqueta revisar'; aqui.textContent = 'não abre daqui';
+    if (abrir) abrir.disabled = true;
+    if (rede) rede.hidden = true;
+    primeira.hidden = false;
   };
   conferir();
   const deNovo = document.querySelector('[data-pc-conferir]');
-  if (deNovo) deNovo.addEventListener('click', conferir);
-  try {
-    navigator.permissions.query({ name: 'local-network-access' }).then(p => {
-      const negado = document.querySelector('[data-pc-lna-negado]');
-      if (negado) negado.hidden = p.state !== 'denied';
-    }).catch(() => {});
-  } catch (e) { /* navegador sem essa permissão */ }
+  if (deNovo) deNovo.addEventListener('click', () => conferir());
+  const usarRede = document.querySelector('[data-pc-usar-rede]');
+  if (usarRede) usarRede.addEventListener('click', () => { if (redeAviso) redeAviso.textContent = ''; conferir(true); });
 
   if (abrir && tela) abrir.addEventListener('click', () => {
     tela.hidden = false;
-    quadro.src = '/computador/abrir?quadro=1';
+    quadro.src = '/computador/abrir?quadro=1&onde=' + (caminho || 'lan');
     abrir.textContent = 'Recarregar';
     if (cheia) cheia.hidden = false;
     tela.scrollIntoView({ behavior: 'smooth', block: 'start' });

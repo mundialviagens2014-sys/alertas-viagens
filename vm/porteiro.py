@@ -14,6 +14,9 @@ confere) e /mvo-certificado (o Caddy só pede certificado HTTPS para os endereç
 5 minutos que está no ar, com o endereço atual (no Mac da agência, o IP da rede muda quando o roteador quer) e, na
 rede da agência, o certificado que os computadores da equipe instalam uma vez.
 
+No Mac, o acesso de fora da agência (opcional) é um túnel grátis da Cloudflare, sem conta: ele ganha um endereço
+…trycloudflare.com cada vez que liga. O porteiro pergunta ao túnel qual é o endereço e avisa o MVO assim que muda.
+
 Só usa a biblioteca padrão do Python: roda na imagem python:alpine sem instalar nada.
 """
 from __future__ import annotations
@@ -23,6 +26,7 @@ import binascii
 import hashlib
 import hmac
 import html
+import http.client
 import json
 import os
 import secrets
@@ -81,6 +85,34 @@ def conferir(segredo: str, tipo: str, token: str, agora: float | None = None) ->
 # ---------------------------------------------------------------- configuração
 
 
+_LETRAS_DNS = frozenset("abcdefghijklmnopqrstuvwxyz0123456789-")
+
+
+def _endereco_fora(texto: str) -> str:
+    """'https://nome.dominio' (o endereço do acesso de fora, ex.: https://quatro-palavras.trycloudflare.com).
+    IP, porta, caminho ou qualquer outra coisa: vazio."""
+    texto = (texto or "").strip().rstrip("/").lower()
+    nome = texto.removeprefix("https://")
+    rotulos = nome.split(".")
+    valido = (texto.startswith("https://") and len(rotulos) >= 2 and len(nome) <= 253 and not rotulos[-1].isdigit()
+              and all(0 < len(r) <= 63 and r[0] != "-" and r[-1] != "-" and set(r) <= _LETRAS_DNS for r in rotulos))
+    return texto if valido else ""
+
+
+def _tunel(texto: str) -> str:
+    """O endereço interno do túnel (as métricas do cloudflared, ex.: http://tunel:2000); vazio se não é isso."""
+    texto = (texto or "").strip().rstrip("/").lower()
+    partes = urlsplit(texto)
+    try:
+        porta = partes.port
+    except ValueError:
+        return ""
+    nome = partes.hostname or ""
+    if partes.scheme == "http" and nome and porta and not partes.path and set(nome) <= _LETRAS_DNS | {"."}:
+        return texto
+    return ""
+
+
 def _porta(texto: str) -> int:
     texto = (texto or "").strip()
     return int(texto) if texto.isdigit() and 0 < int(texto) < 65536 else 443
@@ -99,6 +131,8 @@ class Config:
     ip_lan: str = ""
     certificado_arquivo: str = ""  # na agência: o certificado raiz (só a parte pública) que os PCs instalam
     porta_lan: int = 443  # na agência: a porta do Mac (o Docker Desktop não repassa a 443 para a rede: usa 8443)
+    endereco_fora: str = ""  # na agência: o endereço na internet do acesso de fora (muda quando o túnel reinicia)
+    tunel: str = ""  # na agência, com o acesso de fora: onde perguntar o endereço ao túnel (http://tunel:2000)
 
     @property
     def endereco(self) -> str:
@@ -120,7 +154,9 @@ class Config:
                    modo="agencia" if env.get("MODO", "").strip().lower() == "agencia" else "nuvem",
                    ip_lan=env.get("IP_LAN", "").strip(),
                    certificado_arquivo=env.get("CERTIFICADO_ARQUIVO", "").strip(),
-                   porta_lan=_porta(env.get("PORTA_LAN", "")))
+                   porta_lan=_porta(env.get("PORTA_LAN", "")),
+                   endereco_fora=_endereco_fora(env.get("ENDERECO_FORA", "")),
+                   tunel=_tunel(env.get("TUNEL", "")))
 
 
 class PassesUsados:
@@ -211,6 +247,11 @@ class Porteiro(BaseHTTPRequestHandler):
         item = biscoito.get(COOKIE)
         return conferir(self.cfg.segredo, "sessao", item.value) if item else None
 
+    def _abrir_no_mvo(self) -> str:
+        """Onde pegar um passe novo no MVO. Quem chegou pela internet (o Caddy marca: X-Mvo-Via) volta por ela."""
+        de_fora = self.headers.get("X-Mvo-Via", "") == "fora"
+        return f"{self.cfg.mvo_url}/computador/abrir" + ("?onde=fora" if de_fora else "")
+
     def _cookie(self, valor: str, idade: int) -> str:
         # SameSite=None + Partitioned: funciona também dentro da página do MVO (iframe), inclusive em navegadores
         # que bloqueiam cookies de terceiros (o cookie fica preso ao MVO e não segue a pessoa para outros sites).
@@ -241,7 +282,7 @@ class Porteiro(BaseHTTPRequestHandler):
         navegando = (self.headers.get("X-Forwarded-Method", "GET") == "GET" and not self.headers.get("Upgrade")
                      and "text/html" in self.headers.get("Accept", ""))
         if navegando:  # abriu o endereço direto: volta para o MVO buscar um passe
-            return self._ir(f"{self.cfg.mvo_url}/computador/abrir", status=302)
+            return self._ir(self._abrir_no_mvo(), status=302)
         self._responder(401, b"Sem acesso. Entre pelo MVO.", tipo="text/plain; charset=utf-8")
 
     def _entrar(self, consulta: dict) -> None:
@@ -268,7 +309,7 @@ class Porteiro(BaseHTTPRequestHandler):
         self._responder(200, _pagina(
             "O navegador não guardou a entrada",
             "Isso acontece quando o computador virtual é aberto dentro de outra página. Abra numa aba nova.",
-            f"{self.cfg.mvo_url}/computador/abrir", "Abrir numa aba nova", alvo="_blank"))
+            self._abrir_no_mvo(), "Abrir numa aba nova", alvo="_blank"))
 
     def _sair(self, consulta: dict) -> None:
         sessao = self._sessao()
@@ -328,6 +369,8 @@ def montar_aviso(cfg: Config, situacao: str = "pronto", detalhe: str = "") -> tu
     """O mesmo formato de relatar.py (instalação): o MVO confere a assinatura e guarda o endereço atual."""
     dados = {"situacao": situacao, "etapa": "no ar", "detalhe": detalhe[-600:], "ip": cfg.ip_lan or cfg.ip_publico,
              "endereco": cfg.endereco, "versao": cfg.versao, "modo": cfg.modo, "ts": int(time.time())}
+    if cfg.modo == "agencia":  # vazio também vai: o MVO esquece o endereço de fora quando ele é desligado
+        dados["endereco_fora"] = cfg.endereco_fora
     certificado = ler_certificado(cfg)
     if certificado:
         dados["certificado"] = certificado
@@ -336,8 +379,9 @@ def montar_aviso(cfg: Config, situacao: str = "pronto", detalhe: str = "") -> tu
 
 
 def avisar_mvo(cfg: Config) -> bool:
-    detalhe = (f"Ligado na rede da agência ({cfg.endereco.removeprefix('https://')})." if cfg.modo == "agencia"
-               else f"Ligado em {cfg.endereco}.")
+    detalhe = (f"Ligado na rede da agência ({cfg.endereco.removeprefix('https://')})" if cfg.modo == "agencia"
+               else f"Ligado em {cfg.endereco}")
+    detalhe += f" e fora dela ({cfg.endereco_fora.removeprefix('https://')})." if cfg.endereco_fora else "."
     corpo, sig = montar_aviso(cfg, "pronto", detalhe)
     pedido = urllib.request.Request(f"{cfg.mvo_url}/api/computador/relato", data=corpo, method="POST",
                                     headers={"Content-Type": "application/json", "X-Assinatura": sig})
@@ -354,6 +398,42 @@ def avisar_sempre(cfg: Config, parar: threading.Event) -> None:
         parar.wait(AVISO_SEGUNDOS if avisar_mvo(cfg) else 60)
 
 
+# ---------------------------------------------------------------- acesso de fora da agência (túnel da Cloudflare)
+
+
+def endereco_do_tunel(tunel: str, abrir=urllib.request.urlopen) -> str:
+    """O endereço na internet que o túnel recebeu ao ligar (o cloudflared responde {"hostname": "…"}); vazio se o
+    túnel ainda não ligou ou não respondeu."""
+    if not tunel:
+        return ""
+    try:
+        with abrir(f"{tunel}/quicktunnel", timeout=5) as resposta:
+            dados = json.loads(resposta.read(4000) or b"{}")
+    except (OSError, ValueError, http.client.HTTPException):
+        return ""
+    nome = str(dados.get("hostname") or "") if isinstance(dados, dict) else ""
+    return _endereco_fora("https://" + nome) if nome else ""
+
+
+def vigiar_tunel(cfg: Config, parar: threading.Event, intervalo: float = 15, tolerancia: int = 3,
+                 perguntar=endereco_do_tunel, avisar=None) -> None:
+    """O túnel ganha um endereço novo cada vez que reinicia: assim que muda, o MVO fica sabendo (e passa a mandar quem
+    está fora para o endereço novo). Uma falha solta não apaga o endereço: só depois de `tolerancia` seguidas."""
+    avisar = avisar or avisar_mvo
+    falhas = 0
+    while not parar.is_set():
+        try:
+            novo = perguntar(cfg.tunel)
+            falhas = 0 if novo else falhas + 1
+            if (novo or falhas >= tolerancia) and novo != cfg.endereco_fora:
+                cfg.endereco_fora = novo
+                print(time.strftime("%Y-%m-%d %H:%M:%S"), f"acesso de fora: {novo or 'desligado'}", flush=True)
+                avisar(cfg)
+        except Exception as erro:  # noqa: BLE001 (o vigia não pode morrer: sem ele, o endereço novo não chega ao MVO)
+            print(time.strftime("%Y-%m-%d %H:%M:%S"), f"vigia do túnel: {erro}", flush=True)
+        parar.wait(intervalo)
+
+
 class Servidor(ThreadingHTTPServer):
     daemon_threads = True
 
@@ -368,8 +448,12 @@ def main() -> None:
     porta = int(os.environ.get("PORTA", "9100"))
     print(f"porteiro no ar na porta {porta} · {cfg.modo} · {cfg.endereco or 'sem endereço'} · MVO {cfg.mvo_url} · "
           f"versão {cfg.versao or '?'}", flush=True)
+    if cfg.modo == "agencia" and cfg.tunel:  # o primeiro aviso já sai com o endereço de fora, se o túnel já ligou
+        cfg.endereco_fora = endereco_do_tunel(cfg.tunel)
     if cfg.mvo_url and cfg.endereco:
         threading.Thread(target=avisar_sempre, args=(cfg, threading.Event()), daemon=True).start()
+        if cfg.modo == "agencia" and cfg.tunel:
+            threading.Thread(target=vigiar_tunel, args=(cfg, threading.Event()), daemon=True).start()
     Servidor(("0.0.0.0", porta), cfg).serve_forever()
 
 

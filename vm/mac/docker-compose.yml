@@ -1,6 +1,7 @@
 # Computador virtual do MVO no Mac mini da agência (Docker Desktop). Os valores ${...} vêm do arquivo .env desta
-# pasta (o comando do MVO cria). Só a rede da agência alcança: a porta 8443 do Mac, com o certificado da agência.
+# pasta (o comando do MVO cria). A rede da agência entra pela porta 8443 do Mac, com o certificado da agência.
 # (Não é a 443: o Docker Desktop do Mac aceita conexões da rede nessa porta, mas não as repassa ao Caddy.)
+# De fora da agência (opcional, perfil "fora"): um túnel grátis da Cloudflare, sem abrir porta nenhuma no roteador.
 name: mvo-pc
 
 services:
@@ -44,6 +45,8 @@ services:
       MODO: agencia
       IP_LAN: ${IP_LAN}
       PORTA_LAN: ${PORTA_LAN:-8443}
+      ENDERECO_FORA: ${ENDERECO_FORA:-}
+      TUNEL: ${TUNEL:-}
       CERTIFICADO_ARQUIVO: /raiz/raiz.crt
       VERSAO: ${REF:-}
     volumes:
@@ -66,6 +69,16 @@ services:
     depends_on:
       - porteiro
       - navegador
+    restart: unless-stopped
+
+  # acesso de fora da agência: túnel grátis da Cloudflare, sem conta (Quick Tunnel). Ganha um endereço
+  # …trycloudflare.com cada vez que liga; o porteiro pergunta qual é (porta 2000, só aqui dentro) e avisa o MVO.
+  tunel:
+    profiles: ["fora"]
+    image: cloudflare/cloudflared:latest
+    command: ["tunnel", "--no-autoupdate", "--metrics", "0.0.0.0:2000", "--url", "http://caddy:8080"]
+    depends_on:
+      - caddy
     restart: unless-stopped
 
   # o robô de reservas (Bilhetes): consulta LATAM, GOL e Azul pela internet da agência

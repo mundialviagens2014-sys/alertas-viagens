@@ -3,9 +3,12 @@
 Um navegador (Chromium) sempre no mesmo lugar, que a equipe abre de dentro do MVO (Manager → Computador virtual).
 Roda em um de dois lugares, com o mesmo porteiro:
 
-- **No Mac mini da agência** (pasta `mac/`): só os computadores da rede da agência abrem. Docker Desktop no Mac,
-  HTTPS com um certificado criado na instalação (só vale para IPs da rede local; cada PC instala uma vez) e, junto,
-  o robô de bilhetes. O comando para o Terminal sai do MVO.
+- **No Mac mini da agência** (pasta `mac/`): os computadores da rede da agência abrem pela rede local. Docker Desktop
+  no Mac, HTTPS com um certificado criado na instalação (só vale para IPs da rede local; cada PC instala uma vez) e,
+  junto, o robô de bilhetes. O comando para o Terminal sai do MVO. Opcional: **acesso de fora da agência** (casa,
+  celular, outra rede) por um túnel grátis da Cloudflare, sem conta e sem abrir porta no roteador: nada para instalar
+  nos computadores de fora. O endereço (`…trycloudflare.com`) muda quando o túnel reinicia; o porteiro descobre o novo
+  e avisa o MVO, que manda a pessoa pelo caminho certo (na agência, a rede local tem preferência).
 - **Numa máquina da Oracle Cloud** (esta pasta): endereço público com HTTPS automático (Let's Encrypt). Serve para entrar nas contas dos programas (LATAM Pass, Smiles, Azul) sempre pelo
 mesmo "computador": as companhias reconhecem o navegador e param de pedir o código de acesso a cada login.
 
@@ -21,9 +24,10 @@ script de inicialização (com o segredo da máquina) para colar na Oracle; nada
 | `chromium-politicas.json` | Favoritos dos programas, gerenciador de senhas ligado, sem login do Google. |
 | `relatar.py` | Avisa o MVO de como vai a instalação (assinado com o segredo). |
 | `mac/instalar.sh` | No Mac: confere o Docker, descobre o IP na rede, baixa os arquivos, cria o certificado da agência e liga. |
-| `mac/docker-compose.yml` | No Mac: navegador, porteiro, Caddy (certificado da agência, porta 8443 da rede local: o Docker Desktop não repassa a 443 para a rede) e o robô de bilhetes. |
+| `mac/docker-compose.yml` | No Mac: navegador, porteiro, Caddy (certificado da agência, porta 8443 da rede local: o Docker Desktop não repassa a 443 para a rede), o robô de bilhetes e, com o acesso de fora (perfil `fora`), o túnel da Cloudflare (`tunel`, que entra no Caddy pela 8080, só dentro do Docker). |
 | `mac/atualizar-ip.sh` | No Mac, a cada 5 minutos (LaunchAgent): se o roteador trocou o IP do Mac, religa com o novo. |
 | `mac/raiz.cnf` | O certificado raiz da agência: com restrição de nomes, só vale para endereços da rede local. |
 
 Segurança: o navegador não tem terminal nem `sudo` (HARDEN_DESKTOP), só a porta 443 (no Mac, 8443) fica aberta e toda entrada fica
-registrada no MVO (Equipe e acessos → Registro). O segredo fica em `/opt/mvo-pc/.env` (só o root lê).
+registrada no MVO (Equipe e acessos → Registro). Pelo túnel, a entrada é a mesma: só com o passe do MVO (o endereço direto
+manda de volta ao MVO). O segredo fica em `/opt/mvo-pc/.env` (só o root lê).

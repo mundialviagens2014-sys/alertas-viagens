@@ -1341,11 +1341,13 @@ form.filtros > .segmentos + span { order: -1; }
 .pc-opcao-cabeca { display: flex; align-items: center; justify-content: space-between; gap: .6rem; flex-wrap: wrap; }
 .pc-opcao-cabeca h2 { margin: 0; }
 .pc-opcao .campo-check { margin-top: .4rem; }
-details.pc-nuvem > summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: .5rem; }
-details.pc-nuvem > summary::-webkit-details-marker { display: none; }
-details.pc-nuvem > summary::before { content: "▸"; color: var(--tinta-2); transition: transform .2s; }
-details.pc-nuvem[open] > summary::before { transform: rotate(90deg); }
-details.pc-nuvem > summary h2 { margin: 0; }
+details.pc-nuvem > summary, details.pc-rede > summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: .5rem; }
+details.pc-nuvem > summary::-webkit-details-marker, details.pc-rede > summary::-webkit-details-marker { display: none; }
+details.pc-nuvem > summary::before, details.pc-rede > summary::before { content: "▸"; color: var(--tinta-2); transition: transform .2s; }
+details.pc-nuvem[open] > summary::before, details.pc-rede[open] > summary::before { transform: rotate(90deg); }
+details.pc-nuvem > summary h2, details.pc-rede > summary h3 { margin: 0; }
+details.pc-rede[open] > summary { margin-bottom: .5rem; }
+.pc-rede [data-pc-rede-aviso] { margin-left: .6rem; }
 details.pc-nuvem[open] > summary { margin-bottom: .6rem; }
 .pc-cartao [hidden], .pc-cartao[hidden] { display: none !important; }   /* .btn e .obs têm display próprio */
 

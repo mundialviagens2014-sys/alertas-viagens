@@ -3,8 +3,10 @@
 Serve para a equipe entrar nas contas dos programas sempre pelo mesmo "computador": as companhias reconhecem o
 navegador e param de pedir o código de acesso a cada login.
 
-Roda em dois lugares (o mesmo pacote): no Mac mini da agência (vm/mac: só a rede da agência alcança, com um
-certificado que cada PC instala uma vez) ou numa máquina da Oracle Cloud (vm/: endereço público com HTTPS).
+Roda em dois lugares (o mesmo pacote): no Mac mini da agência (vm/mac: a rede da agência alcança, com um
+certificado que cada PC instala uma vez) ou numa máquina da Oracle Cloud (vm/: endereço público com HTTPS). No Mac,
+o acesso de fora da agência é opcional: um túnel grátis da Cloudflare com um endereço …trycloudflare.com que muda
+quando o Mac reinicia (o porteiro avisa o MVO do endereço novo). Quem está na agência abre pela rede local.
 
 A máquina é instalada pelo comando/script que o MVO gera e fica atrás de um
 porteiro (vm/porteiro.py): só entra quem chega pelo MVO, com um PASSE assinado (HMAC-SHA256 com o segredo que só o
@@ -41,6 +43,10 @@ CHAVE_MODO = "computador:modo"  # nuvem | agencia (vem do aviso da máquina)
 CHAVE_CERTIFICADO = "computador:certificado"  # na agência: o certificado raiz (público) que os PCs instalam
 CHAVE_ENDERECO_AUTO = "computador:endereco_auto"  # o último endereço que a máquina avisou (o Mac muda de IP)
 CHAVE_INSTALACAO = "computador:instalacao"  # o último aviso do instalador (o aviso de 5 em 5 minutos não apaga)
+CHAVE_ENDERECO_FORA = "computador:endereco_fora"  # no Mac: o endereço na internet (túnel da Cloudflare), se ligado
+CHAVE_IPS_AGENCIA = "computador:ips_agencia"  # IPs da internet da agência (de onde o Mac avisa), para saber quem está lá
+IPS_AGENCIA_MAX = 6
+IPS_AGENCIA_VALIDADE = timedelta(days=15)
 AVISO_ONLINE = timedelta(minutes=12)  # o porteiro avisa a cada 5 minutos
 PASSE_SEGUNDOS = 120
 RELATO_TOLERANCIA = 15 * 60  # relógio da máquina e do MVO podem diferir um pouco
@@ -161,6 +167,17 @@ def normalizar_endereco(texto: str) -> str:
     return f"https://{host}"
 
 
+def normalizar_fora(texto: str | None) -> str:
+    """O endereço de fora que o Mac avisa: 'https://nome.dominio', sem porta nem caminho. Qualquer outra coisa: ''."""
+    texto = (texto or "").strip().rstrip("/").lower()
+    host = texto.removeprefix("https://")
+    rotulos = host.split(".")
+    if (not texto.startswith("https://") or len(rotulos) < 2 or len(host) > 253 or rotulos[-1].isdigit()
+            or not all(_ROTULO.match(r) for r in rotulos)):
+        return ""
+    return texto
+
+
 def origens_mvo(base_url: str) -> list[str]:
     """Endereços do MVO (o que a pessoa está usando e o SITE_URL): a máquina só aparece dentro destas páginas."""
     origens = []
@@ -205,7 +222,7 @@ def salvar_endereco(db: Session, texto: str | None) -> str | None:
 
 def apagar(db: Session) -> None:
     for chave in (CHAVE_ENDERECO, CHAVE_SEGREDO, CHAVE_RELATO, CHAVE_MODO, CHAVE_CERTIFICADO, CHAVE_ENDERECO_AUTO,
-                  CHAVE_INSTALACAO):
+                  CHAVE_INSTALACAO, CHAVE_ENDERECO_FORA, CHAVE_IPS_AGENCIA):
         gravar_estado(db, chave, "")
 
 
@@ -215,6 +232,71 @@ def modo(db: Session) -> str:
 
 def certificado(db: Session) -> str | None:
     return ler_estado(db, CHAVE_CERTIFICADO) or None
+
+
+def endereco_fora(db: Session) -> str | None:
+    """No Mac da agência com o acesso de fora ligado: o endereço na internet (o último que o Mac avisou)."""
+    if modo(db) != "agencia" or not pronto(db):
+        return None
+    return normalizar_fora(ler_estado(db, CHAVE_ENDERECO_FORA)) or None
+
+
+# ---------------------------------------------------------------- quem está na agência (pelo IP da internet)
+
+
+def _ip(texto: str | None):
+    try:
+        return ipaddress.ip_address((texto or "").strip())
+    except ValueError:
+        return None
+
+
+def _mesma_rede(a, b) -> bool:
+    """O mesmo IP (IPv4) ou a mesma rede /64 (IPv6: os aparelhos de uma rede dividem o começo do endereço)."""
+    if a.version != b.version:
+        return False
+    if a.version == 4:
+        return a == b
+    return ipaddress.ip_network(f"{a}/64", strict=False) == ipaddress.ip_network(f"{b}/64", strict=False)
+
+
+def ips_agencia(db: Session) -> list[dict]:
+    """Os IPs de onde o Mac avisou nos últimos dias (o mais recente primeiro)."""
+    try:
+        lista = json.loads(ler_estado(db, CHAVE_IPS_AGENCIA) or "[]")
+    except ValueError:
+        return []
+    agora, validos = datetime.now(), []
+    for item in lista if isinstance(lista, list) else []:
+        try:
+            ip, visto = _ip(item["ip"]), datetime.fromisoformat(item["em"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if ip is not None and agora - visto < IPS_AGENCIA_VALIDADE:
+            validos.append({"ip": ip, "em": visto})
+    return validos
+
+
+def lembrar_ip_agencia(db: Session, texto: str | None) -> None:
+    ip = _ip(texto)
+    if ip is None or not ip.is_global:  # IP da rede local, do próprio servidor ou de teste: não diz nada
+        return
+    lista = [i for i in ips_agencia(db) if not _mesma_rede(i["ip"], ip)]
+    lista.insert(0, {"ip": ip, "em": datetime.now()})
+    gravar_estado(db, CHAVE_IPS_AGENCIA, json.dumps(
+        [{"ip": str(i["ip"]), "em": i["em"].isoformat(timespec="seconds")} for i in lista[:IPS_AGENCIA_MAX]]))
+
+
+def na_agencia(db: Session, texto: str | None) -> str:
+    """Quem abre está na agência? 'sim' (sai para a internet pelo mesmo IP do Mac), 'nao' (outro IP) ou '' (não dá
+    para saber: o Mac ainda não avisou por esse tipo de IP). Só uma dica: a página confere de verdade."""
+    ip = _ip(texto)
+    conhecidos = [i["ip"] for i in ips_agencia(db)]
+    if ip is None or not conhecidos:
+        return ""
+    if any(_mesma_rede(ip, c) for c in conhecidos):
+        return "sim"
+    return "nao" if any(c.version == ip.version for c in conhecidos) else ""
 
 
 def _certificado_raiz(pem: str):
@@ -250,8 +332,10 @@ def passe(db: Session, usuario) -> str:
                                   "exp": int(time.time()) + PASSE_SEGUNDOS, "j": secrets.token_hex(8)})
 
 
-def url_entrada(db: Session, usuario) -> str:
-    end = endereco(db)
+def url_entrada(db: Session, usuario, fora: bool = False) -> str:
+    """O link de entrada com o passe: pela rede da agência ou, com fora=True (e o acesso de fora ligado), pela
+    internet."""
+    end = (endereco_fora(db) if fora else None) or endereco(db)
     if not end:
         raise ValueError("Computador virtual sem endereço.")
     return f"{end}/mvo-entrar?passe={passe(db, usuario)}"
@@ -265,8 +349,8 @@ def _commit() -> str:
     return commit if re.fullmatch(r"[0-9a-f]{7,40}", commit) else "main"
 
 
-def _valores_env(db: Session, base_url: str, robo_token: str | None = None) -> dict:
-    """O que vai no arquivo .env da máquina (Oracle ou Mac)."""
+def _valores_env(db: Session, base_url: str, robo_token: str | None = None, fora: bool = False) -> dict:
+    """O que vai no arquivo .env da máquina (Oracle ou Mac). fora: no Mac, liga o acesso de fora da agência."""
     seg = segredo(db)
     if not seg:
         raise ValueError("Gere o segredo primeiro.")
@@ -277,15 +361,17 @@ def _valores_env(db: Session, base_url: str, robo_token: str | None = None) -> d
                "REPO": settings.github_repo, "REF": _commit()}
     if robo_token:
         valores["ROBO_TOKEN"] = robo_token
+    if fora:
+        valores["FORA"] = "1"
     for nome, valor in valores.items():  # nada de aspas, espaço ou quebra de linha no arquivo .env
         if not re.fullmatch(r"[A-Za-z0-9_.:/,\-]*", valor):
             raise ValueError(f"Valor inesperado em {nome}.")
     return valores
 
 
-def comando_mac(db: Session, base_url: str, robo_token: str | None = None) -> str:
+def comando_mac(db: Session, base_url: str, robo_token: str | None = None, fora: bool = False) -> str:
     """O que se cola no Terminal do Mac mini: grava a configuração e roda vm/mac/instalar.sh da mesma versão."""
-    valores = _valores_env(db, base_url, robo_token)
+    valores = _valores_env(db, base_url, robo_token, fora)
     env = "\n".join(f"{k}={v}" for k, v in valores.items())
     instalador = f"https://raw.githubusercontent.com/{valores['REPO']}/{valores['REF']}/vm/mac/instalar.sh"
     return (f"mkdir -p ~/mvo-pc && cd ~/mvo-pc && cat > .env <<'FIM_ENV'\n{env}\nFIM_ENV\n"
@@ -327,8 +413,9 @@ fi
 # ---------------------------------------------------------------- avisos da máquina (relato) e situação
 
 
-def registrar_relato(db: Session, corpo: bytes, assinatura_recebida: str | None) -> dict:
-    """A máquina avisa como vai a instalação (vm/relatar.py). Só vale com a assinatura do segredo."""
+def registrar_relato(db: Session, corpo: bytes, assinatura_recebida: str | None, ip: str | None = None) -> dict:
+    """A máquina avisa como vai a instalação (vm/relatar.py) e, depois, que está no ar (o porteiro, de 5 em 5 minutos).
+    Só vale com a assinatura do segredo. ip: de onde o aviso veio (no Mac, a internet da agência)."""
     seg = segredo(db)
     if not seg or not assinatura_recebida or len(corpo) > 8000:
         raise ValueError("relato recusado")
@@ -352,6 +439,10 @@ def registrar_relato(db: Session, corpo: bytes, assinatura_recebida: str | None)
     if relato["etapa"] != "no ar":  # do instalador (o aviso de 5 em 5 minutos do porteiro diz "no ar")
         gravar_estado(db, CHAVE_INSTALACAO, json.dumps(relato, ensure_ascii=False))
     gravar_estado(db, CHAVE_MODO, relato["modo"])
+    if relato["modo"] == "agencia":
+        lembrar_ip_agencia(db, ip)
+        if "endereco_fora" in dados:  # o porteiro sempre manda (vazio = acesso de fora desligado); o instalador, não
+            gravar_estado(db, CHAVE_ENDERECO_FORA, normalizar_fora(str(dados.get("endereco_fora") or "")[:300]))
     pem = str(dados.get("certificado") or "")[:8000]
     if pem and _certificado_raiz(pem) and pem != certificado(db):
         gravar_estado(db, CHAVE_CERTIFICADO, pem)
@@ -396,30 +487,60 @@ def _buscar_saude(url: str) -> httpx.Response:
     return httpx.get(url, timeout=8, follow_redirects=False)
 
 
-def estado(db: Session) -> dict:
-    """Pergunta à máquina se está no ar e se o segredo confere (ela assina um desafio)."""
-    end, seg = endereco(db), segredo(db)
-    if not (end and seg):
-        return {"configurado": False, "online": False, "segredo_ok": None, "versao": None, "modo": modo(db),
-                "texto": "não configurado", "cor": "off"}
-    if modo(db) == "agencia":  # o MVO (na internet) não alcança a rede da agência: vale o aviso que o Mac manda
-        relato = ler_relato(db) or {}
-        visto = relato.get("recebido_em")
-        if visto and datetime.now() - visto < AVISO_ONLINE:
-            return {"configurado": True, "online": True, "segredo_ok": True, "versao": relato.get("versao"),
-                    "modo": "agencia", "texto": f"ligado na agência · {visto:%H:%M}", "cor": "ok"}
-        return {"configurado": True, "online": False, "segredo_ok": None, "versao": relato.get("versao"),
-                "modo": "agencia", "cor": "revisar",
-                "texto": "sem notícias do Mac" + (f" desde {visto:%d/%m %H:%M}" if visto else "")}
+def _saude(end: str, seg: str) -> dict | None:
+    """A máquina responde em `end`? None se não; senão, a versão e se ela assinou o desafio com o mesmo segredo."""
     desafio = secrets.token_hex(12)
     try:
         resposta = _buscar_saude(f"{end}/mvo-saude?desafio={desafio}")
         dados = resposta.json() if resposta.status_code == 200 else {}
     except (httpx.HTTPError, ValueError):
         dados = {}
-    if not dados.get("ok"):
+    if not isinstance(dados, dict) or not dados.get("ok"):
+        return None
+    confere = hmac.compare_digest(str(dados.get("assinatura", "")), assinatura(seg, "saude", desafio.encode()))
+    return {"versao": dados.get("versao"), "segredo_ok": confere}
+
+
+def estado(db: Session) -> dict:
+    """Pergunta à máquina se está no ar e se o segredo confere (ela assina um desafio)."""
+    end, seg = endereco(db), segredo(db)
+    if not (end and seg):
+        return {"configurado": False, "online": False, "segredo_ok": None, "versao": None, "modo": modo(db),
+                "texto": "não configurado", "cor": "off"}
+    if modo(db) == "agencia":
+        return _estado_agencia(db, seg)
+    saude = _saude(end, seg)
+    if not saude:
         return {"configurado": True, "online": False, "segredo_ok": None, "versao": None, "modo": "nuvem",
                 "texto": "desligado ou sem resposta", "cor": "revisar"}
-    confere = hmac.compare_digest(str(dados.get("assinatura", "")), assinatura(seg, "saude", desafio.encode()))
-    return {"configurado": True, "online": True, "segredo_ok": confere, "versao": dados.get("versao"), "modo": "nuvem",
+    confere = saude["segredo_ok"]
+    return {"configurado": True, "online": True, "segredo_ok": confere, "versao": saude["versao"], "modo": "nuvem",
             "texto": "ligado" if confere else "segredo diferente do MVO", "cor": "ok" if confere else "falha"}
+
+
+def _estado_agencia(db: Session, seg: str) -> dict:
+    """O MVO (na internet) não alcança a rede da agência: vale o aviso que o Mac manda de 5 em 5 minutos. Com o acesso
+    de fora ligado, o MVO também confere de verdade pela internet (e o segredo, com o desafio)."""
+    relato = ler_relato(db) or {}
+    visto = relato.get("recebido_em")
+    if visto and datetime.now() - visto < AVISO_ONLINE:
+        resultado = {"configurado": True, "online": True, "segredo_ok": True, "versao": relato.get("versao"),
+                     "modo": "agencia", "texto": f"ligado na agência · {visto:%H:%M}", "cor": "ok"}
+    else:
+        resultado = {"configurado": True, "online": False, "segredo_ok": None, "versao": relato.get("versao"),
+                     "modo": "agencia", "cor": "revisar",
+                     "texto": "sem notícias do Mac" + (f" desde {visto:%d/%m %H:%M}" if visto else "")}
+    fora = endereco_fora(db)
+    if not fora:
+        return resultado
+    saude = _saude(fora, seg)
+    resultado["fora"] = {"endereco": fora, "online": bool(saude and saude["segredo_ok"])}
+    if saude and not saude["segredo_ok"]:
+        resultado.update(segredo_ok=False, texto="segredo diferente do MVO", cor="falha")
+    elif saude:
+        texto = resultado["texto"] + " · de fora também" if resultado["online"] else "ligado · respondeu pela internet"
+        resultado.update(online=True, segredo_ok=True, versao=saude["versao"] or resultado["versao"], cor="ok",
+                         texto=texto)
+    else:
+        resultado.update(texto=resultado["texto"] + " · de fora sem resposta", cor="revisar")
+    return resultado

@@ -47,16 +47,32 @@
     <h2>No Mac mini da agência</h2>
     <span class="etiqueta ok">recomendado</span>
   </div>
-  <p class="ajuda">Para os computadores da rede da agência (cabo ou Wi-Fi). As companhias veem a internet da agência, não um
-    servidor de nuvem. O mesmo Mac pode rodar o robô de bilhetes. Precisa: o Docker Desktop (grátis para a agência) e o Mac
-    sempre ligado.</p>
+  <p class="ajuda">Para os computadores da rede da agência (cabo ou Wi-Fi) e, se quiser, também de fora dela. As companhias veem a
+    internet da agência, não um servidor de nuvem. O mesmo Mac pode rodar o robô de bilhetes. Precisa: o Docker Desktop (grátis
+    para a agência) e o Mac sempre ligado.</p>
   <label class="campo-check"><input type="checkbox" name="robo" value="1" checked>
     <span>Rodar também o <b>robô de bilhetes</b> no Mac (gera um token novo do robô)</span></label>
+  <label class="campo-check"><input type="checkbox" name="fora" value="1" {{ 'checked' if fora }}>
+    <span>Abrir também <b>de fora da agência</b> (casa, celular, outra rede): pela internet, com um túnel grátis da Cloudflare.
+      Nada para instalar nos computadores de fora; a entrada continua só pelo MVO.</span></label>
   <div class="acoes" style="margin-top:.9rem">
     <button class="btn primario" name="acao" value="gerar_mac">Gerar o comando do Mac</button>
     <span class="ajuda">A próxima tela mostra o passo a passo e o comando para colar no Terminal.</span>
   </div>
 </form>
+
+{% if fora %}
+<div class="cartao">
+  <div class="pc-opcao-cabeca">
+    <h2>Acesso de fora da agência</h2>
+    <span class="etiqueta off" data-pc-fora-estado>conferindo…</span>
+  </div>
+  <p class="ajuda">Endereço na internet agora: <code>{{ fora|replace('https://', '') }}</code>. Ele muda quando o Mac ou o Docker
+    reinicia, e o MVO acompanha sozinho: a equipe sempre entra pelo MVO (<a href="/computador">Manager → Computador virtual</a>),
+    nunca pelo endereço direto. Na agência, os computadores continuam abrindo pela rede local.</p>
+  <p class="muted pequeno">Para desligar: gere o comando do Mac de novo sem “Abrir também de fora da agência” e cole no Terminal.</p>
+</div>
+{% endif %}
 
 {% if digital %}
 <div class="cartao">
@@ -70,7 +86,8 @@
 
 <details class="cartao pc-nuvem" {{ 'open' if modo == 'nuvem' and (tem_segredo and not digital) }}>
   <summary><h2>Na nuvem da Oracle <span class="muted pequeno">· abre de qualquer lugar</span></h2></summary>
-  <p class="ajuda">Uma máquina grátis da Oracle Cloud com endereço público. Use se a equipe precisar abrir de casa ou do celular.</p>
+  <p class="ajuda">Uma máquina grátis da Oracle Cloud com endereço público, para quando não há um Mac na agência. As companhias veem a
+    internet da Oracle, não a da agência (com o Mac e o acesso de fora, também dá para abrir de casa ou do celular).</p>
   <ol class="passos">
     <li><strong>Crie a conta grátis na Oracle</strong>
       Em <a href="https://www.oracle.com/br/cloud/free/" target="_blank" rel="noopener">oracle.com/br/cloud/free</a> → <b>Comece gratuitamente</b>.
@@ -137,10 +154,16 @@
 
 <script>
 (() => {
-  const chip = document.querySelector('[data-pc-estado]');
+  const chip = document.querySelector('[data-pc-estado]'), fora = document.querySelector('[data-pc-fora-estado]');
   if (chip) fetch('/computador/estado', { headers: { 'X-Requested-With': 'fetch' } })
     .then(r => r.json())
-    .then(j => { chip.className = 'etiqueta ' + (j.cor || 'off'); chip.textContent = j.texto || '—'; })
+    .then(j => {
+      chip.className = 'etiqueta ' + (j.cor || 'off'); chip.textContent = j.texto || '—';
+      if (fora && j.fora) {
+        fora.className = 'etiqueta ' + (j.fora.online ? 'ok' : 'revisar');
+        fora.textContent = j.fora.online ? 'funcionando' : 'sem resposta agora';
+      }
+    })
     .catch(() => { chip.className = 'etiqueta revisar'; chip.textContent = 'sem resposta'; });
   const copiar = document.querySelector('[data-copiar-script]');
   if (copiar) copiar.addEventListener('click', () => {

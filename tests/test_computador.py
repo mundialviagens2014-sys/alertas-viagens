@@ -492,3 +492,215 @@ def test_robo_le_a_configuracao_do_ambiente(monkeypatch):
     monkeypatch.setenv("ROBO_MAQUINA", "Mac mini da agência")
     assert robo.ler_config() == {"mvo": "https://mvo.exemplo.com.br", "token": "mvo_robo_abc", "visivel": True}
     assert robo.cliente_mvo(robo.ler_config()).headers["X-Robo-Maquina"] == "Mac mini da agencia"  # só ASCII
+
+
+# ---------------------------------------------------------------- acesso de fora da agência (túnel da Cloudflare)
+
+FORA = "https://quatro-palavras-ao-acaso.trycloudflare.com"
+
+
+def test_porteiro_le_o_endereco_do_tunel_e_avisa_quando_muda():
+    assert porteiro._endereco_fora(" HTTPS://Quatro-Palavras-Ao-Acaso.trycloudflare.com/ ") == FORA
+    for ruim in ("http://x.trycloudflare.com", "https://1.2.3.4", "https://x.com:8443", "https://x.com/caminho",
+                 "https://-x.com", "https://xç.com", "https://localhost", "x.trycloudflare.com", ""):
+        assert porteiro._endereco_fora(ruim) == "", ruim
+    assert porteiro._tunel("http://tunel:2000") == "http://tunel:2000"
+    for ruim in ("https://tunel:2000", "http://tunel", "http://tunel:2000/x", "http://tú:2000", "lixo"):
+        assert porteiro._tunel(ruim) == "", ruim
+    ambiente = {"SEGREDO": SEGREDO, "MVO_URL": "https://mvo.exemplo.com.br", "MODO": "agencia",
+                "IP_LAN": "192.168.1.108", "TUNEL": "http://tunel:2000"}
+    assert porteiro.Config.do_ambiente(ambiente).tunel == "http://tunel:2000"
+
+    class Resposta:
+        def __init__(self, corpo):
+            self.corpo = corpo
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *erro):
+            return False
+
+        def read(self, tamanho=-1):
+            return self.corpo
+
+    pedidos = []
+
+    def abrir(url, timeout):
+        pedidos.append(url)
+        return Resposta(b'{"hostname":"quatro-palavras-ao-acaso.trycloudflare.com"}')
+
+    assert porteiro.endereco_do_tunel("http://tunel:2000", abrir) == FORA
+    assert pedidos == ["http://tunel:2000/quicktunnel"]
+    assert porteiro.endereco_do_tunel("http://tunel:2000", lambda url, timeout: Resposta(b'{"hostname":""}')) == ""
+    assert porteiro.endereco_do_tunel("http://tunel:2000", lambda url, timeout: Resposta(b"lixo")) == ""
+    assert porteiro.endereco_do_tunel("", abrir) == ""
+
+    def fora_do_ar(url, timeout):
+        raise OSError("connection refused")
+
+    assert porteiro.endereco_do_tunel("http://tunel:2000", fora_do_ar) == ""
+
+    # o túnel reinicia com outro endereço: avisa na hora; uma falha solta não apaga, três seguidas sim
+    novo = "https://outras-quatro-palavras-aqui.trycloudflare.com"
+    respostas = [FORA, FORA, "", FORA, novo, "", "", "", ""]
+    avisos, parar = [], threading.Event()
+    cfg = porteiro.Config(segredo=SEGREDO, mvo_url="https://mvo.exemplo.com.br", modo="agencia", ip_lan="192.168.1.108",
+                          tunel="http://tunel:2000")
+
+    def perguntar(tunel):
+        if len(respostas) == 1:
+            parar.set()
+        return respostas.pop(0)
+
+    porteiro.vigiar_tunel(cfg, parar, intervalo=0, perguntar=perguntar, avisar=lambda c: avisos.append(c.endereco_fora))
+    assert avisos == [FORA, novo, ""]
+
+    # o aviso ao MVO leva o endereço de fora (vazio também: o MVO esquece quando o acesso de fora é desligado)
+    cfg.endereco_fora = FORA
+    dados = json.loads(porteiro.montar_aviso(cfg, "pronto", "Ligado.")[0])
+    assert dados["endereco_fora"] == FORA and dados["endereco"] == "https://192.168.1.108"
+    cfg.endereco_fora = ""
+    assert json.loads(porteiro.montar_aviso(cfg, "pronto", "Ligado.")[0])["endereco_fora"] == ""
+    nuvem = porteiro.Config(segredo=SEGREDO, mvo_url="https://mvo.exemplo.com.br", dominio_sslip="1-2-3-4.sslip.io")
+    assert "endereco_fora" not in json.loads(porteiro.montar_aviso(nuvem, "pronto", "Ligado.")[0])
+
+
+def test_porteiro_manda_quem_veio_pela_internet_de_volta_pela_internet(maquina):
+    html_ = {"Accept": "text/html", "X-Mvo-Via": "fora"}
+    r, _ = maquina("/mvo-verificar", html_)
+    assert r.status == 302 and r.getheader("Location") == "https://mvo.exemplo.com.br/computador/abrir?onde=fora"
+    r, corpo = maquina("/mvo-conferir", {"X-Mvo-Via": "fora"})
+    assert "/computador/abrir?onde=fora" in corpo.decode()
+    r, _ = maquina("/mvo-verificar", {"Accept": "text/html", "X-Mvo-Via": "lan"})
+    assert r.getheader("Location") == "https://mvo.exemplo.com.br/computador/abrir"
+
+
+def _aviso_com_fora(seg, fora):
+    """O aviso de 5 em 5 minutos do porteiro no Mac, com o endereço de fora que o túnel recebeu."""
+    cfg = porteiro.Config(segredo=seg, mvo_url="http://testserver", origens=["http://testserver"], modo="agencia",
+                          ip_lan="192.168.1.108", porta_lan=8443, versao="abc1234", endereco_fora=fora)
+    return porteiro.montar_aviso(cfg, "pronto", "Ligado.")
+
+
+def test_mac_com_acesso_de_fora(db, site, monkeypatch):
+    seg = computador.gerar_segredo(db)
+    agencia = {"cf-connecting-ip": "200.150.10.20"}
+    corpo, sig = _aviso_com_fora(seg, FORA)
+    assert site.post("/api/computador/relato", content=corpo,
+                     headers={"X-Assinatura": sig, **agencia}).json() == {"ok": True}
+    assert computador.endereco(db) == "https://192.168.1.108:8443" and computador.endereco_fora(db) == FORA
+    assert computador.na_agencia(db, "200.150.10.20") == "sim"
+
+    # a página diz à tela os dois caminhos e se quem abre parece estar na agência (mesmo IP do Mac)
+    tela = site.get("/computador", headers=agencia).text
+    assert f'data-fora="{FORA}"' in tela and 'data-dentro="sim"' in tela and "Usar a rede da agência" in tela
+    assert "Esteja na rede da agência" in tela and "de fora, ele abre pela internet" in tela  # os passos da rede local
+    assert 'data-dentro="nao"' in site.get("/computador", headers={"cf-connecting-ip": "177.10.20.30"}).text
+    assert 'data-dentro=""' in site.get("/computador", headers={"cf-connecting-ip": "2804:14c::1"}).text
+
+    # abrir: pela internet quando a página escolheu, ou quando claramente não está na agência
+    def destino(caminho, headers=None):
+        r = site.get(caminho, headers=headers or {}, follow_redirects=False)
+        assert r.status_code == 303
+        partes = urlsplit(r.headers["location"])
+        assert porteiro.conferir(seg, "passe", parse_qs(partes.query)["passe"][0])
+        return f"{partes.scheme}://{partes.netloc}"
+
+    assert destino("/computador/abrir?onde=fora&quadro=1") == FORA
+    assert destino("/computador/abrir?onde=lan") == "https://192.168.1.108:8443"
+    assert destino("/computador/abrir", {"cf-connecting-ip": "177.10.20.30"}) == FORA
+    assert destino("/computador/abrir", agencia) == "https://192.168.1.108:8443"
+    detalhes = {r.detalhe for r in db.query(RegistroAcesso).filter_by(acao="computador_aberto")}
+    assert "dentro do MVO · de fora da agência" in detalhes and "em aba nova" in detalhes
+
+    # a configuração mostra o endereço de fora e já deixa a opção marcada para o próximo comando
+    config = site.get("/configuracoes/computador").text
+    assert "Acesso de fora da agência" in config and 'name="fora" value="1" checked' in config
+
+    # o MVO confere pela internet (e o segredo)
+    class Resposta:
+        status_code = 200
+
+        def __init__(self, url):
+            self.url = url
+
+        def json(self):
+            desafio = parse_qs(urlsplit(self.url).query)["desafio"][0]
+            return {"ok": True, "versao": "abc1234", "assinatura": porteiro.assinatura(seg, "saude", desafio.encode())}
+
+    def buscar(url):
+        if url.startswith(FORA + "/mvo-saude"):
+            return Resposta(url)
+        raise computador.httpx.ConnectError("sem rota")
+
+    monkeypatch.setattr(computador, "_buscar_saude", buscar)
+    estado = site.get("/computador/estado").json()
+    assert estado["fora"] == {"endereco": FORA, "online": True} and estado["texto"].endswith("de fora também")
+    relato = json.loads(computador.ler_estado(db, computador.CHAVE_RELATO))
+    relato["recebido_em"] = "2020-01-01T08:00:00"  # o aviso atrasou, mas pela internet responde
+    computador.gravar_estado(db, computador.CHAVE_RELATO, json.dumps(relato))
+    estado = site.get("/computador/estado").json()
+    assert estado["online"] and estado["cor"] == "ok" and estado["texto"] == "ligado · respondeu pela internet"
+    monkeypatch.setattr(computador, "_buscar_saude", lambda url: (_ for _ in ()).throw(computador.httpx.ConnectError("x")))
+    estado = site.get("/computador/estado").json()
+    assert estado["fora"]["online"] is False and estado["texto"].endswith("de fora sem resposta")
+
+    # o aviso do instalador (sem o campo) não mexe; o porteiro com o túnel desligado (vazio) apaga; lixo não entra
+    corpo, sig = _relato_do_instalador(seg, "pronto", "Instalado no Mac.")
+    site.post("/api/computador/relato", content=corpo, headers={"X-Assinatura": sig})
+    assert computador.endereco_fora(db) == FORA
+    for ruim in ("http://x.trycloudflare.com", "https://1.2.3.4", "https://x.com/caminho", ""):
+        corpo, sig = _aviso_com_fora(seg, ruim)
+        site.post("/api/computador/relato", content=corpo, headers={"X-Assinatura": sig})
+        assert computador.endereco_fora(db) is None, ruim
+    assert destino("/computador/abrir?onde=fora") == "https://192.168.1.108:8443"  # sem acesso de fora: rede local
+    assert 'data-fora=""' in site.get("/computador").text
+
+    computador.apagar(db)
+    assert computador.ler_estado(db, computador.CHAVE_IPS_AGENCIA) == ""
+
+
+def test_quem_esta_na_agencia_pelo_ip(db):
+    assert computador.na_agencia(db, "200.150.10.20") == ""  # o Mac ainda não avisou
+    for local in ("192.168.0.5", "127.0.0.1", "testclient", None):  # não é a internet da agência: não guarda
+        computador.lembrar_ip_agencia(db, local)
+    assert computador.ips_agencia(db) == []
+    computador.lembrar_ip_agencia(db, "2804:14c:5b8:8000::10")
+    assert computador.na_agencia(db, "2804:14c:5b8:8000:abcd::1") == "sim"  # a mesma rede /64
+    assert computador.na_agencia(db, "2804:14c:5b8:9000::1") == "nao"
+    assert computador.na_agencia(db, "200.150.10.20") == ""  # só conhece o IPv6: não dá para saber
+    computador.lembrar_ip_agencia(db, "200.150.10.20")
+    computador.lembrar_ip_agencia(db, "200.150.10.20")  # repetido: um só
+    assert [str(i["ip"]) for i in computador.ips_agencia(db)] == ["200.150.10.20", "2804:14c:5b8:8000::10"]
+    assert computador.na_agencia(db, "200.150.10.21") == "nao"
+    for final in range(10):
+        computador.lembrar_ip_agencia(db, f"200.150.11.{final}")
+    assert len(computador.ips_agencia(db)) == computador.IPS_AGENCIA_MAX
+    velho = [{"ip": "200.150.10.20", "em": "2020-01-01T08:00:00"}, {"lixo": 1}, "x"]
+    computador.gravar_estado(db, computador.CHAVE_IPS_AGENCIA, json.dumps(velho))
+    assert computador.ips_agencia(db) == [] and computador.na_agencia(db, "200.150.10.20") == ""
+
+
+def test_comando_do_mac_com_acesso_de_fora(db, site):
+    r = site.post("/configuracoes/computador", data={"acao": "gerar_mac", "fora": "1"})
+    comando = html.unescape(r.text.split('id="pc-script"', 1)[1].split(">", 1)[1].split("</textarea>", 1)[0])
+    assert "\nFORA=1\n" in comando and "ROBO_TOKEN" not in comando and "trycloudflare.com" in r.text
+    registro = db.query(RegistroAcesso).filter_by(acao="computador_configurado").one()
+    assert registro.detalhe == "gerou o comando do Mac (com o acesso de fora da agência)"
+    r = site.post("/configuracoes/computador", data={"acao": "gerar_mac", "robo": "1"})
+    assert "FORA=" not in r.text and "Primeira vez neste computador" in r.text
+
+
+def test_arquivos_do_mac_ligam_o_tunel_so_com_o_acesso_de_fora():
+    yaml = pytest.importorskip("yaml")
+    compose = yaml.safe_load((VM / "mac" / "docker-compose.yml").read_text())
+    tunel = compose["services"]["tunel"]
+    assert tunel["profiles"] == ["fora"] and "--url" in tunel["command"] and "http://caddy:8080" in tunel["command"]
+    assert "TUNEL" in compose["services"]["porteiro"]["environment"]
+    assert not any("8080" in porta for porta in compose["services"]["caddy"]["ports"])  # a 8080 não aparece no Mac
+    caddy = (VM / "mac" / "Caddyfile").read_text()
+    lan, fora = caddy.split("https://{$IP_LAN} {", 1)[1], caddy.split("http://:8080 {", 1)[1]
+    assert "request_header X-Mvo-Via lan" in lan.split("}", 1)[0] and "request_header X-Mvo-Via fora" in fora
+    instalador = (VM / "mac" / "instalar.sh").read_text()
+    assert 'FORA:-}" = "1"' in instalador and "/quicktunnel" in instalador and "rm -sf tunel" in instalador

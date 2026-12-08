@@ -5,7 +5,7 @@
   <div>
     <p class="sub"><a href="/configuracoes/computador">← Computador virtual</a></p>
     <h1>Instalar no Mac mini</h1>
-    <p class="sub">O computador virtual{{ ' e o robô de bilhetes' if com_robo }} no Mac da agência, para os PCs da rede da agência.</p>
+    <p class="sub">O computador virtual{{ ' e o robô de bilhetes' if com_robo }} no Mac da agência, para os PCs da rede da agência{{ ' e para quem está fora dela' if com_fora }}.</p>
   </div>
 </div>
 
@@ -23,7 +23,8 @@
       <span class="obs">Depois de uma queda de energia, entre no usuário do Mac: o Docker abre sozinho e o resto volta em até 5 minutos.</span></li>
     <li><strong>Cole o comando no Terminal do Mac</strong>
       Abra o <b>Terminal</b> (Launchpad → Outros → Terminal), cole o comando abaixo e aperte <b>Enter</b>. Na primeira vez leva uns
-      10 minutos (baixa o navegador{{ ' e o robô' if com_robo }}). No fim aparece <code>=== pronto: https://… ===</code>.
+      10 minutos (baixa o navegador{{ ' e o robô' if com_robo }}). No fim aparece <code>=== pronto: https://… ===</code>{% if com_fora %}
+      e, logo abaixo, <code>=== de fora da agência: https://….trycloudflare.com ===</code>{% endif %}.
       <div class="pc-script">
         <textarea readonly rows="8" spellcheck="false" id="pc-script" aria-label="Comando para o Terminal do Mac">{{ comando }}</textarea>
         <div class="acoes"><button type="button" class="btn primario" data-copiar-script>Copiar o comando</button></div>
@@ -31,9 +32,17 @@
       <span class="obs">O comando tem o segredo do computador virtual{{ ' e o token do robô' if com_robo }}: não mande por WhatsApp nem e-mail.</span></li>
     <li><strong>Se o Mac perguntar, permita</strong>
       Se aparecer “Deseja que o aplicativo Docker aceite conexões de entrada?”, clique em <b>Permitir</b>.</li>
+    {% if com_fora %}
+    <li class="final"><strong>Pronto para abrir de qualquer lugar</strong>
+      Em qualquer computador ou celular, entre no MVO → <a href="/computador">Manager → Computador virtual</a> → <b>Abrir</b>: nada para
+      instalar. Na agência, cada computador pode abrir pela rede local, que é mais rápida: a mesma página mostra como (uma vez só).
+      <span class="obs">O endereço de fora (….trycloudflare.com) muda quando o Mac reinicia: o MVO acompanha sozinho. É o túnel grátis da
+        Cloudflare, sem conta e sem garantia de funcionamento: se um dia não abrir de fora, na agência continua abrindo pela rede.</span></li>
+    {% else %}
     <li class="final"><strong>Em cada computador da agência, uma vez</strong>
       Abra <a href="/computador">Manager → Computador virtual</a> e siga “Primeira vez neste computador”: instalar o certificado da
       agência e permitir o acesso à rede local no Chrome.</li>
+    {% endif %}
   </ol>
   <p class="nota">Rodar o comando de novo atualiza a instalação sem perder os logins salvos nem o certificado.
     {% if com_robo %}O robô da nuvem (GitHub), se estava configurado, para de funcionar: agora quem atende os bilhetes é o Mac.{% endif %}</p>
