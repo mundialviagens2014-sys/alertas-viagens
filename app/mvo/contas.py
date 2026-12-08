@@ -476,6 +476,7 @@ ACOES_REGISTRO: dict[str, str] = {
     "compra_externa": "Registrou/alterou compra externa",
     "pedido": "Registrou/alterou pedido de emissão",
     "exportacao": "Exportou planilha",
+    "venda_milhas": "Alterou o robô de venda de milhas",
     "exclusao": "Excluiu cadastro",
     "whatsapp_conectar": "Ligou o leitor de grupos do WhatsApp",
     "whatsapp_desconectar": "Desconectou o número leitor do WhatsApp",

@@ -180,6 +180,17 @@
 </div>
 {% endif %}
 
+{% if pode(usuario, "custos") %}
+<div class="cartao" id="venda-milhas" style="display:flex; justify-content:space-between; gap:1rem; align-items:center; flex-wrap:wrap">
+  <div>
+    <h2 style="margin-bottom:.25rem">Venda de milhas no Telegram</h2>
+    <p class="pequeno muted" style="margin:0">O robô responde quem pede milhas nos grupos de compradores com o preço de cada programa
+      (custo médio + margem, 12% no começo) e avisa no Manager quem quer comprar. Margem, mensagem, grupos e limites.</p>
+  </div>
+  <a class="btn primario" href="/venda-milhas#precos">Abrir →</a>
+</div>
+{% endif %}
+
 {% if pode(usuario, "configurar") %}
 <form class="cartao" id="email" method="post" action="/configuracoes/email">
   <div style="display:flex; align-items:center; justify-content:space-between; gap:.6rem; flex-wrap:wrap"><h2 style="margin:0">E-mail · Esqueci minha senha</h2>

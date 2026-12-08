@@ -1,0 +1,266 @@
+"""Robô de venda de milhas no Telegram: preço (custo médio do estoque + compras a receber + margem), pedidos de
+compra nos grupos, limites contra spam e interessados no MVO."""
+import asyncio
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.collectors import telegram_vendas
+from app.main import app
+from app.models import Usuario
+from app.models_mvo import (
+    Colaborador,
+    CompraExterna,
+    ContaPrograma,
+    GrupoCompradores,
+    InteressadoMilhas,
+    RegistroAcesso,
+    RespostaVendaMilhas,
+)
+from app.mvo import venda_milhas as vm
+from app.servicos import gerar_hash_senha
+
+
+def _conta(db, nome, programa, saldo, custo, **extra) -> ContaPrograma:
+    col = db.query(Colaborador).filter_by(nome=nome).first() or Colaborador(nome=nome)
+    conta = ContaPrograma(colaborador=col, programa=programa, saldo=saldo, custo_total=custo, **extra)
+    db.add(conta)
+    db.commit()
+    return conta
+
+
+def _estoque(db):
+    _conta(db, "Ana", "Smiles", 100_000, 1500.0)  # R$ 15 o milheiro
+    _conta(db, "Bia", "Smiles", 50_000, 900.0)  # R$ 18
+    _conta(db, "Caio", "Smiles", 30_000, 0.0)  # sem custo lançado: fora da média
+    _conta(db, "Dani", "Smiles", 80_000, 400.0, uso_pessoal=True)  # uso pessoal: fora
+    _conta(db, "Ana", "LATAM Pass", 40_000, 1000.0)  # R$ 25
+    db.add_all([CompraExterna(programa="Smiles", pontos=50_000, valor=1000.0, status="pendente"),
+                CompraExterna(programa="Smiles", pontos=10_000, valor=50.0, status="cancelada"),
+                CompraExterna(programa="Smiles", pontos=10_000, valor=50.0, status="recebida"),
+                CompraExterna(programa="Azul Fidelidade", pontos=20_000, valor=440.0, status="paga")])
+    db.commit()
+
+
+def test_preco_e_custo_medio_mais_margem(db):
+    _estoque(db)
+    tabela = {p.programa: p for p in vm.tabela_precos(db)}
+    smiles = tabela["Smiles"]
+    # (1.500 + 900 + 1.000 a receber) ÷ (100k + 50k + 50k) × 1.000 = R$ 17,00; com 12% = R$ 19,04
+    assert (smiles.pontos, smiles.pontos_a_receber, smiles.pontos_sem_custo) == (150_000, 50_000, 30_000)
+    assert (smiles.custo_medio, smiles.preco) == (17.0, 19.04)
+    assert (tabela["LATAM Pass"].custo_medio, tabela["LATAM Pass"].preco) == (25.0, 28.0)
+    assert (tabela["Azul Fidelidade"].pontos, tabela["Azul Fidelidade"].preco) == (0, 24.64)  # só a compra a receber
+    vm.salvar(db, {"margem": "20", "fora": "LATAM Pass"})
+    tabela = {p.programa: p for p in vm.tabela_precos(db)}
+    assert tabela["Smiles"].preco == 20.4 and not tabela["LATAM Pass"].vender
+    assert vm.montar_resposta([tabela["Smiles"]], vm.configuracao(db)) == "Smiles: R$ 20,40 o milheiro"
+
+
+@pytest.mark.parametrize("texto, esperado", [
+    ("Compro Smiles 100k", ["Smiles"]),
+    ("COMPRO LATAM 50 mil urgente", ["LATAM Pass"]),
+    ("Alguém vendendo latam?", ["LATAM Pass"]),
+    ("Alguém com Smiles disponível?", ["Smiles"]),
+    ("compro gol e latam", ["Smiles", "LATAM Pass"]),
+    ("Compro 200k", ["Smiles", "LATAM Pass"]),  # sem programa: oferece todos
+    ("Compro e vendo milhas", None),  # anúncio
+    ("Vendo Smiles 17,50", None),
+    ("Tenho 300k latam pra vender", None),
+    ("compro passagem para Lisboa", None),  # passagem, não milhas
+    ("Compro AA 100k", None),  # programa que o robô não vende: não oferece os outros
+    ("Bom dia grupo", None),
+])
+def test_le_pedidos_de_compra(texto, esperado):
+    assert vm.ler_pedido(texto, ["Smiles", "LATAM Pass"]) == esperado
+
+
+# ---------------------------------------------------------------- o robô com um Telegram de mentira
+
+
+@dataclass
+class Pessoa:
+    id: int
+    first_name: str = ""
+    last_name: str = ""
+    username: str | None = None
+    bot: bool = False
+
+
+@dataclass
+class Msg:
+    id: int
+    message: str
+    sender_id: int
+    date: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
+    reply_to_msg_id: int | None = None
+    out: bool = False
+    autor: Pessoa | None = None
+
+    async def get_sender(self):
+        return self.autor
+
+
+@dataclass
+class Grupo:
+    identificador: str
+    title: str
+
+
+@dataclass
+class Dialogo:
+    entity: Pessoa
+    date: datetime
+    is_user: bool = True
+
+
+class TelegramFalso:
+    def __init__(self):
+        self.grupos: dict[str, list[Msg]] = {}
+        self.privado: dict[int, list[Msg]] = {}
+        self.enviadas: list[tuple[str, str, int]] = []
+        self.dialogos: list[Dialogo] = []
+        self.proximo_id = 1000
+
+    async def get_me(self):
+        return Pessoa(999, "Agência")
+
+    async def get_dialogs(self):
+        return self.dialogos
+
+    async def get_entity(self, ident):
+        return Grupo(ident, "Compradores de Milhas")
+
+    async def iter_messages(self, alvo, min_id=0, limit=100):
+        lista = self.grupos.get(alvo.identificador, []) if isinstance(alvo, Grupo) else self.privado.get(alvo.id, [])
+        for m in sorted((m for m in lista if m.id > min_id), key=lambda m: -m.id)[:limit]:
+            yield m
+
+    async def send_message(self, alvo, texto, reply_to=None):
+        self.proximo_id += 1
+        self.enviadas.append((alvo.identificador, texto, reply_to))
+        enviada = Msg(self.proximo_id, texto, 999, out=True)
+        self.grupos.setdefault(alvo.identificador, []).append(enviada)
+        return enviada
+
+
+def _rodada(db, telegram_falso):
+    return asyncio.run(telegram_vendas.rodada(db, telegram_falso))
+
+
+def test_robo_responde_com_o_preco_e_avisa_quem_quer_comprar(db):
+    _estoque(db)
+    db.add(GrupoCompradores(identificador="@compradores"))
+    db.commit()
+    vm.salvar(db, {"ligado": "1", "fora": "Azul Fidelidade"})
+    assert vm.pronto_para_rodar(db)
+    falso = TelegramFalso()
+    joao = Pessoa(10, "João", "Silva", "joaosilva")
+    falso.grupos["@compradores"] = [Msg(1, "Compro Smiles 100k", 10, autor=joao), Msg(2, "bom dia", 11)]
+
+    # primeira leitura: só marca onde parou (não responde o que já estava lá)
+    resumo = _rodada(db, falso)
+    assert falso.enviadas == [] and resumo["respondidas"] == 0
+    grupo = db.query(GrupoCompradores).one()
+    assert grupo.nome == "Compradores de Milhas" and grupo.ultima_leitura and not grupo.ultimo_erro
+
+    velho = datetime.now(timezone.utc) - timedelta(hours=2)
+    falso.grupos["@compradores"] += [
+        Msg(3, "Compro Smiles 100k", 10, autor=joao),
+        Msg(4, "Vendo Smiles 17,50", 12, autor=Pessoa(12, "Vendedor")),
+        Msg(5, "compro LATAM 50k", 13, autor=Pessoa(13, "Maria")),  # mesmo grupo, logo depois: espera o intervalo
+        Msg(6, "Compro smiles", 14, date=velho, autor=Pessoa(14, "Atrasado")),  # pedido velho: sem resposta
+        Msg(7, "Compro Azul 30k", 15, autor=Pessoa(15, "Leo")),  # programa que o robô não vende agora
+    ]
+    resumo = _rodada(db, falso)
+    assert falso.enviadas == [("@compradores", "Smiles: R$ 19,04 o milheiro", 3)]
+    assert (resumo["pedidos"], resumo["respondidas"], resumo["puladas"]) == (2, 1, 1)
+    enviada, pulada = db.query(RespostaVendaMilhas).order_by(RespostaVendaMilhas.id).all()
+    assert (enviada.situacao, enviada.autor_nome, enviada.autor_usuario, enviada.resposta_id) == (
+        "enviada", "João Silva", "joaosilva", 1001)
+    assert pulada.situacao == "pulada" and "menos de 5 min" in pulada.motivo and pulada.programas == "LATAM Pass"
+    assert enviada.link is None or "compradores/3" in enviada.link
+
+    # quem responde ao preço no grupo e quem chama no privado viram interessados (o resto do privado, não)
+    agora = datetime.now(timezone.utc) + timedelta(seconds=5)
+    falso.grupos["@compradores"].append(Msg(1002, "quero 50k, me chama", 20, reply_to_msg_id=1001,
+                                            autor=Pessoa(20, "Paula", username="paulamilhas")))
+    falso.privado = {10: [Msg(1, "oi, fecho as 100k", 10, date=agora)],
+                     30: [Msg(1, "bom dia, tudo bem?", 30, date=agora)],
+                     31: [Msg(1, "quanto o milheiro da smiles?", 31, date=agora)]}
+    falso.dialogos = [Dialogo(joao, agora), Dialogo(Pessoa(30, "Primo"), agora),
+                      Dialogo(Pessoa(31, "Rui", username="rui"), agora),
+                      Dialogo(Pessoa(40, "Antigo"), agora - timedelta(days=3))]
+    resumo = _rodada(db, falso)
+    assert resumo["interessados"] == 3 and len(falso.enviadas) == 1
+    interessados = {i.autor_nome: i for i in db.query(InteressadoMilhas).all()}
+    assert set(interessados) == {"Paula", "João Silva", "Rui"}
+    assert interessados["Paula"].origem == "grupo" and interessados["Paula"].link_conversa == "https://t.me/paulamilhas"
+    assert interessados["João Silva"].origem == "privado" and interessados["Rui"].programas == "Smiles"
+    assert vm.novos_interessados(db) == 3
+
+    # mensagem nova da mesma pessoa soma ao interessado ainda sem atendimento
+    falso.privado[10].append(Msg(2, "pode ser pix?", 10, date=agora + timedelta(seconds=1)))
+    _rodada(db, falso)
+    joao_interessado = db.query(InteressadoMilhas).filter_by(autor_id=10).one()
+    assert joao_interessado.texto == "oi, fecho as 100k\npode ser pix?"
+
+
+def test_limites_contra_spam(db):
+    db.add(GrupoCompradores(identificador="@a"))
+    db.commit()
+    conf = {**vm.configuracao(db), "max_hora": "2", "intervalo_grupo": "0", "repetir_horas": "12"}
+    agora = datetime.now()
+    assert vm.motivo_para_pular(db, 1, 10, conf, agora) is None
+    db.add(RespostaVendaMilhas(grupo_id=1, autor_id=10, situacao="enviada", criado_em=agora - timedelta(hours=3)))
+    db.commit()
+    assert "últimas 12 h" in vm.motivo_para_pular(db, 1, 10, conf, agora)  # a mesma pessoa
+    assert vm.motivo_para_pular(db, 1, 11, conf, agora) is None
+    db.add_all([RespostaVendaMilhas(grupo_id=1, autor_id=i, situacao="enviada", criado_em=agora - timedelta(minutes=10))
+                for i in (21, 22)])
+    db.commit()
+    assert vm.motivo_para_pular(db, 1, 11, conf, agora) == "limite de 2 respostas por hora"
+
+
+@pytest.fixture
+def site(db):
+    db.add(Usuario(nome="Rafa Emissor", login="rafa", senha_hash=gerar_hash_senha("senha-do-rafa"), papel="emissor"))
+    db.commit()
+    with TestClient(app) as cliente:
+        cliente.post("/login", data={"login": "admin", "senha": "admin123"})
+        yield cliente
+
+
+def test_tela_da_venda_de_milhas(db, site):
+    _estoque(db)
+    vm.registrar_interessado(db, "privado", 10, "João Silva", "joaosilva", "quero 100k de smiles", programas=["Smiles"])
+    tela = site.get("/venda-milhas")
+    assert tela.status_code == 200 and "R$ 19,04" in tela.text and "João Silva" in tela.text
+    assert "Smiles: R$ 19,04 o milheiro" in tela.text  # exemplo de resposta
+    assert "Venda de milhas" in site.get("/manager").text and '<span class="contador">1</span>' in tela.text
+
+    site.post("/venda-milhas/configuracao", data={"ligado": "1", "margem": "15", "mensagem": "{programa} a R$ {preco}",
+                                                    "vender": ["Smiles"], "intervalo_grupo": "10", "max_hora": "30",
+                                                    "repetir_horas": "24"})
+    conf = vm.configuracao(db)
+    assert (conf["ligado"], conf["margem"], conf["intervalo_grupo"], conf["max_hora"]) == ("1", "15", "10", "30")
+    assert vm.programas_fora(conf) == {"LATAM Pass", "Azul Fidelidade"}
+    assert "Smiles a R$ 19,55" in site.get("/venda-milhas").text  # 17 × 1,15
+    assert db.query(RegistroAcesso).filter_by(acao="venda_milhas").count() == 1
+
+    site.post("/venda-milhas/grupos", data={"identificador": "https://t.me/compradoresmilhas"})
+    assert db.query(GrupoCompradores).one().identificador == "@compradoresmilhas" and vm.pronto_para_rodar(db)
+
+    interessado = db.query(InteressadoMilhas).one()
+    site.post(f"/venda-milhas/interessados/{interessado.id}", data={"situacao": "atendido"})
+    db.refresh(interessado)
+    assert interessado.situacao == "atendido" and interessado.atendido_por == "Administrador"
+    assert vm.novos_interessados(db) == 0
+
+    # o emissor não vê custos: não vê a venda de milhas
+    with TestClient(app) as emissor:
+        emissor.post("/login", data={"login": "rafa", "senha": "senha-do-rafa"})
+        assert emissor.get("/venda-milhas").status_code == 403
+        assert "/venda-milhas" not in emissor.get("/manager").text

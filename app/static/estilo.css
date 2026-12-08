@@ -1467,3 +1467,13 @@ details.pc-nuvem[open] > summary { margin-bottom: .6rem; }
 .ig-outro-banco .campo-junto { margin-top: .4rem; }
 .ig-filtros-resumo { margin: -.3rem 0 .9rem; font-size: .85rem; color: var(--tinta-2); }
 .ig-filtro-grupo { align-self: center; font-size: .78rem; font-weight: 700; color: var(--tinta-2); margin: 0 .1rem 0 .4rem; }
+
+/* Venda de milhas (robô do Telegram) */
+.vm-interessados { display: grid; gap: .75rem; }
+.vm-interessado { border: 1px solid var(--linha); border-radius: var(--raio); padding: .8rem 1rem; background: var(--papel); }
+.vm-quem { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; }
+.vm-texto { white-space: pre-wrap; margin: .5rem 0 .6rem; font-size: .92rem; }
+.vm-vistos { margin-top: 1rem; }
+.vm-preco { color: var(--laranja-texto); }
+.vm-exemplo { margin-top: .8rem; padding: .6rem .8rem; border-radius: var(--raio-pequeno); background: var(--papel-2); border: 1px solid var(--linha); }
+.vm-exemplo pre, .vm-resposta { margin: .2rem 0 0; white-space: pre-wrap; font-family: inherit; font-size: .9rem; }

@@ -1,0 +1,314 @@
+"""Robô de venda de milhas no Telegram: o preço de cada programa e os pedidos de compra dos grupos.
+
+O preço de venda é o custo médio das milhas (o estoque das contas, na Disponibilidade, mais as compras de
+fornecedores ainda não recebidas, cada uma pesando pela quantidade) com a margem de Venda de milhas (12% no
+começo). Nos grupos de compradores, quem escreve "compro Smiles" recebe uma resposta simples só com o preço; quem
+responde à mensagem do robô ou escreve no privado da conta da agência vira um interessado no MVO.
+
+A parte do Telegram (ler, responder) fica em collectors/telegram_vendas.py; aqui fica o que não depende dele.
+"""
+import json
+import re
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from ..aeroportos import sem_acento
+from ..models_mvo import (
+    Colaborador,
+    CompraExterna,
+    ContaPrograma,
+    GrupoCompradores,
+    InteressadoMilhas,
+    RespostaVendaMilhas,
+)
+from ..programas import PROGRAMAS_PADRAO
+from ..servicos import gravar_estado, ler_estado
+
+PREFIXO = "venda_milhas:"
+MENSAGEM_PADRAO = "{programa}: R$ {preco} o milheiro"
+PADROES = {
+    "ligado": "0",
+    "margem": "12",  # % sobre o custo médio
+    "mensagem": MENSAGEM_PADRAO,
+    "intervalo_grupo": "5",  # minutos entre duas respostas no mesmo grupo
+    "max_hora": "20",  # respostas por hora, somando os grupos
+    "repetir_horas": "12",  # a mesma pessoa só recebe de novo depois disso
+    "fora": "",  # programas que o robô não vende (separados por |)
+}
+CHAVE_DESDE = PREFIXO + "privado_desde"  # quando o robô foi ligado: o privado só conta dali em diante
+CHAVE_RODADA = PREFIXO + "ultima_rodada"
+STATUS_A_RECEBER = ("pendente", "paga")  # compras de fornecedor que ainda não viraram pontos na conta
+IDADE_MAXIMA = timedelta(minutes=30)  # pedido mais velho que isso (robô parado) fica sem resposta
+TAMANHO_MAXIMO = 400  # mensagem maior costuma ser anúncio ou lista, não pedido
+
+
+# ---------------------------------------------------------------- configuração
+
+
+def configuracao(db: Session) -> dict:
+    return {campo: ler_estado(db, PREFIXO + campo) or padrao for campo, padrao in PADROES.items()}
+
+
+def _numero(texto, padrao: float, minimo: float, maximo: float) -> float:
+    try:
+        valor = float(str(texto).replace(",", ".").strip())
+    except ValueError:
+        return padrao
+    return min(max(valor, minimo), maximo)
+
+
+def margem(conf: dict) -> float:
+    return _numero(conf.get("margem"), 12, 0, 300)
+
+
+def ligado(conf: dict) -> bool:
+    return conf.get("ligado") == "1"
+
+
+def programas_fora(conf: dict) -> set[str]:
+    return {p for p in (conf.get("fora") or "").split("|") if p}
+
+
+def salvar(db: Session, valores: dict) -> None:
+    """Grava a configuração (só os campos conhecidos, já conferidos). Ligar o robô marca o começo do privado."""
+    atual = configuracao(db)
+    if "ligado" in valores:
+        valores["ligado"] = "1" if valores["ligado"] in ("1", True) else "0"
+        if valores["ligado"] == "1" and not ligado(atual):
+            gravar_estado(db, CHAVE_DESDE, datetime.now().isoformat(timespec="seconds"))
+    if "margem" in valores:
+        valores["margem"] = f"{_numero(valores['margem'], 12, 0, 300):g}"
+    if "mensagem" in valores:
+        texto = (valores["mensagem"] or "").replace("\r\n", "\n").strip()[:300]
+        valores["mensagem"] = texto if "{preco}" in texto else MENSAGEM_PADRAO
+    for campo, (padrao, minimo, maximo) in {"intervalo_grupo": (5, 0, 1440), "max_hora": (20, 1, 200),
+                                             "repetir_horas": (12, 0, 720)}.items():
+        if campo in valores:
+            valores[campo] = f"{int(_numero(valores[campo], padrao, minimo, maximo))}"
+    for campo, valor in valores.items():
+        if campo in PADROES:
+            gravar_estado(db, PREFIXO + campo, str(valor))
+
+
+def pronto_para_rodar(db: Session) -> bool:
+    """Ligado e com algum grupo de compradores ativo (senão a rodada nem conecta no Telegram)."""
+    if not ligado(configuracao(db)):
+        return False
+    return bool(db.scalar(select(func.count(GrupoCompradores.id)).where(GrupoCompradores.ativo.is_(True))))
+
+
+# ---------------------------------------------------------------- preço de venda por programa
+
+
+@dataclass
+class Preco:
+    programa: str
+    pontos: int = 0  # em estoque nas contas, com custo
+    custo: float = 0.0
+    pontos_a_receber: int = 0  # compras de fornecedor ainda não recebidas
+    valor_a_receber: float = 0.0
+    pontos_sem_custo: int = 0  # saldo sem custo lançado: fica fora da média
+    custo_medio: float | None = None  # R$ por milheiro
+    preco: float | None = None  # custo médio + margem
+    vender: bool = True
+
+    @property
+    def total(self) -> int:
+        return self.pontos + self.pontos_a_receber
+
+
+def tabela_precos(db: Session, conf: dict | None = None) -> list[Preco]:
+    """O preço de venda de cada programa: (custo do estoque + valor das compras a receber) ÷ (milhas do estoque +
+    milhas a receber) × 1.000, mais a margem. Contas de uso pessoal, inativas ou de colaborador inativo ficam de
+    fora, como na Disponibilidade."""
+    conf = conf or configuracao(db)
+    precos: dict[str, Preco] = {}
+    contas = db.scalars(
+        select(ContaPrograma).join(Colaborador)
+        .where(ContaPrograma.ativa.is_(True), Colaborador.ativo.is_(True), ContaPrograma.uso_pessoal.is_(False),
+               ContaPrograma.saldo > 0)
+    ).all()
+    for conta in contas:
+        p = precos.setdefault(conta.programa, Preco(conta.programa))
+        if (conta.custo_total or 0) > 0:
+            p.pontos += conta.saldo
+            p.custo += conta.custo_total
+        else:
+            p.pontos_sem_custo += conta.saldo
+    compras = db.scalars(select(CompraExterna).where(CompraExterna.status.in_(STATUS_A_RECEBER),
+                                                     CompraExterna.pontos > 0, CompraExterna.valor > 0)).all()
+    for compra in compras:
+        nome = (compra.programa or "").strip()
+        if nome:
+            p = precos.setdefault(nome, Preco(nome))
+            p.pontos_a_receber += compra.pontos
+            p.valor_a_receber += compra.valor
+    acrescimo, fora = margem(conf), programas_fora(conf)
+    for p in precos.values():
+        if p.total > 0 and p.custo + p.valor_a_receber > 0:
+            p.custo_medio = round((p.custo + p.valor_a_receber) / p.total * 1000, 2)
+            p.preco = round(p.custo_medio * (1 + acrescimo / 100), 2)
+        p.vender = p.programa not in fora
+    return sorted(precos.values(), key=lambda p: (p.preco is None, -p.total, p.programa))
+
+
+def dinheiro(valor: float) -> str:
+    return f"{valor:,.2f}".replace(",", "x").replace(".", ",").replace("x", ".")
+
+
+def montar_resposta(precos: list[Preco], conf: dict) -> str:
+    """Uma linha por programa, no modelo de Venda de milhas (só {programa} e {preco})."""
+    modelo = conf.get("mensagem") or MENSAGEM_PADRAO
+    return "\n".join(modelo.replace("{programa}", p.programa).replace("{preco}", dinheiro(p.preco))
+                     for p in precos if p.preco)
+
+
+# ---------------------------------------------------------------- pedidos de compra nos grupos
+
+# como os compradores escrevem cada programa (além dos nomes de programas.py)
+APELIDOS = {
+    "Smiles": ("smiles", "gol"),
+    "LATAM Pass": ("latam", "latampass", "multiplus"),
+    "Azul Fidelidade": ("azul", "tudoazul", "tudo azul", "azul fidelidade"),
+    "TAP Miles&Go": ("tap",),
+    "AAdvantage": ("aadvantage", "american", "aa"),
+    "Iberia Plus": ("iberia", "avios"),
+    "Livelo": ("livelo",),
+    "Esfera": ("esfera",),
+}
+TODOS_OS_PROGRAMAS = list(dict.fromkeys([*PROGRAMAS_PADRAO, *APELIDOS]))
+COMPRA = re.compile(r"\b(compro|comprando|compra-se|procuro|procurando|preciso de|precisando de|quero comprar|"
+                    r"busco|buscando|alguem (?:vende|vendendo|tem|com)|quem (?:vende|tem|esta vendendo)|"
+                    r"tem alguem vendendo|interessad[oa] em comprar)\b")
+VENDA = re.compile(r"\b(vendo|vende-se|vendendo|vende|a venda|para venda|pra venda|tenho .{0,40}(?:para|pra) vender)\b")
+MILHAS = re.compile(r"\b(milhas?|pontos|milheiros?|\d+\s*(?:k|mil)\b)")
+
+
+def _normal(texto: str) -> str:
+    return re.sub(r"\s+", " ", sem_acento(texto or "").lower()).strip()
+
+
+def _apelidos(programa: str) -> tuple[str, ...]:
+    return (_normal(programa),) + PROGRAMAS_PADRAO.get(programa, ()) + APELIDOS.get(programa, ())
+
+
+def programas_citados(texto: str, programas: list[str]) -> list[str]:
+    """Os programas (dos que o robô vende) que aparecem no texto, na ordem da lista."""
+    normal = _normal(texto)
+    return [p for p in programas
+            if any(re.search(rf"(?<![a-z0-9]){re.escape(a)}(?![a-z0-9])", normal) for a in _apelidos(p))]
+
+
+def ler_pedido(texto: str, programas: list[str]) -> list[str] | None:
+    """Os programas de um pedido de compra ("compro Smiles 100k" → ["Smiles"]); None se não é pedido.
+
+    Precisa de uma palavra de compra (compro, procuro, alguém vendendo...) e de um programa ou de "milhas/pontos".
+    Quem também vende ("compro e vendo") é anúncio: fica de fora. "Compro milhas", sem programa, leva todos."""
+    normal = _normal(texto)
+    if not normal or len(normal) > TAMANHO_MAXIMO or not programas:
+        return None
+    compra = COMPRA.search(normal)
+    if not compra:
+        return None
+    if VENDA.search(COMPRA.sub(" ", normal)):  # "alguém vendendo" é compra; "compro e vendo" é anúncio
+        return None
+    citados = programas_citados(normal, programas)
+    if citados:
+        return citados
+    if programas_citados(normal, [p for p in TODOS_OS_PROGRAMAS if p not in programas]):
+        return None  # pediu um programa que o robô não vende (ex.: "compro AA"): não oferece os outros
+    return list(programas) if MILHAS.search(normal) else None
+
+
+def fala_de_milhas(texto: str, programas: list[str]) -> bool:
+    """Mensagem no privado que é sobre milhas (compra, programa, milhas/pontos): vira interessado."""
+    normal = _normal(texto)
+    return bool(COMPRA.search(normal) or MILHAS.search(normal) or programas_citados(normal, programas))
+
+
+# ---------------------------------------------------------------- limites e registros
+
+
+def motivo_para_pular(db: Session, grupo_id: int, autor_id: int | None, conf: dict,
+                      agora: datetime | None = None) -> str | None:
+    """Por que o robô não responde agora (None: pode responder). Os limites evitam que a conta da agência seja
+    tratada como spam pelo Telegram."""
+    agora = agora or datetime.now()
+    enviadas = select(func.count(RespostaVendaMilhas.id)).where(RespostaVendaMilhas.situacao == "enviada")
+    maximo = int(_numero(conf.get("max_hora"), 20, 1, 200))
+    if db.scalar(enviadas.where(RespostaVendaMilhas.criado_em >= agora - timedelta(hours=1))) >= maximo:
+        return f"limite de {maximo} respostas por hora"
+    minutos = int(_numero(conf.get("intervalo_grupo"), 5, 0, 1440))
+    if minutos and db.scalar(enviadas.where(RespostaVendaMilhas.grupo_id == grupo_id,
+                                            RespostaVendaMilhas.criado_em >= agora - timedelta(minutes=minutos))):
+        return f"respondeu neste grupo há menos de {minutos} min"
+    horas = int(_numero(conf.get("repetir_horas"), 12, 0, 720))
+    if autor_id and horas and db.scalar(enviadas.where(RespostaVendaMilhas.autor_id == autor_id,
+                                                       RespostaVendaMilhas.criado_em >= agora - timedelta(hours=horas))):
+        return f"já respondeu esta pessoa nas últimas {horas} h"
+    return None
+
+
+def ids_do_robo(db: Session, grupo_id: int, dias: int = 7) -> set[int]:
+    """As mensagens do robô no grupo (quem responde a uma delas quer comprar)."""
+    desde = datetime.now() - timedelta(days=dias)
+    return set(db.scalars(select(RespostaVendaMilhas.resposta_id).where(
+        RespostaVendaMilhas.grupo_id == grupo_id, RespostaVendaMilhas.resposta_id.is_not(None),
+        RespostaVendaMilhas.criado_em >= desde)))
+
+
+def compradores_recentes(db: Session, dias: int = 7) -> set[int]:
+    """Quem recebeu o preço nos últimos dias (a mensagem deles no privado conta como interesse)."""
+    desde = datetime.now() - timedelta(days=dias)
+    return set(db.scalars(select(RespostaVendaMilhas.autor_id).where(
+        RespostaVendaMilhas.situacao == "enviada", RespostaVendaMilhas.autor_id.is_not(None),
+        RespostaVendaMilhas.criado_em >= desde)))
+
+
+def registrar_interessado(db: Session, origem: str, autor_id: int | None, autor_nome: str | None,
+                          autor_usuario: str | None, texto: str, grupo_nome: str | None = None,
+                          programas: list[str] | None = None, link: str | None = None) -> InteressadoMilhas:
+    """Um interessado novo, ou a mensagem nova somada ao interessado da mesma pessoa ainda sem atendimento."""
+    texto = (texto or "").strip()
+    aberto = None
+    if autor_id:
+        aberto = db.scalar(select(InteressadoMilhas).where(
+            InteressadoMilhas.autor_id == autor_id, InteressadoMilhas.situacao == "novo",
+            InteressadoMilhas.criado_em >= datetime.now() - timedelta(days=2)).order_by(InteressadoMilhas.id.desc()))
+    if aberto:
+        aberto.texto = ((aberto.texto or "") + "\n" + texto).strip()[-2000:]
+        aberto.atualizado_em = datetime.now()
+        if programas:
+            atuais = [p for p in (aberto.programas or "").split(", ") if p]
+            aberto.programas = ", ".join(atuais + [p for p in programas if p not in atuais])[:300]
+        aberto.link = link or aberto.link
+        if origem == "privado":
+            aberto.origem = "privado"
+        db.commit()
+        return aberto
+    interessado = InteressadoMilhas(origem=origem, grupo_nome=grupo_nome, autor_id=autor_id,
+                                    autor_nome=(autor_nome or "")[:160] or None,
+                                    autor_usuario=(autor_usuario or "")[:80] or None, texto=texto[:2000],
+                                    programas=", ".join(programas or [])[:300] or None, link=link,
+                                    atualizado_em=datetime.now())
+    db.add(interessado)
+    db.commit()
+    return interessado
+
+
+def novos_interessados(db: Session) -> int:
+    return db.scalar(select(func.count(InteressadoMilhas.id)).where(InteressadoMilhas.situacao == "novo")) or 0
+
+
+def guardar_rodada(db: Session, resumo: dict) -> None:
+    gravar_estado(db, CHAVE_RODADA, json.dumps({**resumo, "em": datetime.now().strftime("%d/%m %H:%M")}))
+
+
+def ultima_rodada(db: Session) -> dict | None:
+    try:
+        return json.loads(ler_estado(db, CHAVE_RODADA) or "null")
+    except ValueError:
+        return None

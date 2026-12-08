@@ -1,0 +1,177 @@
+{% extends "base.html" %}
+{% block titulo %}Venda de milhas{% endblock %}
+{% block conteudo %}
+{% set pode_mudar = pode(usuario, "configurar") %}
+<div class="topo">
+  <div>
+    <h1>Venda de milhas</h1>
+    <p class="sub">Nos grupos de compradores do Telegram, quem pede milhas (“compro Smiles 100k”) recebe do robô só o preço:
+      o custo médio das milhas mais {{ "%g"|format(margem) }}%. Quem responde ao robô ou chama no privado aparece aqui.</p>
+  </div>
+  <div class="acoes">
+    {% if conf.ligado == "1" %}<span class="etiqueta ok">robô ligado</span>{% else %}<span class="etiqueta off">robô desligado</span>{% endif %}
+    {% if rodada %}<span class="pequeno muted" title="{{ rodada.erros|join(' · ') if rodada.erros }}">última rodada {{ rodada.em }}{% if rodada.respondidas %} · {{ rodada.respondidas }} resposta{{ 's' if rodada.respondidas != 1 }}{% endif %}{% if rodada.erros %} · <span style="color:var(--erro)">{{ rodada.erros|length }} erro{{ 's' if rodada.erros|length != 1 }}</span>{% endif %}</span>{% endif %}
+  </div>
+</div>
+
+{% if not telegram_ok %}
+<div class="aviso erro">A conta do Telegram da agência ainda não está configurada (a mesma que lê as promoções, em Alertas → Grupos do Telegram).</div>
+{% elif not agendador %}
+<div class="aviso erro">A leitura automática está desligada (COLETA_AUTOMATICA): o robô só roda com ela ligada.</div>
+{% endif %}
+
+<section class="cartao" id="interessados">
+  <h2>Querem comprar</h2>
+  {% if novos %}
+  <div class="vm-interessados">
+    {% for i in novos %}
+    <article class="vm-interessado">
+      <div class="vm-quem">
+        <b>{{ i.autor_nome or "Sem nome" }}</b>
+        {% if i.autor_usuario %}<a href="{{ i.link_conversa }}" target="_blank" rel="noopener">@{{ i.autor_usuario }}</a>{% endif %}
+        <span class="etiqueta {{ 'ok' if i.origem == 'privado' else '' }}">{{ "no privado" if i.origem == "privado" else "respondeu no grupo" }}</span>
+        {% if i.programas %}<span class="etiqueta">{{ i.programas }}</span>{% endif %}
+        <span class="pequeno muted">{{ (i.atualizado_em or i.criado_em)|datahora }}{% if i.grupo_nome %} · {{ i.grupo_nome }}{% endif %}</span>
+      </div>
+      <p class="vm-texto">{{ i.texto }}</p>
+      <div class="acoes">
+        {% if i.link_conversa %}<a class="btn mini primario" href="{{ i.link_conversa }}" target="_blank" rel="noopener">Conversar no Telegram</a>{% endif %}
+        {% if i.link %}<a class="btn mini" href="{{ i.link }}" target="_blank" rel="noopener">Ver no grupo</a>{% endif %}
+        <form class="inline" method="post" action="/venda-milhas/interessados/{{ i.id }}"><input type="hidden" name="situacao" value="atendido"><button class="btn mini">Atendido</button></form>
+        <form class="inline" method="post" action="/venda-milhas/interessados/{{ i.id }}"><input type="hidden" name="situacao" value="descartado"><button class="btn mini fantasma">Descartar</button></form>
+      </div>
+    </article>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="vazio"><b>Ninguém esperando atendimento</b>Quem responder ao preço no grupo ou chamar a conta da agência no privado aparece aqui (e no contador do menu).</div>
+  {% endif %}
+  {% if vistos %}
+  <details class="vm-vistos">
+    <summary class="pequeno">Atendidos e descartados ({{ vistos|length }} mais recentes)</summary>
+    <div class="rolagem"><table class="tabela">
+      <tbody>{% for i in vistos %}
+        <tr><td><b>{{ i.autor_nome or "Sem nome" }}</b>{% if i.autor_usuario %} <a href="{{ i.link_conversa }}" target="_blank" rel="noopener">@{{ i.autor_usuario }}</a>{% endif %}
+            <div class="pequeno muted">{{ i.texto|truncate(120) }}</div></td>
+          <td class="pequeno">{{ i.nome_situacao }}{% if i.atendido_por %} · {{ i.atendido_por }}{% endif %}<div class="muted">{{ (i.atualizado_em or i.criado_em)|datahora }}</div></td>
+          <td style="text-align:right"><form class="inline" method="post" action="/venda-milhas/interessados/{{ i.id }}"><input type="hidden" name="situacao" value="novo"><button class="btn mini fantasma">Voltar para a lista</button></form></td></tr>
+      {% endfor %}</tbody>
+    </table></div>
+  </details>
+  {% endif %}
+</section>
+
+<form class="cartao" id="precos" method="post" action="/venda-milhas/configuracao" autocomplete="off">
+  <h2>Preços de venda</h2>
+  <p class="ajuda" style="margin-top:0">Custo médio de cada programa: o que as milhas das contas custaram (Disponibilidade) somado às compras de
+    fornecedores ainda não recebidas, dividido pelo total de milhas. O preço de venda é o custo médio mais a margem.</p>
+  {% if tabela %}
+  <div class="rolagem"><table class="tabela">
+    <thead><tr><th>Vender</th><th>Programa</th><th class="num">Milhas nas contas</th><th class="num">A receber</th><th class="num">Custo médio</th><th class="num">Preço de venda</th></tr></thead>
+    <tbody>{% for p in tabela %}
+      <tr style="{{ '' if p.vender and p.preco else 'opacity:.6' }}">
+        <td><input type="checkbox" name="vender" value="{{ p.programa }}" aria-label="Vender {{ p.programa }}" {{ "checked" if p.vender }} {{ "disabled" if not pode_mudar }}></td>
+        <td><b>{{ p.programa }}</b>{% if p.pontos_sem_custo %}<div class="pequeno muted" title="Saldo sem custo lançado: não entra na média">{{ "{:,}".format(p.pontos_sem_custo).replace(",", ".") }} sem custo, fora da média</div>{% endif %}</td>
+        <td class="num">{{ "{:,}".format(p.pontos).replace(",", ".") }}</td>
+        <td class="num">{{ "{:,}".format(p.pontos_a_receber).replace(",", ".") if p.pontos_a_receber else "—" }}</td>
+        <td class="num">{{ "R$ " ~ dinheiro(p.custo_medio) if p.custo_medio else "—" }}</td>
+        <td class="num"><b class="vm-preco">{{ "R$ " ~ dinheiro(p.preco) if p.preco else "sem custo" }}</b></td>
+      </tr>
+    {% endfor %}</tbody>
+  </table></div>
+  <p class="ajuda">Preço por milheiro (1.000 milhas). Desmarque o que o robô não deve oferecer.</p>
+  {% else %}
+  <div class="vazio"><b>Nenhuma milha em estoque</b>O preço aparece quando houver saldo com custo nas contas ou compras de fornecedores a receber.</div>
+  {% endif %}
+
+  <h2 style="margin-top:1.5rem">Robô</h2>
+  <label class="campo-check"><input type="checkbox" name="ligado" value="1" {{ "checked" if conf.ligado == "1" }} {{ "disabled" if not pode_mudar }}>
+    <span><b>Responder os compradores sozinho</b><br>
+    <small class="muted">A cada 3 minutos o robô lê os grupos abaixo e responde, na mesma conversa, quem pede milhas. Pedido com mais de 30 minutos fica sem resposta.</small></span></label>
+  <label for="margem" style="margin-top:1rem">Margem sobre o custo (%)</label>
+  <input id="margem" name="margem" type="number" step="0.1" min="0" max="300" value="{{ conf.margem }}" style="max-width:120px" {{ "disabled" if not pode_mudar }}>
+  <label for="mensagem" style="margin-top:.8rem">Mensagem (uma linha por programa)</label>
+  <input id="mensagem" name="mensagem" value="{{ conf.mensagem }}" maxlength="300" style="max-width:520px" {{ "disabled" if not pode_mudar }}>
+  <p class="ajuda"><code>{programa}</code> e <code>{preco}</code> viram o nome e o valor do milheiro.</p>
+  {% if exemplo %}<div class="vm-exemplo"><span class="pequeno muted">Exemplo de resposta</span><pre>{{ exemplo }}</pre></div>{% endif %}
+  <details class="vm-limites" style="margin-top:1rem">
+    <summary class="pequeno">Limites (para a conta não ser tratada como spam)</summary>
+    <div class="grade-campos" style="margin-top:.6rem">
+      <div><label for="intervalo_grupo">Minutos entre respostas no mesmo grupo</label>
+        <input id="intervalo_grupo" name="intervalo_grupo" type="number" min="0" max="1440" value="{{ conf.intervalo_grupo }}" style="max-width:120px" {{ "disabled" if not pode_mudar }}></div>
+      <div><label for="max_hora">Respostas por hora (todos os grupos)</label>
+        <input id="max_hora" name="max_hora" type="number" min="1" max="200" value="{{ conf.max_hora }}" style="max-width:120px" {{ "disabled" if not pode_mudar }}></div>
+      <div><label for="repetir_horas">Mesma pessoa de novo só depois de (horas)</label>
+        <input id="repetir_horas" name="repetir_horas" type="number" min="0" max="720" value="{{ conf.repetir_horas }}" style="max-width:120px" {{ "disabled" if not pode_mudar }}></div>
+    </div>
+  </details>
+  {% if pode_mudar %}<div class="acoes" style="margin-top:1rem"><button class="btn primario">Salvar</button></div>{% endif %}
+</form>
+
+<section class="cartao" id="grupos">
+  <div class="topo" style="margin-bottom:.5rem">
+    <h2 style="margin:0">Grupos de compradores</h2>
+    {% if telegram_ok and pode_mudar %}<a class="btn mini" href="/venda-milhas?buscar=1#grupos">Ver meus grupos do Telegram</a>{% endif %}
+  </div>
+  <p class="ajuda" style="margin-top:0">A conta da agência precisa participar de cada grupo (entre pelo app do Telegram). Na primeira leitura o robô só marca
+    onde parou: responde a partir daí.</p>
+  {% if erro_conta %}<div class="aviso erro">Não consegui buscar os grupos da conta: {{ erro_conta }}</div>{% endif %}
+  {% if grupos_conta is not none %}
+  <div class="rolagem"><table class="tabela">
+    <thead><tr><th>Grupo da conta</th><th class="num">Membros</th><th></th></tr></thead>
+    <tbody>{% for g in grupos_conta %}
+      <tr><td><b>{{ g.nome }}</b><div class="codigo pequeno muted">{{ g.identificador }}</div></td>
+        <td class="num pequeno">{{ "{:,}".format(g.membros).replace(",", ".") if g.membros else "" }}</td>
+        <td style="text-align:right">{% if g.cadastrado %}<span class="etiqueta ok">já está na lista</span>{% else %}
+          <form class="inline" method="post" action="/venda-milhas/grupos"><input type="hidden" name="identificador" value="{{ g.identificador }}"><input type="hidden" name="nome" value="{{ g.nome }}"><button class="btn mini primario">+ Adicionar</button></form>{% endif %}</td></tr>
+    {% endfor %}</tbody>
+  </table></div>
+  {% endif %}
+  {% if grupos %}
+  <div class="rolagem"><table class="tabela">
+    <thead><tr><th>Grupo</th><th>Situação</th><th>Última leitura</th><th></th></tr></thead>
+    <tbody>{% for g in grupos %}
+      <tr style="{{ '' if g.ativo else 'opacity:.55' }}">
+        <td>{% if g.nome %}<b>{{ g.nome }}</b><div class="codigo pequeno muted">{{ g.identificador }}</div>{% else %}<span class="codigo">{{ g.identificador }}</span>{% endif %}</td>
+        <td>{% if not g.ativo %}<span class="etiqueta off">pausado</span>
+          {% elif g.ultimo_erro %}<span class="etiqueta revisar">com erro</span><div class="pequeno" style="color:var(--erro);max-width:280px">{{ g.ultimo_erro }}</div>
+          {% elif g.ultima_leitura %}<span class="etiqueta ok">lendo</span>{% else %}<span class="etiqueta">aguardando 1ª leitura</span>{% endif %}</td>
+        <td class="pequeno">{{ g.ultima_leitura|datahora if g.ultima_leitura else "—" }}</td>
+        <td style="white-space:nowrap;text-align:right">{% if pode_mudar %}
+          <form class="inline" method="post" action="/venda-milhas/grupos/{{ g.id }}/alternar"><button class="btn mini">{{ "Pausar" if g.ativo else "Reativar" }}</button></form>
+          <form class="inline" method="post" action="/venda-milhas/grupos/{{ g.id }}/excluir" onsubmit="return confirm('Tirar este grupo do robô?')"><button class="btn mini fantasma">Remover</button></form>{% endif %}</td>
+      </tr>
+    {% endfor %}</tbody>
+  </table></div>
+  {% else %}
+  <div class="vazio"><b>Nenhum grupo de compradores</b>Adicione os grupos onde a agência vende milhas.</div>
+  {% endif %}
+  {% if pode_mudar %}
+  <form class="campo-junto" method="post" action="/venda-milhas/grupos" style="margin-top:.8rem;max-width:520px">
+    <input name="identificador" placeholder="@grupo, link t.me ou número (-100…)" aria-label="Grupo de compradores">
+    <button class="btn">Adicionar</button>
+  </form>
+  {% endif %}
+</section>
+
+<section class="cartao" id="respostas">
+  <h2>Pedidos que o robô viu</h2>
+  {% if respostas %}
+  <div class="rolagem"><table class="tabela">
+    <thead><tr><th>Quando</th><th>Quem pediu</th><th>Pedido</th><th>O robô</th></tr></thead>
+    <tbody>{% for r in respostas %}
+      <tr>
+        <td class="pequeno" style="white-space:nowrap">{{ r.criado_em|datahora }}<div class="muted">{{ r.grupo_nome or "" }}</div></td>
+        <td class="pequeno"><b>{{ r.autor_nome or "—" }}</b>{% if r.autor_usuario %}<div><a href="https://t.me/{{ r.autor_usuario }}" target="_blank" rel="noopener">@{{ r.autor_usuario }}</a></div>{% endif %}</td>
+        <td class="pequeno">{{ r.texto|truncate(140) }}{% if r.link %} <a href="{{ r.link }}" target="_blank" rel="noopener">ver</a>{% endif %}</td>
+        <td class="pequeno">{% if r.situacao == "enviada" %}<span class="etiqueta ok">respondeu</span><pre class="vm-resposta">{{ r.resposta }}</pre>
+          {% elif r.situacao == "pulada" %}<span class="etiqueta off">não respondeu</span><div class="muted">{{ r.motivo }}</div>
+          {% else %}<span class="etiqueta revisar">falhou</span><div style="color:var(--erro)">{{ r.motivo }}</div>{% endif %}</td>
+      </tr>
+    {% endfor %}</tbody>
+  </table></div>
+  {% else %}
+  <div class="vazio"><b>Nenhum pedido ainda</b>Os pedidos de compra que o robô encontrar nos grupos aparecem aqui, com a resposta.</div>
+  {% endif %}
+</section>
+{% endblock %}

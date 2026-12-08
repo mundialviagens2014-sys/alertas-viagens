@@ -137,6 +137,8 @@
       <a href="/pedidos" class="{{ 'ativo' if pagina in ('pedidos', 'pedido_form') }}">Pedidos de emissão {% if abertos %}<span class="contador">{{ abertos }}</span>{% endif %}</a>
       <a href="/emissoes" class="{{ 'ativo' if pagina in ('emissoes', 'emissao', 'emissao_form') }}">Emissões</a>
       <a href="/lancamentos" class="{{ 'ativo' if pagina in ('lancamentos', 'lancamento_form', 'transferencia') }}">Lançamentos</a>
+      {% if ve_custo %}{% set compradores = compradores_milhas() %}
+      <a href="/venda-milhas" class="{{ 'ativo' if pagina == 'venda_milhas' }}">Venda de milhas {% if compradores %}<span class="contador">{{ compradores }}</span>{% endif %}</a>{% endif %}
       <span class="secao">Consulta</span>
       <a href="/disponibilidade" class="{{ 'ativo' if pagina == 'disponibilidade' }}">Disponibilidade</a>
       {% if ve_custo %}<a href="/comissoes" class="{{ 'ativo' if pagina == 'comissoes' }}">Comissões</a>{% endif %}

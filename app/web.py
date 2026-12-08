@@ -193,6 +193,14 @@ def instagram_prontos() -> int:
         return db.scalar(select(func.count(PostInstagram.id)).where(PostInstagram.status == "pronto")) or 0
 
 
+def compradores_milhas() -> int:
+    """Interessados em comprar milhas que ninguém atendeu ainda (robô do Telegram; aparece no menu)."""
+    from .mvo import venda_milhas
+
+    with SessionLocal() as db:
+        return venda_milhas.novos_interessados(db)
+
+
 def computador_pronto() -> bool:
     """O computador virtual está configurado (mostra o atalho na conta do programa)."""
     from .mvo import computador
@@ -240,6 +248,7 @@ templates.env.globals.update(
     respostas_whatsapp=respostas_whatsapp,
     computador_pronto=computador_pronto,
     instagram_prontos=instagram_prontos,
+    compradores_milhas=compradores_milhas,
     agencia=settings.agencia_nome,
     tipos_viagem=TIPOS_VIAGEM,
     tipos_lancamento=TIPOS_LANCAMENTO,
@@ -344,7 +353,8 @@ PAGINAS_DO_MODULO = {
                 "fornecedor", "importar_manager", "clientes_manager", "cliente_manager", "cliente_manager_form",
                 "comissoes", "pedidos", "pedido_form", "agencias", "agencia", "agencia_form", "contratos",
                 "compras_externas", "compra_externa_form", "programas", "programa_tipo", "markups-programa",
-                "markups-companhia", "grupos-produto", "classificacoes", "consolidadores", "franquias"},
+                "markups-companhia", "grupos-produto", "classificacoes", "consolidadores", "franquias",
+                "venda_milhas"},
 }
 # Grupos do menu do Manager que abrem e fecham (ficam abertos quando a página atual está neles).
 GRUPO_CONFIGURACAO = {"programas", "programa_tipo", "precos", "markups-programa", "markups-companhia", "grupos-produto",

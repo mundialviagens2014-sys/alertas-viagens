@@ -2,6 +2,7 @@
 from datetime import date, datetime
 
 from sqlalchemy import (
+    BigInteger,
     Boolean,
     Date,
     DateTime,
@@ -616,3 +617,76 @@ class ConsultaReserva(Base):
     @property
     def nome_status(self) -> str:
         return SITUACOES_CONSULTA.get(self.status, self.status)
+
+
+# ---------------------------------------------------------------- robô de venda de milhas (Telegram)
+
+SITUACOES_INTERESSADO = {"novo": "Novo", "atendido": "Atendido", "descartado": "Descartado"}
+
+
+class GrupoCompradores(Base):
+    """Grupo do Telegram onde há compradores de milhas: o robô lê os pedidos ("compro Smiles") e responde com o preço."""
+
+    __tablename__ = "grupos_compradores"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    identificador: Mapped[str] = mapped_column(String(120), unique=True)  # @grupo ou -100...
+    nome: Mapped[str | None] = mapped_column(String(200))
+    ativo: Mapped[bool] = mapped_column(Boolean, default=True)
+    criado_em: Mapped[datetime] = mapped_column(DateTime, default=agora)
+    ultima_leitura: Mapped[datetime | None] = mapped_column(DateTime)
+    ultimo_erro: Mapped[str | None] = mapped_column(String(300))
+
+
+class RespostaVendaMilhas(Base):
+    """Cada pedido de compra que o robô viu num grupo: o que a pessoa escreveu e o que o robô fez (respondeu com o
+    preço ou pulou, e por quê)."""
+
+    __tablename__ = "respostas_venda_milhas"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    grupo_id: Mapped[int | None] = mapped_column(ForeignKey("grupos_compradores.id", ondelete="SET NULL"), index=True)
+    grupo_nome: Mapped[str | None] = mapped_column(String(200))
+    mensagem_id: Mapped[int | None] = mapped_column(Integer)  # a mensagem do comprador no grupo
+    autor_id: Mapped[int | None] = mapped_column(BigInteger, index=True)
+    autor_nome: Mapped[str | None] = mapped_column(String(160))
+    autor_usuario: Mapped[str | None] = mapped_column(String(80))
+    texto: Mapped[str | None] = mapped_column(Text)
+    programas: Mapped[str | None] = mapped_column(String(300))
+    resposta: Mapped[str | None] = mapped_column(Text)
+    resposta_id: Mapped[int | None] = mapped_column(Integer, index=True)  # a mensagem do robô no grupo
+    situacao: Mapped[str] = mapped_column(String(12), default="enviada", index=True)  # enviada, pulada, falhou
+    motivo: Mapped[str | None] = mapped_column(String(200))
+    link: Mapped[str | None] = mapped_column(String(300))
+    criado_em: Mapped[datetime] = mapped_column(DateTime, default=agora, index=True)
+
+    grupo: Mapped[GrupoCompradores | None] = relationship()
+
+
+class InteressadoMilhas(Base):
+    """Alguém que quer comprar: respondeu à mensagem do robô no grupo ou escreveu no privado da conta da agência."""
+
+    __tablename__ = "interessados_milhas"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    origem: Mapped[str] = mapped_column(String(10), default="grupo")  # grupo, privado
+    grupo_nome: Mapped[str | None] = mapped_column(String(200))
+    autor_id: Mapped[int | None] = mapped_column(BigInteger, index=True)
+    autor_nome: Mapped[str | None] = mapped_column(String(160))
+    autor_usuario: Mapped[str | None] = mapped_column(String(80))
+    texto: Mapped[str | None] = mapped_column(Text)
+    programas: Mapped[str | None] = mapped_column(String(300))
+    link: Mapped[str | None] = mapped_column(String(300))
+    situacao: Mapped[str] = mapped_column(String(12), default="novo", index=True)
+    criado_em: Mapped[datetime] = mapped_column(DateTime, default=agora, index=True)
+    atualizado_em: Mapped[datetime | None] = mapped_column(DateTime)
+    atendido_por: Mapped[str | None] = mapped_column(String(120))
+
+    @property
+    def nome_situacao(self) -> str:
+        return SITUACOES_INTERESSADO.get(self.situacao, self.situacao)
+
+    @property
+    def link_conversa(self) -> str | None:
+        """Abrir a conversa com a pessoa no Telegram (quando ela tem @)."""
+        return f"https://t.me/{self.autor_usuario}" if self.autor_usuario else None

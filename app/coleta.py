@@ -112,6 +112,33 @@ def _instagram() -> None:
     ultima_execucao["instagram"] = {**resumo, "em": datetime.now().strftime("%d/%m %H:%M")}
 
 
+def _venda_milhas() -> None:
+    """Robô de venda de milhas: responde os pedidos de compra nos grupos do Telegram e avisa quem quer comprar.
+    Usa a mesma trava das coletas (a sessão do Telegram não aceita dois acessos ao mesmo tempo): se a leitura das
+    promoções estiver rodando, fica para a próxima rodada."""
+    from .collectors import telegram_vendas
+    from .mvo import venda_milhas
+
+    with SessionLocal() as db:
+        if not venda_milhas.pronto_para_rodar(db):
+            return
+    if not _trava.acquire(blocking=False):
+        return
+    try:
+        with SessionLocal() as db:
+            resumo = telegram_vendas.rodar(db)
+    except Exception as erro:
+        log.exception("Falha no robô de venda de milhas")
+        resumo = {"erro": str(erro)}
+        with SessionLocal() as db:
+            venda_milhas.guardar_rodada(db, {"erros": [str(erro)[:300]]})
+    finally:
+        _trava.release()
+    if resumo.get("respondidas") or resumo.get("interessados"):
+        log.info("Venda de milhas: %s respostas, %s interessados", resumo.get("respondidas"), resumo.get("interessados"))
+    ultima_execucao["venda_milhas"] = {**resumo, "em": datetime.now().strftime("%d/%m %H:%M")}
+
+
 def _classificar_respostas_whatsapp() -> None:
     """CRM: dá intenção (interesse, dúvida, recusa...) às respostas novas dos clientes, pela IA quando houver cota."""
     from . import crm, ia
@@ -149,6 +176,7 @@ def iniciar_agendador():
     if settings.telegram_api_id:
         agendador.add_job(executar, "interval", args=["telegram"], minutes=settings.intervalo_telegram_min,
                           next_run_time=agora, id="telegram", max_instances=1, coalesce=True)
+        agendador.add_job(_venda_milhas, "interval", minutes=3, id="venda_milhas", max_instances=1, coalesce=True)
     if settings.serpapi_key:
         agendador.add_job(_google_se_for_hora, "interval", minutes=5, id="google_flights", max_instances=1, coalesce=True)
     if settings.site_firebase_projeto:
