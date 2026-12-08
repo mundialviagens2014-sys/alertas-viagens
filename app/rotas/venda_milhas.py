@@ -44,7 +44,8 @@ def tela(request: Request, buscar: Inteiro = 0, db: Session = Depends(get_db), u
                   erro_conta=erro_conta, novos=novos, vistos=vistos, respostas=respostas,
                   rodada=vm.ultima_rodada(db), dinheiro=vm.dinheiro, situacoes=SITUACOES_INTERESSADO,
                   telegram_ok=bool(settings.telegram_api_id and settings.telegram_api_hash),
-                  agendador=settings.coleta_automatica, pagina="venda_milhas")
+                  agendador=settings.coleta_automatica, pagina="venda_milhas", nomes_dias=vm.DIAS_SEMANA,
+                  dias_ligados=vm.dias(conf), horario=vm.descrever_horario(conf))
 
 
 @rotas.post("/venda-milhas/configuracao")
@@ -53,14 +54,20 @@ async def salvar_configuracao(request: Request, db: Session = Depends(get_db), u
     antes = vm.configuracao(db)
     vender = set(form.getlist("vender"))
     fora = [p.programa for p in vm.tabela_precos(db, antes) if p.programa not in vender]
-    vm.salvar(db, {"ligado": "1" if form.get("ligado") else "0", "margem": form.get("margem") or "12",
+    # a margem de cada programa vem em duas listas paralelas (o nome do programa e a %); vazia: usa a padrão
+    margens = dict(zip(form.getlist("programa_margem"), form.getlist("margem_programa")))
+    vm.salvar(db, {"ligado": "1" if form.get("ligado") else "0", "margem": form.get("margem") or "12", "margens": margens,
                    "mensagem": form.get("mensagem") or "", "intervalo_grupo": form.get("intervalo_grupo") or "5",
-                   "max_hora": form.get("max_hora") or "20", "repetir_horas": form.get("repetir_horas") or "12",
-                   "fora": "|".join(fora)})
+                   "max_hora": form.get("max_hora") or "30", "repetir_horas": form.get("repetir_horas") or "12",
+                   "fora": "|".join(fora), "dias": ",".join(form.getlist("dia")),
+                   "hora_inicio": form.get("hora_inicio") or "00:00", "hora_fim": form.get("hora_fim") or "23:59",
+                   "horarios_tabela": form.get("horarios_tabela") or ""})
     depois = vm.configuracao(db)
     mudou = [campo for campo in vm.PADROES if antes.get(campo) != depois.get(campo)]
     if mudou:
-        texto = f"margem {depois['margem']}%, robô {'ligado' if vm.ligado(depois) else 'desligado'}"
+        proprias = ", ".join(f"{p} {m:g}%" for p, m in vm.margens(depois).items())
+        texto = (f"margem padrão {depois['margem']}%" + (f" ({proprias})" if proprias else "")
+                 + f", robô {'ligado' if vm.ligado(depois) else 'desligado'}")
         registrar(db, usuario, "venda_milhas", None, f"Venda de milhas: {texto}", ip_de(request))
         db.commit()
     if vm.ligado(depois) and not vm.pronto_para_rodar(db):

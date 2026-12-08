@@ -5,6 +5,8 @@ Cada rodada (a cada 30 segundos, com o robô ligado; o pedido é respondido em m
      à mensagem, só o preço do programa (respeitando os limites: por grupo, por pessoa e por hora).
   2. Quem responde a uma mensagem do robô no grupo vira interessado no MVO.
   3. Mensagem no privado da conta, de quem recebeu o preço ou que fala de milhas, também vira interessado.
+  4. Nos horários escolhidos (e nos dias escolhidos), posta a tabela de preços em cada grupo.
+Pedido fora dos dias e do horário de Venda de milhas fica sem resposta (aparece com o motivo).
 
 Na primeira leitura de um grupo, o robô só marca onde parou: não responde o que já passou. Pedido com mais de
 30 minutos (robô parado, site fora do ar) também fica sem resposta.
@@ -142,6 +144,8 @@ async def _grupo(db: Session, client, grupo: GrupoCompradores, conf: dict, preco
                                        autor_usuario=(usuario or "")[:80] or None, texto=texto[:2000],
                                        programas=", ".join(pedido)[:300], link=link)
         motivo = None if pode_enviar[0] else "o Telegram pediu para esperar"
+        if not motivo and not vm.no_horario(conf, agora):
+            motivo = f"fora do horário ({vm.descrever_horario(conf)})"
         motivo = motivo or vm.motivo_para_pular(db, grupo.id, msg.sender_id, conf, agora)
         if motivo:
             registro.situacao, registro.motivo = "pulada", motivo
@@ -163,6 +167,28 @@ async def _grupo(db: Session, client, grupo: GrupoCompradores, conf: dict, preco
         db.commit()
     if mensagens:
         gravar_estado(db, chave, str(max(m.id for m in mensagens)))
+
+
+async def _postar_tabela(db: Session, client, grupos: list, conf: dict, precos: dict, hora: datetime,
+                         resumo: dict, pode_enviar: list) -> None:
+    """A tabela de preços (uma linha por programa) em cada grupo, no horário escolhido."""
+    texto = vm.montar_resposta(list(precos.values()), conf)
+    for grupo in grupos:
+        if not pode_enviar[0]:
+            break
+        registro = RespostaVendaMilhas(grupo_id=grupo.id, grupo_nome=grupo.nome, texto=f"Tabela das {hora:%H:%M}",
+                                       programas=", ".join(precos)[:300], resposta=texto)
+        try:
+            enviada = await client.send_message(await _endereco(client, grupo), texto)
+            registro.resposta_id = getattr(enviada, "id", None)
+            resumo["tabelas"] += 1
+        except Exception as erro:
+            registro.situacao, registro.motivo = "falhou", str(erro)[:200]
+            resumo["erros"].append(f"{grupo.nome or grupo.identificador}: {erro}")
+            if type(erro).__name__ in ("FloodWaitError", "PeerFloodError"):
+                pode_enviar[0] = False
+        db.add(registro)
+        db.commit()
 
 
 async def _privado(db: Session, client, dialogos, precos: dict, eu_id: int, resumo: dict) -> None:
@@ -197,7 +223,7 @@ async def _privado(db: Session, client, dialogos, precos: dict, eu_id: int, resu
 async def rodada(db: Session, client, agora: datetime | None = None) -> dict:
     """Uma passada pelos grupos de compradores e pelo privado (client: o TelegramClient já conectado)."""
     agora = agora or datetime.now()
-    resumo = {"lidas": 0, "pedidos": 0, "respondidas": 0, "puladas": 0, "interessados": 0, "erros": []}
+    resumo = {"lidas": 0, "pedidos": 0, "respondidas": 0, "puladas": 0, "interessados": 0, "tabelas": 0, "erros": []}
     conf = vm.configuracao(db)
     precos = {p.programa: p for p in vm.tabela_precos(db, conf) if p.vender and p.preco}
     eu_id = await _meu_id(client)
@@ -213,6 +239,12 @@ async def rodada(db: Session, client, agora: datetime | None = None) -> dict:
             grupo.peer = None  # na próxima rodada procura o grupo de novo
             resumo["erros"].append(f"{grupo.nome or grupo.identificador}: {erro}")
         db.commit()
+    hora_tabela = vm.tabela_na_hora(db, conf, agora)
+    if hora_tabela:
+        vm.marcar_tabela(db, hora_tabela)  # uma vez por horário, mesmo que algum grupo falhe
+        if precos:
+            await _postar_tabela(db, client, [g for g in grupos if not g.ultimo_erro], conf, precos, hora_tabela,
+                                 resumo, pode_enviar)
     try:
         dialogos = await client.get_dialogs(limit=CONVERSAS_RECENTES)
         await _privado(db, client, dialogos, precos, eu_id, resumo)

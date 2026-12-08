@@ -56,6 +56,15 @@ def test_preco_e_custo_medio_mais_margem(db):
     vm.salvar(db, {"margem": "20", "fora": "LATAM Pass"})
     tabela = {p.programa: p for p in vm.tabela_precos(db)}
     assert tabela["Smiles"].preco == 20.4 and not tabela["LATAM Pass"].vender
+
+    # margem de cada programa (ex.: LATAM 12%, Smiles 10%); sem margem própria, vale a padrão
+    vm.salvar(db, {"margem": "12", "fora": "", "margens": {"LATAM Pass": "15", "Smiles": "10", "Azul Fidelidade": ""}})
+    tabela = {p.programa: p for p in vm.tabela_precos(db)}
+    assert (tabela["Smiles"].margem, tabela["Smiles"].preco) == (10, 18.7)  # 17 × 1,10
+    assert (tabela["LATAM Pass"].margem, tabela["LATAM Pass"].preco) == (15, 28.75)  # 25 × 1,15
+    assert (tabela["Azul Fidelidade"].margem, tabela["Azul Fidelidade"].margem_propria) == (12, False)
+    vm.salvar(db, {"margem": "20", "margens": {}})  # sem margens próprias: todos com a padrão
+    tabela = {p.programa: p for p in vm.tabela_precos(db)}
     assert vm.montar_resposta([tabela["Smiles"]], vm.configuracao(db)) == "Smiles: R$ 20,40 o milheiro"
 
 
@@ -281,12 +290,23 @@ def test_tela_da_venda_de_milhas(db, site):
 
     site.post("/venda-milhas/configuracao", data={"ligado": "1", "margem": "15", "mensagem": "{programa} a R$ {preco}",
                                                     "vender": ["Smiles"], "intervalo_grupo": "10", "max_hora": "30",
-                                                    "repetir_horas": "24"})
+                                                    "repetir_horas": "24", "dia": ["0", "1", "2", "3", "4"],
+                                                    "programa_margem": ["Smiles", "LATAM Pass", "Azul Fidelidade"],
+                                                    "margem_programa": ["10", "12", ""],
+                                                    "hora_inicio": "08:00", "hora_fim": "18:00",
+                                                    "horarios_tabela": "9h e 15h"})
     conf = vm.configuracao(db)
     assert (conf["ligado"], conf["margem"], conf["intervalo_grupo"], conf["max_hora"]) == ("1", "15", "10", "30")
+    assert (conf["dias"], conf["hora_inicio"], conf["hora_fim"], conf["horarios_tabela"]) == (
+        "0,1,2,3,4", "08:00", "18:00", "09:00, 15:00")
+    assert "segunda a sexta, das 08:00 às 18:00 · tabela às 09:00, 15:00" in site.get("/venda-milhas").text
     assert vm.programas_fora(conf) == {"LATAM Pass", "Azul Fidelidade"}
-    assert "Smiles a R$ 19,55" in site.get("/venda-milhas").text  # 17 × 1,15
-    assert db.query(RegistroAcesso).filter_by(acao="venda_milhas").count() == 1
+    assert vm.margens(conf) == {"Smiles": 10, "LATAM Pass": 12}
+    tela = site.get("/venda-milhas").text
+    assert "Smiles a R$ 18,70" in tela  # 17 × 1,10 (a margem do programa, não a padrão de 15%)
+    assert 'placeholder="15"' in tela and "R$ 25,30" in tela  # Azul sem margem própria: 22 × 1,15
+    registro = db.query(RegistroAcesso).filter_by(acao="venda_milhas").one()
+    assert "Smiles 10%" in registro.detalhe and "LATAM Pass 12%" in registro.detalhe
 
     site.post("/venda-milhas/grupos", data={"identificador": "https://t.me/compradoresmilhas"})
     assert db.query(GrupoCompradores).one().identificador == "@compradoresmilhas" and vm.pronto_para_rodar(db)
@@ -302,3 +322,72 @@ def test_tela_da_venda_de_milhas(db, site):
         emissor.post("/login", data={"login": "rafa", "senha": "senha-do-rafa"})
         assert emissor.get("/venda-milhas").status_code == 403
         assert "/venda-milhas" not in emissor.get("/manager").text
+
+
+# ---------------------------------------------------------------- dias, horário e tabela nos horários
+
+SEGUNDA = datetime(2026, 12, 7, 10, 0)  # 07/12/2026 é segunda-feira
+
+
+def test_dias_e_horario_do_robo(db):
+    conf = vm.configuracao(db)
+    assert vm.no_horario(conf, SEGUNDA) and vm.descrever_horario(conf) == "todos os dias, o dia todo"
+    vm.salvar(db, {"dias": "0,1,2,3,4", "hora_inicio": "8h", "hora_fim": "18:30"})
+    conf = vm.configuracao(db)
+    assert vm.descrever_horario(conf) == "segunda a sexta, das 08:00 às 18:30"
+    assert vm.no_horario(conf, SEGUNDA) and not vm.no_horario(conf, SEGUNDA.replace(hour=7, minute=59))
+    assert vm.no_horario(conf, SEGUNDA.replace(hour=18, minute=30))
+    assert not vm.no_horario(conf, SEGUNDA + timedelta(days=5))  # sábado
+    # passando da meia-noite: vale o dia em que a janela começou
+    vm.salvar(db, {"dias": "4", "hora_inicio": "20:00", "hora_fim": "02:00"})
+    conf = vm.configuracao(db)
+    sexta = SEGUNDA + timedelta(days=4)
+    assert vm.no_horario(conf, sexta.replace(hour=23)) and vm.no_horario(conf, (sexta + timedelta(days=1)).replace(hour=1))
+    assert not vm.no_horario(conf, sexta.replace(hour=1)) and not vm.no_horario(conf, sexta.replace(hour=19))
+    assert vm.descrever_horario(conf) == "sex, das 20:00 às 02:00"
+    vm.salvar(db, {"dias": "", "hora_inicio": "lixo"})  # nada marcado volta para todos os dias
+    assert vm.dias(vm.configuracao(db)) == list(range(7)) and vm.configuracao(db)["hora_inicio"] == "00:00"
+
+
+def test_tabela_nos_horarios(db):
+    vm.salvar(db, {"dias": "0,2", "horarios_tabela": "9h, 15:00, 9:00"})
+    conf = vm.configuracao(db)
+    assert conf["horarios_tabela"] == "09:00, 15:00"
+    assert vm.tabela_na_hora(db, conf, SEGUNDA.replace(hour=8, minute=59)) is None
+    hora = vm.tabela_na_hora(db, conf, SEGUNDA.replace(hour=9, minute=10))
+    assert hora == SEGUNDA.replace(hour=9, minute=0)
+    vm.marcar_tabela(db, hora)
+    assert vm.tabela_na_hora(db, conf, SEGUNDA.replace(hour=9, minute=11)) is None  # uma vez por horário
+    assert vm.tabela_na_hora(db, conf, SEGUNDA.replace(hour=15, minute=45)) is None  # passou de 30 min: perdeu
+    assert vm.tabela_na_hora(db, conf, SEGUNDA.replace(hour=15, minute=5)) == SEGUNDA.replace(hour=15)
+    assert vm.tabela_na_hora(db, conf, (SEGUNDA + timedelta(days=1)).replace(hour=9, minute=5)) is None  # terça: não
+
+
+def test_robo_fora_do_horario_e_tabela_nos_grupos(db):
+    _estoque(db)
+    db.add(GrupoCompradores(identificador="@compradores"))
+    db.commit()
+    agora = datetime.now()
+    outros_dias = ",".join(str(d) for d in range(7) if d != agora.weekday())
+    vm.salvar(db, {"ligado": "1", "fora": "Azul Fidelidade", "dias": outros_dias})
+    falso = TelegramFalso()
+    falso.grupos["@compradores"] = [Msg(1, "bom dia", 11)]
+    _rodada(db, falso)  # 1ª leitura
+    falso.grupos["@compradores"].append(Msg(2, "Compro Smiles 100k", 10, autor=Pessoa(10, "João")))
+    _rodada(db, falso)
+    assert falso.enviadas == []
+    pulada = db.query(RespostaVendaMilhas).one()
+    assert pulada.situacao == "pulada" and pulada.motivo.startswith("fora do horário (")
+
+    # no dia e no horário da tabela: posta em cada grupo (não é resposta a ninguém) e quem responde vira interessado
+    vm.salvar(db, {"dias": "0,1,2,3,4,5,6", "horarios_tabela": agora.strftime("%H:%M")})
+    resumo = asyncio.run(telegram_vendas.rodada(db, falso, agora=agora + timedelta(seconds=30)))
+    assert resumo["tabelas"] == 1
+    assert falso.enviadas == [("@compradores", "Smiles: R$ 19,04 o milheiro\nLATAM Pass: R$ 28,00 o milheiro", None)]
+    tabela = db.query(RespostaVendaMilhas).filter(RespostaVendaMilhas.texto.like("Tabela das%")).one()
+    assert tabela.situacao == "enviada" and tabela.resposta_id == 1001
+    asyncio.run(telegram_vendas.rodada(db, falso, agora=agora + timedelta(seconds=60)))
+    assert len(falso.enviadas) == 1  # o mesmo horário não posta de novo
+    falso.grupos["@compradores"].append(Msg(1002, "quero a smiles", 21, reply_to_msg_id=1001, autor=Pessoa(21, "Bia")))
+    _rodada(db, falso)
+    assert db.query(InteressadoMilhas).filter_by(autor_id=21).one().origem == "grupo"

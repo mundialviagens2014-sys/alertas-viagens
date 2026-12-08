@@ -1,8 +1,8 @@
 """Robô de venda de milhas no Telegram: o preço de cada programa e os pedidos de compra dos grupos.
 
 O preço de venda é o custo médio das milhas (o estoque das contas, na Disponibilidade, mais as compras de
-fornecedores ainda não recebidas, cada uma pesando pela quantidade) com a margem de Venda de milhas (12% no
-começo). Nos grupos de compradores, quem escreve "compro Smiles" recebe uma resposta simples só com o preço; quem
+fornecedores ainda não recebidas, cada uma pesando pela quantidade) com a margem de cada programa (ex.: LATAM 12%,
+Smiles 10%); programa sem margem própria usa a margem padrão (12% no começo). Nos grupos de compradores, quem escreve "compro Smiles" recebe uma resposta simples só com o preço; quem
 responde à mensagem do robô ou escreve no privado da conta da agência vira um interessado no MVO.
 
 A parte do Telegram (ler, responder) fica em collectors/telegram_vendas.py; aqui fica o que não depende dele.
@@ -31,13 +31,21 @@ PREFIXO = "venda_milhas:"
 MENSAGEM_PADRAO = "{programa}: R$ {preco} o milheiro"
 PADROES = {
     "ligado": "0",
-    "margem": "12",  # % sobre o custo médio
+    "margem": "12",  # % sobre o custo médio: a padrão, para programa sem margem própria
+    "margens": "",  # margem de cada programa, em JSON: {"LATAM Pass": 12, "Smiles": 10}
     "mensagem": MENSAGEM_PADRAO,
     "intervalo_grupo": "1",  # minutos entre duas respostas no mesmo grupo
     "max_hora": "30",  # respostas por hora, somando os grupos
     "repetir_horas": "12",  # a mesma pessoa só recebe de novo depois disso
     "fora": "",  # programas que o robô não vende (separados por |)
+    "dias": "0,1,2,3,4,5,6",  # dias em que o robô trabalha (0 = segunda)
+    "hora_inicio": "00:00",  # responde os pedidos deste horário...
+    "hora_fim": "23:59",  # ...até este (se o fim é antes do início, passa da meia-noite)
+    "horarios_tabela": "",  # horários em que posta a tabela de preços nos grupos (vazio: só responde)
 }
+DIAS_SEMANA = ["seg", "ter", "qua", "qui", "sex", "sáb", "dom"]
+CHAVE_TABELA = PREFIXO + "ultima_tabela"  # o último horário em que a tabela foi postada (AAAA-MM-DD HH:MM)
+ATRASO_MAXIMO_TABELA = timedelta(minutes=30)  # site fora do ar no horário: a tabela daquele horário não sai depois
 CHAVE_DESDE = PREFIXO + "privado_desde"  # quando o robô foi ligado: o privado só conta dali em diante
 CHAVE_RODADA = PREFIXO + "ultima_rodada"
 STATUS_A_RECEBER = ("pendente", "paga")  # compras de fornecedor que ainda não viraram pontos na conta
@@ -64,6 +72,19 @@ def margem(conf: dict) -> float:
     return _numero(conf.get("margem"), 12, 0, 300)
 
 
+def margens(conf: dict) -> dict[str, float]:
+    """A margem própria de cada programa (o que não está aqui usa a padrão)."""
+    try:
+        lidas = json.loads(conf.get("margens") or "{}")
+    except ValueError:
+        return {}
+    return {str(p): _numero(v, 12, 0, 300) for p, v in lidas.items()} if isinstance(lidas, dict) else {}
+
+
+def margem_de(conf: dict, programa: str) -> float:
+    return margens(conf).get(programa, margem(conf))
+
+
 def ligado(conf: dict) -> bool:
     return conf.get("ligado") == "1"
 
@@ -81,9 +102,21 @@ def salvar(db: Session, valores: dict) -> None:
             gravar_estado(db, CHAVE_DESDE, datetime.now().isoformat(timespec="seconds"))
     if "margem" in valores:
         valores["margem"] = f"{_numero(valores['margem'], 12, 0, 300):g}"
+    if isinstance(valores.get("margens"), dict):
+        valores["margens"] = json.dumps({str(p)[:80]: round(_numero(v, 12, 0, 300), 2)
+                                         for p, v in valores["margens"].items() if str(v).strip()}, ensure_ascii=False)
     if "mensagem" in valores:
         texto = (valores["mensagem"] or "").replace("\r\n", "\n").strip()[:300]
         valores["mensagem"] = texto if "{preco}" in texto else MENSAGEM_PADRAO
+    if "dias" in valores:
+        escolhidos = {d for d in re.split(r"[,\s]+", str(valores["dias"])) if d.isdigit() and int(d) < 7}
+        valores["dias"] = ",".join(sorted(escolhidos)) or PADROES["dias"]
+    for campo in ("hora_inicio", "hora_fim"):
+        if campo in valores:
+            lidas = _horarios(str(valores[campo]))
+            valores[campo] = lidas[0] if lidas else PADROES[campo]
+    if "horarios_tabela" in valores:
+        valores["horarios_tabela"] = ", ".join(_horarios(str(valores["horarios_tabela"]))[:12])
     for campo, (padrao, minimo, maximo) in {"intervalo_grupo": (1, 0, 1440), "max_hora": (30, 1, 200),
                                              "repetir_horas": (12, 0, 720)}.items():
         if campo in valores:
@@ -91,6 +124,74 @@ def salvar(db: Session, valores: dict) -> None:
     for campo, valor in valores.items():
         if campo in PADROES:
             gravar_estado(db, PREFIXO + campo, str(valor))
+
+
+def _horarios(texto: str) -> list[str]:
+    """"9h, 13:30 e 19" → ["09:00", "13:30", "19:00"]."""
+    from ..instagram.conf import horarios
+
+    return horarios(texto)
+
+
+def dias(conf: dict) -> list[int]:
+    escolhidos = [int(d) for d in (conf.get("dias") or "").split(",") if d.isdigit() and int(d) < 7]
+    return sorted(set(escolhidos)) or list(range(7))
+
+
+def _minutos(hhmm: str) -> int:
+    hora, minuto = hhmm.split(":")
+    return int(hora) * 60 + int(minuto)
+
+
+def no_horario(conf: dict, agora: datetime | None = None) -> bool:
+    """O robô responde pedidos agora? (dia escolhido e dentro do horário; com o fim antes do início, a janela passa
+    da meia-noite e vale o dia em que ela começou)."""
+    agora = agora or datetime.now()
+    inicio, fim = _minutos(conf.get("hora_inicio") or "00:00"), _minutos(conf.get("hora_fim") or "23:59")
+    minuto = agora.hour * 60 + agora.minute
+    if inicio <= fim:
+        return agora.weekday() in dias(conf) and inicio <= minuto <= fim
+    if minuto >= inicio:
+        return agora.weekday() in dias(conf)
+    return minuto <= fim and (agora.weekday() - 1) % 7 in dias(conf)
+
+
+def _lista_de_dias(numeros: list[int]) -> str:
+    if len(numeros) == 7:
+        return "todos os dias"
+    if numeros == [0, 1, 2, 3, 4]:
+        return "segunda a sexta"
+    if numeros == [0, 1, 2, 3, 4, 5]:
+        return "segunda a sábado"
+    nomes = [DIAS_SEMANA[d] for d in numeros]
+    return nomes[0] if len(nomes) == 1 else ", ".join(nomes[:-1]) + " e " + nomes[-1]
+
+
+def descrever_horario(conf: dict) -> str:
+    """"segunda a sexta, das 08:00 às 18:00" (para a tela e para o motivo de não ter respondido)."""
+    inicio, fim = conf.get("hora_inicio") or "00:00", conf.get("hora_fim") or "23:59"
+    horario = "o dia todo" if (inicio, fim) == ("00:00", "23:59") else f"das {inicio} às {fim}"
+    return f"{_lista_de_dias(dias(conf))}, {horario}"
+
+
+def tabela_na_hora(db: Session, conf: dict, agora: datetime | None = None) -> datetime | None:
+    """O horário da tabela de preços que está na hora de postar (None: nenhum). Só nos dias escolhidos, uma vez por
+    horário, e até 30 minutos depois dele."""
+    agora = agora or datetime.now()
+    horarios_tabela = _horarios(conf.get("horarios_tabela") or "")
+    if not horarios_tabela or agora.weekday() not in dias(conf):
+        return None
+    ultima = ler_estado(db, CHAVE_TABELA) or ""
+    devidos = []
+    for hhmm in horarios_tabela:
+        hora = agora.replace(hour=int(hhmm[:2]), minute=int(hhmm[3:]), second=0, microsecond=0)
+        if hora <= agora and agora - hora <= ATRASO_MAXIMO_TABELA and hora.strftime("%Y-%m-%d %H:%M") > ultima:
+            devidos.append(hora)
+    return max(devidos) if devidos else None
+
+
+def marcar_tabela(db: Session, hora: datetime) -> None:
+    gravar_estado(db, CHAVE_TABELA, hora.strftime("%Y-%m-%d %H:%M"))
 
 
 def pronto_para_rodar(db: Session) -> bool:
@@ -112,6 +213,8 @@ class Preco:
     valor_a_receber: float = 0.0
     pontos_sem_custo: int = 0  # saldo sem custo lançado: fica fora da média
     custo_medio: float | None = None  # R$ por milheiro
+    margem: float = 12.0  # % deste programa
+    margem_propria: bool = False  # False: usa a margem padrão
     preco: float | None = None  # custo médio + margem
     vender: bool = True
 
@@ -122,8 +225,8 @@ class Preco:
 
 def tabela_precos(db: Session, conf: dict | None = None) -> list[Preco]:
     """O preço de venda de cada programa: (custo do estoque + valor das compras a receber) ÷ (milhas do estoque +
-    milhas a receber) × 1.000, mais a margem. Contas de uso pessoal, inativas ou de colaborador inativo ficam de
-    fora, como na Disponibilidade."""
+    milhas a receber) × 1.000, mais a margem do programa. Contas de uso pessoal, inativas ou de colaborador inativo
+    ficam de fora, como na Disponibilidade."""
     conf = conf or configuracao(db)
     precos: dict[str, Preco] = {}
     contas = db.scalars(
@@ -146,11 +249,13 @@ def tabela_precos(db: Session, conf: dict | None = None) -> list[Preco]:
             p = precos.setdefault(nome, Preco(nome))
             p.pontos_a_receber += compra.pontos
             p.valor_a_receber += compra.valor
-    acrescimo, fora = margem(conf), programas_fora(conf)
+    proprias, fora = margens(conf), programas_fora(conf)
     for p in precos.values():
+        p.margem_propria = p.programa in proprias
+        p.margem = proprias.get(p.programa, margem(conf))
         if p.total > 0 and p.custo + p.valor_a_receber > 0:
             p.custo_medio = round((p.custo + p.valor_a_receber) / p.total * 1000, 2)
-            p.preco = round(p.custo_medio * (1 + acrescimo / 100), 2)
+            p.preco = round(p.custo_medio * (1 + p.margem / 100), 2)
         p.vender = p.programa not in fora
     return sorted(precos.values(), key=lambda p: (p.preco is None, -p.total, p.programa))
 

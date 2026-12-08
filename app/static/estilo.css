@@ -1477,3 +1477,4 @@ details.pc-nuvem[open] > summary { margin-bottom: .6rem; }
 .vm-preco { color: var(--laranja-texto); }
 .vm-exemplo { margin-top: .8rem; padding: .6rem .8rem; border-radius: var(--raio-pequeno); background: var(--papel-2); border: 1px solid var(--linha); }
 .vm-exemplo pre, .vm-resposta { margin: .2rem 0 0; white-space: pre-wrap; font-family: inherit; font-size: .9rem; }
+.vm-margem { width: 5.5rem; text-align: right; padding-block: .3rem; }
