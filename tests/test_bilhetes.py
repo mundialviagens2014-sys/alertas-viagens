@@ -90,6 +90,17 @@ def test_robo_sem_reserva_ou_captcha(db, site):
     tela = site.get(f"/bilhetes/{p2['id']}").text
     assert "Precisa de uma pessoa" in tela and "Captcha na página" in tela
     assert site.get(f"/bilhetes/{p2['id']}/pdf").status_code == 409
+    assert "botão laranja" in tela  # o caminho sem print: o botão do computador virtual
+
+    # o site derrubou a conexão do robô (LATAM): vira "precisa de uma pessoa", com o que fazer, sem o código técnico
+    site.post("/bilhetes", data={"localizador": "LAT123", "companhia": "LA", "sobrenome": "Lima"})
+    p3 = robo.post("/api/robo/proximo").json()
+    robo.post(f"/api/robo/consultas/{p3['id']}", json={
+        "status": "erro", "mensagem": "Error: page.goto: net::ERR_HTTP2_PROTOCOL_ERROR at https://www.latamairlines.com/"})
+    tela = site.get(f"/bilhetes/{p3['id']}").text
+    assert "Precisa de uma pessoa" in tela and "bloqueou o robô" in tela and "ERR_HTTP2" not in tela
+    assert bilhetes.robo_barrado("TimeoutError: page.goto: Timeout 30000ms exceeded")
+    assert not bilhetes.robo_barrado("Abri a reserva mas não consegui ler os voos")
     # tentar de novo volta para a fila
     site.post(f"/bilhetes/{p2['id']}/repetir")
     assert robo.post("/api/robo/proximo").json()["id"] == p2["id"]

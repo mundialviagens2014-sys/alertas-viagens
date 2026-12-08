@@ -228,6 +228,17 @@ def pedido_para_robo(c: ConsultaReserva) -> dict:
             "origem": c.origem, "pagina": PAGINA_RESERVA.get(c.companhia)}
 
 
+# o site derrubou a conexão do robô (é como ele barra robôs sem mostrar captcha): não é defeito, precisa de uma pessoa
+_BLOQUEIOS = ("ERR_HTTP2_PROTOCOL_ERROR", "ERR_CONNECTION_RESET", "ERR_CONNECTION_CLOSED", "ERR_EMPTY_RESPONSE",
+              "ERR_QUIC_PROTOCOL_ERROR", "ERR_ABORTED", "TimeoutError", "Timeout ")
+COMO_RESOLVER = ("Abra a reserva no computador virtual do MVO e clique no botão laranja MVO na barra do navegador "
+                 "(ou envie os prints aqui).")
+
+
+def robo_barrado(mensagem: str | None) -> bool:
+    return any(sinal in (mensagem or "") for sinal in _BLOQUEIOS)
+
+
 def registrar_resultado(db: Session, c: ConsultaReserva, corpo: dict) -> None:
     if c.status == "pronta" and (reserva(c) or {}).get("fonte") == "print":
         return   # a equipe já gerou pelo print: o robô (barrado ou atrasado) não sobrescreve
@@ -237,8 +248,13 @@ def registrar_resultado(db: Session, c: ConsultaReserva, corpo: dict) -> None:
         if not dados["trechos"]:
             raise PedidoInvalido("A reserva veio sem voos.")
         c.dados, c.mensagem, c.status = json.dumps(dados, ensure_ascii=False), None, "pronta"
+    elif situacao == "erro" and robo_barrado(corpo.get("mensagem")):
+        c.status = "ajuda"
+        c.mensagem = f"O site da {nome_companhia(c.companhia)} bloqueou o robô. {COMO_RESOLVER}"
     elif situacao in ("nao_encontrada", "ajuda", "erro"):
         c.status, c.mensagem = situacao, str(corpo.get("mensagem") or "")[:500] or None
+        if situacao == "ajuda" and c.mensagem and "botão laranja" not in c.mensagem:
+            c.mensagem = f"{c.mensagem[:300]} {COMO_RESOLVER}"
     else:
         raise PedidoInvalido("status deve ser pronta, nao_encontrada, ajuda ou erro.")
     c.concluido_em = datetime.now()

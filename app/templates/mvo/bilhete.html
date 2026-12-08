@@ -14,7 +14,8 @@
     <summary><b>Gerar pelos prints da reserva</b> <span class="muted pequeno">quando o site da companhia barra o robô</span></summary>
     <p class="ajuda">Abra a reserva em <a href="{{ pagina_oficial }}" target="_blank" rel="noopener">Minhas viagens da {{ c.nome_companhia }}</a>
       (localizador {{ c.localizador }}, sobrenome {{ c.sobrenome }}), tire os prints da tela (código, voos, passageiros — quantos precisar) e envie todos aqui.
-      A IA lê voos, horários e passageiros e o bilhete sai igual ao do robô.</p>
+      A IA lê voos, horários e passageiros e o bilhete sai igual ao do robô.
+      <b>Mais rápido:</b> abra a reserva no <a href="/computador">computador virtual</a> e clique no botão laranja <b>MVO</b> da barra do navegador.</p>
     <div style="margin-top:.6rem">{{ campo_prints() }}</div>
     <textarea name="texto" rows="2" placeholder="…ou cole aqui o texto do e-mail de confirmação" style="margin-top:.6rem"></textarea>
     <div class="acoes" style="margin-top:.8rem"><button class="btn primario" data-enviando="Lendo os prints…">Ler os prints e gerar o bilhete</button></div>
