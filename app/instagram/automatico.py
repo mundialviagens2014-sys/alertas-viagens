@@ -49,8 +49,9 @@ def vez_do_automatico(db: Session, conf: dict, agora: datetime) -> bool:
 
 
 def aquecer_fotos(db: Session, conf: dict, limite: int = 4, cliente_http: httpx.Client | None = None) -> int:
-    """Busca no Pexels a foto dos destinos das promoções novas (poucos por vez), para as listas já saírem com foto."""
-    if not conf.get("pexels"):
+    """Busca no banco de fotos a foto dos destinos das promoções novas (poucos por vez), para as listas já saírem com
+    foto."""
+    if not fotos.servico(conf)[0]:
         return 0
     feitas, vistas = 0, set()
     for p in recentes(db, conf, dias=2, limite=30):
@@ -58,7 +59,7 @@ def aquecer_fotos(db: Session, conf: dict, limite: int = 4, cliente_http: httpx.
         if not chave or chave in vistas or fotos.escolhida(db, chave):
             continue
         vistas.add(chave)
-        if fotos.foto_da_promocao(db, p, conf["pexels"], cliente_http=cliente_http):
+        if fotos.foto_da_promocao(db, p, conf, cliente_http=cliente_http):
             feitas += 1
             db.commit()
         if len(vistas) >= limite:

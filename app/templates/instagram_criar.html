@@ -36,14 +36,14 @@
       <h2>Foto {{ "de " ~ lugar if lugar else "do destino" }}</h2>
       {% if foto %}
       <img class="ig-foto-atual" src="/instagram/foto/{{ foto.id }}.jpg?mini=1" alt="Foto escolhida de {{ lugar }}">
-      <small class="muted">{% if foto.credito %}{{ foto.credito }}{% if foto.link %} · <a href="{{ foto.link }}" target="_blank" rel="noopener">ver no Pexels</a>{% endif %}{% else %}Enviada pela agência{% endif %}</small>
+      <small class="muted">{% if foto.credito %}{{ foto.credito }}{% if foto.link %} · <a href="{{ foto.link }}" target="_blank" rel="noopener">ver a foto</a>{% endif %}{% else %}Enviada pela agência{% endif %}</small>
       {% else %}
       <p class="ajuda" style="margin-top:0">Ainda sem foto: as artes saem com o fundo da marca.
-        {% if not tem_pexels %}Com a chave grátis do Pexels (Configurações → Instagram), o sistema busca a foto sozinho.{% endif %}</p>
+        {% if not banco %}Com a chave grátis do Pixabay (Configurações → Instagram), o sistema busca a foto sozinho.{% endif %}</p>
       {% endif %}
       {% if lugar %}
       <div class="ig-acoes">
-        {% if tem_pexels %}<button type="button" class="btn mini" data-abrir-fotos>Escolher outra no Pexels</button>{% endif %}
+        {% if banco %}<button type="button" class="btn mini" data-abrir-fotos>Escolher outra no {{ banco }}</button>{% endif %}
         <form method="post" action="/instagram/promocao/{{ p.id }}/foto" enctype="multipart/form-data" class="ig-enviar">
           <input type="hidden" name="acao" value="enviar"><input type="hidden" name="formato" value="{{ formato }}">
           <label class="btn mini">Enviar uma foto<input type="file" name="arquivo" accept="image/jpeg,image/png,image/webp" hidden data-enviar-foto></label>
@@ -106,21 +106,22 @@
   </aside>
 </div>
 
-{% if tem_pexels and lugar %}
+{% if banco and lugar %}
 <div class="modal" id="modal-fotos" role="dialog" aria-modal="true" aria-labelledby="titulo-fotos">
   <div class="modal-caixa ig-modal">
-    <div class="modal-topo"><b id="titulo-fotos">Fotos do Pexels</b><button type="button" class="btn mini" data-fechar>Fechar</button></div>
+    <div class="modal-topo"><b id="titulo-fotos">Fotos do {{ banco }}</b><button type="button" class="btn mini" data-fechar>Fechar</button></div>
     <form class="ig-busca" data-busca>
       <input name="busca" value="{{ busca }}" aria-label="Buscar fotos">
       <button class="btn mini primario">Buscar</button>
     </form>
     <div class="ig-opcoes" data-opcoes aria-live="polite"></div>
-    <p class="pequeno muted" style="margin:.75rem 0 0">Fotos do <a href="https://www.pexels.com" target="_blank" rel="noopener">Pexels</a>,
+    <p class="pequeno muted" style="margin:.75rem 0 0">Fotos do <a href="{{ 'https://pixabay.com/' if servico_fotos == 'pixabay' else 'https://www.pexels.com/' }}" target="_blank" rel="noopener">{{ banco }}</a>,
       grátis para uso comercial. O nome do fotógrafo vai na legenda, se estiver ligado em Configurações.</p>
   </div>
 </div>
-<form method="post" action="/instagram/promocao/{{ p.id }}/foto" id="form-pexels" hidden>
-  <input type="hidden" name="acao" value="pexels"><input type="hidden" name="formato" value="{{ formato }}">
+<form method="post" action="/instagram/promocao/{{ p.id }}/foto" id="form-banco" hidden>
+  <input type="hidden" name="acao" value="banco"><input type="hidden" name="formato" value="{{ formato }}">
+  <input type="hidden" name="servico" value="{{ servico_fotos }}">
   <input type="hidden" name="endereco"><input type="hidden" name="externo_id">
   <input type="hidden" name="fotografo"><input type="hidden" name="link">
 </form>
@@ -135,7 +136,7 @@
   if (!modal) return;
   var lista = modal.querySelector('[data-opcoes]');
   var busca = modal.querySelector('[data-busca]');
-  var escolha = document.getElementById('form-pexels');
+  var escolha = document.getElementById('form-banco');
 
   function buscar(termo) {
     lista.innerHTML = '<p class="muted">Buscando…</p>';

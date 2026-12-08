@@ -18,7 +18,7 @@
     <p style="margin-top:0">
       {% if conectada %}<span class="etiqueta ok">conta @{{ conf.usuario or "conectada" }}</span>{% else %}<span class="etiqueta off">conta não conectada</span>{% endif %}
       {% if conectada %}{% if conf.automatico == "1" %}<span class="etiqueta ok">automático ligado</span>{% else %}<span class="etiqueta revisar">automático desligado</span>{% endif %}{% endif %}
-      {% if tem_pexels %}<span class="etiqueta ok">Pexels ligado</span>{% else %}<span class="etiqueta revisar">sem Pexels</span>{% endif %}
+      {% if banco %}<span class="etiqueta ok">fotos do {{ banco }}</span>{% else %}<span class="etiqueta revisar">sem banco de fotos</span>{% endif %}
     </p>
     {% if not site_definido %}
     <p class="ajuda"><b>Falta o SITE_URL no Render.</b> O Instagram baixa a imagem pelo endereço público do MVO; sem ele, usamos {{ site }}.</p>
@@ -26,7 +26,7 @@
     {% if not agendador %}
     <p class="ajuda">As leituras automáticas do site estão desligadas (COLETA_AUTOMATICA): agendados e automático não rodam.</p>
     {% endif %}
-    <p class="ajuda">Tudo grátis: a API do Instagram não cobra para publicar na conta da própria agência, e o Pexels é um banco de fotos
+    <p class="ajuda">Tudo grátis: a API do Instagram não cobra para publicar na conta da própria agência, e o Pixabay é um banco de fotos
       gratuito. O Instagram aceita até 100 publicações por dia pela API.</p>
   </div>
 
@@ -73,18 +73,26 @@
 </form>
 
 <form class="cartao" method="post" action="/configuracoes/instagram" autocomplete="off">
-  <h2>Fotos dos destinos (Pexels)</h2>
-  <p class="ajuda" style="margin-top:0">O <a href="https://www.pexels.com/api/" target="_blank" rel="noopener">Pexels</a> é um banco de fotos grátis para uso comercial.
-    Crie uma conta, peça a chave da API (sai na hora) e cole aqui: o MVO busca a foto de cada destino uma vez e guarda.
-    Na tela da arte, dá para trocar a foto ou enviar uma da agência.</p>
-  <label for="pexels">{{ "Trocar a chave" if tem_pexels else "Chave da API do Pexels" }}</label>
+  <h2>Fotos dos destinos (Pixabay)</h2>
+  <p class="ajuda" style="margin-top:0">O <a href="https://pixabay.com/" target="_blank" rel="noopener">Pixabay</a> é um banco de fotos grátis
+    para uso comercial. Crie uma conta grátis, abra <a href="https://pixabay.com/api/docs/" target="_blank" rel="noopener">pixabay.com/api/docs</a>
+    e copie a chave que aparece no começo da página (parâmetro <code>key</code>). O MVO busca a foto de cada destino uma vez e guarda;
+    na tela da arte, dá para trocar a foto ou enviar uma da agência.</p>
+  <label for="pixabay">{{ "Trocar a chave do Pixabay" if tem_pixabay else "Chave da API do Pixabay" }}</label>
   <div class="campo-junto largo">
-    <input id="pexels" name="pexels" type="password" placeholder="{{ 'guardada (cole outra para trocar)' if tem_pexels else 'cole a chave' }}" autocomplete="off">
-    <button class="btn primario" name="acao" value="salvar_pexels">Salvar</button>
-    {% if tem_pexels %}<button class="btn" name="acao" value="testar_pexels">Testar</button>{% endif %}
+    <input id="pixabay" name="pixabay" type="password" placeholder="{{ 'guardada (cole outra para trocar)' if tem_pixabay else 'cole a chave' }}" autocomplete="off">
+    <button class="btn primario" name="acao" value="salvar_fotos">Salvar</button>
+    {% if banco %}<button class="btn" name="acao" value="testar_fotos">Testar</button>{% endif %}
   </div>
+  <details class="ig-outro-banco" {{ "open" if tem_pexels and not tem_pixabay }}>
+    <summary>Já tem uma chave do Pexels?</summary>
+    <p class="ajuda">O Pexels parou de dar chaves novas, mas quem já tem pode usar. Com as duas, o MVO usa o Pixabay.</p>
+    <div class="campo-junto largo">
+      <input id="pexels" name="pexels" type="password" placeholder="{{ 'guardada (cole outra para trocar)' if tem_pexels else 'chave do Pexels' }}" autocomplete="off" aria-label="Chave do Pexels">
+    </div>
+  </details>
   <label class="campo-check" style="margin-top:.8rem"><input type="checkbox" name="creditar_foto" value="1" {{ "checked" if conf.creditar_foto == "1" }}>
-    Colocar o nome do fotógrafo no fim da legenda (“📷 Foto: Fulano / Pexels”)</label>
+    Colocar o nome do fotógrafo no fim da legenda (“📷 Foto: Fulano / Pixabay”)</label>
 </form>
 
 <form class="cartao" method="post" action="/configuracoes/instagram" autocomplete="off">

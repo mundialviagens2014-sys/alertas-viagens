@@ -4,7 +4,6 @@ from __future__ import annotations
 import io
 import logging
 from datetime import datetime, timedelta
-from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse, Response
@@ -89,14 +88,15 @@ def tela_criar(request: Request, promocao_id: int, formato: str = "feed", db: Se
     p = _promocao(db, promocao_id)
     conf = configuracao(db)
     formato = formato if formato in artes.FORMATOS else "feed"
-    foto = fotos.foto_da_promocao(db, p, conf.get("pexels", ""))  # busca no Pexels antes das prévias (uma vez só)
+    foto = fotos.foto_da_promocao(db, p, conf)  # busca no banco de fotos antes das prévias (uma vez só)
     db.commit()
     d = posts.dados_da_promocao(db, p, conf)
     chave, nome, busca = fotos.chave_e_nome(p)
     return render(request, "instagram_criar.html", usuario, p=p, conf=conf, conectada=conectada(conf), foto=foto,
                   legenda=posts.legenda(p, d, conf, foto), dados=d, formato=formato, nomes_modelos=artes.MODELOS,
                   modelos_ligados=modelos(conf), nomes_formatos=artes.NOMES_FORMATOS, lugar=nome, busca=busca,
-                  guardadas=fotos.guardadas(db, chave) if chave else [], tem_pexels=bool(conf.get("pexels")),
+                  guardadas=fotos.guardadas(db, chave) if chave else [], banco=fotos.SERVICOS.get(fotos.servico(conf)[0], ""),
+                  servico_fotos=fotos.servico(conf)[0],
                   pagina="instagram", posts_da_promocao=db.scalars(select(PostInstagram).where(
                       PostInstagram.promocao_id == p.id).order_by(PostInstagram.id.desc())).all(),
                   status=posts.STATUS, tipo_nome=TIPOS_PROMOCAO.get(p.tipo or "", "Promoção"),
@@ -157,20 +157,17 @@ def opcoes_de_foto(promocao_id: int, busca: str = "", db: Session = Depends(get_
     conf = configuracao(db)
     termo = (busca or fotos.chave_e_nome(p)[2]).strip()[:80]
     try:
-        return {"busca": termo, "fotos": fotos.buscar_pexels(conf.get("pexels", ""), termo, quantidade=15)}
+        nome = fotos.servico(conf)[0]
+        return {"busca": termo, "servico": nome, "fotos": fotos.buscar_fotos(conf, termo, quantidade=15)}
     except fotos.FotoFalhou as e:
         return JSONResponse({"erro": str(e)}, status_code=400)
-
-
-def _do_pexels(endereco: str) -> bool:
-    partes = urlsplit(endereco or "")
-    return partes.scheme == "https" and partes.hostname == "images.pexels.com"
 
 
 @rotas.post("/instagram/promocao/{promocao_id}/foto")
 def trocar_foto(request: Request, promocao_id: int, acao: str = Form(...), foto_id: int = Form(0),
                 endereco: str = Form(""), externo_id: str = Form(""), fotografo: str = Form(""),
-                link: str = Form(""), arquivo: UploadFile | None = File(None), formato: str = Form("feed"),
+                link: str = Form(""), servico: str = Form("pexels"), arquivo: UploadFile | None = File(None),
+                formato: str = Form("feed"),
                 db: Session = Depends(get_db), usuario: Usuario = Depends(pode_alertas)):
     p = _promocao(db, promocao_id)
     chave, nome, _ = fotos.chave_e_nome(p)
@@ -179,11 +176,11 @@ def trocar_foto(request: Request, promocao_id: int, acao: str = Form(...), foto_
         avisar(request, "A promoção não diz o destino: sem lugar, não dá para guardar a foto.", "erro")
         return volta
     try:
-        if acao == "pexels":
-            if not _do_pexels(endereco):
+        if acao in ("banco", "pexels"):
+            if servico not in fotos.SERVICOS or not fotos.endereco_valido(servico, endereco):
                 raise HTTPException(400, "Endereço de foto inválido")
-            fotos.baixar_pexels(db, chave, nome, {"foto": endereco, "id": externo_id[:40], "fotografo": fotografo[:120],
-                                                  "link": link if link.startswith("https://www.pexels.com/") else ""})
+            fotos.baixar(db, chave, nome, {"foto": endereco, "id": externo_id[:40], "fotografo": fotografo[:120],
+                                           "link": link}, servico)
         elif acao == "enviar":
             if arquivo is None:
                 raise fotos.FotoFalhou("Escolha o arquivo da foto.")
@@ -297,6 +294,7 @@ def tela_config(request: Request, db: Session = Depends(get_db), usuario: Usuari
     conf = configuracao(db)
     return render(request, "instagram_config.html", usuario, conf=conf, conectada=conectada(conf),
                   tem_token=bool(conf.get("token")), tem_pexels=bool(conf.get("pexels")),
+                  tem_pixabay=bool(conf.get("pixabay")), banco=fotos.SERVICOS.get(fotos.servico(conf)[0], ""),
                   nomes_modelos=artes.MODELOS, modelos_ligados=modelos(conf), formatos_ligados=formatos(conf),
                   tipos_ligados=tipos(conf), tipos_promocao=TIPOS_PROMOCAO, variaveis=VARIAVEIS_LEGENDA,
                   legenda_padrao=LEGENDA_PADRAO, site=endereco_site(request), site_definido=bool(settings.site_url),
@@ -305,6 +303,7 @@ def tela_config(request: Request, db: Session = Depends(get_db), usuario: Usuari
 
 @rotas.post("/configuracoes/instagram")
 def salvar_config(request: Request, acao: str = Form("salvar"), token: str = Form(""), pexels: str = Form(""),
+                  pixabay: str = Form(""),
                   automatico: str = Form(""), aprovar: str = Form(""), horarios_texto: str = Form("", alias="horarios"),
                   max_por_dia: str = Form("3"), formato: list[str] = Form([]), modelo: list[str] = Form([]),
                   tipo: list[str] = Form([]), legenda: str = Form(""), legenda_padrao: str = Form(""),
@@ -324,15 +323,21 @@ def salvar_config(request: Request, acao: str = Form("salvar"), token: str = For
         db.commit()
         avisar(request, "Conta do Instagram desconectada e automático desligado.")
         return voltar("/configuracoes/instagram")
-    if acao == "testar_pexels":
+    if acao in ("testar_fotos", "testar_pexels"):
+        conf = configuracao(db)
+        nome = fotos.SERVICOS.get(fotos.servico(conf)[0], "banco de fotos")
         try:
-            achadas = fotos.buscar_pexels(configuracao(db).get("pexels", ""), "Lisboa", quantidade=1)
-            avisar(request, "Chave do Pexels funcionando." if achadas else "A chave funciona, mas a busca não achou fotos.")
+            nome_servico, chave_api = fotos.servico(conf)
+            if not nome_servico:
+                raise fotos.FotoFalhou("Cole a chave do Pixabay e salve antes de testar.")
+            buscar = fotos.buscar_pixabay if nome_servico == "pixabay" else fotos.buscar_pexels
+            achadas = buscar(chave_api, "Lisboa", 3)
+            avisar(request, f"Chave do {nome} funcionando." if achadas else "A chave funciona, mas a busca não achou fotos.")
         except fotos.FotoFalhou as e:
             avisar(request, str(e), "erro")
         return voltar("/configuracoes/instagram")
-    if acao == "salvar_pexels":
-        salvar(db, {"pexels": pexels, "creditar_foto": "1" if creditar_foto else "0"})
+    if acao in ("salvar_fotos", "salvar_pexels"):
+        salvar(db, {"pixabay": pixabay, "pexels": pexels, "creditar_foto": "1" if creditar_foto else "0"})
     else:
         salvar(db, {
             "automatico": "1" if automatico and conectada(configuracao(db)) else "0", "aprovar": "1" if aprovar else "0",

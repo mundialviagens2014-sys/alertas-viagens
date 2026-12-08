@@ -1,4 +1,4 @@
-"""Instagram: artes, legenda, fotos do Pexels, publicação pela API (com a Meta simulada) e o automático."""
+"""Instagram: artes, legenda, fotos do Pixabay e do Pexels, publicação pela API (com a Meta simulada) e o automático."""
 import io
 import json
 from datetime import date, datetime, timedelta
@@ -188,6 +188,35 @@ def test_foto_do_pexels_buscada_uma_vez(db):
     # a legenda credita o fotógrafo
     texto = posts.legenda(p, posts.dados_da_promocao(db, p, configuracao(db), contato=""), configuracao(db), foto)
     assert texto.endswith("📷 Foto: Ana Souza / Pexels")
+
+
+def test_foto_do_pixabay(db):
+    p = _passagem(db, destino="NAT")
+
+    def pixabay(pedido: httpx.Request) -> httpx.Response:
+        if pedido.url.path == "/api/":
+            params = pedido.url.params
+            assert (params["key"], params["q"], params["lang"], params["orientation"], params["image_type"]) == (
+                "chave-pixabay", "Natal Brasil", "pt", "vertical", "photo")
+            return httpx.Response(200, json={"total": 1, "totalHits": 1, "hits": [{
+                "id": 456, "pageURL": "https://pixabay.com/photos/natal-456/", "largeImageURL": "https://pixabay.com/get/abc_1280.jpg",
+                "webformatURL": "https://pixabay.com/get/abc_640.jpg", "imageWidth": 3000, "imageHeight": 4000, "user": "joao",
+                "tags": "natal, praia"}]})
+        assert str(pedido.url) == "https://pixabay.com/get/abc_1280.jpg"
+        return httpx.Response(200, content=_jpeg(tamanho=(853, 1280)))
+
+    cliente = httpx.Client(transport=httpx.MockTransport(pixabay))
+    foto = fotos.foto_da_promocao(db, p, {"pixabay": "chave-pixabay", "pexels": "outra"}, cliente_http=cliente)
+    assert (foto.fonte, foto.chave, foto.credito, foto.link) == (
+        "pixabay", "NAT", "Foto: joao / Pixabay", "https://pixabay.com/photos/natal-456/")
+    erro = httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(400, text="[ERROR 400] Invalid or missing API key")))
+    with pytest.raises(fotos.FotoFalhou, match="Pixabay recusou a chave"):
+        fotos.buscar_pixabay("errada", "Lisboa", cliente_http=erro)
+    assert fotos.servico({"pixabay": "a", "pexels": "b"}) == ("pixabay", "a") and fotos.servico({}) == ("", "")
+    assert fotos.endereco_valido("pixabay", "https://pixabay.com/get/x.jpg")
+    assert fotos.endereco_valido("pixabay", "https://cdn.pixabay.com/photo/x.jpg")
+    assert not fotos.endereco_valido("pixabay", "https://images.pexels.com/x.jpg")
+    assert not fotos.endereco_valido("pixabay", "http://pixabay.com/x.jpg")
 
 
 def test_pexels_com_chave_errada_nao_impede_a_arte(db):
@@ -429,9 +458,12 @@ def test_configuracoes_do_instagram(db, site):
     assert (conf["horarios"], conf["max_por_dia"], conf["formatos"], conf["modelos"], conf["tipos"]) == (
         "08:00, 12:30", "25", "feed,story", "bilhete,faixa", "passagem,pacote")
     assert (conf["legenda"], conf["chamada"]) == ("{trecho}\n{valor}", "Chame já")
-    site.post("/configuracoes/instagram", data={"acao": "salvar_pexels", "pexels": "minha-chave", "creditar_foto": ""})
+    site.post("/configuracoes/instagram", data={"acao": "salvar_fotos", "pixabay": "chave-pixabay", "pexels": "minha-chave",
+                                                "creditar_foto": ""})
     conf = configuracao(db)
-    assert conf["pexels"] == "minha-chave" and conf["creditar_foto"] == "0" and conf["chamada"] == "Chame já"
+    assert (conf["pixabay"], conf["pexels"], conf["creditar_foto"], conf["chamada"]) == (
+        "chave-pixabay", "minha-chave", "0", "Chame já")
+    assert "fotos do Pixabay" in site.get("/configuracoes/instagram").text and "chave-pixabay" not in site.get("/configuracoes/instagram").text
     site.post("/configuracoes/instagram", data={"acao": "salvar", "legenda_padrao": "1"})
     assert configuracao(db)["legenda"] == LEGENDA_PADRAO
     # o token não aparece na tela

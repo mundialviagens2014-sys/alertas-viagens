@@ -134,7 +134,7 @@ def previa(db: Session, p: Promocao, modelo: str, formato: str, conf: dict | Non
            buscar_foto: bool = True) -> bytes:
     """A arte sem guardar (para escolher o modelo). Guarda as últimas em memória: a tela pede as quatro de uma vez."""
     conf = conf or configuracao(db)
-    foto = fotos.foto_da_promocao(db, p, conf.get("pexels", ""), buscar=buscar_foto)
+    foto = fotos.foto_da_promocao(db, p, conf, buscar=buscar_foto)
     d = dados_da_promocao(db, p, conf)
     chave = hashlib.sha1(repr((d, modelo, formato, foto.id if foto else None)).encode()).hexdigest()
     if chave in _cache:
@@ -153,7 +153,7 @@ def criar_post(db: Session, p: Promocao, modelo: str, formato: str, quem: str, c
     conf = conf or configuracao(db)
     modelo = modelo if modelo in artes.MODELOS else "destaque"
     formato = formato if formato in artes.FORMATOS else "feed"
-    foto = fotos.foto_da_promocao(db, p, conf.get("pexels", ""))
+    foto = fotos.foto_da_promocao(db, p, conf)
     d = dados_da_promocao(db, p, conf)
     post = PostInstagram(
         promocao_id=p.id, titulo=titulo_do_post(d), modelo=modelo, formato=formato,

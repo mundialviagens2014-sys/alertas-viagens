@@ -1,5 +1,5 @@
-"""Configuração do Instagram (Configurações → Instagram): a conta conectada, a chave do Pexels, o automático e a
-legenda. Fica no estado do sistema, como a do WhatsApp; o token e a chave do Pexels ficam cifrados."""
+"""Configuração do Instagram (Configurações → Instagram): a conta conectada, a chave do banco de fotos (Pixabay ou
+Pexels), o automático e a legenda. Fica no estado do sistema, como a do WhatsApp; o token e as chaves ficam cifrados."""
 from __future__ import annotations
 
 import re
@@ -13,9 +13,9 @@ from ..servicos import gravar_estado
 from .artes import FORMATOS, MODELOS
 
 PREFIXO = "instagram:"
-CIFRADOS = ("token", "pexels")
-CAMPOS = ("token", "api", "usuario_id", "usuario", "token_renovado_em", "pexels", "automatico", "aprovar", "horarios",
-          "max_por_dia", "formatos", "modelos", "legenda", "hashtags", "chamada", "creditar_foto", "tipos",
+CIFRADOS = ("token", "pexels", "pixabay")
+CAMPOS = ("token", "api", "usuario_id", "usuario", "token_renovado_em", "pexels", "pixabay", "automatico", "aprovar",
+          "horarios", "max_por_dia", "formatos", "modelos", "legenda", "hashtags", "chamada", "creditar_foto", "tipos",
           "proximo_modelo")
 LEGENDA_PADRAO = (
     "✈️ {trecho}\n"
@@ -42,7 +42,7 @@ VARIAVEIS_LEGENDA = {
     "datas": "as datas", "companhia": "companhia ou operadora", "resumo": "o que inclui (pacotes)",
     "chamada": "o texto da chamada", "contato": "o WhatsApp da agência", "perfil": "o @ da conta",
     "agencia": "o nome da agência", "hashtags": "as hashtags fixas", "hashtag_destino": "#lisboa (do destino)",
-    "credito": "o crédito da foto (Pexels)",
+    "credito": "o crédito da foto (Pixabay ou Pexels)",
 }
 
 
@@ -69,7 +69,7 @@ def gravar(db: Session, campo: str, valor: str) -> None:
 
 
 def salvar(db: Session, dados: dict[str, str]) -> None:
-    """Grava o que veio da tela. Token e chave do Pexels em branco: fica o que já estava (nunca são mostrados)."""
+    """Grava o que veio da tela. Token e chaves em branco: fica o que já estava (nunca são mostrados)."""
     for campo, valor in dados.items():
         if campo not in CAMPOS:
             continue
