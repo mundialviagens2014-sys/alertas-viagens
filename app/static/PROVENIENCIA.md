@@ -5,10 +5,10 @@
   viraram transparentes, bordas desmisturadas em relação ao azul) e as margens vazias cortadas; as marcas (m-globo
   branco com o aviãozinho e "viagens" em laranja) ficaram intactas. Usado na barra lateral azul-noite e no login.
   Gerado por script Python (Pillow) a partir de `logo.png`; para refazer, repita o processo a partir do original.
-- `app/marca.svg` — marca do app MVO (18/11/2026): o "m" desenhado com dois arcos de voo, avião laranja e rastro
-  tracejado sobre o degradê azul-noite. Desenho próprio do sistema; não substitui o logo oficial da agência.
-- `favicon.png`, `icone-180.png`, `app/icone-*.png` — gerados a partir de `app/marca.svg` (desenhado num canvas do
-  navegador e salvo em PNG): os "any" com cantos arredondados, os "maskable" e o do iPhone com fundo inteiro.
+- `app/logo-mvo.png`, `favicon.png`, `favicon-32.png`, `icone-180.png`, `app/icone-*.png` — marca do app MVO desde
+  08/12/2026: quatro formas brancas sobre degradê azul, do arquivo "Logo MVO2.pdf" fornecido pela agência. Gerados com
+  PyMuPDF + Pillow: os "any", o `logo-mvo.png` e os favicons com cantos arredondados (os pequenos com o desenho mais
+  justo), os "maskable" e o do iPhone com fundo inteiro. Não substitui o logo oficial da agência (`logo.png`).
 - `icone.png` — ícone derivado do logo oficial (imagem de compartilhamento da página do cliente).
 - `fontes/` — Barlow e Barlow Condensed (Jeremy Tribby), SIL Open Font License 1.1 (`LICENSE-barlow.txt`),
   subconjunto latino em woff2 obtido do pacote npm `@fontsource/barlow` / `@fontsource/barlow-condensed` 5.3.0.
