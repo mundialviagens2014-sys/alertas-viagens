@@ -43,6 +43,7 @@ from ..mvo.exclusoes import excluir_colaborador, excluir_conta, excluir_forneced
 from ..permissoes import pode
 from ..servicos import formatar_telefone, normalizar_telefone
 from ..web import (
+    Inteiro,
     avisar,
     checar_exportar,
     destino_seguro,
@@ -333,7 +334,7 @@ async def criar_conta(col_id: int, request: Request, db: Session = Depends(get_d
 
 
 @rotas.get("/contas/{conta_id}", response_class=HTMLResponse)
-def ver_conta(conta_id: int, request: Request, todos: int = 0, db: Session = Depends(get_db),
+def ver_conta(conta_id: int, request: Request, todos: Inteiro = 0, db: Session = Depends(get_db),
               usuario: Usuario = Depends(pode_ver)):
     conta = _conta_ou_404(db, conta_id)
     consulta = (select(Lancamento).where(Lancamento.conta_id == conta.id)
@@ -451,7 +452,7 @@ def recalcular(conta_id: int, request: Request, db: Session = Depends(get_db), u
 @rotas.get("/lancamentos", response_class=HTMLResponse)
 def lista_lancamentos(
     request: Request, programa: str = "", tipo: str = "", q: str = "", de: str = "", ate: str = "",
-    ver: str = "ativos", limite: int = 300, formato: str = "", db: Session = Depends(get_db),
+    ver: str = "ativos", limite: Inteiro = 300, formato: str = "", db: Session = Depends(get_db),
     usuario: Usuario = Depends(pode_ver),
 ):
     consulta = (select(Lancamento).join(ContaPrograma, Lancamento.conta_id == ContaPrograma.id).join(Colaborador)
@@ -510,7 +511,7 @@ def lista_lancamentos(
 
 
 @rotas.get("/lancamentos/novo", response_class=HTMLResponse)
-def novo_lancamento(request: Request, conta: int = 0, tipo: str = "compra", db: Session = Depends(get_db),
+def novo_lancamento(request: Request, conta: Inteiro = 0, tipo: str = "compra", db: Session = Depends(get_db),
                     usuario: Usuario = Depends(pode_operar)):
     fornecedores = db.scalars(select(Fornecedor).where(Fornecedor.ativo.is_(True)).order_by(Fornecedor.nome)).all()
     tipos = tipos_permitidos(usuario)
@@ -571,7 +572,7 @@ def cancelar(lanc_id: int, request: Request, db: Session = Depends(get_db), usua
 
 
 @rotas.get("/transferencias/nova", response_class=HTMLResponse)
-def nova_transferencia(request: Request, origem: int = 0, destino: int = 0, db: Session = Depends(get_db),
+def nova_transferencia(request: Request, origem: Inteiro = 0, destino: Inteiro = 0, db: Session = Depends(get_db),
                        usuario: Usuario = Depends(pode_operar)):
     return render(request, "mvo/transferencia.html", usuario, grupos=opcoes_contas(db), origem=origem,
                   destino=destino, hoje_iso=date.today().isoformat())

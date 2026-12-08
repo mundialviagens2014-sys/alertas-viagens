@@ -4,8 +4,12 @@ import ipaddress
 import re
 from datetime import date, datetime, timedelta
 
+from typing import Annotated
+
 from fastapi import Depends, Request
 from fastapi.responses import RedirectResponse
+from pydantic import BeforeValidator
+from pydantic_core import PydanticUseDefault
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -381,6 +385,19 @@ def destino_seguro(valor, padrao: str) -> str:
     if destino.startswith("/") and not destino.startswith("//") and not any(c in destino for c in "\\\r\n"):
         return destino
     return padrao
+
+
+def _padrao_se_vazio(valor):
+    """Filtro em branco: o formulário manda "campo=" e isso vale como não informado (fica o padrão do parâmetro), em
+    vez da página de erro "Input should be a valid integer"."""
+    if isinstance(valor, str) and not valor.strip():
+        raise PydanticUseDefault()
+    return valor
+
+
+# Números que vêm de filtros e links (?agencia=, ?dias=, ?passageiros=): em branco, vale o padrão
+Inteiro = Annotated[int, BeforeValidator(_padrao_se_vazio)]
+IntOpcional = Annotated[int | None, BeforeValidator(_padrao_se_vazio)]
 
 
 def ip_de(request: Request) -> str | None:

@@ -18,7 +18,7 @@ from ..instagram import api, artes, fotos, posts
 from ..instagram.conf import (LEGENDA_PADRAO, VARIAVEIS_LEGENDA, apagar_segredos, conectada, configuracao, formatos,
                               horarios, modelos, origens, regioes, salvar, so_reais, tipos)
 from ..models import TIPOS_PROMOCAO, FotoDestino, PostInstagram, Promocao, Usuario
-from ..web import avisar, endereco_site, exigir, render, voltar
+from ..web import Inteiro, avisar, endereco_site, exigir, render, voltar
 
 log = logging.getLogger(__name__)
 rotas = APIRouter()
@@ -210,7 +210,7 @@ _miniaturas: dict[int, bytes] = {}
 
 
 @rotas.get("/instagram/foto/{foto_id}.jpg")
-def ver_foto(foto_id: int, mini: int = 0, db: Session = Depends(get_db), usuario: Usuario = Depends(pode_alertas)):
+def ver_foto(foto_id: int, mini: Inteiro = 0, db: Session = Depends(get_db), usuario: Usuario = Depends(pode_alertas)):
     """A foto guardada do destino (mini=1: 520 px, para as listas)."""
     if mini and foto_id in _miniaturas:
         return _jpeg(_miniaturas[foto_id], cache="private, max-age=86400")
@@ -236,7 +236,8 @@ def ver_foto(foto_id: int, mini: int = 0, db: Session = Depends(get_db), usuario
 
 
 @rotas.get("/instagram/post/{post_id}.jpg")
-def ver_post(post_id: int, baixar: int = 0, db: Session = Depends(get_db), usuario: Usuario = Depends(pode_alertas)):
+def ver_post(post_id: int, baixar: Inteiro = 0, db: Session = Depends(get_db),
+             usuario: Usuario = Depends(pode_alertas)):
     post = _post(db, post_id)
     if not post.imagem:
         raise HTTPException(404, "A imagem deste post não está mais guardada")

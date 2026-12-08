@@ -34,6 +34,7 @@ from ..mvo.contas import ErroMVO, cancelar_lancamento, formatar_pontos, lancar, 
 from ..permissoes import pode
 from ..servicos import normalizar_telefone
 from ..web import (
+    Inteiro,
     avisar,
     checar_exportar,
     destino_seguro,
@@ -113,7 +114,7 @@ def _vazio(coluna):
 
 
 @rotas.get("/agencias", response_class=HTMLResponse)
-def lista_agencias(request: Request, q: str = "", ver: str = "ativas", tipo: str = "", franquia: int = 0,
+def lista_agencias(request: Request, q: str = "", ver: str = "ativas", tipo: str = "", franquia: Inteiro = 0,
                    emissoes: str = "", dados: str = "", estado: str = "", ordem: str = "nome",
                    formato: str = "", db: Session = Depends(get_db), usuario: Usuario = Depends(pode_ver)):
     consulta = select(Agencia).options(selectinload(Agencia.franquia))
@@ -515,7 +516,7 @@ def _tela_compra(request: Request, db: Session, usuario: Usuario, compra: Compra
 
 
 @rotas.get("/compras-externas/nova", response_class=HTMLResponse)
-def nova_compra(request: Request, conta: int = 0, fornecedor: int = 0, db: Session = Depends(get_db),
+def nova_compra(request: Request, conta: Inteiro = 0, fornecedor: Inteiro = 0, db: Session = Depends(get_db),
                 usuario: Usuario = Depends(pode_comprar)):
     d: dict = {"data_compra": date.today(), "status": "pendente", "fornecedor_id": fornecedor or None}
     if conta and (c := db.get(ContaPrograma, conta)):
@@ -623,8 +624,8 @@ def excluir_compra(compra_id: int, request: Request, db: Session = Depends(get_d
 
 
 @rotas.get("/contas", response_class=HTMLResponse)
-def lista_contas(request: Request, q: str = "", programa: str = "", ver: str = "ativas", pessoal: int = 0,
-                 ordem: str = "programa", limite: int = 300, formato: str = "", db: Session = Depends(get_db),
+def lista_contas(request: Request, q: str = "", programa: str = "", ver: str = "ativas", pessoal: Inteiro = 0,
+                 ordem: str = "programa", limite: Inteiro = 300, formato: str = "", db: Session = Depends(get_db),
                  usuario: Usuario = Depends(pode_ver)):
     ordens = {"programa": (ContaPrograma.programa, Colaborador.nome), "colaborador": (Colaborador.nome, ContaPrograma.programa),
               "saldo": (ContaPrograma.saldo.desc(), Colaborador.nome), "recentes": (ContaPrograma.criado_em.desc(),)}
@@ -699,7 +700,7 @@ def _valor(conta: ContaPrograma, pontos: int | None) -> float:
 
 
 @rotas.get("/contas/nova", response_class=HTMLResponse)
-def nova_conta(request: Request, colaborador: int = 0, db: Session = Depends(get_db),
+def nova_conta(request: Request, colaborador: Inteiro = 0, db: Session = Depends(get_db),
                usuario: Usuario = Depends(pode_operar)):
     colaboradores = db.scalars(select(Colaborador).where(Colaborador.ativo.is_(True)).order_by(Colaborador.nome)).all()
     cfgs = db.scalars(select(ProgramaMilhas).where(ProgramaMilhas.ativo.is_not(False)).order_by(ProgramaMilhas.nome)).all()

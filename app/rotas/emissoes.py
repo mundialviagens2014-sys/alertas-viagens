@@ -31,7 +31,7 @@ from ..mvo.exclusoes import excluir_emissao
 from ..mvo.precos import sugerir_preco
 from ..permissoes import pode
 from ..servicos import preco_reais
-from ..web import avisar, checar_exportar, exigir, ip_de, ler_data, ler_inteiro, ler_numero, render, voltar
+from ..web import Inteiro, avisar, checar_exportar, exigir, ip_de, ler_data, ler_inteiro, ler_numero, render, voltar
 from .pedidos import marcar_emitido, valores_do_pedido
 
 rotas = APIRouter()
@@ -47,8 +47,8 @@ def _texto(valor) -> str:
 
 
 @rotas.get("/disponibilidade", response_class=HTMLResponse)
-def tela_disponibilidade(request: Request, programa: str = "", pontos: str = "", passageiros: int = 0,
-                         q: str = "", pessoal: int = 0, zeradas: int = 0, formato: str = "",
+def tela_disponibilidade(request: Request, programa: str = "", pontos: str = "", passageiros: Inteiro = 0,
+                         q: str = "", pessoal: Inteiro = 0, zeradas: Inteiro = 0, formato: str = "",
                          db: Session = Depends(get_db), usuario: Usuario = Depends(pode_ver)):
     minimo = ler_inteiro(pontos) or 0
     linhas = disponibilidade(db, programa=programa or None, busca=q, pontos_min=minimo,
@@ -158,7 +158,7 @@ def _emissao_no_lugar(termo: str):
 
 @rotas.get("/emissoes", response_class=HTMLResponse)
 def lista_emissoes(request: Request, de: str = "", ate: str = "", q: str = "", programa: str = "", forma: str = "",
-                   ver: str = "ativas", mes: str = "", emissor: str = "", agencia: int = 0, formato: str = "",
+                   ver: str = "ativas", mes: str = "", emissor: str = "", agencia: Inteiro = 0, formato: str = "",
                    db: Session = Depends(get_db), usuario: Usuario = Depends(pode_ver)):
     hoje = date.today()
     if mes:
@@ -270,8 +270,8 @@ def _tela_emissao(request: Request, db: Session, usuario: Usuario, v: dict, pass
 
 
 @rotas.get("/emissoes/nova", response_class=HTMLResponse)
-def nova_emissao(request: Request, conta: int = 0, match: int = 0, promocao: int = 0, cliente: int = 0,
-                 pedido: int = 0, agencia: int = 0, db: Session = Depends(get_db),
+def nova_emissao(request: Request, conta: Inteiro = 0, match: Inteiro = 0, promocao: Inteiro = 0, cliente: Inteiro = 0,
+                 pedido: Inteiro = 0, agencia: Inteiro = 0, db: Session = Depends(get_db),
                  usuario: Usuario = Depends(pode_operar)):
     v: dict = {"forma": "programa_proprio", "data_emissao": date.today().isoformat(), "emissor_id": usuario.id}
     if agencia and db.get(Agencia, agencia):
@@ -459,7 +459,7 @@ def campos_da_leitura(db: Session, d: dict) -> dict:
 
 
 @rotas.get("/emissoes/sugestao")
-def sugestao_de_preco(programa: str = "", pontos: str = "", agencia: int = 0, companhia: str = "",
+def sugestao_de_preco(programa: str = "", pontos: str = "", agencia: Inteiro = 0, companhia: str = "",
                       db: Session = Depends(get_db), usuario: Usuario = Depends(pode_ver)):
     """Preço de venda sugerido pela lista de preços (tipo de negócio da agência) + markup."""
     ag = db.get(Agencia, agencia) if agencia else None

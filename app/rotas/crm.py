@@ -10,7 +10,7 @@ from .. import whatsapp_api as api
 from ..database import get_db
 from ..models import Cliente, ConversaAtendimento, Match, Usuario
 from ..permissoes import pode
-from ..web import avisar, exigir, render, voltar
+from ..web import Inteiro, avisar, exigir, render, voltar
 
 rotas = APIRouter()
 pode_alertas = exigir("alertas")
@@ -18,7 +18,7 @@ DIAS = (30, 90, 365)
 
 
 @rotas.get("/crm", response_class=HTMLResponse)
-def quadro(request: Request, dias: int = 90, q: str = "", etapa: str = "", db: Session = Depends(get_db),
+def quadro(request: Request, dias: Inteiro = 90, q: str = "", etapa: str = "", db: Session = Depends(get_db),
            usuario: Usuario = Depends(pode_alertas)):
     dias = dias if dias in DIAS else 90
     if ia.configurada():

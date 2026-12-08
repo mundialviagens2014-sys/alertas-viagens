@@ -14,7 +14,7 @@ from ..mvo.contas import ACOES_REGISTRO, registrar
 from ..permissoes import PAPEIS, PERMISSOES, nome_papel
 from ..servicos import gerar_hash_senha
 from .senha import email_valido
-from ..web import avisar, checar_exportar, exigir, ip_de, render, voltar
+from ..web import Inteiro, avisar, checar_exportar, exigir, ip_de, render, voltar
 
 rotas = APIRouter()
 pode_usuarios = exigir("usuarios")
@@ -146,8 +146,8 @@ def redefinir_senha(uid: int, request: Request, senha: str = Form(...), db: Sess
 
 
 @rotas.get("/equipe/registro", response_class=HTMLResponse)
-def registro_acessos(request: Request, quem: int = 0, acao: str = "", alvo: str = "", q: str = "", periodo: str = "",
-                     limite: int = 300, formato: str = "", db: Session = Depends(get_db),
+def registro_acessos(request: Request, quem: Inteiro = 0, acao: str = "", alvo: str = "", q: str = "",
+                     periodo: str = "", limite: Inteiro = 300, formato: str = "", db: Session = Depends(get_db),
                      usuario: Usuario = Depends(pode_usuarios)):
     consulta = select(RegistroAcesso).order_by(RegistroAcesso.criado_em.desc(), RegistroAcesso.id.desc())
     if quem:

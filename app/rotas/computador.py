@@ -9,7 +9,7 @@ from ..models import Usuario
 from ..models_mvo import ContaPrograma
 from ..mvo import bilhetes, computador
 from ..mvo.contas import registrar
-from ..web import avisar, exigir, exigir_uma, ip_de, render, voltar
+from ..web import IntOpcional, Inteiro, avisar, exigir, exigir_uma, ip_de, render, voltar
 
 rotas = APIRouter()
 pode_usar = exigir("milhas_ver", "senhas")
@@ -19,7 +19,7 @@ SEM_CACHE = {"Cache-Control": "no-store"}
 
 
 @rotas.get("/computador")
-def tela(request: Request, conta: int | None = None, db: Session = Depends(get_db),
+def tela(request: Request, conta: IntOpcional = None, db: Session = Depends(get_db),
          usuario: Usuario = Depends(pode_usar)):
     endereco = computador.endereco(db)
     conta_escolhida = db.get(ContaPrograma, conta) if conta else None
@@ -42,7 +42,7 @@ def baixar_certificado(request: Request, db: Session = Depends(get_db), usuario:
 
 
 @rotas.get("/computador/abrir")
-def abrir(request: Request, quadro: int = 0, onde: str = "", db: Session = Depends(get_db),
+def abrir(request: Request, quadro: Inteiro = 0, onde: str = "", db: Session = Depends(get_db),
           usuario: Usuario = Depends(pode_usar)):
     """onde: 'lan' (rede da agência), 'fora' (pela internet, se o acesso de fora estiver ligado) ou nada: a página
     escolhe depois de conferir o que este computador alcança; sem escolha, só vai pela internet quem claramente não

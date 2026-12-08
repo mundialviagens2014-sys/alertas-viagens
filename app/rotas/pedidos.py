@@ -14,6 +14,7 @@ from ..models import Cliente, ProgramaMilhas, Usuario
 from ..models_mvo import STATUS_PEDIDO, TIPOS_PEDIDO, Agencia, PedidoEmissao
 from ..mvo.contas import formatar_cpf, registrar, so_digitos
 from ..web import (
+    Inteiro,
     avisar,
     checar_exportar,
     destino_seguro,
@@ -93,7 +94,7 @@ def _pedido_no_lugar(termo: str):
 
 
 @rotas.get("/pedidos", response_class=HTMLResponse)
-def lista_pedidos(request: Request, status: str = "aguardando", q: str = "", agencia: int = 0, programa: str = "",
+def lista_pedidos(request: Request, status: str = "aguardando", q: str = "", agencia: Inteiro = 0, programa: str = "",
                   de: str = "", ate: str = "", formato: str = "", db: Session = Depends(get_db),
                   usuario: Usuario = Depends(pode_ver)):
     consulta = (select(PedidoEmissao).options(selectinload(PedidoEmissao.agencia), selectinload(PedidoEmissao.cliente))
@@ -158,7 +159,7 @@ def _tela_pedido(request: Request, db: Session, usuario: Usuario, pedido: Pedido
 
 
 @rotas.get("/pedidos/novo", response_class=HTMLResponse)
-def novo_pedido(request: Request, agencia: int = 0, cliente: int = 0, db: Session = Depends(get_db),
+def novo_pedido(request: Request, agencia: Inteiro = 0, cliente: Inteiro = 0, db: Session = Depends(get_db),
                 usuario: Usuario = Depends(pode_operar)):
     d: dict = {"tipo_emissao": "ida_volta", "qtd_passageiros": 1}
     if agencia and db.get(Agencia, agencia):

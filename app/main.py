@@ -71,6 +71,7 @@ from .permissoes import pode
 from .web import (
     APP_DIR,
     FONTES,
+    Inteiro,
     NaoLogado,
     SemPermissao,
     avisar,
@@ -369,7 +370,7 @@ ORDENS_FILA = {"recentes": "Mais recentes", "preco": "Menor preço", "clientes":
 
 
 @app.get("/", response_class=HTMLResponse)
-def fila(request: Request, revisar: int = 0, ver: str = "", q: str = "", origem: str = "", destino: str = "",
+def fila(request: Request, revisar: Inteiro = 0, ver: str = "", q: str = "", origem: str = "", destino: str = "",
          tipo: str = "", fonte: str = "", ordem: str = "", db: Session = Depends(get_db),
          usuario: Usuario = Depends(pode_alertas)):
     ver = ver or ("revisar" if revisar else "pendentes")
@@ -637,7 +638,7 @@ def _situacao_canal(c: CanalTelegram) -> str:
 
 
 @app.get("/telegram", response_class=HTMLResponse)
-def tela_telegram(request: Request, buscar: int = 0, q: str = "", situacao: str = "", ordem: str = "nome",
+def tela_telegram(request: Request, buscar: Inteiro = 0, q: str = "", situacao: str = "", ordem: str = "nome",
                   db: Session = Depends(get_db), usuario: Usuario = Depends(pode_alertas)):
     todos = db.scalars(select(CanalTelegram).order_by(CanalTelegram.ativo.desc(), CanalTelegram.nome)).all()
     limite = datetime.now() - timedelta(days=7)
@@ -1567,7 +1568,7 @@ def reativar_promocao(promo_id: int, request: Request, db: Session = Depends(get
 
 
 @app.get("/historico", response_class=HTMLResponse)
-def historico(request: Request, dias: int = 7, q: str = "", quem: str = "", origem: str = "", destino: str = "",
+def historico(request: Request, dias: Inteiro = 7, q: str = "", quem: str = "", origem: str = "", destino: str = "",
               tipo: str = "", formato: str = "", db: Session = Depends(get_db), usuario: Usuario = Depends(pode_alertas)):
     desde = datetime.now() - timedelta(days=dias)
     no_periodo = select(Match).join(Cliente).join(Promocao).where(Match.status == "enviada", Match.enviado_em >= desde)

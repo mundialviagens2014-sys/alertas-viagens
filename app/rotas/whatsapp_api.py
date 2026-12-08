@@ -14,7 +14,7 @@ from ..database import get_db
 from ..models import Cliente, ConfirmacaoCadastro, ConversaAtendimento, EnvioWhatsApp, Match, RespostaWhatsApp, Usuario
 from ..mvo.contas import registrar
 from ..servicos import normalizar_telefone
-from ..web import avisar, endereco_site, exigir, ip_de, render, voltar
+from ..web import Inteiro, avisar, endereco_site, exigir, ip_de, render, voltar
 
 log = logging.getLogger(__name__)
 rotas = APIRouter()
@@ -227,7 +227,8 @@ def _descrever_envio(e: EnvioWhatsApp, m: Match | None = None) -> str:
 
 
 @rotas.get("/whatsapp/respostas", response_class=HTMLResponse)
-def respostas(request: Request, dias: int = 7, c: str = "", db: Session = Depends(get_db), usuario: Usuario = Depends(pode_alertas)):
+def respostas(request: Request, dias: Inteiro = 7, c: str = "", db: Session = Depends(get_db),
+              usuario: Usuario = Depends(pode_alertas)):
     dias = dias if dias in (1, 7, 30) else 7
     desde = datetime.now() - timedelta(days=dias)
     itens = db.scalars(
