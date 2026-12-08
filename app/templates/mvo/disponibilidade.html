@@ -11,6 +11,7 @@
     <p class="sub">Quem tem pontos e CPF livre para emitir. Em cada busca, a conta de menor custo aparece primeiro.</p>
   </div>
   <div class="acoes">
+    {% if pode(usuario, "senhas") %}{% set exportar_dica = "Baixar esta lista em Excel, com os filtros aplicados e os logins e senhas das contas (fica registrado)" %}{% endif %}
     {% include "_exportar.html" %}
     {% if opera %}<a class="btn primario" href="/emissoes/nova">+ Registrar emissão</a>{% endif %}
   </div>

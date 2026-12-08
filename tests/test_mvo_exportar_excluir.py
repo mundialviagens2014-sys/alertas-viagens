@@ -1,4 +1,5 @@
-"""Exportar listas em planilha (com filtros, sem senhas, registrado) e excluir cadastros sem quebrar o histórico."""
+"""Exportar listas em planilha (com filtros, registrado; senhas só na Disponibilidade, para quem pode vê-las) e excluir
+cadastros sem quebrar o histórico."""
 import io
 import re
 import zipfile
@@ -98,6 +99,46 @@ def test_exportar_colaboradores_e_contas(db, equipe):
     assert emissor.get("/colaboradores?formato=xlsx").status_code == 403
     assert equipe["atendente"].get("/clientes?formato=xlsx").status_code == 403
     assert _planilha(equipe["gestora"].get("/colaboradores?formato=xlsx"))[1][0] == "Ana Souza"
+
+
+def test_disponibilidade_exporta_logins_e_senhas(db, equipe, monkeypatch):
+    from app.permissoes import PAPEIS, PERMISSOES
+
+    adm = equipe["admin"]
+    ana = _conta(db, pontos=50_000, valor=850)
+    ana.login_cripto, ana.senha_cripto = cifrar("ana.login"), cifrar("=Senha#9")  # "=" não vira fórmula
+    bia = _conta(db, nome="Bia Lima", cpf="11144477735", pontos=30_000, valor=500)
+    bia.login_cripto, bia.senha_cripto = cifrar("bia.login"), "gAAAA-cifrado-com-outra-chave"
+    _conta(db, nome="Caio Reis", cpf="39053344705", pontos=20_000, valor=300)  # sem login salvo
+    db.commit()
+
+    assert "logins e senhas das contas" in adm.get("/disponibilidade").text  # o botão avisa
+    resposta = adm.get("/disponibilidade?programa=Smiles&formato=xlsx")
+    assert "disponibilidade-com-logins-e-senhas" in resposta.headers["content-disposition"]
+    linhas = _planilha(resposta)
+    titulos = linhas[0]
+    assert titulos[:6] == ["Colaborador", "CPF", "Classificação", "Programa", "Login", "Senha"]
+    credenciais = {l[0]: (l[4], l[5]) for l in linhas[1:]}
+    assert credenciais == {"Ana Souza": ("ana.login", "=Senha#9"),
+                           "Bia Lima": ("bia.login", "ilegível: digite de novo na conta"), "Caio Reis": (None, None)}
+    ws = load_workbook(io.BytesIO(resposta.content)).active
+    linha_ana = [l[0] for l in linhas].index("Ana Souza") + 1
+    assert ws.cell(row=linha_ana, column=6).data_type == "s"  # texto, não fórmula
+    registro = db.query(RegistroAcesso).filter_by(acao="exportacao").one()
+    assert registro.detalhe.startswith("Disponibilidade (com logins e senhas): 3 linha(s)")
+
+    # quem pode exportar mas não pode ver senhas leva a planilha sem elas
+    monkeypatch.setitem(PAPEIS["gestor"], "permissoes", set(PERMISSOES) - {"usuarios", "senhas"})
+    gestora = equipe["gestora"]
+    assert "logins e senhas das contas" not in gestora.get("/disponibilidade").text
+    resposta = gestora.get("/disponibilidade?formato=xlsx")
+    linhas = _planilha(resposta)
+    assert "Login" not in linhas[0] and "Senha" not in linhas[0] and "senhas" not in resposta.headers["content-disposition"]
+    conteudo = b"".join(zipfile.ZipFile(io.BytesIO(resposta.content)).read(n)
+                        for n in zipfile.ZipFile(io.BytesIO(resposta.content)).namelist())
+    assert b"Senha#9" not in conteudo and b"ana.login" not in conteudo
+    assert db.query(RegistroAcesso).filter_by(acao="exportacao").order_by(RegistroAcesso.id.desc()).first(
+    ).detalhe.startswith("Disponibilidade: 3 linha(s)")
 
 
 def test_toda_lista_com_botao_exporta(db, equipe):

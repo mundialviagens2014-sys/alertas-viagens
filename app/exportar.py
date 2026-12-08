@@ -1,7 +1,8 @@
 """Listas do site em planilha do Excel, com os mesmos filtros da tela.
 
 Cada lista define as colunas (título, como tirar o valor de cada item e o formato). Quem exporta fica no
-registro de acessos. Logins e senhas das contas nunca vão para a planilha.
+registro de acessos. Logins e senhas das contas só vão na planilha da Disponibilidade, para quem pode ver senhas, e o
+registro e o nome do arquivo dizem que ela saiu com eles.
 """
 import io
 import re
@@ -118,17 +119,21 @@ def _arquivo(titulo: str) -> str:
     return f"mvo-{base}-{date.today():%Y-%m-%d}.xlsx"
 
 
-def exportar(request: Request, db: Session, usuario, titulo: str, colunas: list[Coluna], itens: Iterable) -> Response:
-    """Gera a planilha, registra quem exportou e devolve o arquivo para baixar."""
+def exportar(request: Request, db: Session, usuario, titulo: str, colunas: list[Coluna], itens: Iterable,
+             nota: str = "") -> Response:
+    """Gera a planilha, registra quem exportou e devolve o arquivo para baixar. nota: o que ela leva de especial
+    (ex.: "com logins e senhas"), no registro de acessos e no nome do arquivo."""
     from .mvo.contas import registrar
 
     conteudo, linhas = gerar(titulo, colunas, itens)
     filtros = "; ".join(f"{k}={v}" for k, v in request.query_params.multi_items() if k != "formato" and v)
-    registrar(db, usuario, "exportacao", None, f"{titulo}: {linhas} linha(s)" + (f" ({filtros})" if filtros else ""),
+    rotulo = f"{titulo} ({nota})" if nota else titulo
+    registrar(db, usuario, "exportacao", None, f"{rotulo}: {linhas} linha(s)" + (f" ({filtros})" if filtros else ""),
               request.client.host if request.client else None)
     db.commit()
     return Response(conteudo, media_type=XLSX, headers={
-        "Content-Disposition": f'attachment; filename="{_arquivo(titulo)}"', "Cache-Control": "no-store"})
+        "Content-Disposition": f'attachment; filename="{_arquivo(f"{titulo} {nota}".strip())}"',
+        "Cache-Control": "no-store"})
 
 
 def link_planilha(request: Request) -> str:

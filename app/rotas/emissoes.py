@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session, selectinload
 from .. import aeroportos, busca
 from .. import colunas as col_
 from ..database import get_db
+from ..cripto import SenhaIlegivel, decifrar
 from ..exportar import Coluna, exportar, quer_planilha, sim_nao
 from ..models import Cliente, Match, ProgramaMilhas, Promocao, Usuario
 from ..models_mvo import (
@@ -46,6 +47,14 @@ def _texto(valor) -> str:
 # ---------------------------------------------------------------- disponibilidade
 
 
+def _credencial(cifrado: str | None) -> str | None:
+    """Login ou senha da conta, em texto, para a planilha."""
+    try:
+        return decifrar(cifrado)
+    except SenhaIlegivel:
+        return "ilegível: digite de novo na conta"
+
+
 @rotas.get("/disponibilidade", response_class=HTMLResponse)
 def tela_disponibilidade(request: Request, programa: str = "", pontos: str = "", passageiros: Inteiro = 0,
                          q: str = "", pessoal: Inteiro = 0, zeradas: Inteiro = 0, formato: str = "",
@@ -57,7 +66,7 @@ def tela_disponibilidade(request: Request, programa: str = "", pontos: str = "",
     precos = {p.nome: p for p in db.scalars(select(ProgramaMilhas))}
     if quer_planilha(formato):
         checar_exportar(usuario)
-        ve_custo = pode(usuario, "custos")
+        ve_custo, com_senhas = pode(usuario, "custos"), pode(usuario, "senhas")
 
         def preco(campo):
             return lambda l: getattr(precos[l.conta.programa], campo) if l.conta.programa in precos else None
@@ -65,6 +74,11 @@ def tela_disponibilidade(request: Request, programa: str = "", pontos: str = "",
         colunas = [
             Coluna("Colaborador", lambda l: l.conta.colaborador.nome), Coluna("CPF", lambda l: col_.documento(l.conta.colaborador.cpf)),
             Coluna("Classificação", lambda l: l.conta.colaborador.classificacao), Coluna("Programa", lambda l: l.conta.programa),
+        ]
+        if com_senhas:  # quem pode ver as senhas na tela leva também na planilha (o registro diz que saiu com elas)
+            colunas += [Coluna("Login", lambda l: _credencial(l.conta.login_cripto)),
+                        Coluna("Senha", lambda l: _credencial(l.conta.senha_cripto))]
+        colunas += [
             Coluna("Disponível", lambda l: l.conta.disponivel, "pontos"),
             Coluna("Reservado", lambda l: l.conta.saldo_reservado or 0, "pontos"),
             Coluna("A creditar", lambda l: l.conta.saldo_futuro or 0, "pontos"),
@@ -81,7 +95,8 @@ def tela_disponibilidade(request: Request, programa: str = "", pontos: str = "",
             colunas.append(Coluna("Margem B2C (milheiro)", lambda l: round(l.preco_b2c - l.custo_medio, 2)
                                   if l.preco_b2c and l.custo_medio else None, "dinheiro"))
         colunas.append(Coluna("Uso pessoal", lambda l: sim_nao(l.conta.uso_pessoal)))
-        return exportar(request, db, usuario, "Disponibilidade", colunas, linhas)
+        return exportar(request, db, usuario, "Disponibilidade", colunas, linhas,
+                        nota="com logins e senhas" if com_senhas else "")
     resumo = resumo_por_programa(db)
     programas = [r["programa"] for r in resumo]
     return render(request, "mvo/disponibilidade.html", usuario, linhas=linhas, resumo=resumo, programas=programas,
