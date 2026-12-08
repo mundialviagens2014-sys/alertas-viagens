@@ -76,8 +76,8 @@ def tela_disponibilidade(request: Request, programa: str = "", pontos: str = "",
             Coluna("Classificação", lambda l: l.conta.colaborador.classificacao), Coluna("Programa", lambda l: l.conta.programa),
         ]
         if com_senhas:  # quem pode ver as senhas na tela leva também na planilha (o registro diz que saiu com elas)
-            colunas += [Coluna("Login", lambda l: _credencial(l.conta.login_cripto)),
-                        Coluna("Senha", lambda l: _credencial(l.conta.senha_cripto))]
+            colunas += [Coluna("Login", lambda l: _credencial(l.conta.login_cripto), literal=True),
+                        Coluna("Senha", lambda l: _credencial(l.conta.senha_cripto), literal=True)]
         colunas += [
             Coluna("Disponível", lambda l: l.conta.disponivel, "pontos"),
             Coluna("Reservado", lambda l: l.conta.saldo_reservado or 0, "pontos"),

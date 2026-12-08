@@ -1,4 +1,5 @@
-"""Planilha com os dados brutos do sistema: uma aba por tabela, todas as colunas, todas as linhas.
+"""Planilha com os dados brutos do sistema: uma aba por tabela, todas as colunas, todas as linhas. Ou, em CSV, um
+.zip com um arquivo por tabela (e o leia-me).
 
 Só o administrador baixa, e fica no registro de acessos. Ficam de fora o que não é dado de análise e o que é
 segredo: senhas (hash), logins/senhas/tokens cifrados das contas, token da API da Meta, código secreto da página
@@ -61,15 +62,53 @@ def colunas_de(tabela: Table) -> list[str]:
     return [c.name for c in tabela.columns if not COLUNAS_SECRETAS.search(c.name)]
 
 
-def gerar(db: Session) -> tuple[bytes, list[tuple[str, int]]]:
-    """Devolve o arquivo e [(tabela, linhas), ...]."""
-    from openpyxl import Workbook
-    from openpyxl.utils import get_column_letter
+def _selecionadas(db: Session):
     from sqlalchemy import func
 
     selecionadas = [(t, colunas_de(t)) for t in tabelas()]
     selecionadas = [(t, c) for t, c in selecionadas if c]
     contagens = {t.name: min(db.scalar(select(func.count()).select_from(t)) or 0, LIMITE_LINHAS) for t, _ in selecionadas}
+    return selecionadas, contagens
+
+
+def _linhas(db: Session, tabela: Table, colunas: list[str]):
+    consulta = select(*[tabela.c[nome] for nome in colunas]).limit(LIMITE_LINHAS)
+    chaves = list(tabela.primary_key.columns)
+    if chaves:
+        consulta = consulta.order_by(*chaves)
+    return db.execute(consulta)
+
+
+FORA = ("Fora: senhas, logins/senhas/tokens cifrados das contas, token da API da Meta, código da página do cliente, "
+        "sessão do WhatsApp e o conteúdo das imagens.")
+
+
+def gerar_zip(db: Session) -> tuple[bytes, list[tuple[str, int]]]:
+    """Os mesmos dados em CSV: um arquivo por tabela num .zip, mais o leia-me."""
+    from .exportar import csv_em_bytes, texto_csv, zip_de_csvs
+
+    selecionadas, contagens = _selecionadas(db)
+    arquivos, resumo = {}, []
+    leia_me = [["Dados brutos do MVO", datetime.now().strftime("%d/%m/%Y %H:%M"), ""], ["", "", ""]]
+    leia_me += [[f"{t.name}.csv", str(contagens[t.name]), DESCRICOES.get(t.name, "")] for t, _ in selecionadas]
+    leia_me += [["", "", ""], [FORA, "", ""]]
+    arquivos["leia-me.csv"] = csv_em_bytes(["Arquivo (tabela)", "Linhas", "O que é"], leia_me)
+    for tabela, colunas in selecionadas:
+        linhas = []
+        for linha in _linhas(db, tabela, colunas):
+            linhas.append([f"[{len(v)} bytes]" if isinstance(v, (bytes, bytearray, memoryview)) else texto_csv(v)
+                           for v in linha])
+        arquivos[f"{tabela.name}.csv"] = csv_em_bytes(colunas, linhas)
+        resumo.append((tabela.name, len(linhas)))
+    return zip_de_csvs(arquivos), resumo
+
+
+def gerar(db: Session) -> tuple[bytes, list[tuple[str, int]]]:
+    """Devolve o arquivo e [(tabela, linhas), ...]."""
+    from openpyxl import Workbook
+    from openpyxl.utils import get_column_letter
+
+    selecionadas, contagens = _selecionadas(db)
 
     wb = Workbook(write_only=True)
     leia_me = wb.create_sheet("Leia-me")
@@ -82,8 +121,7 @@ def gerar(db: Session) -> tuple[bytes, list[tuple[str, int]]]:
     for t, _ in selecionadas:
         leia_me.append([t.name, contagens[t.name], DESCRICOES.get(t.name, "")])
     leia_me.append([])
-    leia_me.append(["Fora da planilha: senhas, logins/senhas/tokens cifrados das contas, token da API da Meta, "
-                    "código da página do cliente, sessão do WhatsApp e o conteúdo das imagens."])
+    leia_me.append([FORA])
 
     resumo: list[tuple[str, int]] = []
     for tabela, colunas in selecionadas:
@@ -92,11 +130,7 @@ def gerar(db: Session) -> tuple[bytes, list[tuple[str, int]]]:
             ws.column_dimensions[get_column_letter(i)].width = max(10, min(40, len(nome) + 4))
         ws.append(colunas)
         linhas = 0
-        consulta = select(*[tabela.c[nome] for nome in colunas]).limit(LIMITE_LINHAS)
-        chaves = list(tabela.primary_key.columns)
-        if chaves:
-            consulta = consulta.order_by(*chaves)
-        for linha in db.execute(consulta):
+        for linha in _linhas(db, tabela, colunas):
             ws.append([_celula(v) for v in linha])
             linhas += 1
         resumo.append((tabela.name, linhas))

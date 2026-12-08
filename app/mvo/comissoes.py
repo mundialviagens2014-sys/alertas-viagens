@@ -140,32 +140,22 @@ def comissoes_do_mes(db: Session, ano: int, mes: int, emissor_id: int | None = N
     return sorted(linhas.values(), key=lambda l: (l.chave == "-", -l.vendido, l.emissor_nome))
 
 
-def planilha(linhas: list[LinhaComissao], ano: int, mes: int, com_custos: bool = True) -> bytes:
-    """Planilha .xlsx com o resumo por emissor e a lista das emissões do mês."""
-    from openpyxl import Workbook
-    from openpyxl.styles import Font, PatternFill
-
-    wb = Workbook()
-    resumo = wb.active
-    resumo.title = "Comissões"
+def tabelas(linhas: list[LinhaComissao], com_custos: bool = True) -> tuple[list, list, list, list]:
+    """(títulos do resumo, linhas do resumo, títulos das emissões, linhas das emissões) do mês."""
     cab_resumo = ["Emissor", "Emissões", "Passageiros", "Pontos", "Vendido (R$)"]
     if com_custos:
         cab_resumo += ["Custo (R$)", "Lucro (R$)", "Regra", "% ou R$ por passagem", "Comissão (R$)"]
-    resumo.append([f"Comissões de {nome_do_mes(ano, mes)}"])
-    resumo["A1"].font = Font(bold=True, size=13)
-    resumo.append(cab_resumo)
+    resumo = []
     for l in linhas:
         linha = [l.emissor_nome, l.quantidade, l.passageiros, l.pontos, l.vendido]
         if com_custos:
             linha += [l.custo, l.lucro, l.regra or "sem regra", l.pct or 0, l.comissao or 0]
         resumo.append(linha)
-
-    detalhe = wb.create_sheet("Emissões")
     cab = ["Data", "Emissor", "Localizador", "Trecho", "Cliente", "Programa", "Conta", "Passageiros", "Pontos",
            "Venda (R$)", "Taxas (R$)"]
     if com_custos:
         cab += ["Custo (R$)", "Lucro (R$)"]
-    detalhe.append(cab)
+    emissoes = []
     for l in linhas:
         for e in l.emissoes:
             conta = f"{e.conta.colaborador.nome}" if e.conta else (e.forma or "")
@@ -174,7 +164,42 @@ def planilha(linhas: list[LinhaComissao], ano: int, mes: int, com_custos: bool =
                      round((e.taxa_embarque or 0) + (e.taxa_bagagem or 0), 2)]
             if com_custos:
                 linha += [e.custo or 0, e.lucro if e.lucro is not None else ""]
-            detalhe.append(linha)
+            emissoes.append(linha)
+    return cab_resumo, resumo, cab, emissoes
+
+
+def em_csv(linhas: list[LinhaComissao], com_custos: bool = True) -> bytes:
+    """As mesmas duas tabelas da planilha em CSV, num .zip: comissoes.csv (por emissor) e emissoes.csv."""
+    from ..exportar import csv_em_bytes, texto_csv, zip_de_csvs
+
+    cab_resumo, resumo, cab, emissoes = tabelas(linhas, com_custos)
+
+    def celulas(lista):
+        return [[texto_csv(v, "dinheiro" if isinstance(v, float) else "") for v in linha] for linha in lista]
+
+    return zip_de_csvs({"comissoes.csv": csv_em_bytes(cab_resumo, celulas(resumo)),
+                        "emissoes.csv": csv_em_bytes(cab, celulas(emissoes))})
+
+
+def planilha(linhas: list[LinhaComissao], ano: int, mes: int, com_custos: bool = True) -> bytes:
+    """Planilha .xlsx com o resumo por emissor e a lista das emissões do mês."""
+    from openpyxl import Workbook
+    from openpyxl.styles import Font, PatternFill
+
+    cab_resumo, linhas_resumo, cab, linhas_emissoes = tabelas(linhas, com_custos)
+    wb = Workbook()
+    resumo = wb.active
+    resumo.title = "Comissões"
+    resumo.append([f"Comissões de {nome_do_mes(ano, mes)}"])
+    resumo["A1"].font = Font(bold=True, size=13)
+    resumo.append(cab_resumo)
+    for linha in linhas_resumo:
+        resumo.append(linha)
+
+    detalhe = wb.create_sheet("Emissões")
+    detalhe.append(cab)
+    for linha in linhas_emissoes:
+        detalhe.append(linha)
 
     for ws, linha_cab in ((resumo, 2), (detalhe, 1)):
         for c in ws[linha_cab]:

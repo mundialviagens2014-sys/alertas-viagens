@@ -81,6 +81,16 @@ def test_comissao_do_mes_por_emissor(db):
         assert planilha.status_code == 200
         wb = load_workbook(io.BytesIO(planilha.content))
         assert wb.sheetnames == ["Comissões", "Emissões"] and wb["Emissões"].max_row == 4  # cabeçalho + 3 emissões
+        import zipfile
+
+        em_csv = adm.get("/comissoes/2026-10.zip")
+        assert em_csv.status_code == 200 and "/comissoes/2026-10.zip" in tela.text
+        pacote = zipfile.ZipFile(io.BytesIO(em_csv.content))
+        assert pacote.namelist() == ["comissoes.csv", "emissoes.csv"]
+        emissoes = pacote.read("emissoes.csv").decode("utf-8-sig").splitlines()
+        assert len(emissoes) == 4 and emissoes[0].startswith("Data;Emissor;Localizador")
+        resumo = pacote.read("comissoes.csv").decode("utf-8-sig")
+        assert "120,00" in resumo  # vírgula nos decimais
         # lista de emissões filtrada pelo mês e pelo emissor
         lista = adm.get(f"/emissoes?mes=2026-10&emissor={julia.id}")
         assert "Julia Vendas" in lista.text and lista.text.count('class="codigo"') == 1

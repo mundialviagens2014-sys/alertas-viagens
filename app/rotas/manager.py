@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session, selectinload
 from .. import busca
 from .. import colunas as col_
 from ..database import get_db
-from ..exportar import Coluna, exportar, quer_planilha, sim_nao
+from ..exportar import ZIP, Coluna, exportar, quer_planilha, sim_nao
 from ..models import Cliente, Usuario
 from ..models_mvo import CompraExterna, ContaPrograma, Contrato, Emissao, Lancamento, PedidoEmissao
 from ..mvo.comissoes import (
@@ -17,6 +17,7 @@ from ..mvo.comissoes import (
     OPCOES_BASE,
     descrever_regra,
     comissoes_do_mes,
+    em_csv,
     intervalo_do_mes,
     ler_mes,
     mes_vizinho,
@@ -327,4 +328,13 @@ def baixar_comissoes(mes: str, db: Session = Depends(get_db), usuario: Usuario =
     conteudo = planilha(comissoes_do_mes(db, ano, m), ano, m)
     return Response(conteudo, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                     headers={"Content-Disposition": f'attachment; filename="comissoes-{ano:04d}-{m:02d}.xlsx"'})
+
+
+@rotas.get("/comissoes/{mes}.zip")
+def baixar_comissoes_csv(mes: str, db: Session = Depends(get_db), usuario: Usuario = Depends(pode_custos)):
+    """As comissões do mês em CSV: o resumo por emissor e a lista das emissões, num .zip."""
+    ano, m = ler_mes(mes)
+    conteudo = em_csv(comissoes_do_mes(db, ano, m))
+    return Response(conteudo, media_type=ZIP,
+                    headers={"Content-Disposition": f'attachment; filename="comissoes-{ano:04d}-{m:02d}-csv.zip"'})
 

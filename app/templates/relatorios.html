@@ -10,6 +10,7 @@
   <div class="acoes">
     <a class="btn" href="/configuracoes">← Configurações</a>
     <a class="btn primario" href="/relatorios/dados-brutos.xlsx">Dados brutos (Excel)</a>
+    <a class="btn" href="/relatorios/dados-brutos.zip" title="Um arquivo CSV por tabela, num .zip">Em CSV</a>
   </div>
 </div>
 
@@ -183,6 +184,10 @@
     franquias, contratos, compras externas, fornecedores, programas e preços, equipe e registro de acessos. A aba <i>Leia-me</i> descreve cada tabela.</p>
   <p class="ajuda">Ficam de fora, por segurança: senhas, logins/senhas/tokens cifrados das contas, token da API da Meta, o código secreto da página de cada cliente,
     a sessão do WhatsApp e o conteúdo das imagens. O download fica no registro de acessos.</p>
-  <a class="btn primario" href="/relatorios/dados-brutos.xlsx">Baixar dados brutos (Excel)</a>
+  <p class="ajuda">Em CSV: um .zip com um arquivo por tabela e o <i>leia-me.csv</i> (separado por ponto e vírgula, abre no Excel e no Google Planilhas).</p>
+  <div class="acoes">
+    <a class="btn primario" href="/relatorios/dados-brutos.xlsx">Baixar dados brutos (Excel)</a>
+    <a class="btn" href="/relatorios/dados-brutos.zip">Baixar em CSV (.zip)</a>
+  </div>
 </section>
 {% endblock %}

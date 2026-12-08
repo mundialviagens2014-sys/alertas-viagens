@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from .. import dados_brutos, graficos, painel_admin, relatorios
 from .. import whatsapp_api as api
 from ..database import get_db
-from ..exportar import XLSX
+from ..exportar import XLSX, ZIP
 from ..models import Usuario
 from ..mvo.contas import registrar
 from ..web import exigir_admin, ip_de, ler_data, render
@@ -77,6 +77,18 @@ def dados(request: Request, db: Session = Depends(get_db), usuario: Usuario = De
     nome = f"mvo-dados-brutos-{date.today():%Y-%m-%d}.xlsx"
     return Response(conteudo, media_type=XLSX, headers={"Content-Disposition": f'attachment; filename="{nome}"',
                                                         "Cache-Control": "no-store"})
+
+
+@rotas.get("/relatorios/dados-brutos.zip")
+def dados_csv(request: Request, db: Session = Depends(get_db), usuario: Usuario = Depends(so_admin)):
+    """Os dados brutos em CSV: um arquivo por tabela, num .zip."""
+    conteudo, resumo = dados_brutos.gerar_zip(db)
+    registrar(db, usuario, "exportacao", None,
+              f"Dados brutos em CSV: {len(resumo)} tabelas, {sum(n for _, n in resumo)} linhas", ip_de(request))
+    db.commit()
+    nome = f"mvo-dados-brutos-csv-{date.today():%Y-%m-%d}.zip"
+    return Response(conteudo, media_type=ZIP, headers={"Content-Disposition": f'attachment; filename="{nome}"',
+                                                       "Cache-Control": "no-store"})
 
 
 @rotas.get("/painel-admin", response_class=HTMLResponse)

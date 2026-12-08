@@ -137,6 +137,21 @@ def test_dados_brutos_sem_segredos(db, site):
     registro = db.query(RegistroAcesso).filter(RegistroAcesso.acao == "exportacao").one()
     assert "Dados brutos" in registro.detalhe
 
+    # em CSV: um .zip com um arquivo por tabela, sem os segredos
+    import zipfile
+
+    r = site.get("/relatorios/dados-brutos.zip")
+    assert r.status_code == 200 and r.headers["content-type"] == "application/zip"
+    pacote = zipfile.ZipFile(io.BytesIO(r.content))
+    nomes = pacote.namelist()
+    assert nomes[0] == "leia-me.csv" and "clientes.csv" in nomes and "emissoes.csv" in nomes
+    assert "arquivos_sessao.csv" not in nomes
+    usuarios = pacote.read("usuarios.csv").decode("utf-8-sig").splitlines()
+    assert "login" in usuarios[0].split(";") and "senha_hash" not in usuarios[0]
+    assert len(pacote.read("emissoes.csv").decode("utf-8-sig").splitlines()) == 3
+    assert "senha" not in pacote.read("contas_programa.csv").decode("utf-8-sig").splitlines()[0]
+    assert db.query(RegistroAcesso).filter(RegistroAcesso.acao == "exportacao").count() == 2
+
 
 def test_precos_por_mensagem_na_configuracao(db, site):
     site.post("/configuracoes/whatsapp", data={"phone_id": "1", "preco_promocao": "0,42", "preco_confirmacao": "abc",

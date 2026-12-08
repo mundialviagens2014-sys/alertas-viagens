@@ -57,6 +57,16 @@ def _planilha(resposta) -> list[list]:
     return [[c.value for c in linha] for linha in ws.iter_rows()]
 
 
+def _csv(resposta) -> list[list[str]]:
+    import csv
+
+    assert resposta.status_code == 200, resposta.text[:300]
+    assert resposta.headers["content-type"].startswith("text/csv")
+    assert resposta.headers["content-disposition"].endswith('.csv"')
+    assert resposta.content.startswith("\ufeff".encode())  # BOM: o Excel abre os acentos certos
+    return list(csv.reader(io.StringIO(resposta.content.decode("utf-8-sig")), delimiter=";"))
+
+
 def _conta(db, nome="Ana Souza", cpf="52998224725", programa="Smiles", pontos=0, valor=None) -> ContaPrograma:
     col = db.query(Colaborador).filter_by(nome=nome).first() or Colaborador(nome=nome, cpf=cpf)
     conta = ContaPrograma(colaborador=col, programa=programa)
@@ -93,6 +103,20 @@ def test_exportar_colaboradores_e_contas(db, equipe):
 
     registro = db.query(RegistroAcesso).filter_by(acao="exportacao").all()
     assert len(registro) == 3 and "Programas (contas): 1 linha(s)" in registro[-1].detalhe
+
+    # a mesma lista em CSV: ponto e vírgula, vírgula nos decimais, texto com "=" protegido, sem senhas
+    assert "formato=csv" in adm.get("/colaboradores").text
+    linhas = _csv(adm.get("/colaboradores?ver=todos&formato=csv"))
+    assert linhas[0][:3] == ["Nome", "CPF", "RG"] and [l[0] for l in linhas[1:]] == ["'=1+1", "Ana Souza"]
+    resposta = adm.get("/contas?formato=csv")
+    linhas = _csv(resposta)
+    titulos = linhas[0]
+    assert linhas[1][titulos.index("Saldo")] == "50000"
+    assert linhas[1][titulos.index("Custo médio (R$ por milheiro)")] == "17,00"
+    assert b"SenhaSecreta" not in resposta.content and b"ana.login" not in resposta.content
+    assert db.query(RegistroAcesso).filter_by(acao="exportacao").order_by(RegistroAcesso.id.desc()).first(
+    ).detalhe == "Programas (contas): 1 linha(s) em CSV"
+    assert emissor.get("/colaboradores?formato=csv").status_code == 403
 
     # emissor e atendente não exportam (nem veem o botão)
     assert "Exportar planilha" not in emissor.get("/colaboradores").text
@@ -140,6 +164,14 @@ def test_disponibilidade_exporta_logins_e_senhas(db, equipe, monkeypatch):
     assert db.query(RegistroAcesso).filter_by(acao="exportacao").order_by(RegistroAcesso.id.desc()).first(
     ).detalhe.startswith("Disponibilidade: 3 linha(s)")
 
+    # em CSV, login e senha vão exatamente como são (sem o apóstrofo da proteção contra fórmula)
+    monkeypatch.undo()
+    resposta = adm.get("/disponibilidade?formato=csv")
+    assert "disponibilidade-com-logins-e-senhas" in resposta.headers["content-disposition"]
+    linhas = _csv(resposta)
+    assert linhas[0][4:6] == ["Login", "Senha"]
+    assert {l[0]: (l[4], l[5]) for l in linhas[1:]}["Ana Souza"] == ("ana.login", "=Senha#9")
+
 
 def test_toda_lista_com_botao_exporta(db, equipe):
     """Cada página com o botão "Exportar planilha" (Alertas e Manager) entrega uma planilha válida."""
@@ -166,6 +198,9 @@ def test_toda_lista_com_botao_exporta(db, equipe):
             continue
         linhas = _planilha(adm.get(achado.group(1).replace("&amp;", "&")))
         assert linhas and linhas[0][0], pagina
+        em_csv = re.search(r'href="([^"]*formato=csv[^"]*)"', html)  # o botão CSV ao lado, com os mesmos filtros
+        assert em_csv and em_csv.group(1).replace("formato=csv", "formato=xlsx") == achado.group(1), pagina
+        assert _csv(adm.get(em_csv.group(1).replace("&amp;", "&")))[0] == linhas[0], pagina
         exportadas += 1
     assert exportadas >= 20, exportadas
     linhas = _planilha(adm.get("/emissoes?de=2020-01-01&formato=xlsx"))

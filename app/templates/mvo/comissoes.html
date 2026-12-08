@@ -11,6 +11,7 @@
     <a class="btn" href="/comissoes?mes={{ anterior }}">← Mês anterior</a>
     {% if not eh_atual %}<a class="btn" href="/comissoes?mes={{ proximo }}">Mês seguinte →</a>{% endif %}
     <a class="btn laranja" href="/comissoes/{{ mes }}.xlsx">Baixar planilha</a>
+    <a class="btn" href="/comissoes/{{ mes }}.zip" title="O resumo por emissor e as emissões do mês, em dois arquivos CSV (.zip)">CSV</a>
   </div>
 </div>
 

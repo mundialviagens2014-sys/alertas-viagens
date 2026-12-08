@@ -292,6 +292,7 @@ option { background-color: var(--papel); color: var(--tinta); }
 /* o último passo é o que leva ao formulário logo abaixo: círculo cheio */
 .passos > li.final::before { background: var(--azul); border-color: var(--azul); color: #fff; }
 .acoes { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; }
+.exportar-grupo { display: inline-flex; gap: .35rem; }
 
 /* ---------- cartões: uma borda só, sem sombra fantasma ---------- */
 .cartao { background: var(--papel); border: 1px solid var(--linha); border-radius: var(--raio); padding: 1.25rem 1.35rem; margin-bottom: 1.25rem; box-shadow: var(--sombra-xs); }
