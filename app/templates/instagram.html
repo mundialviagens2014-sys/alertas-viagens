@@ -116,6 +116,9 @@
 {% endif %}
 
 <h2 class="ig-secao">Promoções para postar</h2>
+{% set resumo = filtros|join(" · ") %}
+<p class="ig-filtros-resumo">{{ resumo[:1]|upper }}{{ resumo[1:] }}{% if pode(usuario, "configurar") %} ·
+  <a href="/configuracoes/instagram#filtros">mudar os filtros</a>{% endif %}</p>
 {% if itens %}
 <div class="ig-promos">
   {% for item in itens %}{% set p = item.p %}{% set d = item.dados %}
@@ -135,7 +138,7 @@
   {% endfor %}
 </div>
 {% else %}
-<div class="vazio"><b>Nenhuma promoção para postar</b>As promoções conferidas dos últimos 7 dias, com preço e destino, aparecem aqui.</div>
+<div class="vazio"><b>Nenhuma promoção para postar</b>As promoções conferidas dos últimos 7 dias, com preço e destino e dentro dos filtros, aparecem aqui.</div>
 {% endif %}
 
 {% if publicados %}

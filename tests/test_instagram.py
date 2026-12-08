@@ -451,8 +451,10 @@ def test_configuracoes_do_instagram(db, site):
     assert "Como conectar" in tela and "Pexels" in tela
     site.post("/configuracoes/instagram", data={"acao": "salvar", "automatico": "1", "aprovar": "1",
                                                 "horarios": "8h, 12:30", "max_por_dia": "99", "formato": ["feed", "story"],
-                                                "modelo": ["bilhete", "faixa"], "tipo": ["passagem", "pacote"],
+                                                "modelo": ["bilhete", "faixa"],
                                                 "legenda": "{trecho}\n{valor}", "hashtags": "#viaje", "chamada": "Chame já"})
+    site.post("/configuracoes/instagram", data={"acao": "salvar_filtros", "tipo": ["passagem", "pacote"],
+                                                "regiao": list(aeroportos.REGIOES), "preco_reais": "1"})
     conf = configuracao(db)
     assert conf["automatico"] == "0"  # sem conta conectada, não liga
     assert (conf["horarios"], conf["max_por_dia"], conf["formatos"], conf["modelos"], conf["tipos"]) == (
@@ -470,3 +472,101 @@ def test_configuracoes_do_instagram(db, site):
     salvar(db, {"token": "IGAA-segredo"})
     db.commit()
     assert "IGAA-segredo" not in site.get("/configuracoes/instagram").text
+
+
+# ---------------------------------------------------------------- filtros: de onde sai, para onde vai, preço em reais
+
+
+def test_regioes_dos_destinos():
+    assert {c: aeroportos.regiao(c) for c in ("FOR", "SSA", "CUN", "MIA", "LIS", "DXB")} == {
+        "FOR": "brasil", "SSA": "brasil", "CUN": "america_sul", "MIA": "america_norte", "LIS": "europa", "DXB": "mundo"}
+    assert aeroportos.regiao(None) is None and aeroportos.regiao("XYZ") is None
+    assert set(aeroportos.codigos_das_regioes(["brasil"])) == aeroportos.BRASIL
+
+
+def test_filtros_do_instagram(db):
+    from app.models import ProgramaMilhas
+    from app.servicos import limpar_cache_programas
+
+    db.add(ProgramaMilhas(nome="Programa com preço", valor_milha=0.03, taxa_fixa=100.0))
+    db.commit()
+    limpar_cache_programas()
+    agora = datetime.now()
+    promos = {
+        "for_lis": _passagem(db, coletada_em=agora - timedelta(hours=1)),
+        "ssa_rec": _passagem(db, origem="SSA", destino="REC", preco=499.0, coletada_em=agora - timedelta(hours=2)),
+        "gru_mia": _passagem(db, origem="GRU", destino="MIA", preco=2999.0, coletada_em=agora - timedelta(hours=3)),
+        "milhas": _passagem(db, origem="FOR", destino="GIG", preco=None, milhas=20000, programa="Programa sem valor",
+                            coletada_em=agora - timedelta(hours=4)),
+        "milhas_em_reais": _passagem(db, origem="FOR", destino="SSA", preco=None, milhas=10000,
+                                     programa="Programa com preço", coletada_em=agora - timedelta(hours=5)),
+        "pacote_cun": _passagem(db, tipo="pacote", origem=None, destino="CUN", lugar="Cancún", titulo="Cancún all inclusive",
+                                preco=4999.0, coletada_em=agora - timedelta(hours=6)),
+        "sem_origem": _passagem(db, origem=None, destino="LIS", preco=1999.0, coletada_em=agora - timedelta(hours=7)),
+        "hotel": _passagem(db, tipo="hotel", origem=None, destino=None, lugar="Porto de Galinhas", titulo="Resort",
+                           preco=899.0, coletada_em=agora - timedelta(hours=8)),
+    }
+    nome = {p.id: chave for chave, p in promos.items()}
+
+    def lista(**filtros):
+        conf = configuracao(db)
+        conf.update(filtros)
+        return [nome[p.id] for p in posts.recentes(db, conf)]
+
+    # padrão: qualquer cidade e destino, preço em reais (milhas só com o preço da Lista de preços)
+    assert lista() == ["for_lis", "ssa_rec", "gru_mia", "milhas_em_reais", "pacote_cun", "sem_origem", "hotel"]
+    d = posts.dados_da_promocao(db, promos["milhas_em_reais"], configuracao(db), contato="")
+    assert (d.valor_pre, d.valor, d.valor_pos) == ("R$", "400", "")  # 10.000 × R$ 0,03 + R$ 100
+    assert "milhas" in lista(so_reais="0")
+
+    # saindo de Fortaleza ou Salvador: a passagem sem cidade de saída fica de fora; pacote e hotel sem ela, não
+    assert lista(origens="FOR,SSA") == ["for_lis", "ssa_rec", "milhas_em_reais", "pacote_cun", "hotel"]
+    assert lista(origens="SAO") == ["gru_mia", "pacote_cun", "hotel"]  # Guarulhos é São Paulo
+
+    # só nacionais, só internacionais, só Europa (sem destino conhecido, fica de fora)
+    assert lista(regioes="brasil") == ["ssa_rec", "milhas_em_reais"]
+    internacional = ",".join(r for r in aeroportos.REGIOES if r != "brasil")
+    assert lista(regioes=internacional) == ["for_lis", "gru_mia", "pacote_cun", "sem_origem"]
+    assert lista(origens="FOR", regioes="europa", tipos="passagem") == ["for_lis"]
+
+    # o automático só pega dentro dos filtros
+    salvar(db, {"origens": "SSA", "regioes": "brasil"})
+    db.commit()
+    conf = configuracao(db)
+    assert posts.proxima_para_o_automatico(db, conf).id == promos["ssa_rec"].id
+    assert posts.resumo_filtros(conf) == ["saindo de Salvador", "só destinos nacionais", "preço em reais"]
+    conf.update(origens="FOR,SSA,REC", regioes=internacional, so_reais="0", tipos="passagem,pacote")
+    assert posts.resumo_filtros(conf) == ["saindo de Fortaleza, Salvador ou Recife", "só destinos internacionais",
+                                          "só passagens e pacotes"]
+    conf.update(origens="", regioes="brasil,europa")
+    assert posts.resumo_filtros(conf)[:2] == ["saindo de qualquer cidade", "para o Brasil e a Europa"]
+    limpar_cache_programas()
+
+
+def test_filtros_pela_tela(db, site):
+    _passagem(db)
+    _passagem(db, origem="SSA", destino="REC", preco=499.0)
+    _passagem(db, origem="GRU", destino="MIA", preco=2999.0)
+    tela = site.get("/configuracoes/instagram").text
+    assert "Quais promoções postar" in tela and "Saindo de" in tela and "Indo para" in tela
+    assert 'name="origem" value="SAO"' in tela and 'name="preco_reais" value="1" checked' in tela
+    assert "<b>3</b> promoções passam" in tela
+
+    r = site.post("/configuracoes/instagram", data={
+        "acao": "salvar_filtros", "origem": ["FOR", "SSA"], "origem_outra": "Recife, Xyzlândia", "regiao": ["brasil"],
+        "tipo": ["passagem"], "preco_reais": "1"}, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"].endswith("#filtros")
+    conf = configuracao(db)
+    assert (conf["origens"], conf["regioes"], conf["so_reais"], conf["tipos"]) == ("FOR,SSA,REC", "brasil", "1", "passagem")
+    tela = site.get("/configuracoes/instagram").text
+    assert "Não achei a cidade: Xyzlândia" in tela and 'name="origem" value="REC" checked' in tela
+    assert "<b>1</b> promoção passa" in tela
+
+    lista = site.get("/instagram").text
+    assert "Saindo de Fortaleza, Salvador ou Recife · só destinos nacionais · preço em reais · só passagens" in lista
+    assert "Salvador → Recife" in lista and "Fortaleza → Lisboa" not in lista and "São Paulo → Miami" not in lista
+
+    # nenhuma região marcada não deixa tudo de fora: volta a qualquer destino; sem "preço em reais", milhas entram
+    site.post("/configuracoes/instagram", data={"acao": "salvar_filtros", "tipo": ["passagem"]})
+    conf = configuracao(db)
+    assert (conf["origens"], conf["regioes"], conf["so_reais"]) == ("", ",".join(aeroportos.REGIOES), "0")

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import io
 import logging
+import re
 from datetime import datetime, timedelta
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
@@ -10,11 +11,12 @@ from fastapi.responses import HTMLResponse, JSONResponse, Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from .. import aeroportos
 from ..config import settings
 from ..database import get_db
 from ..instagram import api, artes, fotos, posts
 from ..instagram.conf import (LEGENDA_PADRAO, VARIAVEIS_LEGENDA, apagar_segredos, conectada, configuracao, formatos,
-                              horarios, modelos, salvar, tipos)
+                              horarios, modelos, origens, regioes, salvar, so_reais, tipos)
 from ..models import TIPOS_PROMOCAO, FotoDestino, PostInstagram, Promocao, Usuario
 from ..web import avisar, endereco_site, exigir, render, voltar
 
@@ -76,7 +78,7 @@ def tela(request: Request, db: Session = Depends(get_db), usuario: Usuario = Dep
                   falhas=falhas, publicados=lista("publicado", ordem=PostInstagram.publicado_em.desc(), limite=12),
                   itens=itens, status=posts.STATUS, nomes_modelos=artes.MODELOS, nomes_formatos=artes.NOMES_FORMATOS,
                   horarios=horarios(conf.get("horarios", "")), agendador=settings.coleta_automatica,
-                  tipos_promocao=TIPOS_PROMOCAO)
+                  tipos_promocao=TIPOS_PROMOCAO, filtros=posts.resumo_filtros(conf))
 
 
 # ---------------------------------------------------------------- criar a arte de uma promoção
@@ -289,10 +291,22 @@ def arte_publica(token: str, db: Session = Depends(get_db)):
 # ---------------------------------------------------------------- Configurações → Instagram
 
 
+def _cidades_para_escolher(db: Session, conf: dict) -> list[dict]:
+    """As opções de "Saindo de": as escolhidas primeiro e, depois, as cidades das promoções recentes."""
+    escolhidas = origens(conf)
+    contagem = dict(posts.cidades_de_saida(db))
+    lista = escolhidas + [c for c in contagem if c not in escolhidas]
+    return [{"codigo": c, "nome": aeroportos.nome_curto(c), "quantas": contagem.get(c, 0), "ligada": c in escolhidas}
+            for c in lista]
+
+
 @rotas.get("/configuracoes/instagram", response_class=HTMLResponse)
 def tela_config(request: Request, db: Session = Depends(get_db), usuario: Usuario = Depends(pode_configurar)):
     conf = configuracao(db)
     return render(request, "instagram_config.html", usuario, conf=conf, conectada=conectada(conf),
+                  cidades=_cidades_para_escolher(db, conf), nomes_regioes=aeroportos.REGIOES,
+                  regioes_ligadas=regioes(conf), so_reais=so_reais(conf), filtros=posts.resumo_filtros(conf),
+                  passam=len(posts.recentes(db, conf, dias=7, limite=200)),
                   tem_token=bool(conf.get("token")), tem_pexels=bool(conf.get("pexels")),
                   tem_pixabay=bool(conf.get("pixabay")), banco=fotos.SERVICOS.get(fotos.servico(conf)[0], ""),
                   nomes_modelos=artes.MODELOS, modelos_ligados=modelos(conf), formatos_ligados=formatos(conf),
@@ -308,6 +322,8 @@ def salvar_config(request: Request, acao: str = Form("salvar"), token: str = For
                   max_por_dia: str = Form("3"), formato: list[str] = Form([]), modelo: list[str] = Form([]),
                   tipo: list[str] = Form([]), legenda: str = Form(""), legenda_padrao: str = Form(""),
                   hashtags: str = Form(""), chamada: str = Form(""), creditar_foto: str = Form(""),
+                  origem: list[str] = Form([]), origem_outra: str = Form(""), regiao: list[str] = Form([]),
+                  preco_reais: str = Form(""),
                   db: Session = Depends(get_db), usuario: Usuario = Depends(pode_configurar)):
     if acao == "conectar":
         try:
@@ -336,6 +352,8 @@ def salvar_config(request: Request, acao: str = Form("salvar"), token: str = For
         except fotos.FotoFalhou as e:
             avisar(request, str(e), "erro")
         return voltar("/configuracoes/instagram")
+    if acao == "salvar_filtros":
+        return _salvar_filtros(request, db, tipo, origem, origem_outra, regiao, preco_reais)
     if acao in ("salvar_fotos", "salvar_pexels"):
         salvar(db, {"pixabay": pixabay, "pexels": pexels, "creditar_foto": "1" if creditar_foto else "0"})
     else:
@@ -344,9 +362,30 @@ def salvar_config(request: Request, acao: str = Form("salvar"), token: str = For
             "horarios": horarios_texto, "max_por_dia": max_por_dia,
             "formatos": ",".join(f for f in ("feed", "story") if f in formato) or "feed",
             "modelos": ",".join(m for m in artes.MODELOS if m in modelo),
-            "tipos": ",".join(t for t in TIPOS_PROMOCAO if t in tipo) or "passagem",
             "legenda": LEGENDA_PADRAO if legenda_padrao else legenda, "hashtags": hashtags, "chamada": chamada[:40],
         })
     db.commit()
     avisar(request, "Configuração do Instagram salva.")
     return voltar("/configuracoes/instagram")
+
+
+def _salvar_filtros(request: Request, db: Session, tipo: list[str], origem: list[str], origem_outra: str,
+                    regiao: list[str], preco_reais: str):
+    """Quais promoções vão para o Instagram (o automático e a lista de Alertas → Instagram)."""
+    cidades, desconhecidas = list(origem), []
+    for nome in re.split(r"[,;\n]+", origem_outra or ""):
+        if nome.strip():
+            codigo = aeroportos.resolver(nome)
+            if codigo:
+                cidades.append(codigo)
+            else:
+                desconhecidas.append(nome.strip()[:40])
+    salvar(db, {"tipos": ",".join(t for t in TIPOS_PROMOCAO if t in tipo) or "passagem", "origens": ",".join(cidades),
+                "regioes": ",".join(regiao), "so_reais": "1" if preco_reais else "0"})
+    db.commit()
+    if desconhecidas:
+        avisar(request, f"Não achei a cidade: {', '.join(desconhecidas)}. Use o nome da cidade ou o código do aeroporto "
+                        "(ex.: Fortaleza ou FOR). O resto foi salvo.", "erro")
+    else:
+        avisar(request, "Filtros do Instagram salvos.")
+    return voltar("/configuracoes/instagram#filtros")

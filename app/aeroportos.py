@@ -192,6 +192,31 @@ APELIDOS: dict[str, str] = {
 # acrescenta "Brasil" ao nome (Natal, Salvador e Bonito, sozinhos, trazem outra coisa).
 BRASIL = frozenset(list(AEROPORTOS)[:list(AEROPORTOS).index("BUE")])
 
+# Regiões dos destinos, na ordem da tabela acima: cada uma começa no código indicado. O Instagram escolhe as
+# promoções por elas (só nacionais, só internacionais, só Europa...).
+REGIOES: dict[str, str] = {
+    "brasil": "Brasil (nacional)",
+    "america_sul": "América do Sul, Central e Caribe",
+    "america_norte": "Estados Unidos e Canadá",
+    "europa": "Europa",
+    "mundo": "Oriente Médio, África, Ásia e Oceania",
+}
+REGIOES_CURTAS = {"brasil": "o Brasil", "america_sul": "a América do Sul e o Caribe",
+                  "america_norte": "os Estados Unidos e o Canadá", "europa": "a Europa",
+                  "mundo": "a Ásia, a África e o Oriente Médio"}
+_COMECO_DAS_REGIOES = {"SAO": "brasil", "BUE": "america_sul", "NYC": "america_norte", "LIS": "europa", "DXB": "mundo"}
+
+
+def _regioes_da_tabela() -> dict[str, str]:
+    atual, regioes = "brasil", {}
+    for codigo in AEROPORTOS:
+        atual = _COMECO_DAS_REGIOES.get(codigo, atual)
+        regioes[codigo] = atual
+    return regioes
+
+
+REGIAO_DO_CODIGO = _regioes_da_tabela()
+
 # Códigos de cidade que também são palavras comuns em maiúsculas; não são lidos
 # como sigla solta no texto (ex.: "R$ 2 MIL"). Continuam válidos no cadastro.
 SIGLAS_AMBIGUAS = {"MIL", "PAR", "ROM", "WAS", "SIN"}
@@ -250,6 +275,15 @@ def resolver(entrada: str | None) -> str | None:
         if sem_acento(exibicao) == chave:
             return codigo
     return None
+
+
+def regiao(codigo: str | None) -> str | None:
+    """'FOR' → 'brasil', 'LIS' → 'europa'. None para código vazio ou fora da tabela."""
+    return REGIAO_DO_CODIGO.get((codigo or "").upper())
+
+
+def codigos_das_regioes(regioes) -> list[str]:
+    return sorted(c for c, r in REGIAO_DO_CODIGO.items() if r in regioes)
 
 
 def opcoes() -> list[tuple[str, str]]:

@@ -7,7 +7,7 @@ import re
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .. import cripto
+from .. import aeroportos, cripto
 from ..models import EstadoColetor
 from ..servicos import gravar_estado
 from .artes import FORMATOS, MODELOS
@@ -16,7 +16,7 @@ PREFIXO = "instagram:"
 CIFRADOS = ("token", "pexels", "pixabay")
 CAMPOS = ("token", "api", "usuario_id", "usuario", "token_renovado_em", "pexels", "pixabay", "automatico", "aprovar",
           "horarios", "max_por_dia", "formatos", "modelos", "legenda", "hashtags", "chamada", "creditar_foto", "tipos",
-          "proximo_modelo")
+          "proximo_modelo", "origens", "regioes", "so_reais")
 LEGENDA_PADRAO = (
     "✈️ {trecho}\n"
     "💰 {valor} {tipo_viagem}\n"
@@ -35,6 +35,8 @@ PADROES = {
     "modelos": ",".join(MODELOS), "legenda": LEGENDA_PADRAO, "chamada": "Reserve pelo WhatsApp",
     "hashtags": "#promocao #passagensaereas #viagem #ferias #mundialviagens", "creditar_foto": "1",
     "tipos": "passagem,pacote,hotel,cruzeiro",
+    # quais promoções: de qualquer cidade, para qualquer destino, com o preço em reais
+    "origens": "", "regioes": ",".join(aeroportos.REGIOES), "so_reais": "1",
 }
 VARIAVEIS_LEGENDA = {
     "trecho": "Fortaleza → Lisboa, ou o nome da oferta", "destino": "a cidade ou o lugar", "origem": "a cidade de saída",
@@ -87,6 +89,13 @@ def salvar(db: Session, dados: dict[str, str]) -> None:
             valor = ",".join(escolhidos) or PADROES["modelos"]
         elif campo == "legenda":
             valor = valor.replace("\r\n", "\n") or LEGENDA_PADRAO
+        elif campo == "origens":
+            valor = ",".join(_cidades(valor))
+        elif campo == "regioes":
+            escolhidas = set(re.split(r"[,\s]+", valor))
+            valor = ",".join(r for r in aeroportos.REGIOES if r in escolhidas) or PADROES["regioes"]
+        elif campo == "so_reais":
+            valor = "0" if valor == "0" else "1"
         gravar(db, campo, valor)
 
 
@@ -125,6 +134,31 @@ def modelos(conf: dict) -> list[str]:
 
 def tipos(conf: dict) -> list[str]:
     return [t for t in (conf.get("tipos") or "").split(",") if t] or ["passagem"]
+
+
+def _cidades(texto: str) -> list[str]:
+    """'FOR, SSA, GRU' → ['FOR', 'SSA', 'SAO']: o código da cidade (GRU e CGH são São Paulo), sem repetir."""
+    cidades = []
+    for codigo in re.split(r"[,\s]+", (texto or "").upper()):
+        if codigo in aeroportos.AEROPORTOS and aeroportos.grupo(codigo) not in cidades:
+            cidades.append(aeroportos.grupo(codigo))
+    return cidades
+
+
+def origens(conf: dict) -> list[str]:
+    """As cidades de saída escolhidas (vazio: qualquer cidade)."""
+    return _cidades(conf.get("origens") or "")
+
+
+def regioes(conf: dict) -> list[str]:
+    """As regiões de destino escolhidas (todas, se nenhuma)."""
+    escolhidas = set((conf.get("regioes") or "").split(","))
+    return [r for r in aeroportos.REGIOES if r in escolhidas] or list(aeroportos.REGIOES)
+
+
+def so_reais(conf: dict) -> bool:
+    """Só promoções com o preço em reais (as em milhas entram convertidas pela Lista de preços)."""
+    return conf.get("so_reais") != "0"
 
 
 def apagar_segredos(db: Session) -> None:

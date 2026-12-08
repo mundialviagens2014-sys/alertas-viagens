@@ -1464,3 +1464,5 @@ details.pc-nuvem[open] > summary { margin-bottom: .6rem; }
 .ig-outro-banco { margin-top: .8rem; }
 .ig-outro-banco summary { cursor: pointer; font-size: .85rem; font-weight: 600; color: var(--azul-texto); }
 .ig-outro-banco .campo-junto { margin-top: .4rem; }
+.ig-filtros-resumo { margin: -.3rem 0 .9rem; font-size: .85rem; color: var(--tinta-2); }
+.ig-filtro-grupo { align-self: center; font-size: .78rem; font-weight: 700; color: var(--tinta-2); margin: 0 .1rem 0 .4rem; }

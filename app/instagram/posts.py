@@ -7,7 +7,7 @@ import re
 from collections import OrderedDict
 from datetime import datetime, timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from .. import aeroportos
@@ -15,7 +15,7 @@ from ..config import settings
 from ..models import TIPOS_PROMOCAO, FotoDestino, PostInstagram, Promocao
 from ..servicos import TIPOS_VIAGEM, formatar_periodo, formatar_preco, formatar_valor, preco_reais, valor_parcela
 from . import artes, fotos
-from .conf import configuracao, modelos, tipos
+from .conf import configuracao, modelos, origens, regioes, so_reais, tipos
 
 STATUS = {
     "pronto": ("Pronto para aprovar", "aviso"), "agendado": ("Agendado", "info"),
@@ -179,12 +179,69 @@ def ja_postadas(db: Session) -> set[int]:
     return set(db.scalars(select(PostInstagram.promocao_id).where(PostInstagram.promocao_id.is_not(None))))
 
 
+def filtrar(q, conf: dict):
+    """Os filtros de Configurações → Instagram (tipo, cidade de saída e região do destino) na consulta das promoções."""
+    q = q.where(Promocao.tipo.in_(tipos(conf)))
+    saida = origens(conf)
+    if saida:
+        codigos = sorted({c for cidade in saida for c in aeroportos.codigos_do_lugar(cidade)})
+        # a passagem precisa sair de uma delas; pacote, hotel e cruzeiro sem cidade de saída também valem
+        q = q.where(or_(Promocao.origem.in_(codigos), and_(Promocao.origem.is_(None), Promocao.tipo != "passagem")))
+    destinos = regioes(conf)
+    if len(destinos) < len(aeroportos.REGIOES):  # destino fora da tabela (ou sem código) não tem região: fica de fora
+        q = q.where(Promocao.destino.in_(aeroportos.codigos_das_regioes(destinos)))
+    return q
+
+
 def recentes(db: Session, conf: dict, dias: int = 7, limite: int = 60) -> list[Promocao]:
+    """As promoções que dá para postar (as mais novas primeiro), dentro dos filtros. Com "preço em reais", as em
+    milhas só entram quando a Lista de preços converte (a arte sai em reais)."""
     desde = datetime.now() - timedelta(days=dias)
-    q = (select(Promocao).where(Promocao.status == "ativa", Promocao.coletada_em >= desde,
-                                Promocao.tipo.in_(tipos(conf)))
-         .order_by(Promocao.coletada_em.desc()).limit(limite * 3))
-    return [p for p in db.scalars(q) if promocao_boa(p)][:limite]
+    q = filtrar(select(Promocao).where(Promocao.status == "ativa", Promocao.coletada_em >= desde), conf)
+    q = q.order_by(Promocao.coletada_em.desc()).limit(limite * 3)
+    reais = so_reais(conf)
+    return [p for p in db.scalars(q) if promocao_boa(p) and (not reais or preco_reais(p))][:limite]
+
+
+def cidades_de_saida(db: Session, dias: int = 60, limite: int = 20) -> list[tuple[str, int]]:
+    """As cidades de saída das promoções dos últimos dias (código da cidade, quantas), das que mais aparecem para as
+    que menos: as opções do filtro "Saindo de"."""
+    desde = datetime.now() - timedelta(days=dias)
+    contagem: dict[str, int] = {}
+    for origem, quantas in db.execute(select(Promocao.origem, func.count()).where(
+            Promocao.origem.is_not(None), Promocao.coletada_em >= desde).group_by(Promocao.origem)):
+        cidade = aeroportos.grupo(origem)
+        contagem[cidade] = contagem.get(cidade, 0) + quantas
+    return sorted(contagem.items(), key=lambda x: (-x[1], aeroportos.sem_acento(aeroportos.nome_curto(x[0]))))[:limite]
+
+
+def _lista(itens: list[str], conjuncao: str) -> str:
+    return itens[0] if len(itens) == 1 else f"{', '.join(itens[:-1])} {conjuncao} {itens[-1]}"
+
+
+PLURAIS = {"passagem": "passagens", "pacote": "pacotes", "hotel": "hotéis", "cruzeiro": "cruzeiros"}
+
+
+def resumo_filtros(conf: dict) -> list[str]:
+    """Os filtros em poucas palavras, para mostrar acima da lista: ["saindo de Fortaleza ou Salvador", ...]."""
+    saida = [aeroportos.nome_curto(c) for c in origens(conf)]
+    partes = ["saindo de " + _lista(saida, "ou") if saida else "saindo de qualquer cidade"]
+    destinos = regioes(conf)
+    internacionais = [r for r in aeroportos.REGIOES if r != "brasil"]
+    if len(destinos) == len(aeroportos.REGIOES):
+        partes.append("para qualquer destino")
+    elif destinos == ["brasil"]:
+        partes.append("só destinos nacionais")
+    elif destinos == internacionais:
+        partes.append("só destinos internacionais")
+    else:
+        partes.append("para " + _lista([aeroportos.REGIOES_CURTAS[r] for r in destinos], "e"))
+    if so_reais(conf):
+        partes.append("preço em reais")
+    escolhidos = [t for t in PLURAIS if t in tipos(conf)]
+    if len(escolhidos) < len(PLURAIS):
+        partes.append("só " + _lista([PLURAIS[t] for t in escolhidos], "e"))
+    return partes
 
 
 def proxima_para_o_automatico(db: Session, conf: dict, agora: datetime | None = None) -> Promocao | None:

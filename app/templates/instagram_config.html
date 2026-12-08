@@ -95,11 +95,55 @@
     Colocar o nome do fotógrafo no fim da legenda (“📷 Foto: Fulano / Pixabay”)</label>
 </form>
 
+<form class="cartao" id="filtros" method="post" action="/configuracoes/instagram" autocomplete="off">
+  <h2>Quais promoções postar</h2>
+  <p class="ajuda" style="margin-top:0">Valem para o automático e para a lista de <a href="/instagram">Alertas → Instagram</a>.
+    Agora: {{ filtros|join(" · ") }}. Nos últimos 7 dias, <b>{{ passam }}</b> promoç{{ "ão passa" if passam == 1 else "ões passam" }} nestes filtros.</p>
+
+  <span class="rotulo-campo" style="margin-top:1rem">Saindo de</span>
+  {% if cidades %}
+  <div class="chips">
+    {% for c in cidades %}
+    <label class="chip-check"><input type="checkbox" name="origem" value="{{ c.codigo }}" {{ "checked" if c.ligada }}>
+      <span>{{ c.nome }}{% if c.quantas %} <small class="muted">{{ c.quantas }}</small>{% endif %}</span></label>
+    {% endfor %}
+  </div>
+  {% endif %}
+  <div class="campo-junto" style="margin-top:.5rem;max-width:420px">
+    <input name="origem_outra" placeholder="Outra cidade (ex.: Recife, Natal)" aria-label="Outra cidade de saída">
+  </div>
+  <p class="ajuda">Nenhuma marcada: de qualquer cidade. O número é quantas promoções saíram de lá nos últimos 60 dias.
+    Pacotes, hotéis e cruzeiros sem cidade de saída continuam valendo.</p>
+
+  <span class="rotulo-campo" style="margin-top:1rem">Indo para</span>
+  <div class="chips">
+    {% for chave, nome in nomes_regioes.items() %}
+    {% if chave == "america_sul" %}<span class="ig-filtro-grupo">Internacional:</span>{% endif %}
+    <label class="chip-check"><input type="checkbox" name="regiao" value="{{ chave }}" {{ "checked" if chave in regioes_ligadas }}><span>{{ nome }}</span></label>
+    {% endfor %}
+  </div>
+  <p class="ajuda">Só nacionais: marque só Brasil. Só internacionais: desmarque o Brasil. Com alguma região desmarcada, ofertas
+    sem destino conhecido (ex.: cruzeiro “Caribe”) ficam de fora.</p>
+
+  <span class="rotulo-campo" style="margin-top:1rem">Tipos de promoção</span>
+  <div class="chips">
+    {% for chave, nome in tipos_promocao.items() if chave != "outro" %}
+    <label class="chip-check"><input type="checkbox" name="tipo" value="{{ chave }}" {{ "checked" if chave in tipos_ligados }}><span>{{ nome }}</span></label>
+    {% endfor %}
+  </div>
+
+  <label class="campo-check" style="margin-top:1rem"><input type="checkbox" name="preco_reais" value="1" {{ "checked" if so_reais }}>
+    <span><b>Preço sempre em reais</b><br>
+    <small class="muted">Promoção em milhas entra com o valor em reais da <a href="/precos">Lista de preços</a> (preço do milheiro
+      do programa). Se o programa não tiver preço na lista, a promoção não vai para o Instagram.</small></span></label>
+  <div class="ig-acoes" style="margin-top:1rem"><button class="btn primario" name="acao" value="salvar_filtros">Salvar os filtros</button></div>
+</form>
+
 <form class="cartao" method="post" action="/configuracoes/instagram" autocomplete="off">
   <h2>Automático</h2>
   <label class="campo-check"><input type="checkbox" name="automatico" value="1" {{ "checked" if conf.automatico == "1" }} {{ "disabled" if not conectada }}>
     <span><b>Postar sozinho nos horários</b>{% if not conectada %} <small class="muted">(conecte a conta primeiro)</small>{% endif %}<br>
-    <small class="muted">Em cada horário, a promoção mais nova (dos últimos 2 dias, conferida, com preço) vira arte, sem repetir destino no mesmo dia.</small></span></label>
+    <small class="muted">Em cada horário, a promoção mais nova dentro dos filtros acima (dos últimos 2 dias, conferida, com preço) vira arte, sem repetir destino no mesmo dia.</small></span></label>
   <label class="campo-check" style="margin-top:.6rem"><input type="checkbox" name="aprovar" value="1" {{ "checked" if conf.aprovar == "1" }}>
     <span><b>Esperar a minha aprovação</b><br>
     <small class="muted">Ligado: a arte fica em “Prontos para aprovar” e só sai quando alguém clicar em Publicar. Desligado: publica direto.</small></span></label>
@@ -121,12 +165,6 @@
   <div class="chips">
     {% for chave, nome in nomes_modelos.items() %}
     <label class="chip-check"><input type="checkbox" name="modelo" value="{{ chave }}" {{ "checked" if chave in modelos_ligados }}><span>{{ nome }}</span></label>
-    {% endfor %}
-  </div>
-  <span class="rotulo-campo" style="margin-top:1rem">Tipos de promoção</span>
-  <div class="chips">
-    {% for chave, nome in tipos_promocao.items() if chave != "outro" %}
-    <label class="chip-check"><input type="checkbox" name="tipo" value="{{ chave }}" {{ "checked" if chave in tipos_ligados }}><span>{{ nome }}</span></label>
     {% endfor %}
   </div>
 
