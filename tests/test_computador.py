@@ -699,6 +699,8 @@ def test_arquivos_do_mac_ligam_o_tunel_so_com_o_acesso_de_fora():
     assert tunel["profiles"] == ["fora"] and "--url" in tunel["command"] and "http://caddy:8080" in tunel["command"]
     assert "TUNEL" in compose["services"]["porteiro"]["environment"]
     assert not any("8080" in porta for porta in compose["services"]["caddy"]["ports"])  # a 8080 não aparece no Mac
+    # cada versão recria o Caddy (senão ele continua com o Caddyfile antigo: o Docker não vê o arquivo mudar)
+    assert compose["services"]["caddy"]["environment"]["VERSAO"] == "${REF:-}"
     caddy = (VM / "mac" / "Caddyfile").read_text()
     lan, fora = caddy.split("https://{$IP_LAN} {", 1)[1], caddy.split("http://:8080 {", 1)[1]
     assert "request_header X-Mvo-Via lan" in lan.split("}", 1)[0] and "request_header X-Mvo-Via fora" in fora

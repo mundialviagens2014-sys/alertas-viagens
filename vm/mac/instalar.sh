@@ -176,19 +176,26 @@ ENDERECO_FORA=""
 FORA_TEXTO=""
 if [ "${FORA:-}" = "1" ]; then
   ETAPA="conferir o acesso de fora da agência"
+  nome=""
+  codigo=""
   for _ in $(seq 1 24); do
     resposta=$(docker compose exec -T porteiro wget -qO- -T 5 http://tunel:2000/quicktunnel 2>/dev/null || true)
     nome=$(printf '%s' "$resposta" | sed -n 's/.*"hostname": *"\([a-z0-9.-]*\)".*/\1/p')
-    if [ -n "$nome" ] && curl -fsS --max-time 10 "https://$nome/mvo-saude" >/dev/null 2>&1; then
-      ENDERECO_FORA="https://$nome"
-      break
+    if [ -n "$nome" ]; then
+      codigo=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 10 "https://$nome/mvo-saude" 2>/dev/null || true)
+      if [ "$codigo" = 200 ]; then
+        ENDERECO_FORA="https://$nome"
+        break
+      fi
     fi
     sleep 5
   done
   if [ -n "$ENDERECO_FORA" ]; then
     FORA_TEXTO=" De fora da agência: $ENDERECO_FORA (muda quando o Mac reinicia; o MVO acompanha sozinho)."
   else
-    FORA_TEXTO=" O acesso de fora ainda não respondeu: o Mac continua tentando sozinho e avisa o MVO quando ligar."
+    FORA_TEXTO=" O acesso de fora ainda não respondeu (túnel: ${nome:-sem endereço}; resposta: ${codigo:-nenhuma}): o Mac continua tentando sozinho e avisa o MVO quando ligar."
+    echo "Últimas linhas do túnel:"
+    docker compose logs --no-color --tail 8 tunel 2>/dev/null || true
   fi
 fi
 

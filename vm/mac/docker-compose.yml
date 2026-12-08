@@ -59,6 +59,8 @@ services:
     image: caddy:2
     environment:
       IP_LAN: ${IP_LAN}
+      # muda a cada versão: o Caddy é recriado e lê o Caddyfile novo (o Docker não percebe sozinho que o arquivo mudou)
+      VERSAO: ${REF:-}
     ports:
       - "${PORTA_LAN:-8443}:443"
     volumes:
