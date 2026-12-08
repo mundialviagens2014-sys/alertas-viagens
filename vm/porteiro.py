@@ -14,6 +14,10 @@ confere) e /mvo-certificado (o Caddy só pede certificado HTTPS para os endereç
 5 minutos que está no ar, com o endereço atual (no Mac da agência, o IP da rede muda quando o roteador quer) e, na
 rede da agência, o certificado que os computadores da equipe instalam uma vez.
 
+Na nuvem, cada pessoa tem o próprio computador (vm/gerente.py liga um navegador por usuário do MVO): o porteiro diz
+ao Caddy para qual deles mandar a sessão (X-Mvo-Navegador) e, enquanto o computador liga, mostra "Preparando".
+Sem GERENTE (no Mac da agência), é um navegador só para todos, como antes.
+
 No Mac, o acesso de fora da agência (opcional) é um túnel grátis da Cloudflare, sem conta: ele ganha um endereço
 …trycloudflare.com cada vez que liga. O porteiro pergunta ao túnel qual é o endereço e avisa o MVO assim que muda.
 
@@ -43,6 +47,7 @@ from urllib.parse import parse_qs, quote, urlsplit
 COOKIE = "mvo_pc"
 SESSAO_SEGUNDOS = 10 * 3600
 AVISO_SEGUNDOS = 5 * 60
+PRONTO_SEGUNDOS = 20  # depois de o gerente dizer "pronto", não pergunta de novo a cada página por este tempo
 
 
 # ---------------------------------------------------------------- assinatura (a mesma do MVO: app/mvo/computador.py)
@@ -133,6 +138,7 @@ class Config:
     porta_lan: int = 443  # na agência: a porta do Mac (o Docker Desktop não repassa a 443 para a rede: usa 8443)
     endereco_fora: str = ""  # na agência: o endereço na internet do acesso de fora (muda quando o túnel reinicia)
     tunel: str = ""  # na agência, com o acesso de fora: onde perguntar o endereço ao túnel (http://tunel:2000)
+    gerente: str = ""  # na nuvem: um computador por pessoa, ligado pelo gerente (http://gerente:9200)
 
     @property
     def endereco(self) -> str:
@@ -156,7 +162,7 @@ class Config:
                    certificado_arquivo=env.get("CERTIFICADO_ARQUIVO", "").strip(),
                    porta_lan=_porta(env.get("PORTA_LAN", "")),
                    endereco_fora=_endereco_fora(env.get("ENDERECO_FORA", "")),
-                   tunel=_tunel(env.get("TUNEL", "")))
+                   tunel=_tunel(env.get("TUNEL", "")), gerente=_tunel(env.get("GERENTE", "")))
 
 
 class PassesUsados:
@@ -180,11 +186,13 @@ class PassesUsados:
 # ---------------------------------------------------------------- páginas
 
 
-def _pagina(titulo: str, texto: str, link: str | None = None, rotulo: str = "", alvo: str = "_top") -> bytes:
+def _pagina(titulo: str, texto: str, link: str | None = None, rotulo: str = "", alvo: str = "_top",
+            recarregar: int = 0) -> bytes:
+    recarga = f'<meta http-equiv="refresh" content="{int(recarregar)}">' if recarregar else ""
     botao = (f'<p><a href="{html.escape(link)}" target="{alvo}" rel="noopener">{html.escape(rotulo)}</a></p>'
              if link else "")
     return f"""<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>{html.escape(titulo)}</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">{recarga}<title>{html.escape(titulo)}</title>
 <style>body{{margin:0;min-height:100vh;display:grid;place-items:center;background:#13007a;color:#fff;
 font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}}main{{max-width:440px;padding:32px;margin:16px;
 background:#2e3192;border-radius:24px;box-shadow:0 20px 50px -20px #000}}h1{{margin:0 0 8px;font-size:1.35rem}}
@@ -247,6 +255,37 @@ class Porteiro(BaseHTTPRequestHandler):
         item = biscoito.get(COOKIE)
         return conferir(self.cfg.segredo, "sessao", item.value) if item else None
 
+    # --------------------------------------------- um computador por pessoa (gerente)
+
+    @staticmethod
+    def _usuario(sessao: dict) -> int | None:
+        texto = str(sessao.get("u", ""))
+        return int(texto) if texto.isdigit() and 0 < len(texto) <= 9 and int(texto) > 0 else None
+
+    def _garantir(self, usuario: int) -> dict:
+        """Pede ao gerente o computador da pessoa (cria ou liga, se preciso)."""
+        prontos = self.server.prontos  # type: ignore[attr-defined]
+        if time.time() - prontos.get(usuario, 0) < PRONTO_SEGUNDOS:
+            return {"estado": "pronto"}
+        try:
+            with urllib.request.urlopen(f"{self.cfg.gerente}/garantir?u={usuario}", timeout=30) as resposta:
+                dados = json.loads(resposta.read(4000) or b"{}")
+        except (OSError, ValueError, http.client.HTTPException) as erro:
+            return {"estado": "erro", "erro": str(erro)[:200]}
+        if not isinstance(dados, dict):
+            return {"estado": "erro", "erro": "resposta inesperada do gerente"}
+        if dados.get("estado") == "pronto":
+            prontos[usuario] = time.time()
+        return dados
+
+    def _parar(self, usuario: int) -> None:
+        self.server.prontos.pop(usuario, None)  # type: ignore[attr-defined]
+        try:
+            with urllib.request.urlopen(f"{self.cfg.gerente}/parar?u={usuario}", timeout=60):
+                pass
+        except (OSError, http.client.HTTPException) as erro:
+            self._anotar(f"não consegui desligar o computador do usuário {usuario}: {erro}")
+
     def _abrir_no_mvo(self) -> str:
         """Onde pegar um passe novo no MVO. Quem chegou pela internet (o Caddy marca: X-Mvo-Via) volta por ela."""
         de_fora = self.headers.get("X-Mvo-Via", "") == "fora"
@@ -277,10 +316,19 @@ class Porteiro(BaseHTTPRequestHandler):
     def _verificar(self, consulta: dict) -> None:
         """O Caddy pergunta antes de cada pedido ao navegador: 200 = pode passar."""
         sessao = self._sessao()
-        if sessao:
-            return self._responder(200, extras=[("X-Mvo-Usuario", quote(str(sessao.get("n", ""))[:60]))])
         navegando = (self.headers.get("X-Forwarded-Method", "GET") == "GET" and not self.headers.get("Upgrade")
                      and "text/html" in self.headers.get("Accept", ""))
+        if sessao:
+            extras = [("X-Mvo-Usuario", quote(str(sessao.get("n", ""))[:60]))]
+            if self.cfg.gerente:  # cada pessoa no próprio computador
+                usuario = self._usuario(sessao)
+                if not usuario:
+                    return self._responder(401, "Sessão sem usuário. Entre pelo MVO.".encode(),
+                                           tipo="text/plain; charset=utf-8")
+                if navegando and self._garantir(usuario).get("estado") != "pronto":
+                    return self._ir("/mvo-conferir", status=302)
+                extras.append(("X-Mvo-Navegador", f"mvo-pc-u{usuario}"))
+            return self._responder(200, extras=extras)
         if navegando:  # abriu o endereço direto: volta para o MVO buscar um passe
             return self._ir(self._abrir_no_mvo(), status=302)
         self._responder(401, b"Sem acesso. Entre pelo MVO.", tipo="text/plain; charset=utf-8")
@@ -304,17 +352,50 @@ class Porteiro(BaseHTTPRequestHandler):
     def _conferir(self, consulta: dict) -> None:
         """Depois de entrar: se o navegador guardou a sessão, abre a tela; se bloqueou, explica (em vez de ficar
         indo e voltando entre o MVO e a máquina)."""
-        if self._sessao():
+        sessao = self._sessao()
+        if sessao and self.cfg.gerente:
+            return self._preparando(sessao)
+        if sessao:
             return self._ir("/")
         self._responder(200, _pagina(
             "O navegador não guardou a entrada",
             "Isso acontece quando o computador virtual é aberto dentro de outra página. Abra numa aba nova.",
             self._abrir_no_mvo(), "Abrir numa aba nova", alvo="_blank"))
 
+    def _preparando(self, sessao: dict) -> None:
+        """Nuvem: o computador da pessoa já está pronto? Se não, mostra "Preparando" e confere de novo sozinho."""
+        usuario = self._usuario(sessao)
+        if not usuario:
+            return self._responder(403, _pagina("Entre de novo pelo MVO", "Esta entrada não diz quem você é.",
+                                                f"{self.cfg.mvo_url}/computador", "Voltar ao MVO"))
+        self.server.prontos.pop(usuario, None)  # type: ignore[attr-defined]  # aqui sempre pergunta de novo
+        resultado = self._garantir(usuario)
+        estado = resultado.get("estado")
+        if estado == "pronto":
+            return self._ir("/")
+        if estado == "ligando":
+            return self._responder(200, _pagina(
+                "Preparando o seu computador…",
+                "Cada pessoa tem o próprio computador virtual. Na primeira vez leva até 1 minuto; depois, poucos "
+                "segundos.", recarregar=3))
+        if estado == "lotado":
+            maximo = resultado.get("maximo")
+            return self._responder(200, _pagina(
+                "Todos os computadores estão em uso",
+                f"A máquina comporta {maximo} computadores ligados ao mesmo tempo. Quem fecha a tela libera o seu "
+                "em até 30 minutos. Esta página tenta de novo sozinha.", recarregar=30))
+        self._anotar(f"computador do usuário {usuario} não ligou: {resultado.get('erro', '')}")
+        self._responder(200, _pagina("O seu computador não ligou",
+                                     "Tente de novo em alguns segundos. Se continuar, avise quem configura o MVO.",
+                                     "/mvo-conferir", "Tentar de novo"))
+
     def _sair(self, consulta: dict) -> None:
         sessao = self._sessao()
         if sessao:
             self._anotar(f"saiu: {sessao.get('n', '')}")
+            usuario = self._usuario(sessao)
+            if self.cfg.gerente and usuario:  # libera a memória na hora (o perfil fica guardado)
+                threading.Thread(target=self._parar, args=(usuario,), daemon=True).start()
         self._responder(200, _pagina("Você saiu do computador virtual", "Para entrar de novo, use o MVO.",
                                      f"{self.cfg.mvo_url}/computador", "Voltar ao MVO"),
                         extras=[("Set-Cookie", self._cookie("", 0))])
@@ -441,12 +522,14 @@ class Servidor(ThreadingHTTPServer):
         super().__init__(endereco, Porteiro)
         self.cfg = cfg
         self.passes = PassesUsados()
+        self.prontos: dict[int, float] = {}  # usuário → quando o gerente disse que o computador dele está pronto
 
 
 def main() -> None:
     cfg = Config.do_ambiente()
     porta = int(os.environ.get("PORTA", "9100"))
-    print(f"porteiro no ar na porta {porta} · {cfg.modo} · {cfg.endereco or 'sem endereço'} · MVO {cfg.mvo_url} · "
+    print(f"porteiro no ar na porta {porta} · {cfg.modo} · "
+          f"{'um computador por pessoa' if cfg.gerente else 'um computador para todos'} · {cfg.endereco or 'sem endereço'} · MVO {cfg.mvo_url} · "
           f"versão {cfg.versao or '?'}", flush=True)
     if cfg.modo == "agencia" and cfg.tunel:  # o primeiro aviso já sai com o endereço de fora, se o túnel já ligou
         cfg.endereco_fora = endereco_do_tunel(cfg.tunel)

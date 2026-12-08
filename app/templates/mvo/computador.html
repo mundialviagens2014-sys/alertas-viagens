@@ -124,11 +124,16 @@
             allow="clipboard-read; clipboard-write; fullscreen; keyboard-map; local-network-access; local-network"></iframe>
   </div>
   <ul class="pc-dicas">
+    {% if modo == 'agencia' %}
     <li><b>Um perfil por colaborador.</b> No canto do navegador, clique no ícone de pessoa → <i>Adicionar</i> e dê o nome
       do colaborador e do programa. Cada perfil guarda o próprio login.</li>
+    {% else %}
+    <li><b>Este computador é só seu.</b> Outra pessoa que abrir o computador virtual pelo MVO entra no dela, com os próprios logins.
+      Quem fecha a tela libera a máquina: o computador desliga depois de 30 minutos sem uso e volta como estava na próxima entrada.</li>
+    {% endif %}
     <li><b>Na primeira entrada</b> numa conta, marque “não pedir a verificação neste navegador” (ou “lembrar este
       dispositivo”). Nas próximas, a companhia não pede mais o código.</li>
-    <li><b>É uma tela só:</b> se duas pessoas abrirem ao mesmo tempo, as duas veem e mexem na mesma tela.</li>
+    {% if modo == 'agencia' %}<li><b>É uma tela só:</b> se duas pessoas abrirem ao mesmo tempo, as duas veem e mexem na mesma tela.</li>{% endif %}
     <li><b>Para baixar um arquivo</b> (bilhete, extrato), salve no navegador e pegue no painel lateral → <i>Arquivos</i>.</li>
   </ul>
 </div>

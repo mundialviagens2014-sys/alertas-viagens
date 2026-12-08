@@ -1,4 +1,5 @@
-# Computador virtual do MVO: HTTPS automático (Let's Encrypt), o porteiro na frente de tudo e o navegador atrás.
+# Computador virtual do MVO: HTTPS automático (Let's Encrypt), o porteiro na frente de tudo e, atrás dele, o
+# computador de cada pessoa (mvo-pc-u<id>, ligado pelo gerente: o porteiro diz qual em X-Mvo-Navegador).
 {
 	# certificado na hora do primeiro acesso, só para os endereços que o porteiro aprovar
 	on_demand_tls {
@@ -31,15 +32,24 @@ https:// {
 		reverse_proxy porteiro:9100
 	}
 
-	# todo o resto (a tela do navegador): só com a sessão que o porteiro deu
+	# todo o resto (a tela): só com a sessão que o porteiro deu, e no computador da própria pessoa
 	handle {
-		forward_auth porteiro:9100 {
-			uri /mvo-verificar
-			copy_headers X-Mvo-Usuario
+		route {
+			# quem decide o computador é o porteiro, nunca quem pede
+			request_header -X-Mvo-Navegador
+			forward_auth porteiro:9100 {
+				uri /mvo-verificar
+				copy_headers X-Mvo-Usuario X-Mvo-Navegador
+			}
+			reverse_proxy {http.request.header.X-Mvo-Navegador}:3000 {
+				flush_interval -1
+			}
 		}
-		reverse_proxy navegador:3000 {
-			flush_interval -1
-		}
+	}
+
+	# o computador da pessoa foi desligado (ninguém usando) ou ainda está ligando: o porteiro liga e espera
+	handle_errors 502 503 504 {
+		redir /mvo-conferir 302
 	}
 }
 

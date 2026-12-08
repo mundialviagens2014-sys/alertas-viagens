@@ -1,34 +1,25 @@
 # Computador virtual do MVO. Os valores ${...} vêm do arquivo .env desta pasta (o script do MVO cria).
+# Os navegadores (um por pessoa, mvo-pc-u<id>) não estão aqui: o gerente cria e liga cada um quando a pessoa entra.
 name: mvo-pc
 
 services:
-  # o navegador: Chromium numa tela que abre pelo navegador de quem está no MVO (Selkies, da linuxserver.io)
-  navegador:
-    image: lscr.io/linuxserver/chromium:latest
+  # o gerente: um computador (Chromium, linuxserver.io) para cada pessoa, com o perfil em navegadores/u<id>
+  gerente:
+    image: python:3.12-alpine
+    command: ["python", "-u", "/gerente/gerente.py"]
     environment:
-      PUID: "1000"
-      PGID: "1000"
-      TZ: America/Sao_Paulo
-      LC_ALL: pt_BR.UTF-8
-      TITLE: Computador virtual · MVO
-      CHROME_CLI: --lang=pt-BR --no-first-run --no-default-browser-check
-      # sem terminal, sem sudo e com o Chromium reaberto sozinho se alguém fechar
-      HARDEN_DESKTOP: "true"
-      HARDEN_OPENBOX: "true"
-      # baixar e mandar arquivos pelo painel lateral (Arquivos = a pasta Downloads do Chromium)
-      SELKIES_FILE_TRANSFERS: upload,download
-      SELKIES_UI_SIDEBAR_SHOW_FILES: "true"
-      FILE_MANAGER_PATH: /config/Downloads
-      SELKIES_ENABLE_SHARED: "false"
-      SELKIES_AUDIO_ENABLED: "false"
-      NO_GAMEPAD: "true"
-      SELKIES_FRAMERATE: 30,8-60
-      # quem pode mostrar a tela dentro da página: a própria máquina e o MVO
-      SELKIES_FRAME_ANCESTORS: "'self',${MVO_ORIGENS}"
+      IMAGEM: lscr.io/linuxserver/chromium:latest
+      PASTA: /opt/mvo-pc
+      PROJETO: mvo-pc
+      MVO_ORIGENS: ${MVO_ORIGENS}
+      MAXIMO: ${MAXIMO:-}
+      OCIOSO_MINUTOS: ${OCIOSO_MINUTOS:-30}
     volumes:
-      - ./navegador:/config
-      - ./chromium-politicas.json:/etc/chromium/policies/managed/mvo.json:ro
-    shm_size: 1gb
+      - /var/run/docker.sock:/var/run/docker.sock
+      - /opt/mvo-pc/navegadores:/opt/mvo-pc/navegadores
+      # o navegador compartilhado da versão anterior: o perfil de cada pessoa começa como cópia dele
+      - /opt/mvo-pc/navegador:/opt/mvo-pc/navegador:ro
+      - ./gerente.py:/gerente/gerente.py:ro
     restart: unless-stopped
 
   # o porteiro: só deixa entrar quem chega pelo MVO (veja porteiro.py)
@@ -43,6 +34,7 @@ services:
       DOMINIO_SSLIP: ${DOMINIO_SSLIP:-}
       IP_PUBLICO: ${IP_PUBLICO:-}
       VERSAO: ${REF:-}
+      GERENTE: http://gerente:9200
     volumes:
       - ./porteiro.py:/porteiro/porteiro.py:ro
     restart: unless-stopped
@@ -50,6 +42,9 @@ services:
   # o Caddy: HTTPS e a porta de entrada (443)
   caddy:
     image: caddy:2
+    environment:
+      # muda a cada versão: o Caddy é recriado e lê o Caddyfile novo (o Docker não percebe sozinho que o arquivo mudou)
+      VERSAO: ${REF:-}
     ports:
       - "80:80"
       - "443:443"
@@ -59,5 +54,5 @@ services:
       - ./caddy/config:/config
     depends_on:
       - porteiro
-      - navegador
+      - gerente
     restart: unless-stopped

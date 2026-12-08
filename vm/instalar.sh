@@ -60,12 +60,12 @@ fi
 systemctl enable --now docker
 
 ETAPA="baixar os arquivos do computador virtual"
-for arquivo in docker-compose.yml Caddyfile porteiro.py chromium-politicas.json; do
+for arquivo in docker-compose.yml Caddyfile porteiro.py gerente.py chromium-politicas.json; do
   curl -fsSL --retry 5 --retry-delay 10 "$RAW/$arquivo" -o "$arquivo.novo"
   mv "$arquivo.novo" "$arquivo"
   chmod 644 "$arquivo"
 done
-mkdir -p navegador caddy/dados caddy/config
+mkdir -p navegador navegadores caddy/dados caddy/config
 
 ETAPA="descobrir o endereço público"
 IP_PUBLICO=$(curl -fsS --max-time 10 https://api.ipify.org || curl -fsS --max-time 10 https://ifconfig.me || true)
@@ -82,6 +82,9 @@ echo "Endereço: $ENDERECO (IP $IP_PUBLICO)"
 
 ETAPA="baixar o navegador (alguns minutos)"
 docker compose pull -q
+# o navegador de cada pessoa é ligado pelo gerente (não está no docker-compose): baixa aqui, e cada computador
+# desligado volta já na versão nova
+docker pull -q lscr.io/linuxserver/chromium:latest
 
 ETAPA="ligar o computador virtual"
 docker compose up -d --remove-orphans

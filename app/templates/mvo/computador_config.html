@@ -86,8 +86,10 @@
 
 <details class="cartao pc-nuvem" {{ 'open' if modo == 'nuvem' and (tem_segredo and not digital) }}>
   <summary><h2>Na nuvem da Oracle <span class="muted pequeno">· abre de qualquer lugar</span></h2></summary>
-  <p class="ajuda">Uma máquina grátis da Oracle Cloud com endereço público, para quando não há um Mac na agência. As companhias veem a
-    internet da Oracle, não a da agência (com o Mac e o acesso de fora, também dá para abrir de casa ou do celular).</p>
+  <p class="ajuda">Uma máquina grátis da Oracle Cloud com endereço público, ligada 24 horas, sem depender de nenhum computador da
+    agência. <b>Cada pessoa tem o próprio computador</b>: ninguém mexe na tela de outra pessoa. Na primeira entrada, o computador de
+    cada pessoa já vem com os logins que estavam salvos no computador compartilhado. As companhias veem a internet da
+    Oracle, não a da agência.</p>
   <ol class="passos">
     <li><strong>Crie a conta grátis na Oracle</strong>
       Em <a href="https://www.oracle.com/br/cloud/free/" target="_blank" rel="noopener">oracle.com/br/cloud/free</a> → <b>Comece gratuitamente</b>.
@@ -114,10 +116,13 @@
       Menu → <b>Computação</b> → <b>Instâncias</b> → <b>Criar instância</b>:
       <ul class="pc-lista">
         <li>Imagem: <b>Canonical Ubuntu 24.04</b>.</li>
-        <li>Forma: <b>Ampere</b> → <b>VM.Standard.A1.Flex</b>, com <b>2 OCPUs</b> e <b>6 GB</b> de memória (fica no Sempre Gratuito).</li>
+        <li>Forma: <b>Ampere</b> → <b>VM.Standard.A1.Flex</b>, com <b>4 OCPUs</b> e <b>24 GB</b> de memória (o máximo do Sempre
+          Gratuito: cabem 9 pessoas usando ao mesmo tempo; com 2 OCPUs e 12 GB, 4 pessoas).</li>
         <li>Rede: deixe criar a rede nova, com sub-rede pública e <b>Atribuir endereço IPv4 público</b> ligado.</li>
         <li>Chaves SSH: <b>Gerar par de chaves</b> e baixe a chave privada (guarde; só serve para suporte).</li>
         <li>Em <b>Opções avançadas</b> → <b>Gerenciamento</b> → <b>Script de inicialização</b>: cole o script (ou escolha o arquivo).</li>
+        <li>Na mesma aba, em <b>Serviço de metadados da instância</b>, marque <b>Exigir um cabeçalho de autorização</b> (só a versão 2):
+          assim, quem usa o computador virtual não consegue ler o script com o segredo de dentro do navegador.</li>
       </ul>
       <span class="obs">Se aparecer “Out of capacity” (sem capacidade), troque o domínio de disponibilidade ou tente mais tarde.</span></li>
     <li><strong>Libere a porta 443</strong>
