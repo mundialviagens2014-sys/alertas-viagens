@@ -14,7 +14,7 @@ from .artes import FORMATOS, MODELOS
 
 PREFIXO = "instagram:"
 CIFRADOS = ("token", "pexels")
-CAMPOS = ("token", "usuario_id", "usuario", "token_renovado_em", "pexels", "automatico", "aprovar", "horarios",
+CAMPOS = ("token", "api", "usuario_id", "usuario", "token_renovado_em", "pexels", "automatico", "aprovar", "horarios",
           "max_por_dia", "formatos", "modelos", "legenda", "hashtags", "chamada", "creditar_foto", "tipos",
           "proximo_modelo")
 LEGENDA_PADRAO = (
@@ -129,6 +129,6 @@ def tipos(conf: dict) -> list[str]:
 
 def apagar_segredos(db: Session) -> None:
     """Desconecta a conta (token vazado, troca de conta): tira o token e desliga o automático."""
-    for campo in ("token", "usuario_id", "usuario", "token_renovado_em"):
+    for campo in ("token", "api", "usuario_id", "usuario", "token_renovado_em"):
         gravar_estado(db, PREFIXO + campo, "")
     gravar_estado(db, PREFIXO + "automatico", "0")

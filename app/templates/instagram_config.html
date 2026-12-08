@@ -33,16 +33,23 @@
   <div class="cartao">
     <h2>Como conectar (uma vez)</h2>
     <ol class="passos">
-      <li><strong>Conta profissional</strong>
-        No app do Instagram da agência: <b>Configurações</b> → <b>Tipo de conta e ferramentas</b> → <b>Mudar para conta profissional</b>
-        (Empresa ou Criador de conteúdo). Não precisa de página do Facebook.</li>
-      <li><strong>App da Meta</strong>
-        Em <code>developers.facebook.com</code> → <b>Meus apps</b>: use o app do WhatsApp ou crie um do tipo <b>Empresa</b>, e
-        adicione o caso de uso <b>Instagram</b> (gerenciar mensagens e conteúdo).</li>
+      <li><strong>Conta profissional e pública</strong>
+        No app do Instagram da agência: <b>Configurações</b> → <b>Tipo de conta e ferramentas</b> →
+        <b>Mudar para conta profissional</b> (Empresa ou Criador de conteúdo). Não precisa de página do Facebook.</li>
+      <li><strong>Permissões no app da Meta</strong>
+        Em <code>developers.facebook.com</code> → <b>Meus apps</b> → <b>Casos de uso</b> → Instagram → <b>Personalizar</b> →
+        <b>Permissões e recursos</b>: deixe <code>instagram_basic</code>, <code>instagram_content_publish</code> e
+        <code>business_management</code> como <b>Pronto para teste</b> (se aparecer <b>Adicionar</b>, clique).
+        <span class="obs">Não precisa de “Adicionar à análise do app”: o app só publica na conta da própria agência.</span></li>
+      <li><strong>A conta como testadora</strong>
+        No app: <b>Funções do app</b> → <b>Funções</b> → <b>Adicionar pessoas</b> → <b>Testador do Instagram</b> → o @ da agência.
+        Depois aceite o convite em <code>instagram.com</code> no computador: <b>Configurações</b> → <b>Permissões do site</b> →
+        <b>Apps e sites</b> → <b>Convites de testador</b>.</li>
       <li><strong>Gere o token</strong>
-        No app: <b>Instagram</b> → <b>Configuração da API com login do Instagram</b> → <b>Gerar token</b> ao lado da conta da agência
-        → entre com o Instagram → copie o token. Ele vale 60 dias, e o MVO renova sozinho toda semana.
-        <span class="obs">Como o app só publica na conta da própria agência, não precisa de análise da Meta.</span></li>
+        No caso de uso do Instagram: <b>Configuração da API com login unificado</b> → na parte de gerar token para a sua
+        conta, clique em <b>Gerar token</b> e copie. O token aparece uma vez só e não vence (a validade aparece no painel).
+        <span class="obs">Também aceita o token do login do Instagram (começa com IG), de apps mais antigos: esse vale 60 dias e
+        o MVO renova sozinho.</span></li>
       <li class="final"><strong>Cole aqui e conecte</strong>
         Depois, crie uma arte em <a href="/instagram">Instagram</a> e publique para testar. Só então ligue o automático.</li>
     </ol>
@@ -52,11 +59,13 @@
 <form class="cartao" method="post" action="/configuracoes/instagram" autocomplete="off">
   <h2>Conta do Instagram</h2>
   {% if conectada %}
-  <p style="margin-top:0">Conectada como <b>@{{ conf.usuario }}</b>{% if conf.token_renovado_em %} · token renovado em {{ conf.token_renovado_em[:10]|replace("-", "/") }}{% endif %}.</p>
+  <p style="margin-top:0">Conectada como <b>@{{ conf.usuario or conf.usuario_id }}</b> pelo
+    {{ "login unificado da Meta" if conf.api == "facebook" else "login do Instagram" }}{% if conf.token_renovado_em %}
+    · token {{ "guardado" if conf.api == "facebook" else "renovado" }} em {{ conf.token_renovado_em[8:10] }}/{{ conf.token_renovado_em[5:7] }}/{{ conf.token_renovado_em[:4] }}{% endif %}.</p>
   {% endif %}
   <label for="token">{{ "Trocar o token" if tem_token else "Token de acesso" }}</label>
   <div class="campo-junto largo">
-    <input id="token" name="token" type="password" placeholder="{{ 'guardado (cole outro para trocar)' if tem_token else 'IGAA…' }}" autocomplete="off">
+    <input id="token" name="token" type="password" placeholder="{{ 'guardado (cole outro para trocar)' if tem_token else 'EAA… ou IGAA…' }}" autocomplete="off">
     <button class="btn primario" name="acao" value="conectar">Conectar</button>
   </div>
   <p class="ajuda">O token fica guardado com criptografia e nunca aparece de novo. <b>Não mande o token para ninguém</b>: ele só entra neste campo.</p>

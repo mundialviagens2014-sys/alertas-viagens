@@ -51,9 +51,13 @@ def _conectar(db, **extra):
 class Meta:
     """A API do Instagram simulada: guarda o que chegou e responde como a Meta."""
 
-    def __init__(self, erro_publicar: dict | None = None):
+    def __init__(self, erro_publicar: dict | None = None, unificadas: list | None = None, paginas: list | None = None,
+                 erro_unificadas: bool = False):
         self.pedidos: list[httpx.Request] = []
         self.erro_publicar = erro_publicar
+        self.unificadas = [{"id": "17841400000000000"}] if unificadas is None else unificadas
+        self.paginas = paginas or []
+        self.erro_unificadas = erro_unificadas
 
     def __call__(self, pedido: httpx.Request) -> httpx.Response:
         self.pedidos.append(pedido)
@@ -68,6 +72,14 @@ class Meta:
             return httpx.Response(200, json={"id": "m-222"})
         if caminho.endswith("/m-222"):
             return httpx.Response(200, json={"permalink": "https://www.instagram.com/p/ABC123/", "id": "m-222"})
+        if caminho.endswith("/me/assigned_instagram_accounts"):
+            if self.erro_unificadas:
+                return httpx.Response(400, json={"error": {"code": 100, "message": "Tried accessing nonexisting field"}})
+            return httpx.Response(200, json={"data": self.unificadas})
+        if caminho.endswith("/me/accounts"):
+            return httpx.Response(200, json={"data": self.paginas})
+        if caminho.endswith("/17841400000000000") and pedido.method == "GET":
+            return httpx.Response(200, json={"username": "mundialviagens", "id": "17841400000000000"})
         if caminho.endswith("/me"):
             return httpx.Response(200, json={"user_id": "17841400000000000", "username": "mundialviagens",
                                              "account_type": "BUSINESS"})
@@ -236,6 +248,40 @@ def test_conectar_e_renovar_token(db):
     assert not api.renovar_token(db, cliente_http=cliente)  # renovado agora há pouco
     assert api.renovar_token(db, cliente_http=cliente, agora=datetime.now() + timedelta(days=8))
     assert configuracao(db)["token"] == "IGAA-renovado"
+
+
+def test_conectar_pelo_login_unificado(db):
+    meta = Meta()
+    cliente = httpx.Client(transport=httpx.MockTransport(meta))
+    dados = api.conectar(db, "EAAB-usuario-do-sistema", cliente_http=cliente)
+    db.commit()
+    conf = configuracao(db)
+    assert dados == {"api": "facebook", "id": "17841400000000000", "username": "mundialviagens", "contas": 1}
+    assert (conf["api"], conf["usuario_id"], conf["usuario"]) == ("facebook", "17841400000000000", "mundialviagens")
+    assert {r.url.host for r in meta.pedidos} == {"graph.facebook.com"}
+    assert all(r.headers["Authorization"] == "Bearer EAAB-usuario-do-sistema" for r in meta.pedidos)
+    # o token do login unificado não passa pela renovação do login do Instagram
+    assert not api.renovar_token(db, cliente_http=cliente, agora=datetime.now() + timedelta(days=30))
+
+    # publica pelo graph.facebook.com
+    p = _passagem(db)
+    post = posts.criar_post(db, p, "destaque", "feed", "Equipe")
+    meta.pedidos.clear()
+    api.publicar(db, post, "https://mvo.exemplo.com.br", cliente_http=cliente, espera=0)
+    assert post.status == "publicado" and {r.url.host for r in meta.pedidos} == {"graph.facebook.com"}
+    assert meta.pedidos[0].url.path == "/v26.0/17841400000000000/media"
+
+
+def test_login_unificado_sem_conta_liberada_e_login_do_facebook(db):
+    vazio = httpx.Client(transport=httpx.MockTransport(Meta(unificadas=[])))
+    with pytest.raises(api.FalhaInstagram, match="Testador do Instagram"):
+        api.conectar(db, "EAAB-sem-conta", cliente_http=vazio)
+    assert not configuracao(db)["token"]
+    # login do Facebook: a conta vem da página ligada
+    pagina = Meta(erro_unificadas=True, paginas=[{"id": "1", "instagram_business_account": {"id": "17841400000000000"}}])
+    dados = api.conectar(db, "EAAB-pagina", cliente_http=httpx.Client(transport=httpx.MockTransport(pagina)))
+    assert (dados["api"], dados["id"], dados["username"]) == ("facebook", "17841400000000000", "mundialviagens")
+    assert api.tipo_do_token("IGAAx") == "instagram" and api.tipo_do_token(" EAAx") == "facebook"
 
 
 # ---------------------------------------------------------------- automático
