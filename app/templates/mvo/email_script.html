@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block titulo %}Bilhetes por e-mail{% endblock %}
+{% block conteudo %}
+<div class="topo"><div><p class="sub"><a href="/configuracoes#email-bilhetes">← Configurações</a></p><h1>Bilhetes por e-mail · script do Gmail</h1></div></div>
+<div class="cartao">
+  <p class="aviso">Copie agora: este script aparece só uma vez (tem o token do MVO). O script anterior parou de valer.</p>
+  <textarea id="script-email" readonly rows="10" spellcheck="false" style="width:100%; font-family:var(--mono); font-size:.8rem; margin-top:.8rem">{{ script }}</textarea>
+  <div class="acoes" style="margin-top:.6rem">
+    <button class="btn primario" type="button" onclick="navigator.clipboard.writeText(document.getElementById('script-email').value).then(() => this.textContent = 'Copiado')">Copiar o script</button>
+  </div>
+  <ol class="passos" style="margin-top:1.2rem">
+    <li><strong>Entre no Gmail da agência</strong> no navegador (a conta que vai receber as confirmações das companhias).</li>
+    <li><strong>Abra <a href="https://script.google.com/home/projects/create" target="_blank" rel="noopener">script.google.com → Novo projeto</a></strong>
+      com essa mesma conta.</li>
+    <li><strong>Apague o que estiver escrito</strong>, cole o script e clique em <b>Salvar</b> (ícone de disquete). Dê o nome <i>Bilhetes MVO</i>.</li>
+    <li><strong>No alto, escolha a função <code>instalar</code></strong> e clique em <b>Executar</b>.</li>
+    <li><strong>Autorize:</strong> <b>Revisar permissões</b> → escolha a conta → se aparecer “O Google não verificou este app”, clique em
+      <b>Avançado</b> → <b>Acessar Bilhetes MVO</b> → <b>Permitir</b>. (O app é seu: só lê os e-mails das companhias e fala com o MVO.)</li>
+    <li class="final"><strong>Pronto.</strong> Em <a href="/configuracoes#email-bilhetes">Configurações</a>, “Bilhetes por e-mail” passa a mostrar
+      <b>lendo o e-mail</b>. A partir daí, roda sozinho a cada 5 minutos, mesmo com os computadores desligados.</li>
+  </ol>
+  <p class="nota">Não mande este script por WhatsApp nem e-mail. Para desligar, use <b>Desligar</b> em Configurações (ou apague o projeto no script.google.com).</p>
+</div>
+{% endblock %}

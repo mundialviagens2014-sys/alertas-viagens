@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session, selectinload
 from ..database import get_db
 from ..models import Usuario
 from ..models_mvo import COMPANHIAS_BILHETE, OUTRAS_COMPANHIAS, ConsultaReserva
-from ..mvo import bilhetes
+from ..mvo import bilhetes, bilhetes_email
 from ..mvo.bilhete_pdf import gerar_pdf
 from ..mvo.contas import registrar
 from ..servicos import whatsapp_agencia
@@ -234,6 +234,78 @@ async def reserva_do_computador(request: Request, db: Session = Depends(get_db))
               ip_de(request))
     db.commit()
     return {"ok": True, "id": c.id, "localizador": c.localizador, "companhia": c.nome_companhia}
+
+
+# ---------------------------------------------------------------- bilhetes por e-mail (script no Gmail da agência)
+
+
+def _token_email(request: Request, db: Session) -> bool:
+    return bilhetes_email.token_valido(db, request.headers.get("x-mvo-chave"))
+
+
+@rotas.post("/api/email/ping")
+def api_email_ping(request: Request, db: Session = Depends(get_db)):
+    if not _token_email(request, db):
+        return JSONResponse({"erro": "token inválido"}, status_code=403)
+    bilhetes_email.marcar_visto(db)
+    db.commit()
+    return {"ok": True}
+
+
+@rotas.post("/api/email/reserva")
+async def api_email_reserva(request: Request, db: Session = Depends(get_db)):
+    """Um e-mail da companhia (o script do Gmail manda): se for reserva, vira bilhete pronto. 200 = pode esquecer o
+    e-mail (bilhete feito ou não é reserva); 503 = falha passageira, o script manda de novo depois."""
+    if not _token_email(request, db):
+        return JSONResponse({"erro": "token inválido"}, status_code=403)
+    tamanho = request.headers.get("content-length", "")
+    if not tamanho.isdigit() or int(tamanho) > 300_000:
+        return {"ok": False, "ignorado": "e-mail grande demais"}
+    try:
+        corpo = await request.json()
+    except ValueError:
+        corpo = None
+    corpo = corpo if isinstance(corpo, dict) else {}
+    assunto, de = str(corpo.get("assunto") or "")[:300], str(corpo.get("de") or "")[:200]
+    texto = f"Assunto: {assunto}\nDe: {de}\n\n" + str(corpo.get("texto") or "")[:60000]
+    bilhetes_email.marcar_visto(db)
+    db.commit()
+    if not bilhetes_email.parece_reserva(texto):
+        return {"ok": False, "ignorado": "não parece reserva"}
+    try:
+        lido = await _ler_arquivo(request, db, None, texto)
+        c = bilhetes.criar_pelo_print(db, lido)
+    except bilhetes.PedidoInvalido as e:
+        if bilhetes_email.tentar_de_novo(str(e)):
+            return JSONResponse({"erro": str(e)}, status_code=503)
+        return {"ok": False, "ignorado": str(e)}
+    if not c.pedido_por:
+        c.pedido_por = "E-mail da companhia"
+    bilhetes_email.lembrar_ultimo(db, c.localizador, c.nome_companhia)
+    registrar(db, None, "bilhete_email", f"consulta:{c.id}", f"{c.companhia} {c.localizador} · e-mail: {assunto[:120]}",
+              ip_de(request))
+    db.commit()
+    return {"ok": True, "id": c.id, "localizador": c.localizador, "companhia": c.nome_companhia}
+
+
+@rotas.post("/configuracoes/email-bilhetes")
+def configurar_email(request: Request, acao: str = Form(...), db: Session = Depends(get_db),
+                     usuario: Usuario = Depends(pode_configurar)):
+    if acao == "gerar":
+        token = bilhetes_email.gerar_token(db)
+        registrar(db, usuario, "configuracao", None, "Bilhetes por e-mail: script novo", ip_de(request))
+        db.commit()
+        base = str(request.base_url).rstrip("/")
+        resposta = render(request, "mvo/email_script.html", usuario,
+                          script=bilhetes_email.script_gmail(base, token))
+        resposta.headers["Cache-Control"] = "no-store"
+        return resposta
+    if acao == "desligar":
+        bilhetes_email.desligar(db)
+        registrar(db, usuario, "configuracao", None, "Bilhetes por e-mail: desligado", ip_de(request))
+        db.commit()
+        avisar(request, "Bilhetes por e-mail desligado: o script do Gmail para de ser aceito.")
+    return voltar("/configuracoes#email-bilhetes")
 
 
 # ---------------------------------------------------------------- Configurações → Robô de reservas

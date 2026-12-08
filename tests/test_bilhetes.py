@@ -456,3 +456,69 @@ def test_extensao_nos_arquivos_da_maquina():
         texto = (vm / instalador).read_text(encoding="utf-8")
         assert "manifest.json fundo.js icone.png" in texto and "config.json" not in texto.split("for arquivo in manifest")[1][:80]
     assert "--load-extension=/extensao" in (vm / "gerente.py").read_text(encoding="utf-8")
+
+
+def test_bilhete_pelo_email_da_companhia(db, site, monkeypatch):
+    """O script do Gmail manda os e-mails das companhias: reserva vira bilhete; promoção é descartada sem a IA."""
+    from app import ia
+    from app.models_mvo import RegistroAcesso
+    from app.mvo import bilhetes_email
+
+    assert "Bilhetes por e-mail" in site.get("/configuracoes").text
+    pagina = site.post("/configuracoes/email-bilhetes", data={"acao": "gerar"}).text
+    assert "script.google.com" in pagina and "function instalar()" in pagina
+    token = pagina.split("const MVO_TOKEN = &#34;")[1].split("&#34;")[0] if "&#34;" in pagina else \
+        pagina.split('const MVO_TOKEN = "')[1].split('"')[0]
+    assert token.startswith("mvo_email_") and bilhetes_email.token_valido(db, token)
+    assert "from:(latam.com OR" in pagina
+
+    anonimo = TestClient(app)
+    chave = {"X-Mvo-Chave": token}
+    assert anonimo.post("/api/email/ping", headers={"X-Mvo-Chave": "errado"}).status_code == 403
+    assert anonimo.post("/api/email/reserva", json={"texto": "x"}).status_code == 403
+    assert anonimo.post("/api/email/ping", headers=chave).json() == {"ok": True}
+    assert bilhetes_email.situacao(db)["online"]
+
+    chamadas = []
+    monkeypatch.setattr(ia, "configurada", lambda: True)
+    lido = dict(LIDO_PRINT, localizador="EMAIL1")
+
+    def gerar_json(partes, esquema, **k):
+        chamadas.append(partes)
+        return {**lido, "passageiros": [dict(p) for p in lido["passageiros"]]}
+
+    monkeypatch.setattr(ia, "gerar_json", gerar_json)
+    promo = anonimo.post("/api/email/reserva", headers=chave, json={
+        "assunto": "Passagens a partir de R$ 199!", "de": "LATAM <ofertas@info.latam.com>",
+        "texto": "Aproveite: voos para Lisboa com desconto. Compre já."})
+    assert promo.status_code == 200 and promo.json()["ignorado"] == "não parece reserva" and not chamadas
+
+    email = {"assunto": "Sua reserva está confirmada - Código da reserva EMAIL1", "de": "LATAM <noreply@latam.com>",
+             "texto": "Olá Maria, sua reserva está confirmada. Código da reserva: EMAIL1. Voo LA3456 FOR → GRU 10/12 05:30."}
+    r = anonimo.post("/api/email/reserva", headers=chave, json=email)
+    assert r.status_code == 200 and r.json()["ok"] and r.json()["localizador"] == "EMAIL1", r.text
+    c = db.query(ConsultaReserva).filter_by(localizador="EMAIL1").one()
+    assert c.status == "pronta" and c.pedido_por == "E-mail da companhia"
+    assert "Assunto: Sua reserva está confirmada" in chamadas[0][1]["text"]
+    assert db.query(RegistroAcesso).filter_by(acao="bilhete_email").count() == 1
+    assert "EMAIL1" in site.get("/configuracoes").text  # último bilhete pelo e-mail
+
+    def sem_cota(partes, esquema, **k):
+        raise ia.CotaExcedida("acabou")
+
+    monkeypatch.setattr(ia, "gerar_json", sem_cota)
+    assert anonimo.post("/api/email/reserva", headers=chave, json=email).status_code == 503  # o script tenta depois
+
+    site.post("/configuracoes/email-bilhetes", data={"acao": "desligar"})
+    assert anonimo.post("/api/email/ping", headers=chave).status_code == 403
+
+
+def test_filtro_de_email_de_reserva():
+    from app.mvo import bilhetes_email
+
+    assert bilhetes_email.parece_reserva("Localizador ABC123 · voo G3 1234 GRU-SSA")
+    assert bilhetes_email.parece_reserva("Seu cartão de embarque: AD4567")
+    assert not bilhetes_email.parece_reserva("Promoção: voe para Natal por 5.000 milhas")
+    assert not bilhetes_email.parece_reserva("Sua reserva está quase pronta")  # sem número de voo
+    assert bilhetes_email.tentar_de_novo("A cota gratuita de leituras por IA acabou por hoje. Tente amanhã.")
+    assert not bilhetes_email.tentar_de_novo("Não achei o localizador")

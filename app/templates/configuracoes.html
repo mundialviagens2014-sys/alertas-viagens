@@ -211,6 +211,27 @@
 {% endif %}
 
 {% if pode(usuario, "configurar") %}
+<div class="cartao" id="email-bilhetes">
+  <div style="display:flex; align-items:center; justify-content:space-between; gap:.6rem; flex-wrap:wrap"><h2 style="margin:0">Bilhetes por e-mail</h2>
+    <span class="etiqueta {{ email_bilhetes.cor }}">{{ email_bilhetes.texto }}</span></div>
+  <p class="ajuda">O bilhete sai sozinho do e-mail de confirmação da companhia, sem ninguém clicar: um script no Gmail da agência
+    manda para o MVO os e-mails da LATAM, GOL/Smiles e Azul a cada 5 minutos, e o bilhete aparece pronto em <a href="/bilhetes">Bilhetes</a>,
+    ligado à emissão pelo localizador. Promoções e outros e-mails são descartados.</p>
+  <ol class="passos compacto">
+    <li><b>Na emissão:</b> no site da companhia, coloque o e-mail da agência (o Gmail abaixo) como e-mail de contato da reserva.
+      Se o site aceitar dois, deixe também o do cliente.</li>
+    <li>Clique em <b>Gerar o script</b> e siga os passos da tela seguinte (uma vez só, uns 3 minutos).</li>
+  </ol>
+  {% if email_bilhetes.ultimo %}<p class="nota">Último bilhete pelo e-mail: <b>{{ email_bilhetes.ultimo.localizador }}</b>
+    ({{ email_bilhetes.ultimo.companhia }}) em {{ email_bilhetes.ultimo.em.strftime('%d/%m %H:%M') }}.</p>{% endif %}
+  <form method="post" action="/configuracoes/email-bilhetes" class="acoes" style="margin-top:1rem">
+    <button class="btn primario" name="acao" value="gerar" {% if email_bilhetes.configurado %}data-confirmar="Gerar um script novo? O script atual do Gmail para de funcionar até você colar o novo."{% endif %}>{{ 'Gerar script novo' if email_bilhetes.configurado else 'Gerar o script' }}</button>
+    {% if email_bilhetes.configurado %}<button class="btn perigo" name="acao" value="desligar" data-confirmar="Desligar os bilhetes por e-mail?">Desligar</button>{% endif %}
+  </form>
+</div>
+{% endif %}
+
+{% if pode(usuario, "configurar") %}
 <div class="cartao" id="robo">
   <div style="display:flex; align-items:center; justify-content:space-between; gap:.6rem; flex-wrap:wrap"><h2 style="margin:0">Robô de reservas · Bilhetes</h2>
     {% include "mvo/_robo_status.html" %}</div>

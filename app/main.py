@@ -1614,6 +1614,11 @@ def historico(request: Request, dias: Inteiro = 7, q: str = "", quem: str = "", 
 # ---------------------------------------------------------------- mensagem e equipe
 
 
+def _situacao_email_bilhetes(db: Session) -> dict:
+    from .mvo import bilhetes_email
+    return bilhetes_email.situacao(db)
+
+
 @app.get("/configuracoes", response_class=HTMLResponse)
 def configuracoes(request: Request, db: Session = Depends(get_db), usuario: Usuario = Depends(usuario_atual)):
     modelo = template_padrao(db)
@@ -1642,7 +1647,7 @@ def configuracoes(request: Request, db: Session = Depends(get_db), usuario: Usua
                   pergunta=pergunta, previa_pergunta=montar_confirmacao(pergunta.texto, exemplo_cliente, [], ""),
                   pagina_modelo=pagina_modelo, link_ligado=link_ligado, whatsapp=whatsapp_agencia(db),
                   email_pronto=email_envio.configurado(db),
-                  robo=situacao_robo(db),
+                  robo=situacao_robo(db), email_bilhetes=_situacao_email_bilhetes(db),
                   email_conf={"remetente": (conf_email := email_envio.configuracao(db)).remetente, "nome": conf_email.nome},
                   previa_pagina=montar_mensagem_pagina(pagina_modelo.texto, exemplo_cliente, exemplo_promos, exemplo_link))
 
