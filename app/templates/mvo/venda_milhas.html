@@ -100,17 +100,21 @@
     {% endfor %}
   </div>
   <div class="grade-campos" style="margin-top:.8rem">
-    <div><label for="hora_inicio">Responde os pedidos das</label>
+    <div><label for="hora_inicio">Horário do robô: das</label>
       <input id="hora_inicio" name="hora_inicio" type="time" value="{{ conf.hora_inicio }}" style="max-width:140px" {{ "disabled" if not pode_mudar }}></div>
     <div><label for="hora_fim">até as</label>
       <input id="hora_fim" name="hora_fim" type="time" value="{{ conf.hora_fim }}" style="max-width:140px" {{ "disabled" if not pode_mudar }}></div>
   </div>
-  <p class="ajuda">Agora: {{ horario }}. Pedido fora dos dias ou do horário fica sem resposta (aparece abaixo, com o motivo). Quem responde
-    ao robô ou chama no privado aparece aqui a qualquer hora.</p>
-  <label for="horarios_tabela" style="margin-top:.8rem">Postar a tabela de preços nos grupos às</label>
-  <input id="horarios_tabela" name="horarios_tabela" value="{{ conf.horarios_tabela }}" placeholder="09:00, 15:00" style="max-width:320px" {{ "disabled" if not pode_mudar }}>
-  <p class="ajuda">Nos dias marcados, em cada horário, o robô posta em todos os grupos a mesma mensagem, com todos os programas à venda.
-    Deixe vazio para só responder quem pede.</p>
+  <p class="ajuda">Agora: {{ horario }}. Dentro desse horário, o robô responde na hora (em menos de 1 minuto), sempre que alguém
+    pedir. Fora dele, o pedido fica sem resposta (aparece abaixo, com o motivo). Quem responde ao robô ou chama no privado
+    aparece aqui a qualquer hora.</p>
+  <details class="vm-limites" style="margin-top:.8rem" {{ "open" if conf.horarios_tabela }}>
+    <summary class="pequeno">Opcional: postar a tabela de preços em horários fixos</summary>
+    <label for="horarios_tabela" style="margin-top:.6rem">Postar a tabela de preços nos grupos às</label>
+    <input id="horarios_tabela" name="horarios_tabela" value="{{ conf.horarios_tabela }}" placeholder="09:00, 15:00" style="max-width:320px" {{ "disabled" if not pode_mudar }}>
+    <p class="ajuda">Além de responder quem pede: nos dias marcados, em cada horário, o robô posta em todos os grupos a mesma mensagem,
+      com todos os programas à venda. Deixe vazio para só responder quem pede.</p>
+  </details>
 
   <label for="margem" style="margin-top:1rem">Margem padrão (%): para programa sem margem própria na tabela</label>
   <input id="margem" name="margem" type="number" step="0.1" min="0" max="300" value="{{ conf.margem }}" style="max-width:120px" {{ "disabled" if not pode_mudar }}>
