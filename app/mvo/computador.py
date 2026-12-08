@@ -321,6 +321,20 @@ def impressao_digital(pem: str | None) -> str | None:
     return ":".join(f"{b:02X}" for b in cert.fingerprint(hashes.SHA256()))
 
 
+# ---------------------------------------------------------------- extensão "Enviar reserva ao MVO" (vm/extensao)
+
+
+def chave_extensao(db: Session) -> str | None:
+    """A chave que a extensão do navegador do computador virtual manda (o porteiro calcula a mesma)."""
+    seg = segredo(db)
+    return assinatura(seg, "extensao", b"mvo") if seg else None
+
+
+def extensao_autorizada(db: Session, chave: str | None) -> bool:
+    certa = chave_extensao(db)
+    return bool(certa and chave and hmac.compare_digest(certa.encode(), chave.encode()))
+
+
 # ---------------------------------------------------------------- entrar
 
 

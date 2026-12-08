@@ -174,7 +174,8 @@ def especificacao(cfg: Config, usuario: int, rede: str) -> dict:
     ambiente = {
         "PUID": str(UID), "PGID": str(GID), "TZ": "America/Sao_Paulo", "LC_ALL": "pt_BR.UTF-8",
         "TITLE": "Computador virtual · MVO",
-        "CHROME_CLI": "--lang=pt-BR --no-first-run --no-default-browser-check",
+        # --load-extension: o botão "Enviar reserva ao MVO" (pasta extensao/, configurada pelo porteiro)
+        "CHROME_CLI": "--lang=pt-BR --no-first-run --no-default-browser-check --load-extension=/extensao",
         "HARDEN_DESKTOP": "true", "HARDEN_OPENBOX": "true",
         "SELKIES_FILE_TRANSFERS": "upload,download", "SELKIES_UI_SIDEBAR_SHOW_FILES": "true",
         "FILE_MANAGER_PATH": "/config/Downloads", "SELKIES_ENABLE_SHARED": "false",
@@ -189,7 +190,8 @@ def especificacao(cfg: Config, usuario: int, rede: str) -> dict:
         "Labels": {ROTULO: str(usuario)},
         "HostConfig": {
             "Binds": [f"{cfg.navegadores}/u{usuario}:/config",
-                      f"{cfg.pasta}/chromium-politicas.json:/etc/chromium/policies/managed/mvo.json:ro"],
+                      f"{cfg.pasta}/chromium-politicas.json:/etc/chromium/policies/managed/mvo.json:ro",
+                      f"{cfg.pasta}/extensao:/extensao:ro"],
             "ShmSize": 1 << 30,
             "Memory": MEMORIA_POR_COMPUTADOR,
             "NetworkMode": rede,

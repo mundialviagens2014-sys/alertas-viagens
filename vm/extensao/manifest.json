@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "name": "Enviar reserva ao MVO",
+  "version": "1.0.0",
+  "description": "Manda a reserva aberta nesta aba (LATAM, GOL, Azul…) para o MVO gerar o bilhete.",
+  "icons": {"48": "icone.png", "128": "icone.png"},
+  "action": {"default_title": "Enviar reserva ao MVO (Alt+Shift+M)", "default_icon": "icone.png"},
+  "commands": {"_execute_action": {"suggested_key": {"default": "Alt+Shift+M"}}},
+  "background": {"service_worker": "fundo.js"},
+  "permissions": ["activeTab", "scripting"],
+  "host_permissions": ["https://*/*"]
+}

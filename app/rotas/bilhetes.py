@@ -199,6 +199,43 @@ def pdf(cid: int, request: Request, db: Session = Depends(get_db), usuario: Usua
                     headers={"Content-Disposition": f'{modo}; filename="{_arquivo(c)}"', "Cache-Control": "no-store"})
 
 
+# ---------------------------------------------------------------- extensão do computador virtual
+
+
+@rotas.post("/api/computador/reserva")
+async def reserva_do_computador(request: Request, db: Session = Depends(get_db)):
+    """O botão "Enviar reserva ao MVO" do navegador do computador virtual (vm/extensao): o texto da reserva que a
+    pessoa abriu no site da companhia → bilhete pronto. Vale a chave da máquina (sai do segredo), sem login."""
+    from ..mvo import computador
+
+    if not computador.extensao_autorizada(db, request.headers.get("x-mvo-chave")):
+        return JSONResponse({"erro": "Chave do computador virtual inválida. Reinstale pelo MVO."}, status_code=403)
+    tamanho = request.headers.get("content-length", "")
+    if not tamanho.isdigit() or int(tamanho) > 300_000:
+        return JSONResponse({"erro": "Página grande demais para enviar."}, status_code=413)
+    try:
+        corpo = await request.json()
+    except ValueError:
+        corpo = None
+    texto = str((corpo or {}).get("texto") or "").strip() if isinstance(corpo, dict) else ""
+    if len(texto) < 40:
+        return JSONResponse({"erro": "A página está vazia: abra a reserva no site da companhia e tente de novo."},
+                            status_code=400)
+    try:
+        lido = await _ler_arquivo(request, db, None, texto)
+        c = bilhetes.criar_pelo_print(db, lido)
+    except bilhetes.PedidoInvalido as e:
+        return JSONResponse({"erro": str(e)}, status_code=400)
+    if not c.pedido_por:
+        c.pedido_por = "Computador virtual"
+    endereco = str(corpo.get("url") or "")[:200]
+    registrar(db, None, "bilhete_computador", f"consulta:{c.id}",
+              f"{c.companhia} {c.localizador} · enviado pelo computador virtual" + (f" ({endereco})" if endereco else ""),
+              ip_de(request))
+    db.commit()
+    return {"ok": True, "id": c.id, "localizador": c.localizador, "companhia": c.nome_companhia}
+
+
 # ---------------------------------------------------------------- Configurações → Robô de reservas
 
 

@@ -65,7 +65,13 @@ for arquivo in docker-compose.yml Caddyfile porteiro.py gerente.py chromium-poli
   mv "$arquivo.novo" "$arquivo"
   chmod 644 "$arquivo"
 done
-mkdir -p navegador navegadores caddy/dados caddy/config
+mkdir -p navegador navegadores extensao caddy/dados caddy/config
+# a extensão "Enviar reserva ao MVO" (o config.json, com a chave desta máquina, quem grava é o porteiro)
+for arquivo in manifest.json fundo.js icone.png; do
+  curl -fsSL --retry 5 --retry-delay 10 "$RAW/extensao/$arquivo" -o "extensao/$arquivo.novo"
+  mv "extensao/$arquivo.novo" "extensao/$arquivo"
+  chmod 644 "extensao/$arquivo"
+done
 
 ETAPA="descobrir o endereço público"
 IP_PUBLICO=$(curl -fsS --max-time 10 https://api.ipify.org || curl -fsS --max-time 10 https://ifconfig.me || true)

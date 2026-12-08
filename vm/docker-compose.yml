@@ -35,8 +35,10 @@ services:
       IP_PUBLICO: ${IP_PUBLICO:-}
       VERSAO: ${REF:-}
       GERENTE: http://gerente:9200
+      EXTENSAO: /extensao
     volumes:
       - ./porteiro.py:/porteiro/porteiro.py:ro
+      - ./extensao:/extensao
     restart: unless-stopped
 
   # o Caddy: HTTPS e a porta de entrada (443)

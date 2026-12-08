@@ -93,7 +93,7 @@ echo "Endereço na rede da agência: $ENDERECO"
 relatar instalando "Começou a instalar no Mac"
 
 ETAPA="baixar os arquivos do MVO"
-mkdir -p robo/perfil-chrome navegador caddy/dados caddy/config raiz
+mkdir -p robo/perfil-chrome navegador extensao caddy/dados caddy/config raiz
 baixar() {
   curl -fsSL --retry 5 --retry-delay 5 "$RAW/$1" -o "$2.novo"
   mv "$2.novo" "$2"
@@ -101,6 +101,10 @@ baixar() {
 }
 baixar vm/porteiro.py porteiro.py
 baixar vm/chromium-politicas.json chromium-politicas.json
+# a extensão "Enviar reserva ao MVO" (o config.json, com a chave desta máquina, quem grava é o porteiro)
+for arquivo in manifest.json fundo.js icone.png; do
+  baixar "vm/extensao/$arquivo" "extensao/$arquivo"
+done
 baixar vm/mac/docker-compose.yml docker-compose.yml
 baixar vm/mac/Caddyfile Caddyfile
 baixar vm/mac/atualizar-ip.sh atualizar-ip.sh

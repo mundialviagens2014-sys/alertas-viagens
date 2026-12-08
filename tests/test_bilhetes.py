@@ -372,3 +372,76 @@ def test_localizador_e_o_codigo_da_reserva_nao_o_numero_da_ordem():
         {"rotulo": "Documento de Identificação", "valor": "08533055609"}]}
     assert localizador_do_print(lido) == "YFDYKE"
     assert localizador_do_print({"localizador": "", "codigos": [{"rotulo": "Nº de orden", "valor": "LA9575277XOSV"}]}) is None
+
+
+def test_extensao_do_computador_virtual_manda_a_reserva(db, site, monkeypatch, tmp_path):
+    """O botão "Enviar reserva ao MVO" do navegador do computador virtual: texto da página → bilhete pronto."""
+    import importlib.util
+    import json
+    import sys
+    from pathlib import Path
+
+    from app import ia
+    from app.models_mvo import RegistroAcesso
+    from app.mvo import computador
+
+    spec = importlib.util.spec_from_file_location(
+        "vm_porteiro_ext", Path(__file__).resolve().parents[1] / "vm" / "porteiro.py")
+    porteiro = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = porteiro
+    spec.loader.exec_module(porteiro)
+
+    seg = computador.gerar_segredo(db)
+    db.commit()
+    cfg = porteiro.Config(segredo=seg, mvo_url="https://mvo.exemplo.com.br")
+    assert porteiro.gravar_config_extensao(cfg, str(tmp_path))
+    config = json.loads((tmp_path / "config.json").read_text())
+    assert config == {"url": "https://mvo.exemplo.com.br", "chave": computador.chave_extensao(db)}
+    assert not porteiro.gravar_config_extensao(cfg, str(tmp_path / "nao-existe"))
+
+    monkeypatch.setattr(ia, "configurada", lambda: True)
+    lido = dict(LIDO_PRINT, localizador="KXT4PQ")
+    monkeypatch.setattr(ia, "gerar_json", lambda partes, esquema, **k: {
+        **lido, "passageiros": [dict(p) for p in lido["passageiros"]]})
+    texto = "Minhas viagens · Código da reserva KXT4PQ · LA3456 Fortaleza → São Paulo " * 3
+    anonimo = TestClient(app)
+    assert anonimo.post("/api/computador/reserva", json={"texto": texto}).status_code == 403
+    assert anonimo.post("/api/computador/reserva", json={"texto": texto},
+                        headers={"X-Mvo-Chave": "outra"}).status_code == 403
+    chave = {"X-Mvo-Chave": config["chave"]}
+    r = anonimo.post("/api/computador/reserva", json={"texto": "  "}, headers=chave)
+    assert r.status_code == 400 and "vazia" in r.json()["erro"]
+
+    r = anonimo.post("/api/computador/reserva", headers=chave,
+                     json={"texto": texto, "url": "https://www.latamairlines.com/br/pt/minhas-viagens"})
+    assert r.status_code == 200, r.text
+    assert r.json()["ok"] and r.json()["localizador"] == "KXT4PQ"
+    c = db.query(ConsultaReserva).filter_by(localizador="KXT4PQ").one()
+    assert c.status == "pronta" and c.pedido_por == "Computador virtual"
+    registro = db.query(RegistroAcesso).filter_by(acao="bilhete_computador").one()
+    assert "KXT4PQ" in registro.detalhe and "latamairlines" in registro.detalhe
+
+    monkeypatch.setattr(ia, "gerar_json", lambda partes, esquema, **k: {"e_reserva": False})
+    r = anonimo.post("/api/computador/reserva", json={"texto": texto}, headers=chave)
+    assert r.status_code == 400 and "não parecem uma reserva" in r.json()["erro"]
+
+
+def test_extensao_nos_arquivos_da_maquina():
+    import json
+    from pathlib import Path
+
+    yaml = pytest.importorskip("yaml")
+    vm = Path(__file__).resolve().parents[1] / "vm"
+    manifesto = json.loads((vm / "extensao" / "manifest.json").read_text(encoding="utf-8"))
+    assert manifesto["manifest_version"] == 3 and set(manifesto["permissions"]) == {"activeTab", "scripting"}
+    assert (vm / "extensao" / "icone.png").exists() and not (vm / "extensao" / "config.json").exists()
+    mac = yaml.safe_load((vm / "mac" / "docker-compose.yml").read_text(encoding="utf-8"))["services"]
+    assert "--load-extension=/extensao" in mac["navegador"]["environment"]["CHROME_CLI"]
+    assert "./extensao:/extensao:ro" in mac["navegador"]["volumes"]
+    for compose in (mac, yaml.safe_load((vm / "docker-compose.yml").read_text(encoding="utf-8"))["services"]):
+        assert compose["porteiro"]["environment"]["EXTENSAO"] == "/extensao"
+        assert "./extensao:/extensao" in compose["porteiro"]["volumes"]
+    for instalador in ("instalar.sh", "mac/instalar.sh"):
+        texto = (vm / instalador).read_text(encoding="utf-8")
+        assert "manifest.json fundo.js icone.png" in texto and "config.json" not in texto.split("for arquivo in manifest")[1][:80]
+    assert "--load-extension=/extensao" in (vm / "gerente.py").read_text(encoding="utf-8")

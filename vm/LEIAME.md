@@ -25,6 +25,7 @@ script de inicialização (com o segredo da máquina) para colar na Oracle; nada
 | `porteiro.py` | Só deixa entrar quem chega pelo MVO, com um passe assinado que vale 2 minutos (vira uma sessão de 10 h), e diz ao Caddy qual é o computador da pessoa. |
 | `Caddyfile` | HTTPS automático (Let's Encrypt) para o endereço `x-x-x-x.sslip.io` e para um subdomínio da agência; manda cada sessão para o computador da própria pessoa. |
 | `chromium-politicas.json` | Favoritos dos programas, gerenciador de senhas ligado, sem login do Google. |
+| `extensao/` | O botão "Enviar reserva ao MVO" do navegador: manda o texto da reserva aberta no site da companhia para o MVO (`/api/computador/reserva`), que lê com a IA e deixa o bilhete pronto. Não clica em nada nem passa por captcha. O `config.json` (endereço do MVO e a chave da máquina, que sai do segredo) é gravado pelo porteiro. |
 | `relatar.py` | Avisa o MVO de como vai a instalação (assinado com o segredo). |
 | `mac/instalar.sh` | No Mac: confere o Docker, descobre o IP na rede, baixa os arquivos, cria o certificado da agência e liga. |
 | `mac/docker-compose.yml` | No Mac: navegador, porteiro, Caddy (certificado da agência, porta 8443 da rede local: o Docker Desktop não repassa a 443 para a rede), o robô de bilhetes e, com o acesso de fora (perfil `fora`), o túnel da Cloudflare (`tunel`, que entra no Caddy pela 8080, só dentro do Docker). |

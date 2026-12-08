@@ -432,6 +432,27 @@ class Porteiro(BaseHTTPRequestHandler):
         return self.cfg.ip_publico in enderecos
 
 
+# ---------------------------------------------------------------- extensão "Enviar reserva ao MVO"
+
+
+def chave_extensao(segredo: str) -> str:
+    """A chave com que a extensão do navegador manda reservas ao MVO (sai do segredo; o MVO calcula a mesma)."""
+    return assinatura(segredo, "extensao", b"mvo")
+
+
+def gravar_config_extensao(cfg: Config, pasta: str) -> bool:
+    """config.json da extensão (vm/extensao): o endereço do MVO e a chave desta máquina."""
+    if not pasta or not cfg.mvo_url or not os.path.isdir(pasta):
+        return False
+    destino = os.path.join(pasta, "config.json")
+    temporario = destino + ".novo"
+    with open(temporario, "w", encoding="utf-8") as arquivo:
+        json.dump({"url": cfg.mvo_url, "chave": chave_extensao(cfg.segredo)}, arquivo)
+    os.chmod(temporario, 0o644)
+    os.replace(temporario, destino)
+    return True
+
+
 # ---------------------------------------------------------------- aviso periódico ao MVO
 
 
@@ -531,6 +552,11 @@ def main() -> None:
     print(f"porteiro no ar na porta {porta} · {cfg.modo} · "
           f"{'um computador por pessoa' if cfg.gerente else 'um computador para todos'} · {cfg.endereco or 'sem endereço'} · MVO {cfg.mvo_url} · "
           f"versão {cfg.versao or '?'}", flush=True)
+    try:
+        if gravar_config_extensao(cfg, os.environ.get("EXTENSAO", "").strip()):
+            print("extensão \"Enviar reserva ao MVO\" configurada", flush=True)
+    except OSError as erro:
+        print(f"não consegui configurar a extensão: {erro}", flush=True)
     if cfg.modo == "agencia" and cfg.tunel:  # o primeiro aviso já sai com o endereço de fora, se o túnel já ligou
         cfg.endereco_fora = endereco_do_tunel(cfg.tunel)
     if cfg.mvo_url and cfg.endereco:
