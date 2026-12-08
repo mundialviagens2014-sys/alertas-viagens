@@ -1,10 +1,11 @@
 """Importação das planilhas exportadas do Manager (ou de qualquer planilha com os mesmos dados).
 
-Quatro tipos de planilha:
+Cinco tipos de planilha:
 - pessoas: colaboradores (no Manager, perfil FIDELIZADO) e clientes (perfil CLIENTE), com documentos e endereço;
 - contas: contas dos colaboradores nos programas, com saldo, custo, login e senha;
 - fornecedores: fornecedores de pontos;
-- agencias: agências parceiras (com a franquia, que é cadastrada se ainda não existir).
+- agencias: agências parceiras (com a franquia, que é cadastrada se ainda não existir);
+- emissoes: histórico de emissões (não mexe no saldo das contas: o saldo importado já é o de hoje).
 
 As colunas são reconhecidas pelo título, em qualquer ordem, e a linha de títulos pode estar abaixo de
 linhas de cabeçalho do relatório. Nada é gravado na conferência: só ao confirmar.
@@ -21,7 +22,8 @@ from sqlalchemy.orm import Session
 from ..cripto import cifrar
 from ..importacao import _contem, _data, _texto
 from ..models import Cliente, ProgramaMilhas
-from ..models_mvo import Agencia, Colaborador, ContaPrograma, Fornecedor, Franquia, Lancamento
+from ..models_mvo import (Agencia, Colaborador, ContaPrograma, Emissao, EmissaoPassageiro, Fornecedor, Franquia,
+                          Lancamento)
 from ..parser import _normalizar
 from ..programas import nome_programa
 from ..servicos import ajustar_nome, normalizar_telefone
@@ -32,6 +34,7 @@ TIPOS = {
     "contas": "Contas nos programas, com saldo",
     "fornecedores": "Fornecedores de pontos",
     "agencias": "Agências parceiras",
+    "emissoes": "Emissões (histórico)",
 }
 
 _ENDERECO = [
@@ -106,9 +109,51 @@ REGRAS: dict[str, list[tuple[str, tuple[str, ...]]]] = {
         ("observacoes", ("observ", "obs", "anotac", "coment")),
         ("nome", ("agencia", "nome", "fantasia")),
     ],
+    # campos com "_" são reconhecidos só para não serem confundidos com outros (não são gravados)
+    "emissoes": [
+        ("id_manager", ("id emissao", "id da emissao", "id manager", "codigo da emissao", "codigo emissao")),
+        ("_cancelamento", ("cancelamento",)),
+        ("_cadastro", ("data cadastro", "data de cadastro", "cadastrada em")),
+        ("tipo_viagem", ("ida/volta", "ida e volta", "tipo de viagem", "tipo viagem")),
+        ("data_volta", ("data volta", "data da volta", "data de volta", "retorno")),
+        ("data_ida", ("data do voo", "data voo", "data ida", "data da ida", "data de ida", "embarque em")),
+        ("data_emissao", ("data emissao", "data da emissao", "emitida em", "data")),
+        ("localizador", ("localizador", "pnr", "reserva", "loc")),
+        ("_cidade", ("cidade",)),
+        ("cpf_passageiros", ("cpf dos passageiros", "cpfs dos passageiros", "cpf passageiros", "cpf do passageiro",
+                             "cpf passageiro")),
+        ("qtd_passageiros", ("qtd passageiros", "quantidade de passageiros", "qtd de passageiros", "qtd pax", "pax")),
+        ("passageiros", ("passageiro",)),
+        ("documento_agencia", ("cpf/cnpj agencia", "cnpj agencia", "cnpj da agencia", "documento agencia")),
+        ("agencia", ("agencia",)),
+        ("cpf_cliente", ("cpf cliente", "cpf do cliente")),
+        ("cliente", ("cliente",)),
+        ("_login", ("login",)),
+        ("cpf_titular", ("cpf titular", "cpf do titular", "cpf colaborador", "cpf do colaborador", "cpf da conta")),
+        ("titular", ("titular", "colaborador", "fidelizado")),
+        ("programa", ("programa",)),
+        ("_milheiro", ("custo medio", "milheiro")),
+        ("pontos", ("pontos", "milhas")),
+        ("taxa_embarque", ("embarque",)),
+        ("taxa_bagagem", ("bagagem",)),
+        ("taxa_cartao", ("cartao",)),
+        ("_outros", ("consignacao", "investidor", "valor servico", "outro servico", "total cobrado", "lucro",
+                     "metodo recebimento", "vendedor")),
+        ("custo", ("custo",)),
+        ("preco_venda", ("valor venda", "valor de venda", "preco de venda", "preco venda", "venda", "valor")),
+        ("metodo_pagamento", ("forma recebimento", "forma de recebimento", "forma de pagamento", "pagamento")),
+        ("situacao", ("situacao", "status")),
+        ("forma", ("tipo", "forma")),
+        ("conexoes", ("conexoes", "conexao")),
+        ("origem", ("origem",)),
+        ("destino", ("destino",)),
+        ("companhia", ("companhia", "cia aerea")),
+        ("observacoes", ("observ", "obs")),
+    ],
 }
 
-OBRIGATORIAS = {"pessoas": ("nome",), "contas": ("programa",), "fornecedores": ("nome",), "agencias": ("nome",)}
+OBRIGATORIAS = {"pessoas": ("nome",), "contas": ("programa",), "fornecedores": ("nome",), "agencias": ("nome",),
+                "emissoes": ("localizador",)}
 
 NOMES_CAMPOS = {
     "perfil": "Perfil", "cpf": "CPF", "email": "E-mail", "telefone": "Telefone", "pix": "PIX",
@@ -123,6 +168,15 @@ NOMES_CAMPOS = {
     "razao_social": "Razão social", "data_fundacao": "Fundação", "site": "Site", "porte": "Porte",
     "consolidadora": "Consolidadora", "token": "Token", "email_programa": "E-mail no programa",
     "codigo_conta": "Código da conta",
+    "id_manager": "ID no Manager", "tipo_viagem": "Ida/volta", "data_volta": "Data da volta",
+    "data_ida": "Data do voo", "data_emissao": "Data da emissão", "localizador": "Localizador",
+    "cpf_passageiros": "CPF dos passageiros", "qtd_passageiros": "Qtd de passageiros", "passageiros": "Passageiros",
+    "documento_agencia": "CPF/CNPJ da agência", "agencia": "Agência", "cpf_cliente": "CPF do cliente",
+    "cliente": "Cliente", "cpf_titular": "CPF do titular da conta", "titular": "Titular da conta",
+    "pontos": "Pontos", "taxa_embarque": "Taxa de embarque", "taxa_bagagem": "Taxa de bagagem",
+    "taxa_cartao": "Taxa do cartão", "custo": "Custo", "preco_venda": "Valor de venda",
+    "metodo_pagamento": "Forma de pagamento", "situacao": "Situação", "forma": "Tipo de emissão",
+    "conexoes": "Conexões", "origem": "Origem", "destino": "Destino", "companhia": "Companhia",
 }
 
 # Colunas das planilhas modelo de cada tipo
@@ -145,6 +199,13 @@ MODELOS = {
                   "Observação"],
                  [["Viaje Bem", "Viaje Bem Turismo LTDA", "11.222.333/0001-81", "(85) 3333-4444", "",
                    "contato@viajebem.com", "financeiro@viajebem.com", "", "B2B", "Fortaleza", "CE", "ATIVO", ""]]),
+    "emissoes": (["ID emissão", "Data emissão", "Localizador", "Tipo", "Situação", "Origem", "Destino", "Data do voo",
+                  "Data volta", "Passageiros", "CPF dos passageiros", "Agência", "Cliente", "Programa",
+                  "Conta (titular)", "CPF titular", "Pontos usados", "Valor venda (R$)", "Taxa embarque (R$)",
+                  "Custo total (R$)", "Forma recebimento", "Observação"],
+                 [["12901", "05/06/2025 11:33", "UAQKYJ", "Programa próprio", "ATIVA", "GRU", "FOR", "31/07/2025", "",
+                   "Maria Souza; José Souza", "529.982.247-25; 111.444.777-35", "Viaje Bem", "", "SMILES",
+                   "Ana Paula Souza", "529.982.247-25", "35000", "1054,18", "62,88", "872,86", "PIX", ""]]),
 }
 
 _NAO = {"nao", "n", "no", "false", "0", "inativo", "inativa", "bloqueado", "bloqueada", "desativado", "desativada",
@@ -256,6 +317,8 @@ def detectar_tipo(titulos: list[str], corpo: list[tuple[int, list]]) -> str | No
         valores = {_normalizar(_texto(linha[i_perfil])) for _, linha in corpo[:300] if i_perfil < len(linha)}
         if valores & {"fidelizado", "fidelizada", "cliente", "ambos"}:
             return "pessoas"
+    if coluna("localizador", "pnr") is not None and coluna("origem", "destino", "data do voo") is not None:
+        return "emissoes"
     if coluna("agencia") is not None:
         return "agencias"
     if coluna("programa") is not None and coluna("saldo", "login", "senha", "pontos", "milhas") is not None:
@@ -343,6 +406,8 @@ def analisar(db: Session, tipo: str, mapa: dict[str, int], corpo: list[tuple[int
              perfil_padrao: str = "colaborador") -> list[LinhaManager]:
     if tipo not in TIPOS:
         raise ValueError("Tipo de planilha desconhecido.")
+    if tipo == "emissoes":
+        return _analisar_emissoes(db, mapa, corpo)
 
     def celula(linha, campo):
         i = mapa.get(campo)
@@ -558,6 +623,210 @@ def analisar(db: Session, tipo: str, mapa: dict[str, int], corpo: list[tuple[int
     return itens
 
 
+# ---------------------------------------------------------------- emissões
+
+
+def _data_hora(valor) -> datetime | None:
+    if isinstance(valor, datetime):
+        return valor
+    if isinstance(valor, date):
+        return datetime(valor.year, valor.month, valor.day)
+    texto = _texto(valor)
+    for formato in ("%d/%m/%Y %H:%M:%S", "%d/%m/%Y %H:%M", "%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%d %H:%M"):
+        try:
+            return datetime.strptime(texto[:19], formato)
+        except ValueError:
+            continue
+    dia = _data(valor)
+    return datetime(dia.year, dia.month, dia.day) if dia else None
+
+
+def _forma_emissao(texto: str, tem_programa: bool) -> str:
+    t = _normalizar(texto)
+    if "propri" in t:
+        return "programa_proprio"
+    if any(p in t for p in ("balcao", "fornecedor", "consolidad", "externa")):
+        return "fornecedor"
+    if any(p in t for p in ("companhia", "pagante", "tarifa")):
+        return "pagante"
+    return "programa_proprio" if tem_programa else "pagante"
+
+
+def _metodo(texto: str) -> str | None:
+    t = _normalizar(texto)
+    if not t:
+        return None
+    if "pix" in t:
+        return "PIX"
+    if "boleto" in t:
+        return "Boleto"
+    if "debito" in t:
+        return "Cartão de débito"
+    if "credito" in t or "cartao" in t or "card" in t:
+        return "Cartão de crédito"
+    if "transf" in t or "ted" in t:
+        return "Transferência"
+    if "dinheiro" in t or "especie" in t:
+        return "Dinheiro"
+    if "fatur" in t:
+        return "Faturado"
+    return texto.strip()[:30]
+
+
+def _lista(valor) -> list[str]:
+    return [p.strip() for p in re.split(r"[;\n]", _texto(valor)) if p.strip()]
+
+
+def _analisar_emissoes(db: Session, mapa: dict[str, int], corpo: list[tuple[int, list]]) -> list[LinhaManager]:
+    """Emissões antigas (histórico). Tudo o que é preciso comparar é lido uma vez: a planilha tem milhares de linhas."""
+
+    def celula(linha, campo):
+        i = mapa.get(campo)
+        return linha[i] if i is not None and i < len(linha) else None
+
+    programas = list(db.scalars(select(ProgramaMilhas.nome)))
+    contas_cpf: dict[tuple, int] = {}
+    contas_nome: dict[tuple, int] = {}
+    for conta_id, programa, cpf, nome in db.execute(
+            select(ContaPrograma.id, ContaPrograma.programa, Colaborador.cpf, Colaborador.nome).join(Colaborador)):
+        if cpf:
+            contas_cpf.setdefault((cpf, programa), conta_id)
+        contas_nome.setdefault((_chave_nome(nome), programa), conta_id)
+    agencias = db.execute(select(Agencia.id, Agencia.nome, Agencia.documento)).all()
+    ag_doc = {a.documento: a for a in agencias if a.documento}
+    ag_nome = {_chave_nome(a.nome): a for a in agencias}
+    cli_doc = dict(db.execute(select(Cliente.documento, Cliente.id).where(Cliente.documento.is_not(None))).all())
+    ja_manager: dict[int, int] = {}
+    ja_localizador: dict[tuple, int] = {}
+    for id_, id_manager, loc, quando in db.execute(
+            select(Emissao.id, Emissao.id_manager, Emissao.localizador, Emissao.data_emissao)):
+        if id_manager:
+            ja_manager[id_manager] = id_
+        elif loc and quando:
+            ja_localizador.setdefault((loc, quando.date()), id_)
+
+    itens: list[LinhaManager] = []
+    vistos: dict[tuple, int] = {}
+    for numero, bruta in corpo:
+        if not any(_texto(c) for c in bruta):
+            continue
+        item = LinhaManager(numero=numero, destino="emissao")
+        d = item.dados
+        id_m = _numero(celula(bruta, "id_manager"))
+        d["id_manager"] = int(id_m) if id_m else None
+        d["localizador"] = _texto(celula(bruta, "localizador")).upper().replace(" ", "")[:30] or None
+        d["data_emissao"] = _data_hora(celula(bruta, "data_emissao"))
+        d["origem"] = _texto(celula(bruta, "origem")).upper()[:3] or None
+        d["destino"] = _texto(celula(bruta, "destino")).upper()[:3] or None
+        d["data_ida"] = _data(celula(bruta, "data_ida"))
+        d["data_volta"] = _data(celula(bruta, "data_volta"))
+        d["tipo_viagem"] = "ida_volta" if d["data_volta"] else "ida"
+        d["programa"] = nome_programa(_texto(celula(bruta, "programa")), programas)
+        d["forma"] = _forma_emissao(_texto(celula(bruta, "forma")), bool(d["programa"]))
+        d["status"] = "cancelada" if "cancel" in _normalizar(_texto(celula(bruta, "situacao"))) else "ativa"
+        pontos = _numero(celula(bruta, "pontos"))
+        d["pontos"] = int(round(abs(pontos))) if pontos else None
+        for campo in ("preco_venda", "taxa_embarque", "taxa_bagagem", "taxa_cartao", "custo"):
+            d[campo] = _numero(celula(bruta, campo))
+        conexoes = _numero(celula(bruta, "conexoes"))
+        d["conexoes"] = int(conexoes) if conexoes is not None else None
+        d["companhia"] = _texto(celula(bruta, "companhia"))[:80] or None
+        d["metodo_pagamento"] = _metodo(_texto(celula(bruta, "metodo_pagamento")))
+        d["observacao"] = _texto(celula(bruta, "observacoes")) or None
+        nomes = _lista(celula(bruta, "passageiros"))
+        cpfs = [so_digitos(c) for c in _lista(celula(bruta, "cpf_passageiros"))]
+        d["passageiros"] = [(ajustar_nome(n)[:160], (cpfs[i] if i < len(cpfs) and len(cpfs[i]) == 11 else None))
+                            for i, n in enumerate(nomes)]
+        qtd = _numero(celula(bruta, "qtd_passageiros"))
+        d["qtd_passageiros"] = len(d["passageiros"]) or (int(qtd) if qtd and qtd > 0 else 1)
+        d["titular"] = ajustar_nome(" ".join(_texto(celula(bruta, "titular")).split())) or None
+        d["cpf_titular"] = so_digitos(_texto(celula(bruta, "cpf_titular"))) or None
+        d["cliente_nome"] = " ".join(_texto(celula(bruta, "cliente")).split())[:160] or None
+        cpf_cli = so_digitos(_texto(celula(bruta, "cpf_cliente")))
+        d["cliente_id"] = cli_doc.get(cpf_cli) if cpf_cli else None
+        doc_ag = so_digitos(_texto(celula(bruta, "documento_agencia")))
+        nome_ag = " ".join(_texto(celula(bruta, "agencia")).split())
+        agencia = ag_doc.get(doc_ag) if doc_ag else None
+        agencia = agencia or (ag_nome.get(_chave_nome(nome_ag)) if nome_ag else None)
+        d["agencia_id"] = agencia.id if agencia else None
+        d["agencia"] = agencia.nome if agencia else (nome_ag or None)
+
+        if not d["localizador"] and not (d["origem"] or d["destino"]):
+            item.acao = "erro"
+            item.mensagens.append("sem localizador nem trecho")
+            itens.append(item)
+            continue
+        if d["data_emissao"] is None:
+            item.acao = "erro"
+            item.mensagens.append("sem data da emissão")
+            itens.append(item)
+            continue
+        if d["data_emissao"].year < 2000:
+            item.mensagens.append(f"data da emissão {d['data_emissao']:%d/%m/%Y} parece errada (confira no Manager)")
+
+        d["conta_id"] = None
+        if d["forma"] == "programa_proprio" and d["programa"]:
+            conta = contas_cpf.get((d["cpf_titular"], d["programa"])) if d["cpf_titular"] else None
+            conta = conta or (contas_nome.get((_chave_nome(d["titular"]), d["programa"])) if d["titular"] else None)
+            if conta:
+                d["conta_id"] = conta
+            else:
+                item.mensagens.append(f"conta de {d['titular'] or 'titular sem nome'} na {d['programa']} não está no MVO: "
+                                      "a emissão entra sem a conta")
+        if nome_ag and not agencia:
+            item.mensagens.append(f"agência “{nome_ag}” não está no MVO: fica só o nome na observação")
+
+        # com o ID do Manager, só o ID diz se é repetida (o mesmo localizador pode ter várias emissões no dia)
+        if d["id_manager"]:
+            chaves = [("id", d["id_manager"])]
+        else:
+            chaves = [("loc", d["localizador"], d["data_emissao"].date())] if d["localizador"] else []
+        anterior = next((vistos[k] for k in chaves if k in vistos), None)
+        if anterior:
+            item.acao = "ignorar"
+            item.mensagens.append(f"repetida (igual à linha {anterior})")
+        else:
+            for k in chaves:
+                vistos[k] = numero
+            existente = ja_manager.get(d["id_manager"]) if d["id_manager"] else None
+            if existente is None and d["localizador"]:
+                # registrada à mão no MVO: completa (uma vez só, mesmo que o Manager tenha várias no dia)
+                existente = ja_localizador.pop((d["localizador"], d["data_emissao"].date()), None)
+            item.acao = "atualizar" if existente else "criar"
+            item.alvo_id = existente
+        itens.append(item)
+    return itens
+
+
+def _gravar_emissao(db: Session, item: LinhaManager, usuario: str | None) -> None:
+    """Emissão do histórico: não lança pontos (o saldo importado das contas já descontou estas emissões)."""
+    d = item.dados
+    proprio = d["forma"] == "programa_proprio"
+    observacao = d["observacao"]
+    if d["agencia"] and not d["agencia_id"]:
+        observacao = f"{observacao} · agência {d['agencia']}" if observacao else f"Agência {d['agencia']}"
+    campos = {
+        "id_manager": d["id_manager"], "data_emissao": d["data_emissao"], "forma": d["forma"],
+        "conta_id": d["conta_id"], "programa": d["programa"], "companhia": d["companhia"],
+        "localizador": d["localizador"], "origem": d["origem"], "destino": d["destino"],
+        "tipo_viagem": d["tipo_viagem"], "data_ida": d["data_ida"], "data_volta": d["data_volta"],
+        "qtd_passageiros": d["qtd_passageiros"], "pontos": d["pontos"], "preco_venda": d["preco_venda"],
+        "taxa_embarque": d["taxa_embarque"], "taxa_bagagem": d["taxa_bagagem"], "taxa_cartao": d["taxa_cartao"],
+        "custo_milhas": d["custo"] if proprio else None, "outros_custos": None if proprio else d["custo"],
+        "cliente_id": d["cliente_id"], "cliente_nome": d["cliente_nome"], "agencia_id": d["agencia_id"],
+        "metodo_pagamento": d["metodo_pagamento"], "conexoes": d["conexoes"], "observacao": observacao,
+    }
+    if item.acao == "criar":
+        emissao = Emissao(status=d["status"], usuario=usuario, emissor_nome="Manager", **campos)
+        emissao.passageiros = [EmissaoPassageiro(nome=n, cpf=c) for n, c in d["passageiros"]]
+        db.add(emissao)
+        return
+    emissao = db.get(Emissao, item.alvo_id)
+    _preencher(emissao, campos, tuple(campos), sobrescrever=False)
+    if not emissao.passageiros and d["passageiros"]:
+        emissao.passageiros = [EmissaoPassageiro(nome=n, cpf=c) for n, c in d["passageiros"]]
+
+
 # ---------------------------------------------------------------- gravação
 
 
@@ -574,7 +843,7 @@ def _preencher(obj, dados: dict, campos: tuple[str, ...], sobrescrever: bool) ->
 def aplicar(db: Session, tipo: str, itens: list[LinhaManager], usuario: str | None = None,
             com_senhas: bool = True) -> dict:
     resumo = {"criados": 0, "atualizados": 0, "ignorados": 0, "erros": 0, "colaboradores": 0, "clientes": 0,
-              "contas": 0, "fornecedores": 0, "agencias": 0, "pontos": 0}
+              "contas": 0, "fornecedores": 0, "agencias": 0, "pontos": 0, "emissoes": 0}
     programas = set(db.scalars(select(ProgramaMilhas.nome)))
     for item in itens:
         if item.acao == "erro":
@@ -585,7 +854,10 @@ def aplicar(db: Session, tipo: str, itens: list[LinhaManager], usuario: str | No
             continue
         d = item.dados
         novo = item.acao == "criar"
-        if item.destino == "colaborador":
+        if item.destino == "emissao":
+            _gravar_emissao(db, item, usuario)
+            resumo["emissoes"] += 1
+        elif item.destino == "colaborador":
             col = Colaborador() if novo else db.get(Colaborador, item.alvo_id)
             _preencher(col, dict(d, numero=d.get("numero_endereco")),
                        ("nome", "cpf", "telefone", "email", "pix", "classificacao", "consolidador", "observacoes", "rg",

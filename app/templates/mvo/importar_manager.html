@@ -20,6 +20,7 @@
           <span class="ajuda" style="display:block">{% if chave == "pessoas" %}Coluna “Perfil” separa FIDELIZADO (vira colaborador) de CLIENTE (vira cliente dos alertas).
             {% elif chave == "contas" %}Uma linha por conta: colaborador, programa, saldo e, se tiver, custo, login e senha.
             {% elif chave == "agencias" %}Lista de agências do Manager (Programa → Cadastro → Agência), com a franquia.
+            {% elif chave == "emissoes" %}Histórico de emissões, com passageiros, valores e a conta usada. Não desconta pontos: o saldo importado já é o atual.
             {% else %}Quem vende pontos para a agência.{% endif %}</span></span></label>
       {% endfor %}
     </div>
@@ -35,7 +36,8 @@
     <div class="acoes" style="margin-top:1rem"><button class="btn primario">Ler planilha</button></div>
     <p class="ajuda" style="margin-top:1rem">Nada é gravado nesta etapa. Se a planilha for de outro tipo (por exemplo,
       a lista de agências com “pessoas” marcado), o sistema reconhece pelas colunas e ajusta sozinho.
-      Importe primeiro as pessoas, depois as contas (a conta é ligada ao colaborador pelo CPF ou, sem CPF, pelo nome).</p>
+      Importe primeiro as pessoas, depois as contas (a conta é ligada ao colaborador pelo CPF ou, sem CPF, pelo nome),
+      as agências e, por último, as emissões (ligadas à conta pelo CPF do titular e o programa, e à agência).</p>
   </form>
 
   <div class="cartao">
@@ -66,6 +68,7 @@
   <div class="numero"><b>{{ contagem.ignorar + contagem.erro }}</b><span>ficam de fora (erro ou repetidos)</span></div>
   {% if tipo == "contas" %}<div class="numero"><b>{{ pontos|pontos }}</b><span>pontos de saldo inicial</span></div>{% endif %}
   {% if tipo == "pessoas" %}<div class="numero"><b>{{ destinos.colaborador }} · {{ destinos.cliente }}</b><span>colaboradores · clientes</span></div>{% endif %}
+  {% if tipo == "emissoes" %}<div class="numero"><b>{{ canceladas }}</b><span>canceladas (entram como canceladas)</span></div>{% endif %}
 </div>
 
 <div class="cartao">
@@ -98,9 +101,12 @@
           {% elif i.acao == "atualizar" %}<span class="etiqueta">já existe</span>
           {% elif i.acao == "ignorar" %}<span class="etiqueta off">repetido</span>
           {% else %}<span class="etiqueta falha">erro</span>{% endif %}</td>
-      <td class="pequeno">{{ {"colaborador": "Colaborador", "cliente": "Cliente (alertas)", "conta": "Conta", "fornecedor": "Fornecedor", "agencia": "Agência"}.get(i.destino, "—") }}</td>
+      <td class="pequeno">{{ {"colaborador": "Colaborador", "cliente": "Cliente (alertas)", "conta": "Conta", "fornecedor": "Fornecedor", "agencia": "Agência", "emissao": "Emissão"}.get(i.destino, "—") }}</td>
       <td class="pequeno">
-        {% if i.destino == "conta" %}
+        {% if i.destino == "emissao" %}
+          <b>{{ d.localizador or "sem localizador" }}</b> · {{ d.origem or "?" }} → {{ d.destino or "?" }}{% if d.data_emissao %} · {{ d.data_emissao.strftime("%d/%m/%Y") }}{% endif %}{% if d.status == "cancelada" %} · <span class="etiqueta off">cancelada</span>{% endif %}
+          <div class="muted">{{ d.programa or formas_emissao.get(d.forma, d.forma) }}{% if d.titular %} · {{ d.titular }}{% endif %}{% if d.pontos %} · {{ d.pontos|pontos }} pts{% endif %}{% if d.preco_venda is not none %} · venda {{ d.preco_venda|dinheiro }}{% endif %}{% if d.passageiros %} · {{ d.passageiros|length }} passageiro(s){% endif %}{% if d.agencia %} · {{ d.agencia }}{% endif %}</div>
+        {% elif i.destino == "conta" %}
           <b>{{ d.nome or d.cpf|cpf }}</b> · {{ d.programa or "?" }}{% if d.numero %} · nº {{ d.numero }}{% endif %}
           <div class="muted">saldo {{ d.saldo|pontos }}{% if d.custo_milheiro %} · {{ d.custo_milheiro|milheiro }}/mil{% elif d.custo_total %} · custo {{ d.custo_total|dinheiro }}{% endif %}
             {% if d.reservado %} · {{ d.reservado|pontos }} reservados{% endif %}{% if d.login or d.senha %} · <svg class="icone" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><rect x="3" y="7" width="10" height="7" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></svg> login/senha{% endif %}</div>

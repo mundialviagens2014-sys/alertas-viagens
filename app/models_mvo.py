@@ -193,6 +193,7 @@ class Emissao(Base):
     taxa_cartao: Mapped[float | None] = mapped_column(Float)  # custo da maquininha/parcelamento
     conexoes: Mapped[int | None] = mapped_column(Integer)
     criado_em: Mapped[datetime] = mapped_column(DateTime, default=agora)
+    id_manager: Mapped[int | None] = mapped_column(Integer)  # emissão trazida do Manager (evita duplicar)
 
     conta: Mapped[ContaPrograma | None] = relationship()
     fornecedor: Mapped[Fornecedor | None] = relationship()

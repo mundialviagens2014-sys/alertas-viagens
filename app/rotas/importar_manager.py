@@ -44,8 +44,10 @@ def _limpar_antigos() -> None:
 
 # de volta para a lista de cada tipo
 VOLTAR = {"pessoas": ("/colaboradores", "Colaboradores"), "contas": ("/contas", "Programas"),
-          "fornecedores": ("/fornecedores", "Fornecedores"), "agencias": ("/agencias", "Agências")}
+          "fornecedores": ("/fornecedores", "Fornecedores"), "agencias": ("/agencias", "Agências"),
+          "emissoes": ("/emissoes", "Emissões")}
 LIMITE_PREVIA = 300  # linhas sem observação mostradas na conferência (a planilha inteira é importada)
+LIMITE_AVISOS = 1000  # linhas com observação mostradas (erros primeiro): a página não pode ficar enorme
 
 
 @rotas.get("/importar-manager", response_class=HTMLResponse)
@@ -84,18 +86,21 @@ def conferencia(request: Request, db: Session, usuario: Usuario, conteudo: bytes
     (PASTA / token).write_bytes(cifrar_bytes(conteudo))
     contagem = {a: sum(1 for i in itens if i.acao == a) for a in ("criar", "atualizar", "ignorar", "erro")}
     destinos = {d: sum(1 for i in itens if i.valida and i.destino == d)
-                for d in ("colaborador", "cliente", "conta", "fornecedor", "agencia")}
+                for d in ("colaborador", "cliente", "conta", "fornecedor", "agencia", "emissao")}
     pontos = sum(i.dados.get("saldo") or 0 for i in itens if i.valida and not i.dados.get("saldo_ignorado"))
     # planilha grande: a conferência mostra as linhas com observação e uma amostra das outras
     com_aviso = [i for i in itens if i.acao in ("erro", "ignorar") or i.mensagens]
+    com_aviso = sorted(com_aviso, key=lambda i: i.acao != "erro")[:LIMITE_AVISOS]
     outras = [i for i in itens if not (i.acao in ("erro", "ignorar") or i.mensagens)]
     mostrar = sorted(com_aviso + outras[:max(0, LIMITE_PREVIA - len(com_aviso))], key=lambda i: i.numero)
     return render(request, "mvo/importar_manager.html", usuario, etapa="conferir", tipos=imp.TIPOS, tipo=tipo,
                   itens=mostrar, ocultos=len(itens) - len(mostrar), token=token, arquivo=nome_arquivo,
                   contagem=contagem, destinos=destinos, pontos=pontos, perfil_padrao=perfil_padrao,
                   voltar_para=VOLTAR[tipo],
-                  colunas=[(imp.NOMES_CAMPOS.get(c, c), titulos[i]) for c, i in mapa.items()],
-                  sem_coluna=[imp.NOMES_CAMPOS[c] for c, _ in imp.REGRAS[tipo] if c not in mapa],
+                  colunas=[(imp.NOMES_CAMPOS.get(c, c), titulos[i]) for c, i in mapa.items() if not c.startswith("_")],
+                  sem_coluna=[imp.NOMES_CAMPOS[c] for c, _ in imp.REGRAS[tipo]
+                              if c not in mapa and not c.startswith("_")],
+                  canceladas=sum(1 for i in itens if i.valida and i.dados.get("status") == "cancelada"),
                   com_senhas=pode(usuario, "senhas"))
 
 
@@ -151,6 +156,8 @@ def confirmar(request: Request, token: str = Form(...), tipo: str = Form(...),
         partes.append(f"{r['fornecedores']} fornecedor(es)")
     if r["agencias"]:
         partes.append(f"{r['agencias']} agência(s)")
+    if r["emissoes"]:
+        partes.append(f"{r['emissoes']} emissão(ões)")
     resumo = ", ".join(partes) or "nada"
     registrar(db, usuario, "importacao_manager", None, f"{imp.TIPOS[tipo]}: {resumo} "
               f"({r['criados']} novos, {r['atualizados']} atualizados, {r['erros']} com erro)", ip_de(request))
@@ -161,5 +168,5 @@ def confirmar(request: Request, token: str = Form(...), tipo: str = Form(...),
         texto += f" {r['erros'] + r['ignorados']} linha(s) ficaram de fora (erro ou repetidas)."
     avisar(request, texto)
     destino = {"pessoas": "/colaboradores", "contas": "/disponibilidade?zeradas=1", "fornecedores": "/fornecedores",
-               "agencias": "/agencias"}[tipo]
+               "agencias": "/agencias", "emissoes": "/emissoes"}[tipo]
     return voltar(destino)

@@ -310,3 +310,103 @@ def test_conferencia_de_planilha_grande_mostra_amostra(db):
         assert "e mais 151 linhas sem observação" in r.text
     finally:
         site.__exit__(None, None, None)
+
+
+def test_importa_emissoes_do_manager_sem_mexer_no_saldo(db):
+    from datetime import datetime
+
+    from app.models_mvo import Agencia, Emissao
+    from app.mvo.contas import lancar
+
+    ana = Colaborador(nome="Ana Paula Souza", cpf="52998224725")
+    db.add(ana)
+    db.flush()
+    conta = ContaPrograma(colaborador_id=ana.id, programa="Smiles")
+    db.add(conta)
+    db.add(Agencia(nome="Viaje Bem", documento="11222333000181"))
+    db.flush()
+    lancar(db, conta, "saldo_inicial", 50_000, valor=900.0)
+    db.commit()
+    titulos = ["ID emissão", "Data emissão", "Data cadastro", "Localizador", "Tipo", "Situação", "Origem", "Destino",
+               "Cidade origem", "Data do voo", "Data volta", "Ida/volta", "Qtd passageiros", "Passageiros",
+               "CPF dos passageiros", "Agência", "CPF/CNPJ agência", "Cliente", "Programa", "Conta (titular)",
+               "CPF titular", "Login conta", "Pontos usados", "Custo médio milheiro", "Valor venda (R$)",
+               "Taxa embarque (R$)", "Total cobrado (R$)", "Custo total (R$)", "Lucro (R$)", "Forma recebimento",
+               "Observação"]
+    linhas = [
+        titulos,
+        [12901, datetime(2025, 6, 5, 11, 33), datetime(2025, 6, 5, 11, 46), "UAQKYJ", "Programa próprio", "ATIVA",
+         "GRU", "FOR", "São Paulo", datetime(2025, 7, 31, 1, 10), None, "Ida e volta", 2, "MARIA SOUZA; José Souza",
+         "529.982.247-25; 111.444.777-35", "Viaje Bem", "11.222.333/0001-81", "", "SMILES", "ANA PAULA SOUZA",
+         "529.982.247-25", "52998224725", 17747, 24.59, 527.09, 31.44, 558.53, 436.43, 90.66, "PIX", ""],
+        [12902, "06/06/2025 10:00", "", "BXK9PQ", "Programa balcão", "CANCELADA", "FOR", "LIS", "", "10/08/2025",
+         "20/08/2025", "", 1, "Carlos Lima", "", "Agência Nova", "", "", "", "", "", "", "", "", 6492, 0, 6492,
+         5622.11, 869.89, "PIX", "balcão"],
+        [12903, "07/06/2025", "", "ZZZ111", "Programa próprio", "ATIVA", "REC", "GRU", "", "", "", "", 1,
+         "Pedro", "", "", "", "", "LATAM_PASS", "Fulano Sem Conta", "", "", 10000, "", 800, 40, 840, 300, 500, "", ""],
+        [12901, datetime(2025, 6, 5, 11, 33), "", "UAQKYJ", "", "", "GRU", "FOR"] + [""] * 23,  # repetida
+        ["", "", "", "", "", "", "", ""] + [""] * 22 + ["só observação"],
+    ]
+    site = _site()
+    try:
+        r = site.post("/importar-manager", data={"tipo": "pessoas"},
+                      files={"arquivo": ("emissoes.xlsx", _xlsx(linhas), XLSX)})
+        assert r.status_code == 200
+        assert "Emissões (histórico)" in r.text  # reconhecida pelas colunas, mesmo com "pessoas" marcado
+        assert "Confirmar importação de 3 linhas" in r.text
+        assert "repetida (igual à linha 2)" in r.text and "sem localizador nem trecho" in r.text
+        assert "Fulano Sem Conta na LATAM Pass não está no MVO" in r.text
+        assert "agência “Agência Nova” não está no MVO" in r.text
+        assert db.query(Emissao).count() == 0
+        token = r.text.split('name="token" value="')[1].split('"')[0]
+        r = site.post("/importar-manager/confirmar", data={"token": token, "tipo": "emissoes"})
+        assert "Importação concluída: 3 emissão(ões)" in r.text
+
+        e1 = db.query(Emissao).filter_by(localizador="UAQKYJ").one()
+        assert (e1.id_manager, e1.forma, e1.conta_id, e1.programa, e1.pontos) == (12901, "programa_proprio", conta.id,
+                                                                                  "Smiles", 17747)
+        assert (e1.preco_venda, e1.taxa_embarque, e1.custo_milhas, e1.lucro) == (527.09, 31.44, 436.43, 90.66)
+        assert e1.data_emissao == datetime(2025, 6, 5, 11, 33) and e1.agencia.nome == "Viaje Bem"
+        assert [(p.nome, p.cpf) for p in e1.passageiros] == [("Maria Souza", "52998224725"),
+                                                             ("José Souza", "11144477735")]
+        assert (e1.status, e1.metodo_pagamento, e1.tipo_viagem) == ("ativa", "PIX", "ida")
+        e2 = db.query(Emissao).filter_by(localizador="BXK9PQ").one()
+        assert (e2.forma, e2.status, e2.outros_custos, e2.custo_milhas, e2.tipo_viagem) == (
+            "fornecedor", "cancelada", 5622.11, None, "ida_volta")
+        assert "Agência Nova" in e2.observacao
+        e3 = db.query(Emissao).filter_by(localizador="ZZZ111").one()
+        assert (e3.conta_id, e3.programa) == (None, "LATAM Pass")
+        # histórico: o saldo da conta não muda (o saldo importado já é o de hoje)
+        db.expire_all()
+        assert db.get(ContaPrograma, conta.id).saldo == 50_000
+        assert db.query(Lancamento).count() == 1
+
+        # importar de novo não duplica
+        r = site.post("/importar-manager", data={"tipo": "emissoes"},
+                      files={"arquivo": ("emissoes.xlsx", _xlsx(linhas), XLSX)})
+        token = r.text.split('name="token" value="')[1].split('"')[0]
+        site.post("/importar-manager/confirmar", data={"token": token, "tipo": "emissoes"})
+        assert db.query(Emissao).count() == 3
+        assert site.get(f"/emissoes/{e1.id}").status_code == 200
+        assert site.get(f"/emissoes/{e3.id}").status_code == 200
+        assert 'href="/importar-manager?tipo=emissoes"' in site.get("/emissoes").text
+    finally:
+        site.__exit__(None, None, None)
+
+
+def test_emissao_ja_registrada_no_mvo_e_completada(db):
+    from datetime import datetime
+
+    from app.models_mvo import Emissao
+
+    db.add(Emissao(localizador="ABC123", data_emissao=datetime(2025, 6, 5, 9, 0), forma="pagante", preco_venda=900.0))
+    db.commit()
+    linhas = [["ID emissão", "Data emissão", "Localizador", "Origem", "Destino", "Valor venda", "Custo total"],
+              [555, "05/06/2025 11:33", "abc123", "GRU", "FOR", 1000, 700]]
+    titulos, mapa, corpo = imp.ler(_xlsx(linhas), "e.xlsx", "emissoes")
+    itens = imp.analisar(db, "emissoes", mapa, corpo)
+    assert itens[0].acao == "atualizar"
+    imp.aplicar(db, "emissoes", itens, usuario="teste")
+    db.commit()
+    e = db.query(Emissao).one()
+    assert (e.id_manager, e.origem, e.preco_venda) == (555, "GRU", 900.0)  # completa sem apagar o que já tinha
