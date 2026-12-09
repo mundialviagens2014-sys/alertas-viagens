@@ -1479,9 +1479,9 @@ details.pc-nuvem[open] > summary { margin-bottom: .6rem; }
 .vm-exemplo pre, .vm-resposta { margin: .2rem 0 0; white-space: pre-wrap; font-family: inherit; font-size: .9rem; }
 .vm-margem { width: 5.5rem; text-align: right; padding-block: .3rem; }
 .vm-valor { display: inline-flex; align-items: center; gap: .3rem; margin: 0; font-weight: 600; color: var(--laranja-texto); }
-#precos input.vm-margem { width: 5.5rem; }
+#precos input.vm-margem { width: 4.6rem; }
 #precos input.vm-milhas { width: 7.5rem; }
-#precos .vm-valor input.vm-margem { width: 6.2rem; font-weight: 600; color: var(--laranja-texto); }
+#precos .vm-valor input.vm-margem { width: 5.6rem; font-weight: 600; color: var(--laranja-texto); }
 .vm-modo { margin-top: .15rem; }
 /* grupos ao vivo: o ponto que pulsa enquanto o robô lê e o que ele achou */
 .vm-ao-vivo { display: flex; align-items: baseline; gap: .5rem; margin: 0 0 .6rem; }
@@ -1526,26 +1526,43 @@ details.pc-nuvem[open] > summary { margin-bottom: .6rem; }
 .vm-prec-form input { width: 8rem; padding-block: .3rem; }
 .vm-prec-form select { width: auto; min-width: 10rem; padding-block: .3rem; }
 .vm-prec-ex, .vm-prec-ex2 { flex-basis: 100%; margin: 0; }
-/* preço por quantidade (faixas), como na planilha */
-.vm-faixas h3, #regras h3 { font-size: 1rem; margin: 0 0 .3rem; color: var(--forte); }
-.vm-faixas-lista { list-style: none; margin: 0 0 .8rem; padding: 0; display: grid; gap: .4rem; font-size: .9rem; }
-.vm-faixas-lista li { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .5rem; }
-.vm-faixa-item { padding: .1rem .5rem; border-radius: 99px; background: var(--papel-2); border: 1px solid var(--linha); font-size: .82rem; }
-.vm-faixas-form { padding: .8rem .9rem; border: 1px solid var(--linha); border-radius: var(--raio-pequeno); background: var(--papel-2); max-width: 640px; }
-.vm-faixas-topo { display: flex; flex-wrap: wrap; gap: .6rem .9rem; margin-bottom: .6rem; }
-.vm-faixas-topo label { display: grid; gap: .25rem; margin: 0; font-size: .76rem; font-weight: 600; color: var(--tinta-2); }
-.vm-faixas-topo select { width: auto; min-width: 11rem; padding-block: .3rem; }
-.vm-faixas-tabela { border-collapse: collapse; margin-bottom: .6rem; }
-.vm-faixas-tabela th { text-align: left; font-size: .72rem; font-weight: 600; color: var(--tinta-2); padding: 0 .5rem .25rem 0; }
-.vm-faixas-tabela td { padding: .15rem .5rem .15rem 0; }
-.vm-faixas-tabela input { width: 9rem; padding-block: .3rem; }
-.vm-faixas-tabela [data-ate] { min-width: 6.5rem; }
+/* "Personalizar" embaixo do nome do programa: o submenu com as faixas e as regras dele */
+.vm-pers-botao { display: block; margin-top: .3rem; padding: 0; border: 0; background: none; color: var(--azul-texto); font: inherit;
+  font-size: .8rem; font-weight: 600; cursor: pointer; text-align: left; white-space: nowrap; }
+#precos .vm-col-programa { min-width: 8.5rem; }
+.vm-pers-botao::before { content: "▸"; display: inline-block; margin-right: .3em; transition: transform .15s; }
+.vm-pers-botao[aria-expanded="true"]::before { transform: rotate(90deg); }
+.vm-pers-botao:hover { text-decoration: underline; }
+.vm-pers-resumo { display: block; font-weight: 400; color: var(--tinta-2); white-space: normal; }
+.vm-pers-linha > td { background: var(--papel-2); padding: .9rem 1rem 1rem; }
+.vm-pers { display: grid; grid-template-columns: minmax(0, 23rem) minmax(0, 1fr); gap: 1rem 1.6rem; text-align: left; }
+.vm-pers-bloco h4 { margin: 0 0 .2rem; font-size: .92rem; color: var(--forte); }
+.vm-pers-bloco > p { margin: 0 0 .55rem; }
+.vm-pers-em { display: inline-grid; gap: .2rem; margin: 0 0 .55rem; font-size: .74rem; font-weight: 600; color: var(--tinta-2); }
+.vm-pers-em select { width: auto; min-width: 11rem; padding-block: .3rem; }
+.vm-regras { list-style: none; margin: 0 0 .6rem; padding: 0; display: grid; gap: .35rem; font-size: .86rem; }
+.vm-regras li { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .5rem; padding: .35rem .5rem; border-radius: var(--raio-pequeno);
+  background: var(--papel); border: 1px solid var(--linha); }
+.vm-regra-acoes { margin-left: auto; display: inline-flex; gap: .3rem; }
+@media (max-width: 1100px) { .vm-pers { grid-template-columns: minmax(0, 1fr); } }
+/* uma faixa por linha: a partir de · até · preço, lado a lado */
+.vm-faixas-cabeca, .vm-faixa-linha { display: grid; grid-template-columns: 6.6rem 6.6rem 7.4rem auto; gap: .45rem; align-items: center; }
+.vm-faixas-cabeca { font-size: .74rem; font-weight: 600; color: var(--tinta-2); margin-bottom: .25rem; }
+.vm-faixa-linha + .vm-faixa-linha { margin-top: .3rem; }
+.vm-faixa-linha:last-child { margin-bottom: .6rem; }
+.vm-campo-mil, .vm-campo-real { display: inline-flex; align-items: center; gap: .3rem; min-width: 0; }
+.vm-campo-mil > span, .vm-campo-real > span { font-size: .78rem; font-weight: 600; color: var(--tinta-2); }
+.vm-faixa-linha input { flex: 1; width: 100%; min-width: 0; padding-block: .3rem; text-align: right; }
+@media (max-width: 560px) {  /* no celular: as três colunas dividem a largura; a unidade fica no título */
+  .vm-faixas-cabeca, .vm-faixa-linha { grid-template-columns: 1fr 1fr 1fr 1.8rem; gap: .35rem; }
+  .vm-faixa-linha .vm-campo-mil > span, .vm-faixa-linha .vm-campo-real > span { display: none; }
+}
+#precos .vm-campo-mil input.vm-milhas { width: 5.4rem; }
 /* personalizações: quando o robô responde */
-.vm-regra-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .6rem .9rem; margin-top: 1rem; padding: .8rem .9rem;
-  border: 1px solid var(--linha); border-radius: var(--raio-pequeno); background: var(--papel-2); }
+.vm-regra-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .5rem .7rem; }
 .vm-regra-form label { display: grid; gap: .25rem; margin: 0; font-size: .76rem; font-weight: 600; color: var(--tinta-2); }
 .vm-regra-form label[hidden] { display: none; }
-.vm-regra-form input { width: 11rem; padding-block: .3rem; }
+.vm-regra-form input { width: 10rem; padding-block: .3rem; }
 .vm-regra-form select { width: auto; min-width: 9rem; padding-block: .3rem; }
 .vm-faixa { display: grid; gap: .25rem; }
 .vm-faixa > span { font-size: .76rem; font-weight: 600; color: var(--tinta-2); }

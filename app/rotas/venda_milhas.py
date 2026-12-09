@@ -1,6 +1,7 @@
 """Manager → Venda de milhas: o robô que responde os compradores nos grupos do Telegram com o preço (custo médio +
 margem) e a lista de quem quer comprar."""
 from datetime import date, datetime
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import JSONResponse
@@ -29,8 +30,14 @@ pode_ver = exigir("custos")
 pode_mudar = exigir("custos", "configurar")
 
 
+def _voltar_ao_programa(programa: str) -> object:
+    """Depois de salvar uma personalização: a tabela de preços com o submenu do programa aberto."""
+    return voltar(f"/venda-milhas?abrir={quote(programa)}#precos")
+
+
 @rotas.get("/venda-milhas")
-def tela(request: Request, buscar: Inteiro = 0, db: Session = Depends(get_db), usuario: Usuario = Depends(pode_ver)):
+def tela(request: Request, buscar: Inteiro = 0, abrir: str = "", db: Session = Depends(get_db),
+         usuario: Usuario = Depends(pode_ver)):
     conf = vm.configuracao(db)
     tabela = vm.tabela_precos(db, conf)
     a_venda = [p for p in tabela if p.vender and p.preco]
@@ -56,14 +63,11 @@ def tela(request: Request, buscar: Inteiro = 0, db: Session = Depends(get_db), u
                   telegram_ok=bool(settings.telegram_api_id and settings.telegram_api_hash),
                   agendador=settings.coleta_automatica, pagina="venda_milhas", nomes_dias=vm.DIAS_SEMANA,
                   dias_ligados=vm.dias(conf), horario=vm.descrever_horario(conf), painel=vm.painel(db),
-                  milheiros=vm.milheiros, a_venda=a_venda, preco_no_grupo=vm.preco_no_grupo,
+                  milheiros=vm.milheiros, em_mil=vm.em_mil, descrever_faixa=vm.descrever_faixa, a_venda=a_venda, preco_no_grupo=vm.preco_no_grupo,
                   descrever_precificacao=vm.descrever_precificacao, arredondar=vm.ARREDONDAR,
                   com_conversa={c.autor_id for c in vm.conversas(db, todas=True)},
                   conversas_novas=len(vm.nao_lidas(db)),
-                  regras=[r for r in db.scalars(select(RegraVendaMilhas).order_by(RegraVendaMilhas.programa,
-                                                                                  RegraVendaMilhas.id)) if not vm.eh_faixa(r)],
-                  faixas=vm.faixas(db), nomes_grupos={g.id: g.nome or g.identificador for g in grupos},
-                  programas_regra=list(dict.fromkeys([p.programa for p in tabela] + vm.TODOS_OS_PROGRAMAS)),
+                  abrir=abrir, **_personalizacoes(db),
                   descrever_regra=vm.descrever_regra, acoes_regra=vm.ACOES_REGRA)
 
 
@@ -204,8 +208,15 @@ def precificar_grupo(grupo_id: int, request: Request, passo: str = Form(""), arr
 
 
 def _inteiro(texto, maximo: int = 100_000_000) -> int | None:
-    valor = vm.ler_milhas(texto)
+    """Milhas digitadas em mil (10 → 10.000)."""
+    valor = vm.ler_mil(texto)
     return min(valor, maximo) if valor is not None else None
+
+
+def _numero_inteiro(texto, maximo: int = 99) -> int | None:
+    """Um número simples (CPFs)."""
+    valor = _valor(texto or "")
+    return min(int(valor), maximo) if valor is not None and valor >= 0 else None
 
 
 @rotas.post("/venda-milhas/regras")
@@ -214,19 +225,19 @@ async def criar_regra(request: Request, db: Session = Depends(get_db), usuario: 
     programa = str(form.get("programa") or "").strip()[:80]
     if not programa:
         avisar(request, "Escolha o programa da regra.", "erro")
-        return voltar("/venda-milhas#regras")
+        return voltar("/venda-milhas#precos")
     grupo_id = _valor(form.get("grupo_id") or "")
     preco = _valor(form.get("preco") or "")
     acao = str(form.get("acao") or "responde")
     acao = acao if acao in vm.ACOES_REGRA else "responde"
     if acao == "preco" and not (preco and preco > 0):
         avisar(request, "Para mudar o preço, informe o preço (R$ o milheiro).", "erro")
-        return voltar("/venda-milhas#regras")
+        return _voltar_ao_programa(programa)
     regra = RegraVendaMilhas(
         programa=programa, grupo_id=int(grupo_id) if grupo_id and db.get(GrupoCompradores, int(grupo_id)) else None,
         tem=", ".join(vm._palavras(str(form.get("tem") or "")))[:300] or None,
         nao_tem=", ".join(vm._palavras(str(form.get("nao_tem") or "")))[:300] or None,
-        cpfs_min=_inteiro(form.get("cpfs_min"), 99), cpfs_max=_inteiro(form.get("cpfs_max"), 99),
+        cpfs_min=_numero_inteiro(form.get("cpfs_min")), cpfs_max=_numero_inteiro(form.get("cpfs_max")),
         milhas_min=_inteiro(form.get("milhas_min")), milhas_max=_inteiro(form.get("milhas_max")),
         acao=acao, preco=round(preco, 2) if preco and preco > 0 and acao != "nao_responde" else None)
     db.add(regra)
@@ -235,7 +246,7 @@ async def criar_regra(request: Request, db: Session = Depends(get_db), usuario: 
     registrar(db, usuario, "venda_milhas", None, f"Venda de milhas: personalização {texto}", ip_de(request))
     db.commit()
     avisar(request, f"Personalização criada: {texto}.")
-    return voltar("/venda-milhas#regras")
+    return _voltar_ao_programa(programa)
 
 
 @rotas.post("/venda-milhas/faixas")
@@ -248,46 +259,65 @@ async def salvar_faixas(request: Request, db: Session = Depends(get_db), usuario
     grupo_id = int(grupo) if grupo and db.get(GrupoCompradores, int(grupo)) else None
     if not programa:
         avisar(request, "Escolha o programa das faixas.", "erro")
-        return voltar("/venda-milhas#faixas")
+        return voltar("/venda-milhas#precos")
     linhas = []
-    for de, preco in zip(form.getlist("faixa_de"), form.getlist("faixa_preco")):
-        minimo, valor = _inteiro(de), _valor(preco or "")
-        if minimo is not None and valor and valor > 0:
-            linhas.append((minimo, valor))
+    for de, ate, preco in zip(form.getlist("faixa_de"), form.getlist("faixa_ate"), form.getlist("faixa_preco")):
+        minimo, maximo, valor = _inteiro(de), _inteiro(ate), _valor(preco or "")
+        if (minimo is not None or maximo is not None) and valor and valor > 0:
+            if minimo is not None and maximo is not None and maximo < minimo:
+                minimo, maximo = maximo, minimo
+            linhas.append((minimo, maximo, valor))
     novas = vm.salvar_faixas(db, programa, grupo_id, linhas)
     onde = f" em {db.get(GrupoCompradores, grupo_id).nome or 'um grupo'}" if grupo_id else ""
-    texto = ", ".join(f"{vm.milheiros(m)}+ R$ {vm.dinheiro(p)}" for m, p in novas) or "sem faixas"
+    texto = ", ".join(f"{vm.descrever_faixa(m, x)} R$ {vm.dinheiro(p)}" for m, x, p in novas) or "sem faixas"
     registrar(db, usuario, "venda_milhas", None, f"Venda de milhas: faixas de preço de {programa}{onde}: {texto}",
               ip_de(request))
     db.commit()
     avisar(request, f"Faixas de {programa}{onde}: {texto}.")
-    return voltar("/venda-milhas#faixas")
+    return _voltar_ao_programa(programa)
 
 
 @rotas.post("/venda-milhas/regras/{regra_id}/alternar")
 def alternar_regra(regra_id: int, request: Request, db: Session = Depends(get_db),
                    usuario: Usuario = Depends(pode_mudar)):
     regra = db.get(RegraVendaMilhas, regra_id)
-    if regra:
-        regra.ativa = not regra.ativa
-        db.commit()
-    return voltar("/venda-milhas#regras")
+    if regra is None:
+        return voltar("/venda-milhas#precos")
+    regra.ativa = not regra.ativa
+    db.commit()
+    return _voltar_ao_programa(regra.programa)
 
 
 @rotas.post("/venda-milhas/regras/{regra_id}/excluir")
 def excluir_regra(regra_id: int, request: Request, db: Session = Depends(get_db),
                   usuario: Usuario = Depends(pode_mudar)):
     regra = db.get(RegraVendaMilhas, regra_id)
-    if regra:
-        registrar(db, usuario, "venda_milhas", None,
-                  f"Venda de milhas: removeu a personalização {regra.programa} {vm.descrever_regra(regra)}", ip_de(request))
-        db.delete(regra)
-        db.commit()
-        avisar(request, "Personalização removida.")
-    return voltar("/venda-milhas#regras")
+    if regra is None:
+        return voltar("/venda-milhas#precos")
+    programa = regra.programa
+    registrar(db, usuario, "venda_milhas", None,
+              f"Venda de milhas: removeu a personalização {programa} {vm.descrever_regra(regra)}", ip_de(request))
+    db.delete(regra)
+    db.commit()
+    avisar(request, "Personalização removida.")
+    return _voltar_ao_programa(programa)
 
 
 # ---------------------------------------------------------------- conversas com os compradores (mini chat)
+
+
+def _personalizacoes(db: Session) -> dict:
+    """O que o submenu "Personalizar" de cada programa mostra: as regras e as faixas (por grupo)."""
+    regras_por_programa: dict[str, list] = {}
+    for regra in db.scalars(select(RegraVendaMilhas).order_by(RegraVendaMilhas.id)):
+        if not vm.eh_faixa(regra):
+            regras_por_programa.setdefault(regra.programa, []).append(regra)
+    faixas_json: dict[str, dict[str, list]] = {}
+    for chave, lista in vm.faixas(db).items():
+        programa, grupo = chave.split("|")
+        faixas_json.setdefault(programa, {})[grupo] = lista
+    return {"regras_por_programa": regras_por_programa, "faixas_json": faixas_json,
+            "faixas_por_programa": {p: sum(len(v) for v in g.values()) for p, g in faixas_json.items()}}
 
 
 def _comprador(db: Session, autor_id: int) -> CompradorMilhas | None:

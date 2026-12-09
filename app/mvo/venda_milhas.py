@@ -113,6 +113,29 @@ def maximos(conf: dict) -> dict[str, int]:
     return quantidades(conf, "maximos")
 
 
+def ler_mil(texto) -> int | None:
+    """Os campos de milhas da tela são em mil (como na planilha: "10-20 K"): '10' → 10.000, '23,68' → 23.680.
+    Quem escreve '10k' ou '10.000' (com o ponto do milhar) também acerta; número de 10.000 para cima já é em milhas."""
+    texto = str(texto or "").strip().lower().replace(" ", "")
+    if not texto:
+        return None
+    if re.search(r"[a-z]", texto) or re.fullmatch(r"\d{1,3}(?:\.\d{3})+", texto):
+        return ler_milhas(texto)
+    if not re.fullmatch(r"\d+(?:[.,]\d+)?", texto):
+        return None
+    valor = _decimal(texto)
+    return int(valor) if valor >= 10_000 else int(round(valor * 1000))
+
+
+def em_mil(pontos: int | None) -> str:
+    """Para os campos em mil: 230000 → '230', 23680 → '23,68', 1500000 → '1.500'."""
+    if pontos is None:
+        return ""
+    k = pontos / 1000
+    texto = f"{k:,.2f}".rstrip("0").rstrip(".") if k % 1 else f"{k:,.0f}"
+    return texto.replace(",", "x").replace(".", ",").replace("x", ".")
+
+
 def quantidades(conf: dict, chave: str = "quantidades") -> dict[str, int]:
     """As milhas à venda que alguém digitou para o robô (valem no lugar do estoque do sistema)."""
     try:
@@ -161,7 +184,7 @@ def salvar(db: Session, valores: dict) -> None:
                                          for p, v in valores["margens"].items() if str(v).strip()}, ensure_ascii=False)
     for chave in ("quantidades", "maximos"):
         if isinstance(valores.get(chave), dict):
-            lidas = {str(p)[:80]: ler_milhas(v) for p, v in valores[chave].items()}
+            lidas = {str(p)[:80]: ler_mil(v) for p, v in valores[chave].items()}
             valores[chave] = json.dumps({p: min(v, 100_000_000) for p, v in lidas.items() if v is not None},
                                         ensure_ascii=False)
     if isinstance(valores.get("precos_fixos"), dict):
@@ -602,34 +625,65 @@ def descrever_regra(regra: RegraVendaMilhas) -> str:
 
 
 def eh_faixa(regra: RegraVendaMilhas) -> bool:
-    """Faixa de preço por quantidade: "a partir de X milhas, R$ Y", sem outra condição (editada na tabela de faixas)."""
-    return (regra.acao == "preco" and regra.milhas_min is not None and regra.milhas_max is None and not regra.tem
-            and not regra.nao_tem and regra.cpfs_min is None and regra.cpfs_max is None)
+    """Faixa de preço por quantidade: "de X até Y milhas, R$ Z", sem outra condição (editada na tabela de faixas)."""
+    return (regra.acao == "preco" and (regra.milhas_min is not None or regra.milhas_max is not None)
+            and not regra.tem and not regra.nao_tem and regra.cpfs_min is None and regra.cpfs_max is None)
 
 
 def faixas(db: Session) -> dict[str, list[list]]:
-    """As faixas de cada programa (e grupo): {"Smiles|": [[10000, 27.0], [21000, 26.5]], "Smiles|3": [...]}."""
+    """As faixas de cada programa (e grupo), em ordem: {"Smiles|": [[10000, 20000, 27.0], [100000, None, 24.5]]}."""
     saida: dict[str, list[list]] = {}
     for regra in db.scalars(select(RegraVendaMilhas).where(RegraVendaMilhas.acao == "preco")):
         if eh_faixa(regra):
-            saida.setdefault(f"{regra.programa}|{regra.grupo_id or ''}", []).append([regra.milhas_min, regra.preco])
-    return {chave: sorted(lista) for chave, lista in saida.items()}
+            saida.setdefault(f"{regra.programa}|{regra.grupo_id or ''}", []).append(
+                [regra.milhas_min, regra.milhas_max, regra.preco])
+    return {chave: sorted(lista, key=lambda f: (f[0] or 0, f[1] or 0)) for chave, lista in saida.items()}
 
 
-def salvar_faixas(db: Session, programa: str, grupo_id: int | None, linhas: list[tuple[int, float]]) -> list:
-    """Troca as faixas do programa (no grupo, ou em todos) pelas novas. Linha: (a partir de quantas milhas, R$)."""
+def faixa_do_pedido(faixas_programa: list[RegraVendaMilhas], quantidade: int | None) -> RegraVendaMilhas | None:
+    """A faixa do pedido: a que contém a quantidade. No vão de até mil milhas entre uma faixa e a próxima (20,5K
+    entre 10–20K e 21–29K, como na planilha), vale a de baixo. Fora disso, ou sem quantidade: nenhuma (preço da
+    tabela)."""
+    if quantidade is None or not faixas_programa:
+        return None
+    dentro = [r for r in faixas_programa
+              if (r.milhas_min or 0) <= quantidade and (r.milhas_max is None or quantidade <= r.milhas_max)]
+    if dentro:
+        return max(dentro, key=lambda r: (r.milhas_min or 0, r.id))
+    abaixo = [r for r in faixas_programa if r.milhas_max is not None and r.milhas_max < quantidade]
+    acima = [r for r in faixas_programa if (r.milhas_min or 0) > quantidade]
+    if not abaixo or not acima:
+        return None
+    de_baixo, de_cima = max(abaixo, key=lambda r: r.milhas_max), min(acima, key=lambda r: r.milhas_min or 0)
+    return de_baixo if (de_cima.milhas_min or 0) - de_baixo.milhas_max <= 1000 else None
+
+
+def salvar_faixas(db: Session, programa: str, grupo_id: int | None,
+                  linhas: list[tuple[int | None, int | None, float]]) -> list:
+    """Troca as faixas do programa (no grupo, ou em todos) pelas novas. Linha: (de, até, R$) em milhas; até vazio =
+    ou mais."""
     for regra in db.scalars(select(RegraVendaMilhas).where(RegraVendaMilhas.programa == programa,
                                                             RegraVendaMilhas.grupo_id.is_(grupo_id)
                                                             if grupo_id is None else
                                                             RegraVendaMilhas.grupo_id == grupo_id)):
         if eh_faixa(regra):
             db.delete(regra)
-    novas = sorted({minimo: preco for minimo, preco in linhas}.items())
-    for minimo, preco in novas:
-        db.add(RegraVendaMilhas(programa=programa, grupo_id=grupo_id, milhas_min=minimo, acao="preco",
-                                preco=round(preco, 2)))
+    novas = sorted({(minimo, maximo): preco for minimo, maximo, preco in linhas}.items(),
+                   key=lambda item: (item[0][0] or 0, item[0][1] or 0))
+    for (minimo, maximo), preco in novas:
+        db.add(RegraVendaMilhas(programa=programa, grupo_id=grupo_id, milhas_min=minimo, milhas_max=maximo,
+                                acao="preco", preco=round(preco, 2)))
     db.flush()
-    return novas
+    return [(minimo, maximo, preco) for (minimo, maximo), preco in novas]
+
+
+def descrever_faixa(minimo: int | None, maximo: int | None) -> str:
+    """'10–20K', '100K ou mais', 'até 20K'."""
+    if minimo is not None and maximo is not None:
+        return f"{em_mil(minimo)}–{milheiros(maximo)}" if minimo < 1_000_000 else f"{milheiros(minimo)}–{milheiros(maximo)}"
+    if minimo is not None:
+        return f"{milheiros(minimo)} ou mais"
+    return f"até {milheiros(maximo)}"
 
 
 def regras_ativas(db: Session) -> list[RegraVendaMilhas]:
@@ -660,11 +714,15 @@ def aplicar_regras(regras: list[RegraVendaMilhas], texto: str, pedido: Pedido, p
                 continue
             if certa.preco:
                 especiais[programa] = certa.preco
-        if programa not in especiais:  # preço por quantidade (ou por CPFs, palavras): a faixa mais alta que bate
-            faixas = [r for r in do_programa if r.acao == "preco" and r.preco and regra_bate(r, normal, pedido)]
-            if faixas:
-                melhor = max(faixas, key=lambda r: (r.milhas_min or 0, r.cpfs_min or 0, r.id))
-                especiais[programa] = melhor.preco
+        if programa not in especiais:  # "Muda o preço" por CPFs, palavras...: a mais específica que bate
+            outras = [r for r in do_programa if r.acao == "preco" and r.preco and not eh_faixa(r)
+                      and regra_bate(r, normal, pedido)]
+            if outras:
+                especiais[programa] = max(outras, key=lambda r: (r.milhas_min or 0, r.cpfs_min or 0, r.id)).preco
+        if programa not in especiais:  # senão, a faixa de preço por quantidade
+            faixa = faixa_do_pedido([r for r in do_programa if eh_faixa(r) and r.preco], pedido.quantidade)
+            if faixa is not None:
+                especiais[programa] = faixa.preco
         respondidos.append(programa)
     motivo = None if respondidos else ("personalização: " + "; ".join(motivos))[:200]
     return respondidos, especiais, motivo

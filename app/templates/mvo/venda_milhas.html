@@ -71,11 +71,16 @@
     fornecedores ainda não recebidas, dividido pelo total de milhas. O preço de venda é o custo médio mais a margem, ou o preço que você digitar.</p>
   {% if tabela %}
   <div class="rolagem"><table class="tabela">
-    <thead><tr><th>Vender</th><th>Programa</th><th class="num">Estoque</th><th class="num">Custo médio</th><th class="num">Margem (%)</th><th class="num">Preço de venda</th><th class="num" title="O robô só responde quem pede até esta quantidade (vazio: o estoque)">Milhas à venda</th><th class="num" title="Pedido maior que isto fica sem resposta (vazio: sem limite)">Máx. por pedido</th></tr></thead>
+    <thead><tr><th>Vender</th><th>Programa</th><th class="num">Estoque</th><th class="num">Custo<br>médio</th><th class="num">Margem<br>(%)</th><th class="num">Preço<br>de venda</th><th class="num" title="O robô só responde quem pede até esta quantidade (vazio: o estoque). Em mil: 300 = 300.000">Milhas à venda<br>(mil)</th><th class="num" title="Pedido maior que isto fica sem resposta (vazio: sem limite). Em mil: 20 = 20.000">Máx. por<br>pedido (mil)</th></tr></thead>
     <tbody>{% for p in tabela %}
       <tr style="{{ '' if p.vender and p.preco else 'opacity:.6' }}">
         <td><input type="checkbox" name="vender" value="{{ p.programa }}" aria-label="Vender {{ p.programa }}" {{ "checked" if p.vender }} {{ "disabled" if not pode_mudar }}></td>
-        <td><b>{{ p.programa }}</b>{% if p.pontos_sem_custo %}<div class="pequeno muted" title="Saldo sem custo lançado: não entra na média">{{ "{:,}".format(p.pontos_sem_custo).replace(",", ".") }} sem custo, fora da média</div>{% endif %}</td>
+        {% set regras_p = regras_por_programa.get(p.programa, []) %}
+        {% set faixas_p = faixas_por_programa.get(p.programa, 0) %}
+        <td class="vm-col-programa"><b>{{ p.programa }}</b>
+          <button type="button" class="vm-pers-botao" data-pers="{{ loop.index }}" aria-controls="pers-{{ loop.index }}"
+            aria-expanded="{{ 'true' if abrir == p.programa else 'false' }}">Personalizar{% if faixas_p or regras_p %}<span class="vm-pers-resumo">{{ [(faixas_p ~ " faixa" ~ ("s" if faixas_p != 1 else "")) if faixas_p else "", (regras_p|length ~ " regra" ~ ("s" if regras_p|length != 1 else "")) if regras_p else ""]|select|join(" · ") }}</span>{% endif %}</button>
+          {% if p.pontos_sem_custo %}<div class="pequeno muted" title="Saldo sem custo lançado: não entra na média">{{ "{:,}".format(p.pontos_sem_custo).replace(",", ".") }} sem custo, fora da média</div>{% endif %}</td>
         <td class="num">{{ "{:,}".format(p.pontos + p.pontos_sem_custo).replace(",", ".") }}<div class="pequeno muted">nas contas</div>
           {% if p.pontos_a_receber %}<div class="pequeno">+ {{ "{:,}".format(p.pontos_a_receber).replace(",", ".") }} <span class="muted">a receber</span></div>{% endif %}</td>
         <td class="num">{{ "R$ " ~ dinheiro(p.custo_medio) if p.custo_medio else "—" }}</td>
@@ -91,24 +96,80 @@
           <label class="vm-valor"><span>R$</span><input class="vm-margem" type="number" step="0.01" min="0" name="preco_programa"
             aria-label="Preço de venda de {{ p.programa }} (R$ o milheiro)" value="{{ preco_valor }}" placeholder="digite" {{ "disabled" if not pode_mudar }}></label>
           <div class="pequeno muted vm-modo">{{ "preço fixo" if p.preco_fixo else ("custo + margem" if p.preco else "sem custo: digite o preço") }}</div></td>
-        <td class="num"><input class="vm-margem vm-milhas" name="quantidade_programa" inputmode="numeric" autocomplete="off"
-            aria-label="Milhas à venda de {{ p.programa }} (vazio: o estoque do sistema)"
-            value="{{ '{:,}'.format(p.quantidade_fixa).replace(',', '.') if p.quantidade_fixa is not none else '' }}"
-            placeholder="{{ '{:,}'.format(p.estoque_sistema).replace(',', '.') }}" {{ "disabled" if not pode_mudar }}>
+        <td class="num"><span class="vm-campo-mil"><input class="vm-margem vm-milhas" name="quantidade_programa" inputmode="decimal" autocomplete="off"
+            aria-label="Milhas à venda de {{ p.programa }}, em mil (vazio: o estoque do sistema)"
+            value="{{ em_mil(p.quantidade_fixa) }}" placeholder="{{ em_mil(p.estoque_sistema) }}" {{ "disabled" if not pode_mudar }}></span>
           <div class="pequeno muted">{{ "digitado" if p.quantidade_fixa is not none else "do sistema" }}{% if p.quantidade_fixa is not none %} · sistema: {{ milheiros(p.estoque_sistema) }}{% endif %}</div></td>
-        <td class="num"><input class="vm-margem vm-milhas" name="maximo_programa" inputmode="numeric" autocomplete="off"
-            aria-label="Máximo de milhas por pedido de {{ p.programa }} (vazio: sem limite)"
-            value="{{ '{:,}'.format(p.maximo_pedido).replace(',', '.') if p.maximo_pedido is not none else '' }}"
-            placeholder="sem limite" {{ "disabled" if not pode_mudar }}>
-          <div class="pequeno muted">{{ "pedido maior: sem resposta" if p.maximo_pedido is not none else "&nbsp;"|safe }}</div></td>
+        <td class="num"><span class="vm-campo-mil"><input class="vm-margem vm-milhas" name="maximo_programa" inputmode="decimal" autocomplete="off"
+            aria-label="Máximo de milhas por pedido de {{ p.programa }}, em mil (vazio: sem limite)"
+            value="{{ em_mil(p.maximo_pedido) }}" placeholder="—" {{ "disabled" if not pode_mudar }}></span>
+          <div class="pequeno muted">{{ "acima: sem resposta" if p.maximo_pedido is not none else "sem limite" }}</div></td>
       </tr>
+      {% set i = loop.index %}
+      <tr class="vm-pers-linha" id="pers-{{ i }}" {{ "" if abrir == p.programa else "hidden" }}><td colspan="8">
+        <div class="vm-pers">
+          <div class="vm-pers-bloco vm-faixas" data-faixas-programa='{{ faixas_json.get(p.programa, {})|tojson }}'>
+            <h4>Preço por quantidade · {{ p.programa }}</h4>
+            <p class="pequeno muted">Em mil: <b>10</b> = 10.000 milhas. “Até” vazio = ou mais. Fora das faixas ou sem a quantidade: o preço da tabela.</p>
+            <label class="vm-pers-em">Em
+              <select name="grupo_id" form="faixas-{{ i }}" data-faixa-grupo {{ "disabled" if not pode_mudar }}><option value="">todos os grupos</option>{% for g in grupos %}<option value="{{ g.id }}">{{ g.nome or g.identificador }}</option>{% endfor %}</select></label>
+            <div class="vm-faixas-cabeca" aria-hidden="true"><span>A partir de (mil)</span><span>Até (mil)</span><span>Preço (R$)</span></div>
+            <div data-faixa-linhas>{% for de, ate, pr in [("10", "20", "27,00"), ("21", "29", "26,50"), ("30", "49", "26,00"), ("50", "70", "25,50"), ("71", "99", "25,00"), ("100", "", "24,50")] %}
+              <div class="vm-faixa-linha">
+                <span class="vm-campo-mil"><input name="faixa_de" form="faixas-{{ i }}" inputmode="decimal" placeholder="{{ de }}" aria-label="{{ p.programa }}, faixa {{ loop.index }}: a partir de (mil milhas)" {{ "disabled" if not pode_mudar }}><span>mil</span></span>
+                <span class="vm-campo-mil"><input name="faixa_ate" form="faixas-{{ i }}" inputmode="decimal" placeholder="{{ ate or 'ou mais' }}" aria-label="{{ p.programa }}, faixa {{ loop.index }}: até (mil milhas; vazio = ou mais)" {{ "disabled" if not pode_mudar }}><span>mil</span></span>
+                <span class="vm-campo-real"><span>R$</span><input name="faixa_preco" form="faixas-{{ i }}" inputmode="decimal" placeholder="{{ pr }}" aria-label="{{ p.programa }}, faixa {{ loop.index }}: preço do milheiro (R$)" {{ "disabled" if not pode_mudar }}></span>
+                {% if pode_mudar %}<button type="button" class="btn mini fantasma" data-limpar-faixa aria-label="Limpar esta faixa">×</button>{% endif %}
+              </div>{% endfor %}
+            </div>
+            {% if pode_mudar %}<div class="acoes"><button type="button" class="btn mini" data-mais-faixa>+ faixa</button>
+              <button class="btn mini primario" form="faixas-{{ i }}">Salvar faixas</button>
+              <span class="pequeno muted" data-exemplo>Números cinzas: só exemplo.</span></div>{% endif %}
+          </div>
+
+          <div class="vm-pers-bloco">
+            <h4>Quando responder · {{ p.programa }}</h4>
+            <p class="pequeno muted">Pelo que o pedido diz. <b>Responde</b>: só os pedidos que batem (pode ter preço próprio).
+              <b>Não responde</b>: vale antes de tudo. <b>Muda o preço</b>: só troca o preço de quem bate.</p>
+            {% if regras_p %}
+            <ul class="vm-regras">{% for r in regras_p %}
+              <li class="{{ '' if r.ativa else 'vm-pausado' }}">
+                {% if r.acao == "responde" %}<span class="etiqueta ok">responde</span>{% elif r.acao == "preco" %}<span class="etiqueta futuro">preço</span>{% else %}<span class="etiqueta off">não responde</span>{% endif %}
+                <span>{{ descrever_regra(r) }}{% if r.preco %} · <b class="vm-preco">R$ {{ dinheiro(r.preco) }}</b>{% endif %}{% if r.grupo %} <span class="muted">· só em {{ r.grupo.nome or r.grupo.identificador }}</span>{% endif %}</span>
+                {% if pode_mudar %}<span class="vm-regra-acoes"><button class="btn mini" form="regra-alternar-{{ r.id }}">{{ "Pausar" if r.ativa else "Ativar" }}</button>
+                  <button class="btn mini fantasma" form="regra-excluir-{{ r.id }}">Remover</button></span>{% endif %}
+              </li>{% endfor %}
+            </ul>
+            {% else %}<p class="pequeno muted">Nenhuma regra: responde todo pedido de {{ p.programa }} (com milhas suficientes).</p>{% endif %}
+            {% if pode_mudar %}
+            <div class="vm-regra-form">
+              <label>Pedido com (qualquer uma)<input name="tem" form="regra-nova-{{ i }}" placeholder="ex.: azul viagens" maxlength="300"></label>
+              <label>Pedido sem<input name="nao_tem" form="regra-nova-{{ i }}" placeholder="ex.: liminar, interline" maxlength="300"></label>
+              <div class="vm-faixa" role="group" aria-label="CPFs"><span>CPFs</span>
+                <div><input name="cpfs_min" form="regra-nova-{{ i }}" inputmode="numeric" placeholder="de" aria-label="CPFs: no mínimo">
+                  <input name="cpfs_max" form="regra-nova-{{ i }}" inputmode="numeric" placeholder="até" aria-label="CPFs: no máximo"></div></div>
+              <div class="vm-faixa" role="group" aria-label="Milhas, em mil"><span>Milhas (mil)</span>
+                <div><input name="milhas_min" form="regra-nova-{{ i }}" inputmode="decimal" placeholder="de" aria-label="Milhas: no mínimo, em mil">
+                  <input name="milhas_max" form="regra-nova-{{ i }}" inputmode="decimal" placeholder="até" aria-label="Milhas: no máximo, em mil"></div></div>
+              <label>O robô
+                <select name="acao" form="regra-nova-{{ i }}" data-acao-regra><option value="responde">Responde</option><option value="nao_responde">Não responde</option><option value="preco">Muda o preço</option></select></label>
+              <label data-preco-regra><span data-preco-rotulo>Com o preço (opcional)</span>
+                <input name="preco" form="regra-nova-{{ i }}" type="number" step="0.01" min="0" placeholder="o da tabela"></label>
+              <label>Em
+                <select name="grupo_id" form="regra-nova-{{ i }}"><option value="">todos os grupos</option>{% for g in grupos %}<option value="{{ g.id }}">{{ g.nome or g.identificador }}</option>{% endfor %}</select></label>
+              <button class="btn mini primario" form="regra-nova-{{ i }}">Adicionar regra</button>
+            </div>
+            {% endif %}
+          </div>
+        </div>
+      </td></tr>
     {% endfor %}</tbody>
   </table></div>
   <p class="ajuda">Preço por milheiro (1.000 milhas). Mude a margem e o preço acompanha; mude o preço e a margem acompanha.
     O preço digitado fica fixo (não muda quando o custo muda); para voltar a seguir o custo, mude a margem ou apague o preço.
-    Milhas à venda: o robô só responde quem pede até essa quantidade (ex.: 300k); vazio, vale o estoque do sistema
-    (o disponível das contas, sem o reservado, mais as compras a receber). Máx. por pedido: quem pede mais que isso
-    (ex.: limite 20k e o comprador quer 30K) fica sem resposta; vazio, sem limite.
+    Milhas à venda (em mil: 300 = 300.000): o robô só responde quem pede até essa quantidade; vazio, vale o estoque do sistema
+    (o disponível das contas, sem o reservado, mais as compras a receber). Máx. por pedido (em mil): quem pede mais que isso
+    (ex.: limite 20 e o comprador quer 30K) fica sem resposta; vazio, sem limite.
     Margem em branco: usa a margem padrão ({{ "%g"|format(margem) }}%). Desmarque o que o robô não deve oferecer.</p>
   {% else %}
   <div class="vazio"><b>Nenhuma milha em estoque</b>O preço aparece quando houver saldo com custo nas contas ou compras de fornecedores a receber.</div>
@@ -161,98 +222,16 @@
   {% if pode_mudar %}<div class="acoes" style="margin-top:1rem"><button class="btn primario">Salvar</button></div>{% endif %}
 </form>
 
-<section class="cartao" id="regras">
-  <h2>Personalizações: quando o robô responde</h2>
-  <p class="ajuda" style="margin-top:0">Filtre pelo que o pedido diz. Um programa com regra <b>Responde</b> só recebe resposta nos pedidos que
-    batem com alguma delas (e a regra pode ter um preço próprio). <b>Não responde</b> vale antes de tudo.
-    <b>Muda o preço</b> não barra nada, só troca o preço de quem bate: bom para preço por quantidade.
-    Ex.: Azul · com “azul viagens” · Responde → só responde Azul Viagens. LATAM · até 2 CPFs · Responde.
-    Smiles · milhas a partir de 200k · Muda o preço R$ 17,50 (e até 50k, R$ 19,50).</p>
-  <div class="vm-faixas" id="faixas">
-    <h3>Preço por quantidade (faixas)</h3>
-    <p class="ajuda" style="margin-top:0">Como na planilha: a partir de quantas milhas, qual preço. O pedido fica com a faixa mais alta que
-      alcança (ex.: 10K+ R$ 27,00 · 21K+ R$ 26,50 · 100K+ R$ 24,50: 23K paga 26,50); abaixo da primeira, o preço da tabela;
-      sem dizer a quantidade, o preço da tabela. A faixa nunca deixa de responder.</p>
-    {% if faixas %}
-    <ul class="vm-faixas-lista">{% for chave, lista in faixas|dictsort %}{% set prog, gid = chave.split('|') %}
-      <li><b>{{ prog }}</b> <span class="muted">({{ nomes_grupos.get(gid|int, "um grupo") if gid else "todos os grupos" }})</span>:
-        {% for m, pr in lista %}<span class="vm-faixa-item">{{ milheiros(m) }}+ <b>R$ {{ dinheiro(pr) }}</b></span>{% endfor %}
-        {% if pode_mudar %}<button type="button" class="btn mini" data-editar-faixas="{{ chave }}">Editar</button>{% endif %}</li>
-    {% endfor %}</ul>
-    {% endif %}
-    {% if pode_mudar %}
-    <form class="vm-faixas-form" method="post" action="/venda-milhas/faixas" data-faixas='{{ faixas|tojson }}' autocomplete="off">
-      <div class="vm-faixas-topo">
-        <label>Programa
-          <select name="programa" data-faixa-programa>{% for nome in programas_regra %}<option>{{ nome }}</option>{% endfor %}</select></label>
-        <label>Em
-          <select name="grupo_id" data-faixa-grupo><option value="">todos os grupos</option>{% for g in grupos %}<option value="{{ g.id }}">{{ g.nome or g.identificador }}</option>{% endfor %}</select></label>
-      </div>
-      <table class="vm-faixas-tabela">
-        <thead><tr><th>A partir de (milhas)</th><th>Até</th><th>Preço (R$ o milheiro)</th><th></th></tr></thead>
-        <tbody data-faixa-linhas>{% for i in range(6) %}
-          <tr><td><input name="faixa_de" placeholder="{{ ['10k', '21k', '30k', '50k', '71k', '100k'][i] }}" aria-label="Faixa {{ i + 1 }}: a partir de quantas milhas"></td>
-            <td class="pequeno muted" data-ate>—</td>
-            <td><input name="faixa_preco" type="number" step="0.01" min="0" placeholder="{{ ['27,00', '26,50', '26,00', '25,50', '25,00', '24,50'][i] }}" aria-label="Faixa {{ i + 1 }}: preço"></td>
-            <td><button type="button" class="btn mini fantasma" data-limpar-faixa aria-label="Limpar esta faixa">×</button></td></tr>
-        {% endfor %}</tbody>
-      </table>
-      <div class="acoes"><button type="button" class="btn mini" data-mais-faixa>+ faixa</button>
-        <button class="btn mini primario">Salvar faixas</button>
-        <span class="pequeno muted">Apagar todas as linhas e salvar tira as faixas do programa.</span></div>
-    </form>
-    {% endif %}
-  </div>
-
-  <h3 style="margin-top:1.4rem">Outras personalizações</h3>
-  {% if regras %}
-  <div class="rolagem"><table class="tabela">
-    <thead><tr><th>Programa</th><th>Quando o pedido vem</th><th>O robô</th><th>Grupo</th><th></th></tr></thead>
-    <tbody>{% for r in regras %}
-      <tr{% if not r.ativa %} class="vm-pausado"{% endif %}>
-        <td><b>{{ r.programa }}</b></td>
-        <td>{{ descrever_regra(r) }}</td>
-        <td>{% if r.acao == "responde" %}<span class="etiqueta ok">responde</span>{% if r.preco %} <b class="vm-preco">R$ {{ dinheiro(r.preco) }}</b>{% endif %}
-          {% elif r.acao == "preco" %}<span class="etiqueta futuro">preço</span> <b class="vm-preco">R$ {{ dinheiro(r.preco) }}</b>
-          {% else %}<span class="etiqueta off">não responde</span>{% endif %}</td>
-        <td class="pequeno">{{ (r.grupo.nome or r.grupo.identificador) if r.grupo else "todos" }}</td>
-        <td style="white-space:nowrap;text-align:right">{% if pode_mudar %}
-          <form class="inline" method="post" action="/venda-milhas/regras/{{ r.id }}/alternar"><button class="btn mini">{{ "Pausar" if r.ativa else "Ativar" }}</button></form>
-          <form class="inline" method="post" action="/venda-milhas/regras/{{ r.id }}/excluir" onsubmit="return confirm('Remover esta personalização?')"><button class="btn mini fantasma">Remover</button></form>{% endif %}</td>
-      </tr>
-    {% endfor %}</tbody>
-  </table></div>
-  {% else %}
-  <div class="vazio"><b>Nenhuma personalização</b>Sem regras, o robô responde todo pedido dos programas marcados para vender (com milhas suficientes).</div>
-  {% endif %}
-  {% if pode_mudar %}
-  <form class="vm-regra-form" method="post" action="/venda-milhas/regras" autocomplete="off">
-    <b class="vm-prec-titulo">Nova personalização</b>
-    <label>Programa
-      <select name="programa" required>{% for nome in programas_regra %}<option>{{ nome }}</option>{% endfor %}</select></label>
-    <label>Pedido com (qualquer uma)
-      <input name="tem" placeholder="ex.: azul viagens" maxlength="300"></label>
-    <label>Pedido sem
-      <input name="nao_tem" placeholder="ex.: liminar, interline" maxlength="300"></label>
-    <div class="vm-faixa" role="group" aria-labelledby="faixa-cpfs"><span id="faixa-cpfs">CPFs</span>
-      <div><input name="cpfs_min" inputmode="numeric" placeholder="de" aria-label="CPFs: no mínimo">
-        <input name="cpfs_max" inputmode="numeric" placeholder="até" aria-label="CPFs: no máximo"></div></div>
-    <div class="vm-faixa" role="group" aria-labelledby="faixa-milhas"><span id="faixa-milhas">Milhas (ex.: 10k a 500k)</span>
-      <div><input name="milhas_min" placeholder="de" aria-label="Milhas: no mínimo">
-        <input name="milhas_max" placeholder="até" aria-label="Milhas: no máximo"></div></div>
-    <label>O robô
-      <select name="acao" data-acao-regra><option value="responde">Responde</option><option value="nao_responde">Não responde</option>
-        <option value="preco">Muda o preço</option></select></label>
-    <label data-preco-regra><span data-preco-rotulo>Com o preço (opcional)</span>
-      <input name="preco" type="number" step="0.01" min="0" placeholder="o da tabela"></label>
-    <label>Em
-      <select name="grupo_id"><option value="">todos os grupos</option>{% for g in grupos %}<option value="{{ g.id }}">{{ g.nome or g.identificador }}</option>{% endfor %}</select></label>
-    <button class="btn primario">Adicionar</button>
-    <p class="pequeno muted vm-prec-ex2">Palavras separadas por vírgula; maiúsculas e acentos não importam. Pedido que não diz os CPFs (ou as milhas)
-      não bate com uma faixa de CPFs (ou de milhas).</p>
-  </form>
-  {% endif %}
-</section>
+{% if pode_mudar %}
+<div hidden>{% for p in tabela %}
+  <form id="faixas-{{ loop.index }}" method="post" action="/venda-milhas/faixas"><input type="hidden" name="programa" value="{{ p.programa }}"></form>
+  <form id="regra-nova-{{ loop.index }}" method="post" action="/venda-milhas/regras"><input type="hidden" name="programa" value="{{ p.programa }}"></form>
+  {% for r in regras_por_programa.get(p.programa, []) %}
+  <form id="regra-alternar-{{ r.id }}" method="post" action="/venda-milhas/regras/{{ r.id }}/alternar"></form>
+  <form id="regra-excluir-{{ r.id }}" method="post" action="/venda-milhas/regras/{{ r.id }}/excluir" onsubmit="return confirm('Remover esta regra?')"></form>
+  {% endfor %}
+{% endfor %}</div>
+{% endif %}
 
 <section class="cartao" id="grupos">
   <div class="topo" style="margin-bottom:.5rem">
@@ -358,58 +337,53 @@
   {% endif %}
 </section>
 <script>
-// faixas de preço: carrega as do programa escolhido e mostra até onde vai cada faixa (abaixo da próxima)
-document.querySelectorAll('.vm-faixas-form').forEach((form) => {
-  const todas = JSON.parse(form.dataset.faixas || '{}');
-  const corpo = form.querySelector('[data-faixa-linhas]');
-  const programa = form.querySelector('[data-faixa-programa]'), grupo = form.querySelector('[data-faixa-grupo]');
-  const milhas = (t) => {
-    t = String(t || '').trim().toLowerCase().replace(/\s/g, '');
-    if (!t) return null;
-    if (/^\d{1,3}(\.\d{3})+$/.test(t)) return Number(t.replace(/\./g, ''));
-    const m = t.match(/^(\d+(?:[.,]\d+)?)(kk|k|mil|mi|m)?$/);
-    if (!m) return null;
-    const n = Number(m[1].replace(',', '.'));
-    return Math.round(n * ({ k: 1e3, mil: 1e3, kk: 1e6, mi: 1e6, m: 1e6 }[m[2]] || 1));
-  };
-  const k = (n) => (n >= 1e6 ? (n / 1e6).toLocaleString('pt-BR') + ' mi' : (n / 1e3).toLocaleString('pt-BR') + 'K');
-  const ates = () => {
-    const linhas = [...corpo.rows].map((tr) => ({ tr, de: milhas(tr.querySelector('[name="faixa_de"]').value) }));
-    const valores = linhas.map((l) => l.de).filter((v) => v != null).sort((a, b) => a - b);
-    linhas.forEach(({ tr, de }) => {
-      const proxima = valores.find((v) => de != null && v > de);
-      tr.querySelector('[data-ate]').textContent = de == null ? '—' : proxima ? `abaixo de ${k(proxima)}` : 'ou mais';
-    });
-  };
-  const preencher = () => {
-    const lista = todas[`${programa.value}|${grupo.value}`] || [];
-    while (corpo.rows.length < Math.max(6, lista.length + 1)) corpo.append(novaLinha());
-    [...corpo.rows].forEach((tr, i) => {
-      tr.querySelector('[name="faixa_de"]').value = lista[i] ? lista[i][0].toLocaleString('pt-BR') : '';
-      tr.querySelector('[name="faixa_preco"]').value = lista[i] ? Number(lista[i][1]).toFixed(2) : '';
-    });
-    ates();
-  };
-  const novaLinha = () => { const tr = corpo.rows[0].cloneNode(true); tr.querySelectorAll('input').forEach((i) => { i.value = ''; i.placeholder = ''; }); return tr; };
-  form.querySelector('[data-mais-faixa]').addEventListener('click', () => { corpo.append(novaLinha()); ates(); });
-  corpo.addEventListener('click', (e) => {
-    if (!e.target.closest('[data-limpar-faixa]')) return;
-    e.target.closest('tr').querySelectorAll('input').forEach((i) => { i.value = ''; });
-    ates();
+// "Personalizar" embaixo do nome do programa: abre o submenu com as faixas e as regras dele
+document.querySelectorAll('[data-pers]').forEach((botao) => {
+  const linha = document.getElementById(`pers-${botao.dataset.pers}`);
+  botao.addEventListener('click', () => {
+    linha.hidden = !linha.hidden;
+    botao.setAttribute('aria-expanded', String(!linha.hidden));
   });
-  corpo.addEventListener('input', ates);
-  programa.addEventListener('change', preencher); grupo.addEventListener('change', preencher);
-  document.querySelectorAll('[data-editar-faixas]').forEach((b) => b.addEventListener('click', () => {
-    const [p, g] = b.dataset.editarFaixas.split('|');
-    programa.value = p; grupo.value = g; preencher();
-    form.scrollIntoView({ block: 'center', behavior: 'smooth' });
-  }));
+});
+// faixas de preço de cada programa: carrega as do grupo escolhido; os campos de milhas são em mil
+document.querySelectorAll('[data-faixas-programa]').forEach((bloco) => {
+  const todas = JSON.parse(bloco.dataset.faixasPrograma || '{}');
+  const corpo = bloco.querySelector('[data-faixa-linhas]');
+  const grupo = bloco.querySelector('[data-faixa-grupo]');
+  const mil = (n) => n == null ? '' : (n / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 2 });
+  const real = (v) => Number(v).toFixed(2).replace('.', ',');
+  const novaLinha = () => {
+    const linha = corpo.firstElementChild.cloneNode(true);
+    linha.querySelectorAll('input').forEach((i) => { i.value = ''; i.placeholder = ''; });
+    return linha;
+  };
+  // os números cinzas (exemplo da planilha) só aparecem enquanto o programa não tem faixas
+  const exemplos = [...corpo.querySelectorAll('input')].map((i) => i.placeholder);
+  const preencher = () => {
+    const lista = todas[grupo.value] || [];
+    while (corpo.children.length < Math.max(6, lista.length + 1)) corpo.append(novaLinha());
+    [...corpo.children].forEach((linha, i) => {
+      const [de, ate, preco] = lista[i] || [null, null, null];
+      linha.querySelector('[name="faixa_de"]').value = mil(de);
+      linha.querySelector('[name="faixa_ate"]').value = mil(ate);
+      linha.querySelector('[name="faixa_preco"]').value = preco == null ? '' : real(preco);
+    });
+    corpo.querySelectorAll('input').forEach((campo, i) => {
+      campo.placeholder = lista.length ? (campo.name === 'faixa_ate' ? 'ou mais' : '') : (exemplos[i] ?? '');
+    });
+    bloco.querySelector('[data-exemplo]')?.toggleAttribute('hidden', lista.length > 0);
+  };
+  bloco.querySelector('[data-mais-faixa]')?.addEventListener('click', () => corpo.append(novaLinha()));
+  corpo.addEventListener('click', (e) => {
+    if (e.target.closest('[data-limpar-faixa]')) e.target.closest('.vm-faixa-linha').querySelectorAll('input').forEach((i) => { i.value = ''; });
+  });
+  grupo.addEventListener('change', preencher);
   preencher();
 });
 
 // personalização "Não responde" não tem preço
 document.querySelectorAll('[data-acao-regra]').forEach((acao) => {
-  const preco = acao.form.querySelector('[data-preco-regra]');
+  const preco = acao.closest('.vm-regra-form').querySelector('[data-preco-regra]');
   const campo = preco.querySelector('input'), rotulo = preco.querySelector('[data-preco-rotulo]');
   const mostrar = () => {
     preco.hidden = acao.value === 'nao_responde';
