@@ -253,16 +253,17 @@
     {% if telegram_ok and pode_mudar %}<a class="btn mini" href="/venda-milhas?buscar=1#grupos">Ver meus grupos do Telegram</a>{% endif %}
   </div>
   <p class="ajuda" style="margin-top:0">A conta da agência precisa participar de cada grupo (entre pelo app do Telegram). Na primeira leitura o robô só marca
-    onde parou: responde a partir daí.</p>
+    onde parou: responde a partir daí.{% if contas_tg|length > 1 %} Cada grupo é lido e respondido pela conta dele; as mensagens do
+    MVO saem pela conta com que o comprador falou.{% endif %}</p>
   {% if erro_conta %}<div class="aviso erro">Não consegui buscar os grupos da conta: {{ erro_conta }}</div>{% endif %}
   {% if grupos_conta is not none %}
   <div class="rolagem"><table class="tabela">
     <thead><tr><th>Grupo da conta</th><th class="num">Membros</th><th></th></tr></thead>
     <tbody>{% for g in grupos_conta %}
-      <tr><td><b>{{ g.nome }}</b><div class="codigo pequeno muted">{{ g.identificador }}</div></td>
+      <tr><td><b>{{ g.nome }}</b><div class="codigo pequeno muted">{{ g.identificador }}{% if contas_tg|length > 1 %} · conta {{ g.conta }}{% endif %}</div></td>
         <td class="num pequeno">{{ "{:,}".format(g.membros).replace(",", ".") if g.membros else "" }}</td>
         <td style="text-align:right">{% if g.cadastrado %}<span class="etiqueta ok">já está na lista</span>{% else %}
-          <form class="inline" method="post" action="/venda-milhas/grupos"><input type="hidden" name="identificador" value="{{ g.identificador }}"><input type="hidden" name="nome" value="{{ g.nome }}"><button class="btn mini primario">+ Adicionar</button></form>{% endif %}</td></tr>
+          <form class="inline" method="post" action="/venda-milhas/grupos"><input type="hidden" name="identificador" value="{{ g.identificador }}"><input type="hidden" name="nome" value="{{ g.nome }}"><input type="hidden" name="conta" value="{{ g.conta }}"><button class="btn mini primario">+ Adicionar</button></form>{% endif %}</td></tr>
     {% endfor %}</tbody>
   </table></div>
   {% endif %}
@@ -278,6 +279,7 @@
           <div class="vm-nome"><b>{{ g.nome or g.identificador }}</b>
             <span class="vm-situacao {{ p.tom }}" data-campo="situacao"><i class="vm-ponto{{ ' pulsa' if p.pulsando }}"></i><span data-campo="texto">{{ p.situacao }}</span></span></div>
           {% if g.nome %}<div class="codigo pequeno muted">{{ g.identificador }}</div>{% endif %}
+          {% if contas_tg|length > 1 %}<div class="pequeno muted">pela conta {{ g.conta or 1 }}</div>{% endif %}
           <div class="pequeno vm-erro" data-campo="erro"{% if not p.erro %} hidden{% endif %}>{{ p.erro or "" }}</div>
           {% set regra = descrever_precificacao(g) %}
           {% if pode_mudar %}<button type="button" class="vm-prec-botao pequeno" data-prec="{{ g.id }}" aria-expanded="false"
@@ -287,6 +289,7 @@
         <td data-campo="hoje">{% include "mvo/_vm_hoje.html" %}</td>
         <td class="pequeno" data-campo="leitura">{% include "mvo/_vm_leitura.html" %}</td>
         <td style="white-space:nowrap;text-align:right">{% if pode_mudar %}
+          {% if contas_tg|length > 1 %}<form class="inline" method="post" action="/venda-milhas/grupos/{{ g.id }}/conta"><button class="btn mini fantasma" title="Ler e responder este grupo pela outra conta (ela precisa participar dele)">Usar a conta {{ 2 if (g.conta or 1) == 1 else 1 }}</button></form>{% endif %}
           <form class="inline" method="post" action="/venda-milhas/grupos/{{ g.id }}/alternar"><button class="btn mini">{{ "Pausar" if g.ativo else "Reativar" }}</button></form>
           <form class="inline" method="post" action="/venda-milhas/grupos/{{ g.id }}/excluir" onsubmit="return confirm('Tirar este grupo do robô?')"><button class="btn mini fantasma">Remover</button></form>{% endif %}</td>
       </tr>
@@ -319,6 +322,7 @@
   {% if pode_mudar %}
   <form class="campo-junto" method="post" action="/venda-milhas/grupos" style="margin-top:.8rem;max-width:520px">
     <input name="identificador" placeholder="@grupo, link t.me ou número (-100…)" aria-label="Grupo de compradores">
+    {% if contas_tg|length > 1 %}<select name="conta" aria-label="Conta do Telegram" style="max-width:130px">{% for c in contas_tg %}<option value="{{ c }}">conta {{ c }}</option>{% endfor %}</select>{% endif %}
     <button class="btn">Adicionar</button>
   </form>
   {% endif %}

@@ -639,6 +639,7 @@ class GrupoCompradores(Base):
     # o endereço do grupo no Telegram (tipo:id:hash), guardado na 1ª leitura: as rodadas de 30 em 30 segundos não
     # precisam carregar a lista inteira de conversas da conta para achar o grupo
     peer: Mapped[str | None] = mapped_column(String(80))
+    conta: Mapped[int] = mapped_column(Integer, default=1)  # a conta do Telegram que lê e responde o grupo (1 ou 2)
     lidas_ultima: Mapped[int | None] = mapped_column(Integer)  # mensagens novas na última leitura
     pedidos_ultima: Mapped[int | None] = mapped_column(Integer)  # pedidos de compra encontrados na última leitura
     # precificação deste grupo: alguns só aceitam valores de R$ 0,25 em R$ 0,25 (o bot do grupo apaga o resto)
@@ -740,7 +741,8 @@ class CompradorMilhas(Base):
     autor_id: Mapped[int] = mapped_column(BigInteger, unique=True, index=True)  # o id da pessoa no Telegram
     nome: Mapped[str | None] = mapped_column(String(160))
     usuario: Mapped[str | None] = mapped_column(String(80))
-    access_hash: Mapped[int | None] = mapped_column(BigInteger)  # para mandar mensagem no privado dela
+    access_hash: Mapped[int | None] = mapped_column(BigInteger)  # para mandar mensagem no privado dela (pela conta)
+    conta: Mapped[int] = mapped_column(Integer, default=1)  # a conta do Telegram com que ela falou por último
     grupo_id: Mapped[int | None] = mapped_column(ForeignKey("grupos_compradores.id", ondelete="SET NULL"))
     grupo_nome: Mapped[str | None] = mapped_column(String(200))  # o último grupo onde ela pediu
     conversa: Mapped[bool] = mapped_column(Boolean, default=False, index=True)  # respondeu ou chamou: quer comprar

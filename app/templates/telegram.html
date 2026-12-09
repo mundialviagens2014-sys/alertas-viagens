@@ -11,8 +11,8 @@
 </div>
 
 {% if not configurado %}
-<div class="aviso erro">A conta do Telegram ainda não está configurada. Preencha TELEGRAM_API_ID e TELEGRAM_API_HASH no .env
-  e rode <code>python -m app.cli telegram-login</code> uma vez.</div>
+<div class="aviso erro">O Telegram ainda não está configurado. Preencha TELEGRAM_API_ID e TELEGRAM_API_HASH nas variáveis do Render.</div>
+{% else %}{% include "_telegram_contas.html" %}
 {% endif %}
 
 {% if erro_conta %}<div class="aviso erro">Não consegui buscar os grupos da conta: {{ erro_conta }}</div>{% endif %}
@@ -42,18 +42,19 @@
 {% if grupos_conta is not none %}
 <div class="cartao">
   <div class="topo" style="margin-bottom:.75rem">
-    <h2 style="margin:0">Grupos da conta da agência</h2>
+    <h2 style="margin:0">Grupos {{ "das contas" if duas_contas else "da conta" }} da agência</h2>
     <a class="btn fantasma mini" href="{{ url_filtro(request, buscar='') }}">Fechar</a>
   </div>
   {% if grupos_conta %}
   <div class="rolagem">
   <table class="tabela">
-    <thead><tr><th>Grupo</th><th>Identificador</th><th class="num">Membros</th><th></th></tr></thead>
+    <thead><tr><th>Grupo</th><th>Identificador</th>{% if duas_contas %}<th>Conta</th>{% endif %}<th class="num">Membros</th><th></th></tr></thead>
     <tbody>
     {% for g in grupos_conta %}
       <tr>
         <td><b>{{ g.nome }}</b></td>
         <td class="codigo pequeno">{{ g.identificador }}</td>
+        {% if duas_contas %}<td class="pequeno">conta {{ g.conta }}</td>{% endif %}
         <td class="num pequeno">{{ "{:,}".format(g.membros).replace(",", ".") if g.membros else "" }}</td>
         <td style="text-align:right">
           {% if g.cadastrado %}<span class="etiqueta ok">já está sendo lido</span>
@@ -61,6 +62,7 @@
           <form class="inline" method="post" action="/telegram/adicionar">
             <input type="hidden" name="identificador" value="{{ g.identificador }}">
             <input type="hidden" name="nome" value="{{ g.nome }}">
+            <input type="hidden" name="conta" value="{{ g.conta }}">
             <button class="btn mini primario">+ Adicionar</button>
           </form>
           {% endif %}
@@ -86,7 +88,8 @@
     {% for c in canais %}
       <tr style="{{ '' if c.ativo else 'opacity:.55' }}">
         <td>{% if c.nome %}<b>{{ c.nome }}</b><div class="codigo pequeno muted">{{ c.identificador }}</div>
-          {% else %}<span class="codigo">{{ c.identificador }}</span><div class="pequeno muted">o nome aparece após a 1ª leitura</div>{% endif %}</td>
+          {% else %}<span class="codigo">{{ c.identificador }}</span><div class="pequeno muted">o nome aparece após a 1ª leitura</div>{% endif %}
+          {% if duas_contas %}<div class="pequeno muted">lido pela conta {{ c.conta or 1 }}</div>{% endif %}</td>
         <td>
           {% if not c.ativo %}<span class="etiqueta off">pausado</span>
           {% elif c.ultimo_erro %}<span class="etiqueta revisar" title="{{ c.ultimo_erro }}">com erro</span>
@@ -98,6 +101,7 @@
         <td class="pequeno">{{ c.ultima_leitura|datahora if c.ultima_leitura else "—" }}</td>
         <td style="white-space:nowrap; text-align:right">
           {% if configurado %}<form class="inline" method="post" action="/telegram/{{ c.id }}/ler"><button class="btn mini">Ler agora</button></form>{% endif %}
+          {% if duas_contas and pode_configurar %}<form class="inline" method="post" action="/telegram/{{ c.id }}/conta"><button class="btn mini fantasma" title="Ler este grupo pela outra conta (ela precisa participar dele)">Ler pela conta {{ 2 if (c.conta or 1) == 1 else 1 }}</button></form>{% endif %}
           <form class="inline" method="post" action="/telegram/{{ c.id }}/alternar"><button class="btn mini">{{ "Pausar" if c.ativo else "Reativar" }}</button></form>
           <form class="inline" method="post" action="/telegram/{{ c.id }}/excluir" onsubmit="return confirm('Parar de ler este grupo? As promoções já lidas continuam no sistema.')"><button class="btn mini fantasma">Remover</button></form>
         </td>
@@ -119,8 +123,10 @@
     <div><label for="identificador">@ do canal, link t.me ou número do grupo</label>
       <input id="identificador" name="identificador" type="text" required placeholder="@canal, https://t.me/canal ou -1002079295206"></div>
     <div><label for="nome">Nome (opcional)</label><input id="nome" name="nome" type="text" placeholder="ex.: Alertas Vale Voos"></div>
+    {% if duas_contas %}<div><label for="conta">Ler pela</label><select id="conta" name="conta">
+      {% for c in contas if c.conectada %}<option value="{{ c.numero }}">Conta {{ c.numero }}{% if c.nome %} · {{ c.nome }}{% endif %}</option>{% endfor %}</select></div>{% endif %}
   </div>
   <div class="acoes" style="margin-top:.8rem"><button class="btn">Adicionar grupo</button>
-    <span class="ajuda">A conta da agência precisa participar do grupo.</span></div>
+    <span class="ajuda">A conta escolhida precisa participar do grupo.</span></div>
 </form>
 {% endblock %}

@@ -337,18 +337,18 @@ def test_robo_roda_a_cada_30_segundos_e_dentro_da_leitura(db, monkeypatch):
     assert coleta.telegram_vendas_intervalo() == 30
     chamadas = []
 
-    async def rodada_falsa(db_, client):
+    async def rodada_falsa(db_, client, conta=1):
         chamadas.append(client)
         return {"lidas": 0, "pedidos": 0, "respondidas": 0, "puladas": 0, "interessados": 0, "erros": []}
 
     monkeypatch.setattr(telegram_vendas, "rodada", rodada_falsa)
-    monkeypatch.setattr(telegram_vendas, "_ultima_vez", 0.0)
+    monkeypatch.setattr(telegram_vendas, "_ultima_vez", {})
     asyncio.run(telegram_vendas.vender_se_for_hora("conexão da leitura"))
     assert chamadas == []  # robô desligado: nada
     db.add(GrupoCompradores(identificador="@compradores"))
     db.commit()
     vm.salvar(db, {"ligado": "1"})
-    monkeypatch.setattr(telegram_vendas, "_ultima_vez", 0.0)
+    monkeypatch.setattr(telegram_vendas, "_ultima_vez", {})
     asyncio.run(telegram_vendas.vender_se_for_hora("conexão da leitura"))
     asyncio.run(telegram_vendas.vender_se_for_hora("conexão da leitura"))  # menos de 30 s depois: espera
     assert chamadas == ["conexão da leitura"] and vm.ultima_rodada(db)["respondidas"] == 0

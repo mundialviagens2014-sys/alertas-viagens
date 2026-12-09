@@ -1,0 +1,49 @@
+{# As contas do Telegram da agência (até duas): conectar pelo telefone e o código que chega no app. #}
+<section class="cartao" id="contas">
+  <h2>Contas do Telegram</h2>
+  <p class="ajuda" style="margin-top:0">As duas contas leem promoções e trabalham no robô de milhas. Cada grupo é lido pela conta
+    escolhida ao adicioná-lo (os grupos de antes ficaram com a conta 1).</p>
+  <div class="tg-contas">
+  {% for c in contas %}
+    <div class="tg-conta">
+      <div class="tg-conta-topo">
+        <b>Conta {{ c.numero }}{% if c.numero == 1 %} (principal){% endif %}</b>
+        {% if c.conectada %}<span class="etiqueta ok">conectada</span>{% else %}<span class="etiqueta off">não conectada</span>{% endif %}
+      </div>
+      {% if c.conectada %}
+        <div class="pequeno">{{ c.nome or "Conta da agência" }}{% if c.usuario %} · @{{ c.usuario }}{% endif %}{% if c.telefone %} · {{ c.telefone }}{% endif %}</div>
+      {% endif %}
+      {% if pode_configurar %}
+        {% if c.esperando == "codigo" %}
+        <form method="post" action="/telegram/contas/{{ c.numero }}/entrar" class="tg-login">
+          <label for="codigo-{{ c.numero }}">Código que chegou no Telegram de {{ c.telefone_login }}</label>
+          <div class="campo-junto"><input id="codigo-{{ c.numero }}" name="codigo" inputmode="numeric" autocomplete="one-time-code" required autofocus placeholder="12345">
+            <button class="btn primario">Entrar</button></div>
+          <p class="ajuda">O código chega numa conversa do próprio Telegram (“Telegram”), no celular dessa conta. Não mande o código para ninguém.</p>
+        </form>
+        <form method="post" action="/telegram/contas/{{ c.numero }}/cancelar"><button class="btn mini fantasma">Cancelar</button></form>
+        {% elif c.esperando == "senha" %}
+        <form method="post" action="/telegram/contas/{{ c.numero }}/entrar" class="tg-login">
+          <label for="senha-{{ c.numero }}">Senha da verificação em duas etapas desta conta</label>
+          <div class="campo-junto"><input id="senha-{{ c.numero }}" name="senha" type="password" autocomplete="current-password" required autofocus>
+            <button class="btn primario">Entrar</button></div>
+          <p class="ajuda">É a senha que a conta pediu ao ligar a verificação em duas etapas no Telegram. O MVO não guarda a senha.</p>
+        </form>
+        <form method="post" action="/telegram/contas/{{ c.numero }}/cancelar"><button class="btn mini fantasma">Cancelar</button></form>
+        {% elif c.conectada %}
+        <form method="post" action="/telegram/contas/{{ c.numero }}/desconectar"
+              onsubmit="return confirm('Desconectar a conta {{ c.numero }}? Os grupos dela param de ser lidos até conectar de novo.')">
+          <button class="btn mini fantasma">Desconectar</button></form>
+        {% else %}
+        <form method="post" action="/telegram/contas/{{ c.numero }}/codigo" class="tg-login">
+          <label for="telefone-{{ c.numero }}">Telefone da conta</label>
+          <div class="campo-junto"><input id="telefone-{{ c.numero }}" name="telefone" type="tel" autocomplete="tel" required placeholder="(11) 91234-5678">
+            <button class="btn primario">Receber código</button></div>
+          <p class="ajuda">O Telegram manda um código para o app dessa conta.</p>
+        </form>
+        {% endif %}
+      {% endif %}
+    </div>
+  {% endfor %}
+  </div>
+</section>

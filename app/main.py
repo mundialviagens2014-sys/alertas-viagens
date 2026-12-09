@@ -687,18 +687,94 @@ def tela_telegram(request: Request, buscar: Inteiro = 0, q: str = "", situacao: 
             erro_conta = str(erro)
     from . import ia
 
+    from .collectors import telegram as tg
+
+    configurado = bool(settings.telegram_api_id and settings.telegram_api_hash)
+    contas = tg.contas() if configurado else []
     return render(request, "telegram.html", usuario, canais=canais, total_canais=len(todos), promos_7d=promos_7d,
+                  contas=contas, duas_contas=sum(c["conectada"] for c in contas) > 1,
+                  pode_configurar=pode(usuario, "configurar"),
                   ia_ligada=ia.configurada(), leituras_hoje=ia.leituras_hoje(db), max_leituras=settings.gemini_max_por_dia,
                   leituras_pendentes=leitura.pendentes(db),
                   grupos_conta=grupos_conta, erro_conta=erro_conta, buscar=buscar, q=q, situacao=situacao,
                   situacoes=SITUACOES_CANAL, ordem=ordem, ordens=ORDENS_CANAL,
                   filtrando=bool(q.strip() or situacao or ordem != "nome"),
-                  configurado=bool(settings.telegram_api_id and settings.telegram_api_hash),
+                  configurado=configurado,
                   intervalo=settings.intervalo_telegram_min if settings.coleta_automatica else None)
 
 
+@app.post("/telegram/contas/{conta}/codigo")
+def telegram_pedir_codigo(conta: int, request: Request, telefone: str = Form(""), db: Session = Depends(get_db),
+                          usuario: Usuario = Depends(pode_configurar)):
+    from .collectors import telegram as tg
+
+    try:
+        numero = tg.pedir_codigo(conta, telefone)
+        avisar(request, f"O Telegram mandou um código para a conta {numero}: digite abaixo.")
+    except Exception as erro:
+        avisar(request, f"Não consegui pedir o código: {erro}", "erro")
+    return voltar("/telegram#contas")
+
+
+@app.post("/telegram/contas/{conta}/entrar")
+def telegram_entrar(conta: int, request: Request, codigo: str = Form(""), senha: str = Form(""),
+                    db: Session = Depends(get_db), usuario: Usuario = Depends(pode_configurar)):
+    from .collectors import telegram as tg
+
+    try:
+        dados = tg.confirmar_codigo(conta, codigo, senha)
+    except Exception as erro:
+        avisar(request, f"Não entrou: {erro}", "erro")
+        return voltar("/telegram#contas")
+    if dados.get("precisa_senha"):
+        avisar(request, "Esta conta tem verificação em duas etapas: digite a senha dela.")
+        return voltar("/telegram#contas")
+    registrar(db, usuario, "telegram", None, f"Telegram: conectou a conta {conta} ({dados.get('nome') or ''})",
+              ip_de(request))
+    db.commit()
+    avisar(request, f"Conta {conta} conectada ({dados.get('nome') or dados.get('telefone')}). "
+                    "Agora adicione os grupos dela em “Ver meus grupos do Telegram”.")
+    return voltar("/telegram#contas")
+
+
+@app.post("/telegram/contas/{conta}/cancelar")
+def telegram_cancelar(conta: int, usuario: Usuario = Depends(pode_configurar)):
+    from .collectors import telegram as tg
+
+    tg.cancelar_login(conta)
+    return voltar("/telegram#contas")
+
+
+@app.post("/telegram/contas/{conta}/desconectar")
+def telegram_desconectar(conta: int, request: Request, db: Session = Depends(get_db),
+                         usuario: Usuario = Depends(pode_configurar)):
+    from .collectors import telegram as tg
+
+    if conta not in tg.CONTAS:
+        raise HTTPException(404)
+    if coleta.trava_telegram(lambda: tg.desconectar(conta)) is False:
+        avisar(request, "O Telegram está ocupado com uma leitura: tente de novo em 1 minuto.", "erro")
+        return voltar("/telegram#contas")
+    registrar(db, usuario, "telegram", None, f"Telegram: desconectou a conta {conta}", ip_de(request))
+    db.commit()
+    avisar(request, f"Conta {conta} desconectada.")
+    return voltar("/telegram#contas")
+
+
+@app.post("/telegram/{canal_id}/conta")
+def trocar_conta_canal(canal_id: int, request: Request, db: Session = Depends(get_db),
+                       usuario: Usuario = Depends(pode_configurar)):
+    canal = db.get(CanalTelegram, canal_id)
+    if canal:
+        canal.conta = 2 if (canal.conta or 1) == 1 else 1
+        canal.ultimo_erro = None
+        db.commit()
+        avisar(request, f"{canal.nome or canal.identificador} agora é lido pela conta {canal.conta}.")
+    return voltar("/telegram")
+
+
 @app.post("/telegram/adicionar")
-def adicionar_canal(request: Request, identificador: str = Form(...), nome: str = Form(""),
+def adicionar_canal(request: Request, identificador: str = Form(...), nome: str = Form(""), conta: int = Form(1),
                     db: Session = Depends(get_db), usuario: Usuario = Depends(pode_configurar)):
     ident = _normalizar_canal(identificador)
     if not ident:
@@ -706,11 +782,12 @@ def adicionar_canal(request: Request, identificador: str = Form(...), nome: str 
                         "Para grupos privados, use “Ver meus grupos do Telegram”.", "erro")
         return voltar("/telegram")
     existente = db.scalar(select(CanalTelegram).where(CanalTelegram.identificador == ident))
+    conta = conta if conta in (1, 2) else 1
     if existente:
         existente.ativo = True
         avisar(request, f"{existente.nome or ident} já estava cadastrado e foi reativado.")
     else:
-        db.add(CanalTelegram(identificador=ident, nome=nome.strip() or None))
+        db.add(CanalTelegram(identificador=ident, nome=nome.strip() or None, conta=conta))
         avisar(request, f"Grupo {nome.strip() or ident} adicionado. Ele entra na próxima leitura; "
                         f"use “Ler agora” para buscar as últimas mensagens.")
     db.commit()

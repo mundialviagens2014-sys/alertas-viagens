@@ -303,6 +303,7 @@ class CanalTelegram(Base):
     criado_em: Mapped[datetime] = mapped_column(DateTime, default=agora)
     ultima_leitura: Mapped[datetime | None] = mapped_column(DateTime)
     ultimo_erro: Mapped[str | None] = mapped_column(String(300))
+    conta: Mapped[int] = mapped_column(Integer, default=1)  # a conta do Telegram que lê o grupo (1 ou 2)
 
 
 class GrupoWhatsApp(Base):

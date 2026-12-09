@@ -47,6 +47,17 @@ def executar(fonte: str, reler: bool = False, so_canal: int | None = None) -> di
     return resumo
 
 
+def trava_telegram(funcao):
+    """Roda algo com a sessão do Telegram (ex.: desconectar uma conta) sem atrapalhar uma leitura em andamento.
+    Devolve False se o Telegram ficou ocupado por mais de 60 segundos."""
+    if not _trava_telegram.acquire(timeout=60):
+        return False
+    try:
+        return funcao()
+    finally:
+        _trava_telegram.release()
+
+
 def listar_grupos_telegram() -> list[dict]:
     """Grupos da conta do Telegram (usa a trava do Telegram: a sessão não aceita dois acessos)."""
     from .collectors import telegram

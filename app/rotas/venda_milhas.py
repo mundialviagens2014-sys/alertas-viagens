@@ -35,6 +35,18 @@ def _voltar_ao_programa(programa: str) -> object:
     return voltar(f"/venda-milhas?abrir={quote(programa)}#precos")
 
 
+def _contas_conectadas() -> list[int]:
+    """As contas do Telegram com login (com duas, a página mostra e deixa escolher a conta de cada grupo)."""
+    if not (settings.telegram_api_id and settings.telegram_api_hash):
+        return []
+    from ..collectors import telegram
+
+    try:
+        return telegram.conectadas()
+    except Exception:  # banco fora do ar, etc.: a página abre sem a escolha
+        return []
+
+
 @rotas.get("/venda-milhas")
 def tela(request: Request, buscar: Inteiro = 0, abrir: str = "", db: Session = Depends(get_db),
          usuario: Usuario = Depends(pode_ver)):
@@ -57,7 +69,7 @@ def tela(request: Request, buscar: Inteiro = 0, abrir: str = "", db: Session = D
     respostas = db.scalars(select(RespostaVendaMilhas).order_by(RespostaVendaMilhas.id.desc()).limit(30)).all()
     return render(request, "mvo/venda_milhas.html", usuario, conf=conf, tabela=tabela, margem=vm.margem(conf),
                   exemplo=vm.montar_resposta(a_venda[:1], conf), exemplo_programa=a_venda[0].programa if a_venda else "",
-                  grupos=grupos, grupos_conta=grupos_conta,
+                  grupos=grupos, grupos_conta=grupos_conta, contas_tg=_contas_conectadas(),
                   erro_conta=erro_conta, novos=novos, vistos=vistos, respostas=respostas,
                   rodada=vm.ultima_rodada(db), dinheiro=vm.dinheiro, situacoes=SITUACOES_INTERESSADO,
                   telegram_ok=bool(settings.telegram_api_id and settings.telegram_api_hash),
@@ -163,7 +175,7 @@ async def salvar_configuracao(request: Request, db: Session = Depends(get_db), u
 
 
 @rotas.post("/venda-milhas/grupos")
-def adicionar_grupo(request: Request, identificador: str = Form(""), nome: str = Form(""),
+def adicionar_grupo(request: Request, identificador: str = Form(""), nome: str = Form(""), conta: int = Form(1),
                     db: Session = Depends(get_db), usuario: Usuario = Depends(pode_mudar)):
     ident = identificador.strip().replace("https://t.me/", "@")[:120]
     if not ident:
@@ -174,7 +186,7 @@ def adicionar_grupo(request: Request, identificador: str = Form(""), nome: str =
     if db.scalar(select(GrupoCompradores).where(GrupoCompradores.identificador == ident)):
         avisar(request, "Este grupo já está na lista.", "erro")
         return voltar("/venda-milhas#grupos")
-    db.add(GrupoCompradores(identificador=ident, nome=nome.strip()[:200] or None))
+    db.add(GrupoCompradores(identificador=ident, nome=nome.strip()[:200] or None, conta=conta if conta in (1, 2) else 1))
     registrar(db, usuario, "venda_milhas", None, f"Venda de milhas: grupo de compradores {nome or ident}", ip_de(request))
     db.commit()
     avisar(request, f"Grupo {nome or ident} adicionado. O robô começa a ler na próxima rodada.")
@@ -188,6 +200,21 @@ def alternar_grupo(grupo_id: int, request: Request, db: Session = Depends(get_db
     if grupo:
         grupo.ativo = not grupo.ativo
         db.commit()
+    return voltar("/venda-milhas#grupos")
+
+
+@rotas.post("/venda-milhas/grupos/{grupo_id}/conta")
+def trocar_conta_grupo(grupo_id: int, request: Request, db: Session = Depends(get_db),
+                       usuario: Usuario = Depends(pode_mudar)):
+    """O grupo passa a ser lido e respondido pela outra conta (ela precisa participar do grupo)."""
+    grupo = db.get(GrupoCompradores, grupo_id)
+    if grupo:
+        grupo.conta = 2 if (grupo.conta or 1) == 1 else 1
+        grupo.peer, grupo.ultimo_erro = None, None  # o endereço guardado vale só para a conta que o achou
+        registrar(db, usuario, "venda_milhas", None,
+                  f"Venda de milhas: grupo {grupo.nome or grupo.identificador} pela conta {grupo.conta}", ip_de(request))
+        db.commit()
+        avisar(request, f"{grupo.nome or grupo.identificador} agora é lido e respondido pela conta {grupo.conta}.")
     return voltar("/venda-milhas#grupos")
 
 

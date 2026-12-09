@@ -307,14 +307,18 @@ def descrever_horario(conf: dict) -> str:
     return " · ".join(partes)
 
 
-def tabela_na_hora(db: Session, conf: dict, agora: datetime | None = None) -> datetime | None:
+def _chave_tabela(conta: int) -> str:
+    return CHAVE_TABELA if conta == 1 else f"{CHAVE_TABELA}:conta{conta}"
+
+
+def tabela_na_hora(db: Session, conf: dict, agora: datetime | None = None, conta: int = 1) -> datetime | None:
     """O horário da tabela de preços que está na hora de postar (None: nenhum). Só nos dias escolhidos, uma vez por
-    horário, e até 30 minutos depois dele."""
+    horário (em cada conta), e até 30 minutos depois dele."""
     agora = agora or datetime.now()
     horarios_tabela = _horarios(conf.get("horarios_tabela") or "")
     if not horarios_tabela or agora.weekday() not in dias(conf):
         return None
-    ultima = ler_estado(db, CHAVE_TABELA) or ""
+    ultima = ler_estado(db, _chave_tabela(conta)) or ""
     devidos = []
     for hhmm in horarios_tabela:
         hora = agora.replace(hour=int(hhmm[:2]), minute=int(hhmm[3:]), second=0, microsecond=0)
@@ -323,8 +327,8 @@ def tabela_na_hora(db: Session, conf: dict, agora: datetime | None = None) -> da
     return max(devidos) if devidos else None
 
 
-def marcar_tabela(db: Session, hora: datetime) -> None:
-    gravar_estado(db, CHAVE_TABELA, hora.strftime("%Y-%m-%d %H:%M"))
+def marcar_tabela(db: Session, hora: datetime, conta: int = 1) -> None:
+    gravar_estado(db, _chave_tabela(conta), hora.strftime("%Y-%m-%d %H:%M"))
 
 
 def pronto_para_rodar(db: Session) -> bool:
@@ -853,15 +857,21 @@ def ids_do_robo(db: Session, grupo_id: int, dias: int = 7) -> set[int]:
 
 
 def comprador_de(db: Session, autor_id: int, nome: str | None = None, usuario: str | None = None,
-                 access_hash: int | None = None, grupo: GrupoCompradores | None = None) -> CompradorMilhas:
-    """O comprador (cria na primeira vez) com o nome, o @ e o endereço do Telegram mais recentes."""
+                 access_hash: int | None = None, grupo: GrupoCompradores | None = None,
+                 conta: int | None = None) -> CompradorMilhas:
+    """O comprador (cria na primeira vez) com o nome, o @ e o endereço do Telegram mais recentes. O endereço (hash)
+    vale só para a conta que o viu: fica a conta com que ele falou por último (a do grupo ou a do privado)."""
     comprador = db.scalar(select(CompradorMilhas).where(CompradorMilhas.autor_id == autor_id))
     if comprador is None:
         comprador = CompradorMilhas(autor_id=autor_id, lido_ate=0)
         db.add(comprador)
     comprador.nome = (nome or "")[:160] or comprador.nome
     comprador.usuario = (usuario or "")[:80] or comprador.usuario
-    comprador.access_hash = access_hash or comprador.access_hash
+    conta = conta or (grupo.conta if grupo is not None else None) or 1
+    if conta != (comprador.conta or 1):
+        comprador.conta, comprador.access_hash = conta, access_hash  # o hash da outra conta não serve nesta
+    else:
+        comprador.access_hash = access_hash or comprador.access_hash
     if grupo is not None:
         comprador.grupo_id, comprador.grupo_nome = grupo.id, grupo.nome or grupo.identificador
     db.flush()
