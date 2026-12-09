@@ -13,8 +13,8 @@ from docx.oxml.ns import qn
 from docx.shared import Cm, Pt, RGBColor
 
 from ..models import ImagemProposta
+from . import cartoes
 from . import dados as d
-from .pdf import faixa_de_fotos
 
 LOGO = Path(__file__).resolve().parent.parent / "static" / "logo.png"
 NOITE, AZUL, LARANJA, CINZA = RGBColor(0x0B, 0x1F, 0x4B), RGBColor(0x1B, 0x46, 0x8F), RGBColor(0xF2, 0x6B, 0x1D), \
@@ -93,7 +93,9 @@ def gerar(c: dict, imagens: dict[int, ImagemProposta], agencia: str = "", whatsa
                     _imagem(doc, imagens[i].dados, min(12.5, largura))
             for t in g["trechos"]:
                 _titulo(doc, t["titulo"], 3)
-                _itens(doc, t["itens"])
+                _imagem(doc, cartoes.cartao_voo(t["dados"]), min(14.5, largura))
+                if t["dados"]["observacao"]:
+                    doc.add_paragraph(t["dados"]["observacao"])
 
     if v["hoteis"]["itens"] or v["hoteis"]["texto"]:
         _titulo(doc, "Hospedagem", 2)
@@ -101,15 +103,7 @@ def gerar(c: dict, imagens: dict[int, ImagemProposta], agencia: str = "", whatsa
         for h in v["hoteis"]["itens"]:
             _titulo(doc, h["titulo"], 3)
             fotos = [imagens[i].dados for i in h["fotos"] if i in imagens]
-            if fotos:
-                _imagem(doc, faixa_de_fotos(fotos), largura)
-            info = [x for x in (f"{h['estrelas']} estrelas" if h["estrelas"] else "",
-                                h["nota_texto"], h["cidade"]) if x]
-            if info:
-                p = doc.add_paragraph()
-                r = p.add_run(" · ".join(info))
-                r.font.color.rgb, r.font.size = CINZA, Pt(10)
-            _itens(doc, h["itens"])
+            _imagem(doc, cartoes.cartao_hotel(h["dados"], fotos), min(12.5, largura))
             _paragrafos(doc, h["descricao"])
 
     if v["valores"]:

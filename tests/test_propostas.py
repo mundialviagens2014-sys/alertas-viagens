@@ -209,8 +209,11 @@ def test_pdf_e_word(db):
     arquivo_pdf = pdf.gerar(c, imagens, "Mundial Viagens", "5585999998888")
     assert arquivo_pdf.startswith(b"%PDF") and len(arquivo_pdf) > 5000
     arquivo_word = word.gerar(c, imagens, "Mundial Viagens", "5585999998888")
-    documento = zipfile.ZipFile(io.BytesIO(arquivo_word)).read("word/document.xml").decode()
-    assert "Hong Kong e Guangzhou" in documento and "Tempo total de viagem: 28h45" in documento
+    arquivo = zipfile.ZipFile(io.BytesIO(arquivo_word))
+    documento = arquivo.read("word/document.xml").decode()
+    assert "Hong Kong e Guangzhou" in documento and "Ida: Goiânia para Hong Kong, 12/04 (segunda-feira)" in documento
+    # logo + o cartão de cada voo + o do hotel (o print do voo só entra se a equipe marcar)
+    assert len([n for n in arquivo.namelist() if n.startswith("word/media/")]) == 4
     assert "R$ 34.590 (para 3 pessoas)" in documento and "Valor por pessoa (aéreo + hotel): R$ 14.345" in documento
 
 
@@ -247,7 +250,12 @@ def test_telas_e_pagina_do_cliente(db, site):
     r = site.post(f"/propostas/{p.id}/imagem", data={"destino": "print:0"}, files={"arquivo": ("voo.png", _jpeg(formato="PNG"), "image/png")})
     assert r.json()["ok"]
     r = site.post(f"/propostas/{p.id}/imagem", data={"destino": "hotel:0"}, files={"arquivo": ("h.jpg", _jpeg(), "image/jpeg")})
-    foto = r.json()["imagem"]
+    assert r.json()["ok"]
+    db.expire_all()
+    foto = sv.conteudo(p)["hoteis"]["itens"][0]["fotos"][-1]
+    # sem a IA, a área do topo (que descobre se é voo ou hotel) avisa que falta a chave
+    assert "GEMINI_API_KEY" in site.post(f"/propostas/{p.id}/imagem", data={"destino": "auto", "ler": "1"},
+                                         files={"arquivo": ("x.png", _jpeg(formato="PNG"), "image/png")}).json()["erro"]
     assert "consiga abrir" in site.post(f"/propostas/{p.id}/imagem", data={"destino": "hotel:0"},
                                         files={"arquivo": ("x.jpg", b"nada", "image/jpeg")}).json()["erro"]
     assert site.get(f"/propostas/{p.id}/imagem/{foto}.jpg").headers["content-type"] == "image/jpeg"
@@ -302,3 +310,111 @@ def test_limpeza_das_imagens_sem_uso(db):
     assert sv.limpar_imagens(db) == 1
     db.commit()
     assert db.get(ImagemProposta, usada.id) and db.get(ImagemProposta, solta.id) is None
+
+
+# ---------------------------------------------------------------- prints lidos e cartões
+
+
+def test_paradas_e_conexoes_para_o_cartao():
+    t = d._trecho({"conexoes": "com conexão de 1h em São Paulo e conexão de 2h em Bruxelas"})
+    assert (d.paradas(t), d.rotulo_paradas(t), d.detalhe_conexoes(t)) == (
+        2, "2 conexões", "Conexão de 1h em São Paulo e conexão de 2h em Bruxelas")
+    direto = d._trecho({"conexoes": "voo direto"})
+    assert (d.rotulo_paradas(direto), d.detalhe_conexoes(direto)) == ("Voo direto", "")
+    assert d.rotulo_paradas(d._trecho({"paradas": "1"})) == "1 conexão"
+
+
+def test_cartoes_de_voo_e_hotel():
+    from app.propostas import cartoes
+
+    c = _conteudo()
+    ida, volta = c["voos"]["grupos"][0]["trechos"]
+    png = Image.open(io.BytesIO(cartoes.cartao_voo(ida)))
+    assert png.format == "PNG" and png.size == (1620, 615)  # com a faixa das conexões
+    sem_rodape = d._trecho({"tipo": "Ida", "origem": "A", "destino": "B", "saida": "10:00", "chegada": "12:00",
+                            "conexoes": "voo direto"})
+    assert Image.open(io.BytesIO(cartoes.cartao_voo(sem_rodape))).size == (1620, 495)
+    hotel = cartoes.cartao_hotel(c["hoteis"]["itens"][0], [_jpeg(), _jpeg((200, 50, 50)), _jpeg((50, 200, 50))])
+    img = Image.open(io.BytesIO(hotel))
+    assert img.format == "JPEG" and img.width == 1620 and img.height > 1000
+    assert Image.open(io.BytesIO(cartoes.cartao_hotel(c["hoteis"]["itens"][0], []))).height < img.height
+
+
+def _print_de_hotel() -> bytes:
+    """Um "print de página": fundo branco, duas fotos (azul e vermelha) e uma faixa de texto (cinza)."""
+    img = Image.new("RGB", (1000, 800), (255, 255, 255))
+    img.paste((30, 90, 200), (0, 0, 600, 400))
+    img.paste((200, 40, 40), (610, 0, 1000, 400))
+    img.paste((120, 120, 120), (0, 450, 900, 480))
+    saida = io.BytesIO()
+    img.save(saida, "PNG")
+    return saida.getvalue()
+
+
+def test_recortar_as_fotos_do_print():
+    caixas = [[0, 0, 500, 600], [0, 610, 500, 1000], [0, 0, 1000, 1000], [560, 0, 600, 900], [0, 5, 495, 590]]
+    fotos = sv.recortar_fotos(_print_de_hotel(), caixas)
+    assert len(fotos) == 2  # o print inteiro, a faixa fina de texto e a caixa repetida ficam de fora
+    azul, vermelha = (Image.open(io.BytesIO(f)) for f in fotos)
+    assert azul.getpixel((azul.width // 2, azul.height // 2))[2] > 150 and vermelha.getpixel((10, 10))[0] > 150
+    assert len(sv.recortar_fotos(_jpeg(), [], inteira=True)) == 1  # foto solta: ela inteira
+
+
+def test_prints_de_hotel_e_de_voo_pela_area_do_topo(db, site, monkeypatch):
+    monkeypatch.setattr(settings, "gemini_api_key", "teste")
+    respostas = []
+
+    def gemini(pedido):
+        return httpx.Response(200, json={"candidates": [{"content": {"parts": [{"text": json.dumps(respostas.pop(0))}]}}]})
+
+    original = httpx.Client.__init__
+
+    def cliente_simulado(self, *args, **kwargs):
+        kwargs["transport"] = httpx.MockTransport(gemini)
+        original(self, *args, **kwargs)
+
+    monkeypatch.setattr(httpx.Client, "__init__", cliente_simulado)
+    p = sv.criar(db, d.novo("Proposta de viagem: Guangzhou", "Maria", 4), "Ana")
+    db.commit()
+    respostas.append({"tipo": "hotel", "hotel": {"nome": "Mercure Guangzhou Financial City", "cidade": "Guangzhou",
+                                                 "estrelas": 4, "nota": 8.6, "nota_escala": 10,
+                                                 "destaques": ["Ao lado da Linha 5 do metrô"], "reembolsavel": "nao_informado"},
+                      "fotos": [{"box_2d": [0, 0, 500, 600]}, {"box_2d": [0, 610, 500, 1000]}]})
+    r = site.post(f"/propostas/{p.id}/imagem", data={"destino": "auto", "ler": "1"},
+                  files={"arquivo": ("hotel.png", _print_de_hotel(), "image/png")})
+    assert r.json()["resumo"] == "Mercure Guangzhou Financial City (novo): 2 fotos e os dados do hotel."
+    # a foto do quarto (só foto) vai para o mesmo hotel
+    respostas.append({"tipo": "foto", "fotos": [{"box_2d": [0, 0, 1000, 1000]}]})
+    r = site.post(f"/propostas/{p.id}/imagem", data={"destino": "auto", "ler": "1"},
+                  files={"arquivo": ("quarto.jpg", _jpeg(), "image/jpeg")})
+    assert r.json()["resumo"] == "Mercure Guangzhou Financial City: 1 foto."
+    # o print do voo vira os trechos
+    respostas.append({"tipo": "voo", "trechos": [
+        {"tipo": "Ida", "origem": "Goiânia", "origem_codigo": "GYN", "destino": "Hong Kong", "destino_codigo": "HKG",
+         "data": "2027-04-12", "saida": "14:50", "chegada": "06:35", "chegada_data": "2027-04-14", "duracao": "28 h 45 min",
+         "paradas": 2, "conexoes": "com 2 conexões"}]})
+    r = site.post(f"/propostas/{p.id}/imagem", data={"destino": "auto", "ler": "1"},
+                  files={"arquivo": ("voo.png", _jpeg(formato="PNG"), "image/png")})
+    assert r.json()["resumo"] == "1 voo lido: GYN → HKG. Confira os horários."
+    db.expire_all()
+    c = sv.conteudo(p)
+    h = c["hoteis"]["itens"][0]
+    assert (len(c["hoteis"]["itens"]), h["estrelas"], h["nota"], len(h["fotos"]), h["destaques"]) == (
+        1, 4, 8.6, 3, ["Ao lado da Linha 5 do metrô"])
+    g = c["voos"]["grupos"][0]
+    assert g["trechos"][0]["paradas"] == 2 and g["trechos"][0]["duracao"] == "28h45" and len(g["prints"]) == 1
+    # o print do voo não aparece na proposta (só o cartão), a não ser que a equipe marque
+    pagina = TestClient(app).get(f"/proposta/{p.token}").text
+    assert 'class="pp-voo"' in pagina and "<b>06:35<sup>+2</sup></b>" in pagina and "segunda-feira, 12 de abril de 2027" in pagina
+    assert f"/imagem/{g['prints'][0]}.jpg" not in pagina
+    assert site.get(f"/propostas/{p.id}/voo/0/0.png").headers["content-type"] == "image/png"
+    assert site.get(f"/propostas/{p.id}/hotel/0.jpg").headers["content-type"] == "image/jpeg"
+    nomes = zipfile.ZipFile(io.BytesIO(site.get(f"/propostas/{p.id}/imagens.zip").content)).namelist()
+    assert nomes == ["01-voo-GYN-HKG.png", "02-hotel-Mercure-Guangzhou-Financial-City.jpg"]
+    editor = site.get(f"/propostas/{p.id}").text
+    assert "Prints dos voos e dos hotéis" in editor and f"/propostas/{p.id}/voo/0/0.png?v=" in editor
+    # print de hotel colado no voo é recusado com explicação
+    respostas.append({"tipo": "hotel", "hotel": {"nome": "Outro"}, "fotos": []})
+    r = site.post(f"/propostas/{p.id}/imagem", data={"destino": "print:0", "ler": "1"},
+                  files={"arquivo": ("x.png", _print_de_hotel(), "image/png")})
+    assert "é de hotel" in r.json()["erro"]

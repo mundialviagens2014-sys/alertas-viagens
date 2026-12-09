@@ -112,6 +112,7 @@ def _trecho(t: dict) -> dict:
         "chegada_data": _data(t.get("chegada_data")), "duracao": _t(t.get("duracao"), 20),
         "conexoes": _t(t.get("conexoes"), 160), "companhia": _t(t.get("companhia"), 80), "voo": _t(t.get("voo"), 40),
         "aeronave": _t(t.get("aeronave"), 60), "observacao": _t(t.get("observacao"), 200),
+        "paradas": _inteiro(t.get("paradas"), 0, 9, None) if str(t.get("paradas") if t.get("paradas") is not None else "").strip() else None,
     }
 
 
@@ -151,9 +152,10 @@ def normalizar(c: dict | None) -> dict:
     valores = c.get("valores") if isinstance(c.get("valores"), dict) else {}
     pessoas = _inteiro(c.get("pessoas"), 1, 99, 2)
     grupos = [{"titulo": _t(g.get("titulo"), 120), "texto": _texto_longo(g.get("texto"), 600),
-               "prints": _ids(g.get("prints"), MAX_PRINTS),
+               "prints": _ids(g.get("prints"), MAX_PRINTS), "mostrar_prints": g.get("mostrar_prints") in (True, "1", 1, "on"),
                "trechos": [_trecho(t) for t in _lista(g.get("trechos"))][:MAX_TRECHOS]}
-              for g in _lista(voos.get("grupos"))][:MAX_GRUPOS] or [{"titulo": "", "texto": "", "prints": [], "trechos": []}]
+              for g in _lista(voos.get("grupos"))][:MAX_GRUPOS] or [{"titulo": "", "texto": "", "prints": [], "mostrar_prints": False,
+                                                                  "trechos": []}]
     tabelas = [_tabela(t, pessoas) for t in _lista(valores.get("tabelas"))][:MAX_TABELAS] or [_tabela({}, pessoas)]
     return {
         "titulo": _t(c.get("titulo"), 140) or "Proposta de viagem", "cliente": _t(c.get("cliente"), 120),
@@ -272,6 +274,68 @@ def periodo_hotel(h: dict) -> str:
     return f"{dia(h['entrada'])} a {dia(h['saida'])}" + (f" ({n} noite{'s' if n != 1 else ''})" if n else "")
 
 
+def paradas(t: dict) -> int | None:
+    """Quantas paradas: o número lido do print ou o que dá para tirar do texto das conexões."""
+    if t.get("paradas") is not None:
+        return t["paradas"]
+    texto = (t.get("conexoes") or "").lower()
+    if "direto" in texto or "sem escala" in texto or "sem conex" in texto:
+        return 0
+    achado = re.search(r"(\d+)\s*(?:conex|parad|escala)", texto)
+    if achado:
+        return int(achado.group(1))
+    n = len(re.findall(r"conex[aã]o|escala", texto))
+    return n or None
+
+
+def rotulo_paradas(t: dict) -> str:
+    n = paradas(t)
+    if n is None:
+        return ""
+    return "Voo direto" if n == 0 else f"{n} conexão" if n == 1 else f"{n} conexões"
+
+
+def detalhe_conexoes(t: dict) -> str:
+    """"com conexão de 1h em São Paulo e conexão de 2h em Bruxelas" → "Conexão de 1h em São Paulo e …"; vazio se
+    o texto só repete o número de paradas."""
+    texto = re.sub(r"^com\s+", "", (t.get("conexoes") or "").strip(), flags=re.I)
+    if not texto or re.fullmatch(r"(voo direto|direto|\d+\s*(conex(ão|ões|oes|ao)|paradas?|escalas?))", texto, re.I):
+        return ""
+    return texto[:1].upper() + texto[1:]
+
+
+MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro",
+         "novembro", "dezembro"]
+
+
+def data_extensa(iso: str) -> str:
+    """"2027-04-12" → "segunda-feira, 12 de abril de 2027"."""
+    dia_ = _d(iso)
+    return f"{SEMANA[dia_.weekday()]}, {dia_.day} de {MESES[dia_.month - 1]} de {dia_.year}" if dia_ else ""
+
+
+def dias_a_mais(t: dict) -> int:
+    """Quantos dias depois da saída o voo chega (o +1/+2 do horário de chegada)."""
+    saida, chegada = _d(t.get("data", "")), _d(t.get("chegada_data", ""))
+    return (chegada - saida).days if saida and chegada and chegada > saida else 0
+
+
+def dados_cartao(t: dict) -> dict:
+    """O que o cartão do voo mostra (a imagem e a versão em HTML da página usam o mesmo)."""
+    return {"tipo": t["tipo"].upper(), "data": data_extensa(t["data"]), "companhia": t["companhia"],
+            "saida": t["saida"] or "--:--", "chegada": t["chegada"] or "--:--", "mais": dias_a_mais(t),
+            "origem_codigo": t["origem_codigo"], "destino_codigo": t["destino_codigo"],
+            "origem": t["origem"], "destino": t["destino"], "duracao": t["duracao"], "paradas": rotulo_paradas(t),
+            "direto": paradas(t) == 0, "conexoes": detalhe_conexoes(t),
+            "voo": " · ".join(x for x in (f"Voo {t['voo']}" if t["voo"] else "", t["aeronave"]) if x)}
+
+
+def versao_trecho(t: dict) -> str:
+    import hashlib
+
+    return hashlib.sha1(json.dumps(t, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:10]
+
+
 def titulo_hotel(h: dict) -> str:
     periodo = periodo_hotel(h)
     return f"{h['nome'] or 'Hotel'}: {periodo}" if periodo else (h["nome"] or "Hotel")
@@ -322,15 +386,17 @@ def paragrafos(texto: str) -> list[list[tuple[str, bool]]]:
 def vista(c: dict) -> dict:
     """O que a proposta mostra, já escrito (seções vazias somem)."""
     grupos = []
-    for g in c["voos"]["grupos"]:
-        trechos = [descrever_trecho(t) for t in g["trechos"]]
-        if g["titulo"] or g["texto"] or g["prints"] or trechos:
-            grupos.append({"titulo": g["titulo"], "texto": paragrafos(g["texto"]), "prints": g["prints"],
-                           "trechos": trechos})
-    hoteis = [{"titulo": titulo_hotel(h), "periodo": periodo_hotel(h), "nome": h["nome"], "cidade": h["cidade"], "estrelas": h["estrelas"],
+    for gi, g in enumerate(c["voos"]["grupos"]):
+        trechos = [{**descrever_trecho(t), "g": gi, "t": ti, "versao": versao_trecho(t), "dados": t,
+                    "rodape": bool(detalhe_conexoes(t) or t["voo"] or t["aeronave"]), "cartao": dados_cartao(t)}
+                   for ti, t in enumerate(g["trechos"])]
+        prints = g["prints"] if g["mostrar_prints"] else []
+        if g["titulo"] or g["texto"] or prints or trechos:
+            grupos.append({"titulo": g["titulo"], "texto": paragrafos(g["texto"]), "prints": prints, "trechos": trechos})
+    hoteis = [{"i": i, "versao": versao_trecho(h), "dados": h, "titulo": titulo_hotel(h), "periodo": periodo_hotel(h), "nome": h["nome"], "cidade": h["cidade"], "estrelas": h["estrelas"],
                "nota": h["nota"], "nota_texto": nota_texto(h["nota"]), "itens": itens_hotel(h), "descricao": paragrafos(h["descricao"]), "fotos": h["fotos"],
                "mapa": h["mapa"], "site": h["site"], "noites": noites(h)}
-              for h in c["hoteis"]["itens"] if h["nome"]]
+              for i, h in enumerate(c["hoteis"]["itens"]) if h["nome"]]
     tabelas = []
     for t in c["valores"]["tabelas"]:
         linhas = [l for l in t["linhas"] if l["descricao"] or l["por_pessoa"] is not None]

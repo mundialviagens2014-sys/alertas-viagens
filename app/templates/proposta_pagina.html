@@ -60,10 +60,21 @@
       {% if g.titulo %}<h3 class="pp-grupo-titulo">{{ g.titulo }}</h3>{% endif %}
       {% if g.texto %}<div class="pp-texto">{{ texto(g.texto) }}</div>{% endif %}
       {% for i in g.prints %}<img class="pp-print" src="{{ base_imagem }}{{ i }}.jpg" alt="Itinerário do voo" loading="lazy">{% endfor %}
-      {% for t in g.trechos %}
-      <article class="pp-trecho">
-        <h3>{{ t.titulo }}</h3>
-        <ul>{% for item in t.itens %}<li>{{ item }}</li>{% endfor %}</ul>
+      {% for t in g.trechos %}{% set k = t.cartao %}
+      <article class="pp-voo" aria-label="{{ t.titulo }}">
+        <header><span class="pp-voo-tipo">{{ k.tipo }}</span>{% if k.data %}<span class="pp-voo-data">{{ k.data }}</span>{% endif %}
+          {% if k.companhia %}<span class="pp-voo-cia">{{ k.companhia }}</span>{% endif %}</header>
+        <div class="pp-voo-rota">
+          <div class="pp-voo-ponta"><b>{{ k.saida }}</b>{% if k.origem_codigo %}<strong>{{ k.origem_codigo }}</strong>{% endif %}<span>{{ k.origem }}</span></div>
+          <div class="pp-voo-meio">
+            {% if k.duracao %}<span class="pp-voo-duracao">{{ k.duracao }}</span>{% endif %}
+            <span class="pp-voo-linha" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M17.8 19.2 16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.5-.2c.4-.3.6-.7.5-1.2z"/></svg></span>
+            {% if k.paradas %}<span class="pp-voo-paradas{{ ' direto' if k.direto }}">{{ k.paradas }}</span>{% endif %}
+          </div>
+          <div class="pp-voo-ponta fim"><b>{{ k.chegada }}{% if k.mais %}<sup>+{{ k.mais }}</sup>{% endif %}</b>{% if k.destino_codigo %}<strong>{{ k.destino_codigo }}</strong>{% endif %}<span>{{ k.destino }}</span></div>
+        </div>
+        {% if k.conexoes or k.voo %}<footer>{% if k.conexoes %}<span>{{ k.conexoes }}</span>{% endif %}{% if k.voo %}<span>{{ k.voo }}</span>{% endif %}</footer>{% endif %}
+        {% if t.dados.observacao %}<p class="pp-voo-obs">{{ t.dados.observacao }}</p>{% endif %}
       </article>
       {% endfor %}
     </div>

@@ -13,11 +13,11 @@ from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import cm
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
-from reportlab.platypus import (Image, KeepTogether, ListFlowable, ListItem, Paragraph, SimpleDocTemplate, Spacer,
-                                Table, TableStyle)
+from reportlab.platypus import Image, KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 from xml.sax.saxutils import escape
 
 from ..models import ImagemProposta
+from . import cartoes
 from . import dados as d
 
 PASTA = Path(__file__).resolve().parent.parent
@@ -87,11 +87,6 @@ def _pars(paragrafos: list, estilo) -> list:
     return saida
 
 
-def _lista(itens: list[str], e: dict) -> ListFlowable:
-    return ListFlowable([ListItem(_p(i, e["item"]), leftIndent=12, value="•") for i in itens], bulletType="bullet",
-                        start="•", bulletColor=LARANJA, bulletFontSize=9, leftIndent=12, spaceBefore=3)
-
-
 def _imagem(dados: bytes, largura_max: float, altura_max: float) -> Image:
     img = PILImage.open(io.BytesIO(dados))
     w, h = img.size
@@ -99,28 +94,9 @@ def _imagem(dados: bytes, largura_max: float, altura_max: float) -> Image:
     return Image(io.BytesIO(dados), width=w * escala, height=h * escala, hAlign="LEFT")
 
 
-def faixa_de_fotos(fotos: list[bytes], largura: int = 1800, altura: int = 760) -> bytes:
-    """Até 3 fotos numa imagem só: a primeira grande à esquerda e as outras empilhadas à direita."""
-    imgs = [PILImage.open(io.BytesIO(f)).convert("RGB") for f in fotos[:3]]
-    from PIL import ImageOps
-
-    tela = PILImage.new("RGB", (largura, altura), (255, 255, 255))
-    vao = 10
-    if len(imgs) == 1:
-        tela.paste(ImageOps.fit(imgs[0], (largura, altura), PILImage.LANCZOS), (0, 0))
-    elif len(imgs) == 2:
-        meia = (largura - vao) // 2
-        for i, img in enumerate(imgs):
-            tela.paste(ImageOps.fit(img, (meia, altura), PILImage.LANCZOS), (i * (meia + vao), 0))
-    else:
-        grande = int(largura * .64)
-        tela.paste(ImageOps.fit(imgs[0], (grande, altura), PILImage.LANCZOS), (0, 0))
-        meia = (altura - vao) // 2
-        for i, img in enumerate(imgs[1:3]):
-            tela.paste(ImageOps.fit(img, (largura - grande - vao, meia), PILImage.LANCZOS), (grande + vao, i * (meia + vao)))
-    saida = io.BytesIO()
-    tela.save(saida, "JPEG", quality=86, optimize=True)
-    return saida.getvalue()
+def _proporcao(t: dict) -> float:
+    """Altura / largura do cartão do voo (com ou sem a faixa de baixo)."""
+    return (410 if d.detalhe_conexoes(t) or t["voo"] or t["aeronave"] else 330) / 1080
 
 
 def _resumo(c: dict, e: dict) -> Table | None:
@@ -215,23 +191,22 @@ def gerar(c: dict, imagens: dict[int, ImagemProposta], agencia: str = "", whatsa
                 if i in imagens:
                     bloco([Spacer(1, 6), _imagem(imagens[i].dados, LARGURA * .78, 9 * cm)])
             for t in g["trechos"]:
-                bloco([_p(t["titulo"], e["sub"]), _lista(t["itens"], e)])
+                cartao = Image(io.BytesIO(cartoes.cartao_voo(t["dados"])), width=LARGURA * .86,
+                               height=LARGURA * .86 * _proporcao(t["dados"]), hAlign="LEFT")
+                partes = [Spacer(1, 8), cartao]
+                if t["dados"]["observacao"]:
+                    partes.append(_p(t["dados"]["observacao"], e["cinza"]))
+                bloco(partes)
 
     if v["hoteis"]["itens"] or v["hoteis"]["texto"]:
         pendente.extend(_secao("Hospedagem", e) + _pars(v["hoteis"]["texto"], e["cinza"]))
         for h in v["hoteis"]["itens"]:
-            partes = [Spacer(1, 8)]
             fotos = [imagens[i].dados for i in h["fotos"] if i in imagens]
-            if fotos:
-                partes += [Image(io.BytesIO(faixa_de_fotos(fotos)), width=LARGURA, height=LARGURA * 760 / 1800),
-                           Spacer(1, 6)]
-            partes.append(_p(h["titulo"], e["hotel"]))
-            info = [x for x in (f"{h['estrelas']} estrelas" if h["estrelas"] else "",
-                                h["nota_texto"], h["cidade"]) if x]
-            if info:
-                partes.append(_p(" · ".join(info), e["info"]))
-            if h["itens"]:
-                partes.append(_lista(h["itens"], e))
+            dados_cartao = cartoes.cartao_hotel(h["dados"], fotos)
+            largura_cartao = LARGURA * .72
+            w, alt = PILImage.open(io.BytesIO(dados_cartao)).size
+            partes = [Spacer(1, 10), Image(io.BytesIO(dados_cartao), width=largura_cartao,
+                                           height=largura_cartao * alt / w, hAlign="LEFT")]
             partes += _pars(h["descricao"], e["cinza"])
             bloco(partes)
 

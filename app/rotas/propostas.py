@@ -7,7 +7,7 @@ do mesmo endereço passa a receber "muitas tentativas".
 """
 from __future__ import annotations
 
-import json
+import io
 import logging
 import re
 from datetime import date, datetime
@@ -180,6 +180,7 @@ def editor(request: Request, proposta_id: int, db: Session = Depends(get_db), us
     return render(request, "proposta_editor.html", usuario, p=p, c=c, imagens=imagens, link=link, whatsapp=whatsapp,
                   busca_hotel=_busca_hotel(c),
                   nomes_status=d.STATUS, tipos_trecho=d.TIPOS_TRECHO, reembolso=d.REEMBOLSO, br=_numero_br,
+                  versao_trecho=d.versao_trecho, periodo_hotel=d.periodo_hotel,
                   total_linha=d.total_linha, contas=d.contas, dinheiro=d.dinheiro, noites=d.noites,
                   ia_ligada=ia.configurada(), hotel_google=bool(settings.serpapi_key), hoje=hoje,
                   limites={"grupos": d.MAX_GRUPOS, "trechos": d.MAX_TRECHOS, "hoteis": d.MAX_HOTEIS,
@@ -355,49 +356,45 @@ def adicionar_hotel(request: Request, proposta_id: int, n: int = Form(...), db: 
 
 
 @rotas.post("/propostas/{proposta_id}/imagem")
-def enviar_imagem(request: Request, proposta_id: int, destino: str = Form(...), arquivo: UploadFile = File(...),
+def enviar_imagem(request: Request, proposta_id: int, destino: str = Form("auto"), arquivo: UploadFile = File(...),
                   ler: str = Form(""), db: Session = Depends(get_db), usuario: Usuario = Depends(pode_alertas)):
-    """destino "hotel:2" (foto do 3º hotel) ou "print:0" (print do voo do 1º grupo; com ler=1, a IA lê os trechos)."""
+    """Um print ou foto. destino "auto" (a IA vê se é voo, hotel ou foto e põe no lugar), "print:0" (voos do 1º grupo)
+    ou "hotel:2" (fotos e dados do 3º hotel). Com a IA ligada, lê o print; sem ela, guarda a imagem no destino."""
     p = _proposta(db, proposta_id)
     tipo, _, numero = destino.partition(":")
-    if tipo not in ("hotel", "print") or not numero.isdigit():
+    if destino != "auto" and (tipo not in ("hotel", "print") or not numero.isdigit()):
         raise HTTPException(400, "Destino inválido")
-    i = int(numero)
-    c = sv.conteudo(p)
-    lista = c["hoteis"]["itens"] if tipo == "hotel" else c["voos"]["grupos"]
-    if not 0 <= i < len(lista):
-        raise HTTPException(404, "Item não encontrado")
     dados = arquivo.file.read(MAX_ARQUIVO + 1)
     if len(dados) > MAX_ARQUIVO:
         return JSONResponse({"erro": "A imagem passa de 15 MB. Mande uma menor."}, status_code=400)
-    campo, limite = ("fotos", d.MAX_FOTOS) if tipo == "hotel" else ("prints", d.MAX_PRINTS)
-    if len(lista[i][campo]) >= limite:
-        return JSONResponse({"erro": f"Já tem {limite} imagens aqui, o máximo. Tire uma antes."}, status_code=400)
     try:
-        img = sv.guardar_imagem(db, p, dados, "print" if tipo == "print" else "hotel")
+        sv.preparar_imagem(dados)  # confere se é imagem antes de gastar a IA
     except sv.FalhaProposta as e:
         return JSONResponse({"erro": str(e)}, status_code=400)
-    lista[i][campo].append(img.id)
-    aviso = ""
-    if tipo == "print" and ler:
+    c = sv.conteudo(p)
+    if destino != "auto":
+        lista = c["hoteis"]["itens"] if tipo == "hotel" else c["voos"]["grupos"]
+        if not 0 <= int(numero) < len(lista):
+            raise HTTPException(404, "Item não encontrado")
+    analise = None
+    if ler and ia.configurada():
         try:
-            lido = sv.ler_print_voo(dados, arquivo.content_type or "image/png")
+            analise = sv.analisar_print(dados, arquivo.content_type or "image/png")
             ia.registrar_uso(db)
-            grupo = lista[i]
-            vazios = [t for t in grupo["trechos"] if not (t["origem"] or t["destino"] or t["saida"])]
-            grupo["trechos"] = [t for t in grupo["trechos"] if t not in vazios] + lido["trechos"]
-            grupo["trechos"] = grupo["trechos"][:d.MAX_TRECHOS]
-            if lido["bagagem"] and not c["voos"]["texto"]:
-                c["voos"]["texto"] = f"Bagagem: {lido['bagagem']}"
-            n = len(lido["trechos"])
-            aviso = f"A IA leu {n} trecho{'s' if n != 1 else ''} do print. Confira os horários."
         except sv.FalhaProposta as e:
-            aviso = f"O print ficou na proposta, mas a leitura não deu certo: {e}"
+            if destino == "auto":
+                return JSONResponse({"erro": str(e)}, status_code=400)
+    elif destino == "auto":
+        return JSONResponse({"erro": "Para ler os prints, falta a chave da IA (GEMINI_API_KEY no Render). Cole o print "
+                                     "direto no voo ou no hotel."}, status_code=400)
+    try:
+        c, resumo = sv.aplicar_print(db, p, c, dados, analise, destino)
+    except sv.FalhaProposta as e:
+        db.rollback()
+        return JSONResponse({"erro": str(e)}, status_code=400)
     sv.gravar(p, c)
     db.commit()
-    if aviso:
-        avisar(request, aviso, "ok" if aviso.startswith("A IA leu") else "erro")
-    return {"ok": True, "imagem": img.id}
+    return {"ok": True, "resumo": resumo}
 
 
 @rotas.get("/propostas/{proposta_id}/imagem/{imagem_id}.jpg")
@@ -406,6 +403,78 @@ def ver_imagem(proposta_id: int, imagem_id: int, db: Session = Depends(get_db), 
     if img is None:
         raise HTTPException(404)
     return _jpeg(img.dados)
+
+
+# ---------------------------------------------------------------- cartões (as imagens organizadas de voo e hotel)
+
+
+def _png(dados: bytes, nome: str | None = None, cache: str = "private, max-age=86400") -> Response:
+    cabecalhos = {"Cache-Control": cache}
+    if nome:
+        cabecalhos["Content-Disposition"] = f'attachment; filename="{nome}"'
+    return Response(dados, media_type="image/png", headers=cabecalhos)
+
+
+def _cartao_voo(p: PropostaViagem, g: int, t: int) -> bytes:
+    from ..propostas import cartoes
+
+    grupos = sv.conteudo(p)["voos"]["grupos"]
+    if not 0 <= g < len(grupos) or not 0 <= t < len(grupos[g]["trechos"]):
+        raise HTTPException(404)
+    return cartoes.cartao_voo(grupos[g]["trechos"][t])
+
+
+def _cartao_hotel(db: Session, p: PropostaViagem, h: int) -> bytes:
+    from ..propostas import cartoes
+
+    itens = sv.conteudo(p)["hoteis"]["itens"]
+    if not 0 <= h < len(itens):
+        raise HTTPException(404)
+    imagens = sv.imagens(db, p)
+    return cartoes.cartao_hotel(itens[h], [imagens[i].dados for i in itens[h]["fotos"] if i in imagens])
+
+
+@rotas.get("/propostas/{proposta_id}/voo/{g}/{t}.png")
+def ver_cartao_voo(proposta_id: int, g: int, t: int, baixar: str = "", db: Session = Depends(get_db),
+                   usuario: Usuario = Depends(pode_alertas)):
+    p = _proposta(db, proposta_id)
+    return _png(_cartao_voo(p, g, t), f"voo-{g + 1}-{t + 1}.png" if baixar else None)
+
+
+@rotas.get("/propostas/{proposta_id}/hotel/{h}.jpg")
+def ver_cartao_hotel(proposta_id: int, h: int, baixar: str = "", db: Session = Depends(get_db),
+                     usuario: Usuario = Depends(pode_alertas)):
+    p = _proposta(db, proposta_id)
+    resposta = _jpeg(_cartao_hotel(db, p, h))
+    if baixar:
+        resposta.headers["Content-Disposition"] = f'attachment; filename="hotel-{h + 1}.jpg"'
+    return resposta
+
+
+@rotas.get("/propostas/{proposta_id}/imagens.zip")
+def baixar_imagens(proposta_id: int, db: Session = Depends(get_db), usuario: Usuario = Depends(pode_alertas)):
+    """Os cartões de todos os voos e hotéis, na ordem, para mandar no WhatsApp."""
+    import zipfile
+
+    p = _proposta(db, proposta_id)
+    c = sv.conteudo(p)
+    saida = io.BytesIO()
+    n = 0
+    with zipfile.ZipFile(saida, "w", zipfile.ZIP_STORED) as z:
+        for gi, g in enumerate(c["voos"]["grupos"]):
+            for ti, t in enumerate(g["trechos"]):
+                n += 1
+                z.writestr(f"{n:02d}-voo-{sv.sem_acento(t['origem_codigo'] or t['origem'])[:20]}-"
+                           f"{sv.sem_acento(t['destino_codigo'] or t['destino'])[:20]}.png".replace(" ", "-"),
+                           _cartao_voo(p, gi, ti))
+        for hi, h in enumerate(c["hoteis"]["itens"]):
+            if h["nome"]:
+                n += 1
+                z.writestr(f"{n:02d}-hotel-{re.sub(r'[^A-Za-z0-9]+', '-', sv.sem_acento(h['nome']))[:40]}.jpg",
+                           _cartao_hotel(db, p, hi))
+    nome = re.sub(r"[^A-Za-z0-9]+", "_", sv.sem_acento(c["titulo"])).strip("_")[:60] or "Proposta"
+    return Response(saida.getvalue(), media_type="application/zip",
+                    headers={"Content-Disposition": f'attachment; filename="{nome}_imagens.zip"', "Cache-Control": "no-store"})
 
 
 # ---------------------------------------------------------------- prévia, PDF e Word

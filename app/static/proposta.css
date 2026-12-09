@@ -48,6 +48,30 @@ a { color: var(--azul); }
 .pp-grupo + .pp-grupo { padding-top: 1.1rem; border-top: 1px dashed var(--linha); }
 .pp-grupo-titulo { margin: 0; color: var(--azul); font-size: 1.02rem; font-weight: 700; }
 .pp-print { display: block; width: 100%; height: auto; margin-top: .9rem; border: 1px solid var(--linha); border-radius: 12px; }
+/* o cartão do voo: o mesmo desenho da imagem que vai no PDF e no Word, em HTML para ficar legível no celular */
+.pp-voo { margin-top: .9rem; padding: 1rem 1.1rem 1.05rem; border: 1px solid var(--linha); border-radius: 16px; background: var(--papel); }
+.pp-voo header { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem .7rem; }
+.pp-voo-tipo { padding: .2rem .65rem; border-radius: 99px; background: var(--laranja); color: #fff; font-size: .72rem; font-weight: 700; letter-spacing: .08em; }
+.pp-voo-data { color: var(--noite); font-size: .9rem; font-weight: 600; }
+.pp-voo-cia { margin-left: auto; color: var(--tinta-2); font-size: .82rem; }
+.pp-voo-rota { display: grid; grid-template-columns: auto minmax(70px, 1fr) auto; gap: .6rem; align-items: center; margin-top: .8rem; }
+.pp-voo-ponta { display: grid; gap: .05rem; }
+.pp-voo-ponta.fim { text-align: right; justify-items: end; }
+.pp-voo-ponta b { color: var(--noite); font-size: clamp(1.7rem, 7.5vw, 2.4rem); font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
+.pp-voo-ponta sup { margin-left: .1rem; color: var(--laranja); font-size: .45em; font-weight: 800; vertical-align: super; }
+.pp-voo-ponta strong { color: var(--azul); font-size: 1rem; font-weight: 800; letter-spacing: .12em; }
+.pp-voo-ponta span { color: var(--tinta-2); font-size: .82rem; line-height: 1.25; }
+.pp-voo-meio { display: grid; justify-items: center; gap: .15rem; text-align: center; }
+.pp-voo-duracao { color: var(--noite); font-size: .86rem; font-weight: 700; }
+.pp-voo-linha { position: relative; display: grid; place-items: center; width: 100%; height: 1.3rem; }
+.pp-voo-linha::before { content: ""; position: absolute; left: 0; right: 0; top: 50%; border-top: 2px dashed #b0bcd2; }
+.pp-voo-linha svg { position: relative; width: 1.25rem; height: 1.25rem; padding: 0 .15rem; background: var(--papel); fill: var(--laranja); stroke: var(--laranja);
+  stroke-width: 1; stroke-linejoin: round; transform: rotate(45deg); }
+.pp-voo-paradas { color: var(--tinta-2); font-size: .78rem; font-weight: 600; }
+.pp-voo-paradas.direto { color: #168a4a; }
+.pp-voo footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .2rem 1rem; margin-top: .85rem; padding: .55rem .75rem;
+  border-radius: 10px; background: var(--fundo); color: var(--tinta); font-size: .84rem; }
+.pp-voo-obs { margin: .6rem 0 0; color: var(--tinta-2); font-size: .86rem; }
 .pp-trecho { margin-top: .9rem; padding: .85rem 1rem .9rem; border-left: 3px solid var(--laranja); border-radius: 0 12px 12px 0; background: #fafbfd; }
 .pp-trecho h3 { margin: 0; color: var(--noite); font-size: 1rem; font-weight: 700; line-height: 1.4; }
 .pp-secao ul { margin: .45rem 0 0; padding-left: 1.15rem; }
@@ -96,6 +120,8 @@ a { color: var(--azul); }
 @media (max-width: 520px) {
   .pp-conteudo { padding: 0 .75rem 1.5rem; }
   .pp-secao { padding: 1.1rem .95rem 1.2rem; border-radius: 16px; }
+  .pp-voo { padding: .85rem .8rem .9rem; }
+  .pp-voo-cia { width: 100%; margin-left: 0; }
   .pp-tabela thead { display: none; }
   .pp-tabela tr { display: grid; grid-template-columns: minmax(0, 1fr); gap: .15rem; padding: .65rem 0; border-bottom: 1px solid var(--linha); }
   .pp-tabela td { padding: 0; border: 0; }

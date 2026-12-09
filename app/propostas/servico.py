@@ -26,7 +26,6 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from .. import hoteis, ia
-from ..config import settings
 from ..models import ImagemProposta, PropostaViagem
 from ..servicos import gravar_estado, ler_estado
 from . import dados as d
@@ -331,61 +330,248 @@ def sugerir_hoteis_ia(cidade: str, perto: str, gostos: dict, cliente_http: httpx
     return lista[:6]
 
 
-ESQUEMA_VOO = {
+_PROPRIEDADES_TRECHO = {
+    "tipo": {"type": "STRING", "enum": ["Ida", "Volta", "Trecho"]},
+    "origem": {"type": "STRING", "description": "cidade de saída, em português (ex.: Goiânia)"},
+    "origem_codigo": {"type": "STRING", "description": "código IATA de 3 letras"},
+    "destino": {"type": "STRING", "description": "cidade de chegada, em português (ex.: Hong Kong)"},
+    "destino_codigo": {"type": "STRING"},
+    "data": {"type": "STRING", "description": "data da saída, AAAA-MM-DD"},
+    "saida": {"type": "STRING", "description": "HH:MM"},
+    "chegada": {"type": "STRING", "description": "HH:MM"},
+    "chegada_data": {"type": "STRING", "description": "data da chegada, AAAA-MM-DD (+1 = dia seguinte)"},
+    "duracao": {"type": "STRING", "description": "ex.: 28h45"},
+    "paradas": {"type": "INTEGER"},
+    "conexoes": {"type": "STRING", "description": "ex.: com conexão de 1h em São Paulo; vazio se não aparecer"},
+    "companhia": {"type": "STRING", "description": "companhias que operam, ex.: LATAM e Cathay Pacific"},
+    "voo": {"type": "STRING", "description": "número do voo, se aparecer (ex.: CX881)"},
+    "aeronave": {"type": "STRING"},
+}
+ESQUEMA_PRINT = {
     "type": "OBJECT",
     "properties": {
-        "trechos": {"type": "ARRAY", "items": {"type": "OBJECT", "properties": {
-            "tipo": {"type": "STRING", "enum": ["Ida", "Volta", "Trecho"]},
-            "origem": {"type": "STRING", "description": "cidade de saída, em português (ex.: Goiânia)"},
-            "origem_codigo": {"type": "STRING", "description": "código IATA de 3 letras"},
-            "destino": {"type": "STRING", "description": "cidade de chegada, em português (ex.: Hong Kong)"},
-            "destino_codigo": {"type": "STRING"},
-            "data": {"type": "STRING", "description": "data da saída, AAAA-MM-DD"},
-            "saida": {"type": "STRING", "description": "HH:MM"},
-            "chegada": {"type": "STRING", "description": "HH:MM"},
-            "chegada_data": {"type": "STRING", "description": "data da chegada, AAAA-MM-DD (+1 = dia seguinte)"},
-            "duracao": {"type": "STRING", "description": "ex.: 28h45"},
-            "paradas": {"type": "INTEGER"},
-            "conexoes": {"type": "STRING", "description": "ex.: com conexão de 1h em São Paulo; vazio se não aparecer"},
-            "companhia": {"type": "STRING", "description": "companhias que operam, ex.: LATAM e Cathay Pacific"},
-            "voo": {"type": "STRING", "description": "número do voo, se aparecer (ex.: CX881)"},
-            "aeronave": {"type": "STRING"},
-        }, "required": ["tipo", "origem", "destino", "data", "saida", "chegada"]}},
+        "tipo": {"type": "STRING", "enum": ["voo", "hotel", "foto", "outro"]},
+        "trechos": {"type": "ARRAY", "items": {"type": "OBJECT", "properties": _PROPRIEDADES_TRECHO,
+                                               "required": ["tipo", "origem", "destino", "data", "saida", "chegada"]}},
         "bagagem": {"type": "STRING", "description": "o que a tarifa inclui de bagagem, se aparecer"},
+        "hotel": {"type": "OBJECT", "properties": {
+            "nome": {"type": "STRING"}, "cidade": {"type": "STRING"}, "endereco": {"type": "STRING"},
+            "estrelas": {"type": "INTEGER"}, "nota": {"type": "NUMBER"}, "nota_escala": {"type": "INTEGER"},
+            "descricao": {"type": "STRING"}, "destaques": {"type": "ARRAY", "items": {"type": "STRING"}},
+            "entrada": {"type": "STRING"}, "saida": {"type": "STRING"}, "quarto": {"type": "STRING"},
+            "regime": {"type": "STRING"}, "reembolsavel": {"type": "STRING", "enum": ["sim", "nao", "nao_informado"]},
+        }},
+        "fotos": {"type": "ARRAY", "items": {"type": "OBJECT", "properties": {
+            "box_2d": {"type": "ARRAY", "items": {"type": "INTEGER"}}}}},
     },
-    "required": ["trechos"],
+    "required": ["tipo"],
 }
+INSTRUCOES_PRINT = """A imagem é um print que uma agência de viagens tirou de um site ou recebeu. Diga o tipo e extraia os dados, exatamente como aparecem (não invente):
+- voo: itinerário de voo (site de companhia aérea, Google Voos, consolidadora, sistema de agência). Preencha trechos.
+- hotel: página, anúncio ou reserva de hotel (Booking, site do hotel, Google, operadora). Preencha hotel e fotos.
+- foto: só uma fotografia (quarto, fachada, piscina, vista), sem dados do hotel. Preencha fotos.
+- outro: nada disso.
+
+Voos:
+- Hoje é {hoje}. Datas sem ano são as próximas a partir de hoje.
+- O primeiro trecho é a Ida e o que volta para a cidade de saída é a Volta; outros são Trecho.
+- Horário +1 ou +2 na chegada: some os dias à data da saída para a chegada_data.
+- duracao no formato 28h45 (ou 33h). Sem escala: paradas 0 e conexoes "voo direto". Com escalas e as cidades à vista: conexoes como "com conexão de 1h em São Paulo e conexão de 2h em Bruxelas"; sem as cidades: "com 2 conexões".
+- Cidades em português, sem o nome do aeroporto.
+
+Hotel:
+- nome exato; cidade; endereço; estrelas (classificação de 1 a 5, se aparecer); nota como aparece (ex.: 8.6) e nota_escala (5 ou 10).
+- descricao em português, até 300 caracteres, sem preço; destaques: até 3 itens curtos (localização, estrutura, o que está incluso).
+- entrada e saida (AAAA-MM-DD) só se for uma reserva com datas; quarto (ex.: Duplo, Twin, Single); regime (ex.: Café da manhã incluso); reembolsavel: sim, nao ou nao_informado.
+
+Fotos (para hotel e foto): em fotos, a caixa box_2d = [ymin, xmin, ymax, xmax], em escala de 0 a 1000, de cada FOTOGRAFIA que aparece na imagem (quarto, fachada, piscina, restaurante, vista). Não inclua logotipos, mapas, ícones, botões, textos nem anúncios. Se a imagem inteira é uma foto, devolva [0, 0, 1000, 1000]. No máximo 6, da maior para a menor."""
+
+
+def analisar_print(imagem: bytes, mime: str = "image/jpeg", hoje: date | None = None,
+                   cliente_http: httpx.Client | None = None) -> dict:
+    """Lê o print: {"tipo": voo|hotel|foto|outro, "trechos": [...], "bagagem": "", "hotel": {...}, "fotos": [caixas]}."""
+    hoje = hoje or date.today()
+    partes = [{"text": INSTRUCOES_PRINT.format(hoje=f"{hoje:%d/%m/%Y}")},
+              {"inline_data": {"mime_type": mime if mime.startswith("image/") else "image/jpeg",
+                               "data": base64.b64encode(imagem).decode()}}]
+    resposta = _gemini(partes, ESQUEMA_PRINT, cliente_http, temperatura=0.0)
+    if not isinstance(resposta, dict):
+        raise FalhaProposta("A IA não conseguiu ler o print. Tente de novo.")
+    trechos = []
+    for t in resposta.get("trechos") or []:
+        if isinstance(t, dict):
+            t = dict(t)
+            t["duracao"] = _duracao(t.get("duracao"))
+            trechos.append(d._trecho(t))
+    hotel = resposta.get("hotel") if isinstance(resposta.get("hotel"), dict) else {}
+    if hotel:
+        nota = d.numero_br(hotel.get("nota"))
+        if nota is not None and hotel.get("nota_escala") == 5 and nota > 5:
+            nota = None
+        hotel = {**hotel, "nota": nota, "reembolsavel": {"sim": "sim", "nao": "nao"}.get(hotel.get("reembolsavel"), ""),
+                 "destaques": [x for x in (hotel.get("destaques") or []) if isinstance(x, str)][:3]}
+    tipo = resposta.get("tipo") if resposta.get("tipo") in ("voo", "hotel", "foto", "outro") else "outro"
+    if tipo == "outro" and trechos:
+        tipo = "voo"
+    caixas = [f.get("box_2d") for f in resposta.get("fotos") or [] if isinstance(f, dict)]
+    return {"tipo": tipo, "trechos": trechos, "bagagem": d._t(resposta.get("bagagem"), 200), "hotel": hotel,
+            "fotos": [c for c in caixas if isinstance(c, list) and len(c) == 4]}
 
 
 def ler_print_voo(imagem: bytes, mime: str = "image/jpeg", hoje: date | None = None,
                   cliente_http: httpx.Client | None = None) -> dict:
-    """Os trechos do print (site da companhia, Google Voos, consolidadora...). Devolve {"trechos": [...], "bagagem"}."""
-    hoje = hoje or date.today()
-    prompt = (
-        "A imagem é o print de um itinerário de voo (site de companhia aérea, Google Voos, consolidadora ou sistema de "
-        "agência). Extraia cada trecho exatamente como aparece; não invente.\n"
-        f"- Hoje é {hoje:%d/%m/%Y}. Datas sem ano são as próximas a partir de hoje.\n"
-        "- O primeiro trecho é a Ida e o que volta para a cidade de saída é a Volta; outros são Trecho.\n"
-        "- Horário +1 ou +2 na chegada: some os dias à data da saída para a chegada_data.\n"
-        "- duracao no formato 28h45 (ou 33h). Sem escala: paradas 0 e conexoes \"voo direto\". Com escalas e as "
-        "cidades à vista: conexoes como \"com conexão de 1h em São Paulo e conexão de 2h em Bruxelas\"; sem as "
-        "cidades: \"com 2 conexões\".\n"
-        "- Cidades em português, sem o nome do aeroporto."
-    )
-    partes = [{"text": prompt}, {"inline_data": {"mime_type": mime, "data": base64.b64encode(imagem).decode()}}]
-    resposta = _gemini(partes, ESQUEMA_VOO, cliente_http, temperatura=0.0)
-    if not isinstance(resposta, dict):
-        raise FalhaProposta("A IA não conseguiu ler o print. Confira se a imagem mostra os horários do voo.")
-    trechos = []
-    for t in resposta.get("trechos") or []:
-        if not isinstance(t, dict):
-            continue
-        t = dict(t)
-        t["duracao"] = _duracao(t.get("duracao"))
-        trechos.append(d._trecho(t))
-    if not trechos:
+    """Só os voos do print: {"trechos": [...], "bagagem"}."""
+    lido = analisar_print(imagem, mime, hoje, cliente_http)
+    if not lido["trechos"]:
         raise FalhaProposta("Não achei voo no print. Confira se a imagem mostra os horários.")
-    return {"trechos": trechos, "bagagem": d._t(resposta.get("bagagem"), 200)}
+    return {"trechos": lido["trechos"], "bagagem": lido["bagagem"]}
+
+
+def recortar_fotos(imagem: bytes, caixas: list, inteira: bool = False) -> list[bytes]:
+    """Recorta as fotografias do print pelas caixas da IA ([ymin, xmin, ymax, xmax] de 0 a 1000). Caixa pequena,
+    repetida ou que pega o print inteiro (num print de página) fica de fora."""
+    try:
+        img = ImageOps.exif_transpose(Image.open(io.BytesIO(imagem))).convert("RGB")
+    except (OSError, ValueError):
+        return []
+    largura, altura = img.size
+    escolhidas: list[tuple[float, float, float, float]] = []
+    for caixa in caixas[:8]:
+        try:
+            y0, x0, y1, x1 = (max(0.0, min(1000.0, float(v))) for v in caixa)
+        except (TypeError, ValueError):
+            continue
+        x0, x1, y0, y1 = x0 * largura / 1000, x1 * largura / 1000, y0 * altura / 1000, y1 * altura / 1000
+        w, h = x1 - x0, y1 - y0
+        if w < max(140, largura * .1) or h < max(100, altura * .07):
+            continue
+        if not inteira and w * h > largura * altura * .9:
+            continue
+        if any(_sobreposicao((x0, y0, x1, y1), outra) > .5 for outra in escolhidas):
+            continue
+        escolhidas.append((x0, y0, x1, y1))
+    if not escolhidas and inteira:
+        escolhidas = [(0, 0, largura, altura)]
+    fotos = []
+    for x0, y0, x1, y1 in escolhidas[:d.MAX_FOTOS]:
+        folga = min(x1 - x0, y1 - y0) * .015  # um pouquinho para dentro: tira a borda do site
+        recorte = img.crop((round(x0 + folga), round(y0 + folga), round(x1 - folga), round(y1 - folga)))
+        saida = io.BytesIO()
+        recorte.save(saida, "JPEG", quality=90)
+        fotos.append(saida.getvalue())
+    return fotos
+
+
+def _sobreposicao(a, b) -> float:
+    x0, y0, x1, y1 = max(a[0], b[0]), max(a[1], b[1]), min(a[2], b[2]), min(a[3], b[3])
+    if x1 <= x0 or y1 <= y0:
+        return 0.0
+    inter = (x1 - x0) * (y1 - y0)
+    menor = min((a[2] - a[0]) * (a[3] - a[1]), (b[2] - b[0]) * (b[3] - b[1]))
+    return inter / menor if menor else 0.0
+
+
+def _mesmo_hotel(a: str, b: str) -> bool:
+    def limpo(nome):
+        return re.sub(r"\b(hotel|hoteis|resort|the|by)\b|[^a-z0-9 ]", " ", sem_acento(nome or "").lower()).split()
+    x, y = " ".join(limpo(a)), " ".join(limpo(b))
+    return bool(x and y) and (x in y or y in x)
+
+
+def _rota(t: dict) -> str:
+    return f"{t['origem_codigo'] or t['origem']} → {t['destino_codigo'] or t['destino']}"
+
+
+def aplicar_print(db: Session, p: PropostaViagem, c: dict, imagem: bytes, analise: dict | None,
+                  alvo: str = "auto") -> tuple[dict, str]:
+    """Põe o que foi lido no lugar certo da proposta. alvo: "auto" (decide pelo tipo), "print:g" (voos do grupo g) ou
+    "hotel:h" (fotos e dados do hotel h). Sem análise (IA desligada), guarda a imagem como está no alvo.
+    Devolve o conteúdo novo e o resumo para a tela."""
+    c = d.copia(c)
+    tipo_alvo, _, numero = alvo.partition(":")
+    indice = int(numero) if numero.isdigit() else None
+    tipo = (analise or {}).get("tipo") or ("voo" if tipo_alvo == "print" else "foto" if tipo_alvo == "hotel" else "outro")
+    if tipo_alvo == "hotel" and tipo == "voo":
+        tipo = "foto"
+    if tipo_alvo == "print" and tipo in ("hotel", "foto") and not (analise or {}).get("trechos"):
+        raise FalhaProposta("Este print é de hotel, não de voo. Cole na área de prints do topo ou na do hotel.")
+
+    if tipo == "voo" and (analise is None or analise["trechos"] or tipo_alvo == "print"):
+        grupos = c["voos"]["grupos"]
+        g = indice if indice is not None and 0 <= indice < len(grupos) else 0
+        grupo = grupos[g]
+        if len(grupo["prints"]) < d.MAX_PRINTS:
+            grupo["prints"].append(guardar_imagem(db, p, imagem, "print").id)
+        novos = []
+        if analise:
+            existentes = {(t["origem"], t["destino"], t["data"], t["saida"]) for t in grupo["trechos"]}
+            vazios = [t for t in grupo["trechos"] if not (t["origem"] or t["destino"] or t["saida"])]
+            grupo["trechos"] = [t for t in grupo["trechos"] if t not in vazios]
+            for t in analise["trechos"]:
+                if (t["origem"], t["destino"], t["data"], t["saida"]) not in existentes and len(grupo["trechos"]) < d.MAX_TRECHOS:
+                    grupo["trechos"].append(t)
+                    novos.append(t)
+            if analise["bagagem"] and "bagagem" not in c["voos"]["texto"].lower():
+                c["voos"]["texto"] = (c["voos"]["texto"] + "\n" if c["voos"]["texto"] else "") + f"Bagagem: {analise['bagagem']}"
+        if not analise:
+            return d.normalizar(c), "Print guardado (sem a IA, os horários ficam para digitar)."
+        if not novos:
+            return d.normalizar(c), "Print guardado; os voos dele já estavam na proposta."
+        rotas = ", ".join(_rota(t) for t in novos)
+        return d.normalizar(c), f"{len(novos)} voo{'s' if len(novos) != 1 else ''} lido{'s' if len(novos) != 1 else ''}: {rotas}. Confira os horários."
+
+    if tipo in ("hotel", "foto") or tipo_alvo == "hotel":
+        dados_hotel = (analise or {}).get("hotel") or {}
+        inteira = tipo == "foto" or analise is None
+        fotos = recortar_fotos(imagem, (analise or {}).get("fotos") or [], inteira=inteira) if analise else [imagem]
+        itens = c["hoteis"]["itens"]
+        h = None
+        if tipo_alvo == "hotel" and indice is not None and 0 <= indice < len(itens):
+            h = itens[indice]
+        elif dados_hotel.get("nome"):
+            h = next((x for x in itens if _mesmo_hotel(x["nome"], dados_hotel["nome"])), None)
+        if h is None and tipo == "foto" and itens:
+            h = itens[-1]
+        novo = h is None
+        if novo:
+            if len(itens) >= d.MAX_HOTEIS:
+                raise FalhaProposta(f"A proposta já tem {d.MAX_HOTEIS} hotéis, o máximo.")
+            anterior = itens[-1] if itens else {}
+            chegada = next((t["chegada_data"] or t["data"] for g in c["voos"]["grupos"] for t in g["trechos"]
+                            if t["tipo"] == "Ida" and (t["chegada_data"] or t["data"])), "")
+            h = {"nome": "", "cidade": "", "entrada": anterior.get("saida", "") or ("" if itens else chegada), "saida": "",
+                 "quarto": anterior.get("quarto", ""),
+                 "regime": anterior.get("regime", ""), "reembolsavel": anterior.get("reembolsavel", ""), "destaques": [],
+                 "descricao": "", "fotos": []}
+        for campo in ("nome", "cidade", "endereco", "estrelas", "nota", "entrada", "saida", "quarto", "regime",
+                      "reembolsavel", "descricao"):
+            if dados_hotel.get(campo) and not h.get(campo):
+                h[campo] = dados_hotel[campo]
+        for destaque in dados_hotel.get("destaques") or []:
+            if destaque and destaque not in h["destaques"] and len(h["destaques"]) < 5:
+                h["destaques"].append(destaque)
+        postas = 0
+        for foto in fotos:
+            if len(h["fotos"]) >= d.MAX_FOTOS:
+                break
+            try:
+                h["fotos"].append(guardar_imagem(db, p, foto, "hotel").id)
+                postas += 1
+            except FalhaProposta:
+                continue
+        if novo:
+            posicao = next((i for i, x in enumerate(itens) if x["entrada"] and h["entrada"] and x["entrada"] > h["entrada"]),
+                           len(itens))
+            itens.insert(posicao, h)
+        nome = h["nome"] or "Hotel"
+        partes = [f"{postas} foto{'s' if postas != 1 else ''}"] if postas else []
+        if dados_hotel.get("nome"):
+            partes.append("os dados do hotel")
+        if not partes:
+            return d.normalizar(c), f"{nome}: não achei fotos nem dados novos neste print."
+        return d.normalizar(c), f"{nome}{' (novo)' if novo else ''}: {' e '.join(partes)}."
+
+    raise FalhaProposta("Não reconheci voo nem hotel neste print. Mande o print do itinerário ou da página do hotel.")
 
 
 def _duracao(texto) -> str:
