@@ -44,8 +44,9 @@
 
 <h2>Programas</h2>
 {% if programas %}
+{# só os 7 com mais pontos; os outros (em geral sem saldo) ficam em Disponibilidade #}
 <div class="programas-painel">
-  {% for p in programas %}
+  {% for p in programas[:7] %}
   <a class="programa-cartao" href="/disponibilidade?programa={{ p.programa|urlencode }}">
     <span class="nome">{{ p.programa }}</span>
     <b>{{ p.pontos|pontos }} pts</b>
@@ -54,6 +55,7 @@
   </a>
   {% endfor %}
 </div>
+{% if programas|length > 7 %}<p class="pequeno" style="margin:.5rem 0 0"><a href="/disponibilidade">Ver todos os {{ programas|length }} programas →</a></p>{% endif %}
 {% else %}
 <div class="vazio" style="margin-bottom:1.5rem"><b>Nenhuma conta cadastrada ainda</b>
   <a href="/colaboradores">Cadastre os colaboradores</a>{% if pode(usuario, "configurar", "milhas_operar", "custos") %} ou <a href="/importar-manager">importe as planilhas do Manager</a>{% endif %}</div>
