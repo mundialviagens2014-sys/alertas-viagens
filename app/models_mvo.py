@@ -705,6 +705,31 @@ class InteressadoMilhas(Base):
         return f"https://t.me/{self.autor_usuario}" if self.autor_usuario else None
 
 
+class RegraVendaMilhas(Base):
+    """Personalização de quando o robô responde, pelo que o pedido diz. Ex.: Azul só com "azul viagens"; LATAM só
+    até 2 CPFs; Azul com "liminar" não responde; Smiles com "azul viagens"... Regras "responde" de um programa fazem
+    o robô responder só os pedidos que batem com alguma delas (e podem ter um preço próprio); "não responde" vale
+    antes de tudo."""
+
+    __tablename__ = "regras_venda_milhas"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    programa: Mapped[str] = mapped_column(String(80))
+    grupo_id: Mapped[int | None] = mapped_column(ForeignKey("grupos_compradores.id", ondelete="CASCADE"))  # vazio: todos
+    tem: Mapped[str | None] = mapped_column(String(300))  # palavras (separadas por vírgula): basta uma aparecer
+    nao_tem: Mapped[str | None] = mapped_column(String(300))  # palavras que não podem aparecer
+    cpfs_min: Mapped[int | None] = mapped_column(Integer)
+    cpfs_max: Mapped[int | None] = mapped_column(Integer)
+    milhas_min: Mapped[int | None] = mapped_column(Integer)
+    milhas_max: Mapped[int | None] = mapped_column(Integer)
+    acao: Mapped[str] = mapped_column(String(12), default="responde")  # responde, nao_responde
+    preco: Mapped[float | None] = mapped_column(Float)  # responde com este preço (vazio: o da tabela)
+    ativa: Mapped[bool] = mapped_column(Boolean, default=True)
+    criado_em: Mapped[datetime] = mapped_column(DateTime, default=agora)
+
+    grupo: Mapped[GrupoCompradores | None] = relationship()
+
+
 class CompradorMilhas(Base):
     """Uma pessoa do Telegram que pediu milhas, recebeu o preço ou chamou a agência: a conversa com ela fica no MVO
     (Venda de milhas → Conversas), para responder dali."""

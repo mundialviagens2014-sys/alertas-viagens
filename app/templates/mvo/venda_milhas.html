@@ -71,13 +71,13 @@
     fornecedores ainda não recebidas, dividido pelo total de milhas. O preço de venda é o custo médio mais a margem, ou o preço que você digitar.</p>
   {% if tabela %}
   <div class="rolagem"><table class="tabela">
-    <thead><tr><th>Vender</th><th>Programa</th><th class="num">Milhas nas contas</th><th class="num">A receber</th><th class="num">Custo médio</th><th class="num">Margem (%)</th><th class="num">Preço de venda</th><th class="num" title="O robô só responde quem pede até esta quantidade">Milhas à venda</th></tr></thead>
+    <thead><tr><th>Vender</th><th>Programa</th><th class="num">Estoque</th><th class="num">Custo médio</th><th class="num">Margem (%)</th><th class="num">Preço de venda</th><th class="num" title="O robô só responde quem pede até esta quantidade (vazio: o estoque)">Milhas à venda</th><th class="num" title="Pedido maior que isto fica sem resposta (vazio: sem limite)">Máx. por pedido</th></tr></thead>
     <tbody>{% for p in tabela %}
       <tr style="{{ '' if p.vender and p.preco else 'opacity:.6' }}">
         <td><input type="checkbox" name="vender" value="{{ p.programa }}" aria-label="Vender {{ p.programa }}" {{ "checked" if p.vender }} {{ "disabled" if not pode_mudar }}></td>
         <td><b>{{ p.programa }}</b>{% if p.pontos_sem_custo %}<div class="pequeno muted" title="Saldo sem custo lançado: não entra na média">{{ "{:,}".format(p.pontos_sem_custo).replace(",", ".") }} sem custo, fora da média</div>{% endif %}</td>
-        <td class="num">{{ "{:,}".format(p.pontos).replace(",", ".") }}</td>
-        <td class="num">{{ "{:,}".format(p.pontos_a_receber).replace(",", ".") if p.pontos_a_receber else "—" }}</td>
+        <td class="num">{{ "{:,}".format(p.pontos + p.pontos_sem_custo).replace(",", ".") }}<div class="pequeno muted">nas contas</div>
+          {% if p.pontos_a_receber %}<div class="pequeno">+ {{ "{:,}".format(p.pontos_a_receber).replace(",", ".") }} <span class="muted">a receber</span></div>{% endif %}</td>
         <td class="num">{{ "R$ " ~ dinheiro(p.custo_medio) if p.custo_medio else "—" }}</td>
         {% set margem_valor = ('%g'|format(p.margem)) if (p.preco_fixo and p.custo_medio) or (not p.preco_fixo and p.margem_propria) else '' %}
         {% set preco_valor = '%.2f'|format(p.preco) if p.preco else '' %}
@@ -96,13 +96,19 @@
             value="{{ '{:,}'.format(p.quantidade_fixa).replace(',', '.') if p.quantidade_fixa is not none else '' }}"
             placeholder="{{ '{:,}'.format(p.estoque_sistema).replace(',', '.') }}" {{ "disabled" if not pode_mudar }}>
           <div class="pequeno muted">{{ "digitado" if p.quantidade_fixa is not none else "do sistema" }}{% if p.quantidade_fixa is not none %} · sistema: {{ milheiros(p.estoque_sistema) }}{% endif %}</div></td>
+        <td class="num"><input class="vm-margem vm-milhas" name="maximo_programa" inputmode="numeric" autocomplete="off"
+            aria-label="Máximo de milhas por pedido de {{ p.programa }} (vazio: sem limite)"
+            value="{{ '{:,}'.format(p.maximo_pedido).replace(',', '.') if p.maximo_pedido is not none else '' }}"
+            placeholder="sem limite" {{ "disabled" if not pode_mudar }}>
+          <div class="pequeno muted">{{ "pedido maior: sem resposta" if p.maximo_pedido is not none else "&nbsp;"|safe }}</div></td>
       </tr>
     {% endfor %}</tbody>
   </table></div>
   <p class="ajuda">Preço por milheiro (1.000 milhas). Mude a margem e o preço acompanha; mude o preço e a margem acompanha.
     O preço digitado fica fixo (não muda quando o custo muda); para voltar a seguir o custo, mude a margem ou apague o preço.
     Milhas à venda: o robô só responde quem pede até essa quantidade (ex.: 300k); vazio, vale o estoque do sistema
-    (o disponível das contas, sem o reservado, mais as compras a receber).
+    (o disponível das contas, sem o reservado, mais as compras a receber). Máx. por pedido: quem pede mais que isso
+    (ex.: limite 20k e o comprador quer 30K) fica sem resposta; vazio, sem limite.
     Margem em branco: usa a margem padrão ({{ "%g"|format(margem) }}%). Desmarque o que o robô não deve oferecer.</p>
   {% else %}
   <div class="vazio"><b>Nenhuma milha em estoque</b>O preço aparece quando houver saldo com custo nas contas ou compras de fornecedores a receber.</div>
@@ -154,6 +160,59 @@
   </details>
   {% if pode_mudar %}<div class="acoes" style="margin-top:1rem"><button class="btn primario">Salvar</button></div>{% endif %}
 </form>
+
+<section class="cartao" id="regras">
+  <h2>Personalizações: quando o robô responde</h2>
+  <p class="ajuda" style="margin-top:0">Filtre pelo que o pedido diz. Um programa com regra <b>Responde</b> só recebe resposta nos pedidos que
+    batem com alguma delas (e a regra pode ter um preço próprio). <b>Não responde</b> vale antes de tudo.
+    Ex.: Azul · com “azul viagens” · Responde → só responde Azul Viagens. LATAM · até 2 CPFs · Responde.
+    Azul · com “liminar” · Não responde.</p>
+  {% if regras %}
+  <div class="rolagem"><table class="tabela">
+    <thead><tr><th>Programa</th><th>Quando o pedido vem</th><th>O robô</th><th>Grupo</th><th></th></tr></thead>
+    <tbody>{% for r in regras %}
+      <tr{% if not r.ativa %} class="vm-pausado"{% endif %}>
+        <td><b>{{ r.programa }}</b></td>
+        <td>{{ descrever_regra(r) }}</td>
+        <td>{% if r.acao == "responde" %}<span class="etiqueta ok">responde</span>{% if r.preco %} <b class="vm-preco">R$ {{ dinheiro(r.preco) }}</b>{% endif %}
+          {% else %}<span class="etiqueta off">não responde</span>{% endif %}</td>
+        <td class="pequeno">{{ (r.grupo.nome or r.grupo.identificador) if r.grupo else "todos" }}</td>
+        <td style="white-space:nowrap;text-align:right">{% if pode_mudar %}
+          <form class="inline" method="post" action="/venda-milhas/regras/{{ r.id }}/alternar"><button class="btn mini">{{ "Pausar" if r.ativa else "Ativar" }}</button></form>
+          <form class="inline" method="post" action="/venda-milhas/regras/{{ r.id }}/excluir" onsubmit="return confirm('Remover esta personalização?')"><button class="btn mini fantasma">Remover</button></form>{% endif %}</td>
+      </tr>
+    {% endfor %}</tbody>
+  </table></div>
+  {% else %}
+  <div class="vazio"><b>Nenhuma personalização</b>Sem regras, o robô responde todo pedido dos programas marcados para vender (com milhas suficientes).</div>
+  {% endif %}
+  {% if pode_mudar %}
+  <form class="vm-regra-form" method="post" action="/venda-milhas/regras" autocomplete="off">
+    <b class="vm-prec-titulo">Nova personalização</b>
+    <label>Programa
+      <select name="programa" required>{% for nome in programas_regra %}<option>{{ nome }}</option>{% endfor %}</select></label>
+    <label>Pedido com (qualquer uma)
+      <input name="tem" placeholder="ex.: azul viagens" maxlength="300"></label>
+    <label>Pedido sem
+      <input name="nao_tem" placeholder="ex.: liminar, interline" maxlength="300"></label>
+    <div class="vm-faixa" role="group" aria-labelledby="faixa-cpfs"><span id="faixa-cpfs">CPFs</span>
+      <div><input name="cpfs_min" inputmode="numeric" placeholder="de" aria-label="CPFs: no mínimo">
+        <input name="cpfs_max" inputmode="numeric" placeholder="até" aria-label="CPFs: no máximo"></div></div>
+    <div class="vm-faixa" role="group" aria-labelledby="faixa-milhas"><span id="faixa-milhas">Milhas (ex.: 10k a 500k)</span>
+      <div><input name="milhas_min" placeholder="de" aria-label="Milhas: no mínimo">
+        <input name="milhas_max" placeholder="até" aria-label="Milhas: no máximo"></div></div>
+    <label>O robô
+      <select name="acao" data-acao-regra><option value="responde">Responde</option><option value="nao_responde">Não responde</option></select></label>
+    <label data-preco-regra>Com o preço (opcional)
+      <input name="preco" type="number" step="0.01" min="0" placeholder="o da tabela"></label>
+    <label>Em
+      <select name="grupo_id"><option value="">todos os grupos</option>{% for g in grupos %}<option value="{{ g.id }}">{{ g.nome or g.identificador }}</option>{% endfor %}</select></label>
+    <button class="btn primario">Adicionar</button>
+    <p class="pequeno muted vm-prec-ex2">Palavras separadas por vírgula; maiúsculas e acentos não importam. Pedido que não diz os CPFs (ou as milhas)
+      não bate com uma faixa de CPFs (ou de milhas).</p>
+  </form>
+  {% endif %}
+</section>
 
 <section class="cartao" id="grupos">
   <div class="topo" style="margin-bottom:.5rem">
@@ -259,6 +318,12 @@
   {% endif %}
 </section>
 <script>
+// personalização "Não responde" não tem preço
+document.querySelectorAll('[data-acao-regra]').forEach((acao) => {
+  const preco = acao.form.querySelector('[data-preco-regra]');
+  const mostrar = () => { preco.hidden = acao.value === 'nao_responde'; };
+  acao.addEventListener('change', mostrar); mostrar();
+});
 // precificação do grupo: o botão abre a linha com o formulário, embaixo do grupo
 document.querySelectorAll('[data-prec]').forEach((botao) => {
   const linha = document.getElementById(`prec-${botao.dataset.prec}`);

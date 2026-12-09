@@ -760,3 +760,93 @@ def test_milhas_a_venda_digitadas(db, site):
     postar("")  # apagou: volta o estoque do sistema
     assert vm.quantidades(vm.configuracao(db)) == {}
     assert db.query(RegistroAcesso).filter(RegistroAcesso.detalhe.like("%LATAM Pass 300K à venda%")).count() == 1
+
+
+# ---------------------------------------------------------------- personalizações: quando o robô responde
+
+
+def test_personalizacoes_pelo_que_o_pedido_diz(db, site):
+    from app.models_mvo import RegraVendaMilhas
+
+    _estoque(db)  # Smiles 19,04 · LATAM 28,00 · Azul 24,64 (230K, 40K e 20K)
+    _conta(db, "Gil", "Azul Fidelidade", 900_000, 19800.0)  # Azul com milhas para os pedidos grandes
+    db.add(GrupoCompradores(identificador="@compradores"))
+    db.commit()
+    vm.salvar(db, {"ligado": "1"})
+
+    def regra(**campos):
+        site.post("/venda-milhas/regras", data={k: v for k, v in campos.items()})
+
+    regra(programa="Azul Fidelidade", tem="azul viagens", acao="responde", preco="14.5")  # Azul: só Azul Viagens
+    regra(programa="Azul Fidelidade", tem="liminar", acao="nao_responde")
+    regra(programa="LATAM Pass", cpfs_max="2", acao="responde")  # LATAM: só até 2 CPFs
+    regras = db.query(RegraVendaMilhas).order_by(RegraVendaMilhas.id).all()
+    assert [vm.descrever_regra(r) for r in regras] == ["com “azul viagens”", "com “liminar”", "até 2 CPFs"]
+    assert regras[0].preco == 14.5 and regras[1].preco is None
+    tela = site.get("/venda-milhas").text
+    assert "Personalizações: quando o robô responde" in tela and "R$ 14,50" in tela
+
+    falso = TelegramFalso()
+    falso.grupos["@compradores"] = [Msg(1, "oi", 11)]
+    _rodada(db, falso)
+    pedidos = ["Compro azul viagens\n650k\n13", "Compro Azul\n100k\n1 CPF\nR$ 15",
+               "Azul viagens LIMINAR\n141.6k\nR$15", "Compro LATAM\n30k\n2 CPFs", "Compro LATAM\n30k\n3 CPFs",
+               "Compro LATAM 30k", "Smiles\n100k\n02 CPFs\nR$ 15"]
+    falso.grupos["@compradores"] += [Msg(10 + i, t, 100 + i, autor=Pessoa(100 + i, f"P{i}")) for i, t in enumerate(pedidos)]
+    _rodada(db, falso)
+    respondidos = {m: t for _, t, m in falso.enviadas}
+    assert respondidos == {10: "14,50", 13: "28,00", 16: "19,04"}  # Azul Viagens (preço próprio), LATAM 2 CPFs, Smiles
+    motivos = {r.mensagem_id: r.motivo for r in db.query(RespostaVendaMilhas).filter_by(situacao="pulada")}
+    assert motivos[11] == "personalização: Azul Fidelidade só responde com “azul viagens”"
+    assert motivos[12] == "personalização: Azul Fidelidade não responde com “liminar”"
+    assert motivos[14] == motivos[15] == "personalização: LATAM Pass só responde até 2 CPFs"  # 3 CPFs; sem dizer os CPFs
+
+    # pausar a regra: volta a responder
+    site.post(f"/venda-milhas/regras/{regras[2].id}/alternar")
+    falso.grupos["@compradores"].append(Msg(30, "Compro LATAM\n30k\n3 CPFs", 130, autor=Pessoa(130, "Q")))
+    _rodada(db, falso)
+    assert falso.enviadas[-1] == ("@compradores", "28,00", 30)
+
+    # regra de um grupo só vale nele; excluir remove
+    outro = GrupoCompradores(identificador="@outro")
+    db.add(outro)
+    db.commit()
+    regra(programa="Smiles", acao="nao_responde", grupo_id=str(outro.id))
+    so_outro = db.query(RegraVendaMilhas).filter_by(programa="Smiles").one()
+    pedido = vm.ler_pedido_completo("Compro Smiles 100k", ["Smiles"])
+    assert vm.aplicar_regras([so_outro], "Compro Smiles 100k", pedido, ["Smiles"], outro)[0] == []
+    assert vm.aplicar_regras([so_outro], "Compro Smiles 100k", pedido, ["Smiles"], None)[0] == ["Smiles"]
+    site.post(f"/venda-milhas/regras/{so_outro.id}/excluir")
+    assert db.query(RegraVendaMilhas).filter_by(programa="Smiles").count() == 0
+    with TestClient(app) as emissor:
+        emissor.post("/login", data={"login": "rafa", "senha": "senha-do-rafa"})
+        assert emissor.post("/venda-milhas/regras", data={"programa": "Smiles"}).status_code == 403
+
+
+def test_maximo_de_milhas_por_pedido(db, site):
+    """Limite por pedido: o comprador quer 30K, o limite é 20K: o robô não manda a mensagem."""
+    _estoque(db)  # Smiles: 230K no estoque
+    db.add(GrupoCompradores(identificador="@compradores"))
+    db.commit()
+    site.post("/venda-milhas/configuracao", data={
+        "ligado": "1", "margem": "12", "vender": ["Smiles", "LATAM Pass"],
+        "programa_margem": ["Smiles", "LATAM Pass", "Azul Fidelidade"], "margem_programa": ["", "", ""],
+        "quantidade_programa": ["", "", ""], "maximo_programa": ["20k", "", ""]})
+    tabela = {p.programa: p for p in vm.tabela_precos(db)}
+    assert tabela["Smiles"].maximo_pedido == 20_000 and tabela["LATAM Pass"].maximo_pedido is None
+    tela = site.get("/venda-milhas").text
+    assert 'value="20.000"' in tela and "pedido maior: sem resposta" in tela
+
+    falso = TelegramFalso()
+    falso.grupos["@compradores"] = [Msg(1, "oi", 11)]
+    _rodada(db, falso)
+    falso.grupos["@compradores"] += [Msg(2, "Compro Smiles\n30k\n1 CPF\n16", 10, autor=Pessoa(10, "Ana")),
+                                     Msg(3, "Compro Smiles\n20k\n1 CPF\n16", 12, autor=Pessoa(12, "Bia")),
+                                     Msg(4, "Compro Smiles", 13, autor=Pessoa(13, "Caio")),  # sem quantidade: responde
+                                     Msg(5, "compro milhas 30k", 14, autor=Pessoa(14, "Dani"))]  # LATAM serve (40K)
+    _rodada(db, falso)
+    assert [(m, t) for _, t, m in falso.enviadas] == [(3, "19,04"), (4, "19,04"), (5, "28,00")]
+    acima = db.query(RespostaVendaMilhas).filter_by(mensagem_id=2).one()
+    assert acima.situacao == "pulada" and acima.motivo == "acima do limite: pediu 30K, Smiles até 20K por pedido"
+    registro = db.query(RegistroAcesso).filter(RegistroAcesso.detalhe.like("%Smiles até 20K por pedido%")).count()
+    assert registro == 1

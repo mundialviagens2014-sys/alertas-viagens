@@ -17,6 +17,7 @@ from ..models_mvo import (
     GrupoCompradores,
     InteressadoMilhas,
     MensagemCompradorMilhas,
+    RegraVendaMilhas,
     RespostaVendaMilhas,
 )
 from ..mvo import venda_milhas as vm
@@ -58,7 +59,10 @@ def tela(request: Request, buscar: Inteiro = 0, db: Session = Depends(get_db), u
                   milheiros=vm.milheiros, a_venda=a_venda, preco_no_grupo=vm.preco_no_grupo,
                   descrever_precificacao=vm.descrever_precificacao, arredondar=vm.ARREDONDAR,
                   com_conversa={c.autor_id for c in vm.conversas(db, todas=True)},
-                  conversas_novas=len(vm.nao_lidas(db)))
+                  conversas_novas=len(vm.nao_lidas(db)),
+                  regras=db.scalars(select(RegraVendaMilhas).order_by(RegraVendaMilhas.programa, RegraVendaMilhas.id)).all(),
+                  programas_regra=list(dict.fromkeys([p.programa for p in tabela] + vm.TODOS_OS_PROGRAMAS)),
+                  descrever_regra=vm.descrever_regra, acoes_regra=vm.ACOES_REGRA)
 
 
 @rotas.get("/venda-milhas/painel")
@@ -107,8 +111,9 @@ async def salvar_configuracao(request: Request, db: Session = Depends(get_db), u
     margens, fixos = _margens_e_precos(form, antes)
     # as milhas à venda de cada programa (vazio: o estoque do sistema), na mesma ordem das linhas
     milhas = dict(zip(form.getlist("programa_margem"), form.getlist("quantidade_programa")))
+    limites = dict(zip(form.getlist("programa_margem"), form.getlist("maximo_programa")))
     vm.salvar(db, {"ligado": "1" if form.get("ligado") else "0", "margem": form.get("margem") or "12", "margens": margens,
-                   "precos_fixos": fixos, "quantidades": milhas,
+                   "precos_fixos": fixos, "quantidades": milhas, "maximos": limites,
                    "mensagem": form.get("mensagem") or "", "minutos_grupo": form.get("minutos_grupo") or "0",
                    "respostas_hora": form.get("respostas_hora") or "60",
                    "fora": "|".join(fora), "dias": ",".join(form.getlist("dia")),
@@ -119,7 +124,8 @@ async def salvar_configuracao(request: Request, db: Session = Depends(get_db), u
     if mudou:
         proprias = ", ".join([f"{p} {m:g}%" for p, m in vm.margens(depois).items()]
                              + [f"{p} R$ {vm.dinheiro(v)} fixo" for p, v in vm.precos_fixos(depois).items()]
-                             + [f"{p} {vm.milheiros(v)} à venda" for p, v in vm.quantidades(depois).items()])
+                             + [f"{p} {vm.milheiros(v)} à venda" for p, v in vm.quantidades(depois).items()]
+                             + [f"{p} até {vm.milheiros(v)} por pedido" for p, v in vm.maximos(depois).items()])
         texto = (f"margem padrão {depois['margem']}%" + (f" ({proprias})" if proprias else "")
                  + f", robô {'ligado' if vm.ligado(depois) else 'desligado'}")
         registrar(db, usuario, "venda_milhas", None, f"Venda de milhas: {texto}", ip_de(request))
@@ -190,6 +196,63 @@ def precificar_grupo(grupo_id: int, request: Request, passo: str = Form(""), arr
     db.commit()
     avisar(request, f"Precificação de {grupo.nome or grupo.identificador}: {descricao}.")
     return voltar("/venda-milhas#grupos")
+
+
+# ---------------------------------------------------------------- personalizações: quando o robô responde
+
+
+def _inteiro(texto, maximo: int = 100_000_000) -> int | None:
+    valor = vm.ler_milhas(texto)
+    return min(valor, maximo) if valor is not None else None
+
+
+@rotas.post("/venda-milhas/regras")
+async def criar_regra(request: Request, db: Session = Depends(get_db), usuario: Usuario = Depends(pode_mudar)):
+    form = await request.form()
+    programa = str(form.get("programa") or "").strip()[:80]
+    if not programa:
+        avisar(request, "Escolha o programa da regra.", "erro")
+        return voltar("/venda-milhas#regras")
+    grupo_id = _valor(form.get("grupo_id") or "")
+    preco = _valor(form.get("preco") or "")
+    regra = RegraVendaMilhas(
+        programa=programa, grupo_id=int(grupo_id) if grupo_id and db.get(GrupoCompradores, int(grupo_id)) else None,
+        tem=", ".join(vm._palavras(str(form.get("tem") or "")))[:300] or None,
+        nao_tem=", ".join(vm._palavras(str(form.get("nao_tem") or "")))[:300] or None,
+        cpfs_min=_inteiro(form.get("cpfs_min"), 99), cpfs_max=_inteiro(form.get("cpfs_max"), 99),
+        milhas_min=_inteiro(form.get("milhas_min")), milhas_max=_inteiro(form.get("milhas_max")),
+        acao="nao_responde" if form.get("acao") == "nao_responde" else "responde",
+        preco=round(preco, 2) if preco and preco > 0 and form.get("acao") != "nao_responde" else None)
+    db.add(regra)
+    texto = f"{programa}: {vm.ACOES_REGRA[regra.acao].lower()} {vm.descrever_regra(regra)}" + (
+        f" (R$ {vm.dinheiro(regra.preco)})" if regra.preco else "")
+    registrar(db, usuario, "venda_milhas", None, f"Venda de milhas: personalização {texto}", ip_de(request))
+    db.commit()
+    avisar(request, f"Personalização criada: {texto}.")
+    return voltar("/venda-milhas#regras")
+
+
+@rotas.post("/venda-milhas/regras/{regra_id}/alternar")
+def alternar_regra(regra_id: int, request: Request, db: Session = Depends(get_db),
+                   usuario: Usuario = Depends(pode_mudar)):
+    regra = db.get(RegraVendaMilhas, regra_id)
+    if regra:
+        regra.ativa = not regra.ativa
+        db.commit()
+    return voltar("/venda-milhas#regras")
+
+
+@rotas.post("/venda-milhas/regras/{regra_id}/excluir")
+def excluir_regra(regra_id: int, request: Request, db: Session = Depends(get_db),
+                  usuario: Usuario = Depends(pode_mudar)):
+    regra = db.get(RegraVendaMilhas, regra_id)
+    if regra:
+        registrar(db, usuario, "venda_milhas", None,
+                  f"Venda de milhas: removeu a personalização {regra.programa} {vm.descrever_regra(regra)}", ip_de(request))
+        db.delete(regra)
+        db.commit()
+        avisar(request, "Personalização removida.")
+    return voltar("/venda-milhas#regras")
 
 
 # ---------------------------------------------------------------- conversas com os compradores (mini chat)

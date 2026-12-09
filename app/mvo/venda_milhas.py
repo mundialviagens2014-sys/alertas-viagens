@@ -10,7 +10,7 @@ A parte do Telegram (ler, responder) fica em collectors/telegram_vendas.py; aqui
 import json
 import math
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 
 from sqlalchemy import func, select
@@ -25,6 +25,7 @@ from ..models_mvo import (
     GrupoCompradores,
     InteressadoMilhas,
     MensagemCompradorMilhas,
+    RegraVendaMilhas,
     RespostaVendaMilhas,
 )
 from ..programas import PROGRAMAS_PADRAO
@@ -39,6 +40,7 @@ PADROES = {
     "margens": "",  # margem de cada programa, em JSON: {"LATAM Pass": 12, "Smiles": 10}
     "precos_fixos": "",  # preço digitado de cada programa, em JSON: {"Smiles": 19.5} (não segue o custo)
     "quantidades": "",  # milhas à venda digitadas para o robô, em JSON: {"LATAM Pass": 300000} (no lugar do estoque)
+    "maximos": "",  # o máximo de milhas por pedido, em JSON: {"Smiles": 20000} (pedido maior fica sem resposta)
     "mensagem": MENSAGEM_PADRAO,
     # limites com nomes novos desde 09/12 ("pode mandar mensagem quantas vezes for preciso"): os valores antigos
     # (intervalo_grupo 1 min, max_hora 30, repetir_horas 12 h para a mesma pessoa) ficam para trás
@@ -106,10 +108,15 @@ def ler_milhas(texto) -> int | None:
     return None
 
 
-def quantidades(conf: dict) -> dict[str, int]:
+def maximos(conf: dict) -> dict[str, int]:
+    """O máximo de milhas por pedido de cada programa (pedido maior que isso fica sem resposta)."""
+    return quantidades(conf, "maximos")
+
+
+def quantidades(conf: dict, chave: str = "quantidades") -> dict[str, int]:
     """As milhas à venda que alguém digitou para o robô (valem no lugar do estoque do sistema)."""
     try:
-        lidas = json.loads(conf.get("quantidades") or "{}")
+        lidas = json.loads(conf.get(chave) or "{}")
     except ValueError:
         return {}
     if not isinstance(lidas, dict):
@@ -152,10 +159,11 @@ def salvar(db: Session, valores: dict) -> None:
     if isinstance(valores.get("margens"), dict):
         valores["margens"] = json.dumps({str(p)[:80]: round(_numero(v, 12, 0, 300), 2)
                                          for p, v in valores["margens"].items() if str(v).strip()}, ensure_ascii=False)
-    if isinstance(valores.get("quantidades"), dict):
-        lidas = {str(p)[:80]: ler_milhas(v) for p, v in valores["quantidades"].items()}
-        valores["quantidades"] = json.dumps({p: min(v, 100_000_000) for p, v in lidas.items() if v is not None},
-                                            ensure_ascii=False)
+    for chave in ("quantidades", "maximos"):
+        if isinstance(valores.get(chave), dict):
+            lidas = {str(p)[:80]: ler_milhas(v) for p, v in valores[chave].items()}
+            valores[chave] = json.dumps({p: min(v, 100_000_000) for p, v in lidas.items() if v is not None},
+                                        ensure_ascii=False)
     if isinstance(valores.get("precos_fixos"), dict):
         valores["precos_fixos"] = json.dumps({str(p)[:80]: round(_numero(v, 0, 0, 10_000), 2)
                                               for p, v in valores["precos_fixos"].items()
@@ -279,6 +287,7 @@ class Preco:
         return self.pontos + self.pontos_a_receber
 
     quantidade_fixa: int | None = None  # milhas à venda digitadas para o robô (no lugar do estoque do sistema)
+    maximo_pedido: int | None = None  # o máximo de milhas por pedido (pedido maior fica sem resposta)
 
     @property
     def estoque_sistema(self) -> int:
@@ -320,8 +329,9 @@ def tabela_precos(db: Session, conf: dict | None = None) -> list[Preco]:
             p.pontos_a_receber += compra.pontos
             p.valor_a_receber += compra.valor
     proprias, fora, fixos, digitadas = margens(conf), programas_fora(conf), precos_fixos(conf), quantidades(conf)
+    limites = maximos(conf)
     for p in precos.values():
-        p.quantidade_fixa = digitadas.get(p.programa)
+        p.quantidade_fixa, p.maximo_pedido = digitadas.get(p.programa), limites.get(p.programa)
         p.margem_propria = p.programa in proprias
         p.margem = proprias.get(p.programa, margem(conf))
         if p.total > 0 and p.custo + p.valor_a_receber > 0:
@@ -535,15 +545,119 @@ def ler_pedido(texto: str, programas: list[str]) -> list[str] | None:
     return pedido.programas if pedido else None
 
 
+# ---------------------------------------------------------------- personalizações: quando o robô responde
+
+ACOES_REGRA = {"responde": "Responde", "nao_responde": "Não responde"}
+
+
+def _palavras(texto: str | None) -> list[str]:
+    return [p.strip() for p in (texto or "").split(",") if p.strip()]
+
+
+def _tem_palavra(normal: str, palavra: str) -> bool:
+    alvo = _normal(palavra)
+    return bool(alvo) and bool(re.search(rf"(?<![a-z0-9]){re.escape(alvo)}(?![a-z0-9])", normal))
+
+
+def _faixa(valor: int | None, minimo: int | None, maximo: int | None) -> bool:
+    """Sem faixa: vale. Com faixa e sem o número no pedido (não disse os CPFs): não bate."""
+    if minimo is None and maximo is None:
+        return True
+    if valor is None:
+        return False
+    return (minimo is None or valor >= minimo) and (maximo is None or valor <= maximo)
+
+
+def regra_bate(regra: RegraVendaMilhas, normal: str, pedido: Pedido) -> bool:
+    """O pedido tem o que a regra pede: alguma das palavras de "tem", nenhuma de "não tem", os CPFs e as milhas
+    dentro da faixa."""
+    if regra.tem and not any(_tem_palavra(normal, p) for p in _palavras(regra.tem)):
+        return False
+    if regra.nao_tem and any(_tem_palavra(normal, p) for p in _palavras(regra.nao_tem)):
+        return False
+    return (_faixa(pedido.cpfs, regra.cpfs_min, regra.cpfs_max)
+            and _faixa(pedido.quantidade, regra.milhas_min, regra.milhas_max))
+
+
+def _faixa_texto(minimo: int | None, maximo: int | None, nome: str, formato=str) -> str | None:
+    if minimo is not None and maximo is not None:
+        return f"{formato(minimo)} {nome}" if minimo == maximo else f"de {formato(minimo)} a {formato(maximo)} {nome}"
+    if maximo is not None:
+        return f"até {formato(maximo)} {nome}"
+    if minimo is not None:
+        return f"a partir de {formato(minimo)} {nome}"
+    return None
+
+
+def descrever_regra(regra: RegraVendaMilhas) -> str:
+    """'com "azul viagens" · até 2 CPFs' (vazio: qualquer pedido)."""
+    partes = []
+    if regra.tem:
+        partes.append("com " + " ou ".join(f"“{p}”" for p in _palavras(regra.tem)))
+    if regra.nao_tem:
+        partes.append("sem " + " nem ".join(f"“{p}”" for p in _palavras(regra.nao_tem)))
+    partes += [t for t in (_faixa_texto(regra.cpfs_min, regra.cpfs_max, "CPFs"),
+                           _faixa_texto(regra.milhas_min, regra.milhas_max, "milhas", milheiros)) if t]
+    return " · ".join(partes) or "qualquer pedido"
+
+
+def regras_ativas(db: Session) -> list[RegraVendaMilhas]:
+    return list(db.scalars(select(RegraVendaMilhas).where(RegraVendaMilhas.ativa.is_(True))
+                           .order_by(RegraVendaMilhas.id)))
+
+
+def aplicar_regras(regras: list[RegraVendaMilhas], texto: str, pedido: Pedido, programas: list[str],
+                   grupo: GrupoCompradores | None = None) -> tuple[list[str], dict[str, float], str | None]:
+    """Os programas que o robô responde depois das personalizações, o preço próprio de cada um (quando a regra tem)
+    e, se não sobrou nenhum, o motivo. Para cada programa: uma regra "não responde" que bate barra; se o programa tem
+    regras "responde", o pedido precisa bater com alguma (a primeira que bate dá o preço)."""
+    normal = _normal(texto)
+    respondidos, especiais, motivos = [], {}, []
+    for programa in programas:
+        do_programa = [r for r in regras if r.programa == programa and r.ativa
+                       and (r.grupo_id is None or (grupo is not None and r.grupo_id == grupo.id))]
+        barra = next((r for r in do_programa if r.acao == "nao_responde" and regra_bate(r, normal, pedido)), None)
+        if barra is not None:
+            motivos.append(f"{programa} não responde {descrever_regra(barra)}")
+            continue
+        so_com = [r for r in do_programa if r.acao == "responde"]
+        if so_com:
+            certa = next((r for r in so_com if regra_bate(r, normal, pedido)), None)
+            if certa is None:
+                motivos.append(f"{programa} só responde " + " ou ".join(descrever_regra(r) for r in so_com))
+                continue
+            if certa.preco:
+                especiais[programa] = certa.preco
+        respondidos.append(programa)
+    motivo = None if respondidos else ("personalização: " + "; ".join(motivos))[:200]
+    return respondidos, especiais, motivo
+
+
+def com_preco_da_regra(preco: Preco, especiais: dict[str, float]) -> Preco:
+    """O preço do programa com o preço próprio da regra que bateu (quando tem)."""
+    return replace(preco, preco=especiais[preco.programa]) if preco.programa in especiais else preco
+
+
 def com_estoque(pedido: Pedido, precos: dict[str, Preco]) -> tuple[list[str], str | None]:
-    """Os programas do pedido que têm as milhas pedidas (contas + a receber) e, se nenhum tem, o motivo."""
+    """Os programas do pedido que têm as milhas pedidas (contas + a receber, ou o digitado) dentro do máximo por
+    pedido e, se nenhum serve, o motivo. Pedido sem quantidade: todos servem."""
     if not pedido.quantidade:
         return pedido.programas, None
-    tem = [p for p in pedido.programas if precos[p].estoque >= pedido.quantidade]
-    if tem:
-        return tem, None
-    quanto = ", ".join(f"{p} tem {milheiros(precos[p].estoque)}" for p in pedido.programas)
-    return [], f"sem milhas: pediu {milheiros(pedido.quantidade)}, {quanto}"
+    servem, limite, falta = [], [], []
+    for programa in pedido.programas:
+        preco = precos[programa]
+        if preco.maximo_pedido is not None and pedido.quantidade > preco.maximo_pedido:
+            limite.append(f"{programa} até {milheiros(preco.maximo_pedido)} por pedido")
+        elif preco.estoque < pedido.quantidade:
+            falta.append(f"{programa} tem {milheiros(preco.estoque)}")
+        else:
+            servem.append(programa)
+    if servem:
+        return servem, None
+    pediu = milheiros(pedido.quantidade)
+    if limite:
+        return [], f"acima do limite: pediu {pediu}, " + ", ".join(limite + falta)
+    return [], f"sem milhas: pediu {pediu}, " + ", ".join(falta)
 
 
 def fala_de_milhas(texto: str, programas: list[str]) -> bool:

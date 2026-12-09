@@ -173,6 +173,7 @@ async def _grupo(db: Session, client, grupo: GrupoCompradores, conf: dict, preco
         return
     mensagens = [m async for m in client.iter_messages(entidade, min_id=ultimo, limit=LIMITE_POR_GRUPO)]
     do_robo = vm.ids_do_robo(db, grupo.id)
+    regras = vm.regras_ativas(db)  # as personalizações: quando responder, pelo que o pedido diz
     grupo.lidas_ultima, grupo.pedidos_ultima = 0, 0  # o que esta leitura achou (aparece ao lado do grupo)
     for msg in sorted(mensagens, key=lambda m: m.id):
         resumo["lidas"] += 1
@@ -211,6 +212,9 @@ async def _grupo(db: Session, client, grupo: GrupoCompradores, conf: dict, preco
             motivo = f"fora do horário ({vm.descrever_horario(conf)})"
         if not motivo:  # pediu mais milhas do que a agência tem: não responde
             programas, motivo = vm.com_estoque(pedido, precos)
+        especiais = {}
+        if not motivo:  # as personalizações (ex.: Azul só com "azul viagens", LATAM só até 2 CPFs)
+            programas, especiais, motivo = vm.aplicar_regras(regras, texto, pedido, programas, grupo)
         motivo = motivo or vm.motivo_para_pular(db, grupo.id, conf, agora)
         if motivo:
             registro.situacao, registro.motivo = "pulada", motivo
@@ -218,7 +222,8 @@ async def _grupo(db: Session, client, grupo: GrupoCompradores, conf: dict, preco
             db.add(registro)
             db.commit()
             continue
-        registro.resposta = vm.montar_resposta([precos[p] for p in programas], conf, grupo)
+        registro.resposta = vm.montar_resposta([vm.com_preco_da_regra(precos[p], especiais) for p in programas],
+                                               conf, grupo)
         try:
             enviada = await client.send_message(entidade, registro.resposta, reply_to=msg.id)
             registro.resposta_id = getattr(enviada, "id", None)
