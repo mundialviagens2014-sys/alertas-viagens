@@ -28,7 +28,8 @@ from ..programas import PROGRAMAS_PADRAO
 from ..servicos import gravar_estado, ler_estado
 
 PREFIXO = "venda_milhas:"
-MENSAGEM_PADRAO = "{programa}: R$ {preco} o milheiro"
+MENSAGEM_PADRAO = "{preco}"  # como os vendedores respondem nos grupos: só o valor do milheiro ("19,04")
+MENSAGEM_ANTIGA = "{programa}: R$ {preco} o milheiro"  # o padrão até ce289a6: quem não mudou passa para o novo
 PADROES = {
     "ligado": "0",
     "margem": "12",  # % sobre o custo médio: a padrão, para programa sem margem própria
@@ -57,7 +58,10 @@ TAMANHO_MAXIMO = 400  # mensagem maior costuma ser anúncio ou lista, não pedid
 
 
 def configuracao(db: Session) -> dict:
-    return {campo: ler_estado(db, PREFIXO + campo) or padrao for campo, padrao in PADROES.items()}
+    conf = {campo: ler_estado(db, PREFIXO + campo) or padrao for campo, padrao in PADROES.items()}
+    if conf["mensagem"] == MENSAGEM_ANTIGA:
+        conf["mensagem"] = MENSAGEM_PADRAO
+    return conf
 
 
 def _numero(texto, padrao: float, minimo: float, maximo: float) -> float:
@@ -280,10 +284,17 @@ def milheiros(pontos: int) -> str:
 
 
 def montar_resposta(precos: list[Preco], conf: dict) -> str:
-    """Uma linha por programa, no modelo de Venda de milhas (só {programa} e {preco})."""
+    """Uma linha por programa, no modelo de Venda de milhas ({programa} e {preco}). Com mais de um programa (a tabela,
+    "compro milhas") e um modelo sem {programa}, cada linha começa pelo nome: "Smiles: 19,04"."""
     modelo = conf.get("mensagem") or MENSAGEM_PADRAO
-    return "\n".join(modelo.replace("{programa}", p.programa).replace("{preco}", dinheiro(p.preco))
-                     for p in precos if p.preco)
+    com_preco = [p for p in precos if p.preco]
+    linhas = []
+    for p in com_preco:
+        linha = modelo.replace("{programa}", p.programa).replace("{preco}", dinheiro(p.preco))
+        if len(com_preco) > 1 and "{programa}" not in modelo:
+            linha = f"{p.programa}: {linha}"
+        linhas.append(linha)
+    return "\n".join(linhas)
 
 
 # ---------------------------------------------------------------- pedidos de compra nos grupos
@@ -305,11 +316,16 @@ COMPRA = re.compile(r"\b(compro|comprando|compra-se|procuro|procurando|preciso d
                     r"tem alguem vendendo|interessad[oa] em comprar)\b")
 VENDA = re.compile(r"\b(vendo|vende-se|vendendo|vende|a venda|para venda|pra venda|tenho .{0,40}(?:para|pra) vender)\b")
 MILHAS = re.compile(r"\b(milhas?|pontos|milheiros?|\d+\s*(?:k|mil)\b)")
+PALAVRA_MILHAS = re.compile(r"\b(milhas?|pontos|milheiros?)\b")  # "compro milhas": sem programa, oferece todos
 # quem oferece (no formato sem "vendo"): "Smiles 258K disponíveis", "tenho 300k"
 TENHO = re.compile(r"\b(tenho|temos|disponive(?:l|is)|estoque|pronta entrega)\b")
 QUANTIDADE = re.compile(r"(?<![\d.,$])(\d+(?:[.,]\d+)?)\s*(milhoes|milhao|kk|k|mil|mi|m)(?![a-z])")
 QUANTIDADE_INTEIRA = re.compile(r"(?<![\d.,$])(\d{1,3}(?:\.\d{3})+|\d{4,})(?![\d,])\s*(?:milhas|pontos)?")
 CPFS = re.compile(r"(?<![\d.,])(\d{1,3})\s*cpfs?\b|\bcpfs?\s*:?\s*(\d{1,3})(?![\d.,])")
+PASSAGEIROS = re.compile(r"(?<![\d.,])(\d{1,2})\s*(?:adultos?|adts?|criancas?|chds?|bebes?|infs?|pax|passageiros?|pessoas?)\b")
+# o valor sozinho numa linha ("16", "16,5", "R$ 24,00") ou no fim da mensagem ("compro smiles 150k 2 cpf 16")
+LINHA_VALOR = re.compile(r"^(?:r\$\s*)?(\d{1,3}(?:[.,]\d{1,2})?)\s*(?:reais)?$")
+FIM_VALOR = re.compile(r"(?<![\d.,$])(\d{1,3}(?:[.,]\d{1,2})?)$")
 OFERTA = re.compile(r"(?:r\$|\bvalor\b|\bpago\b|\bpagamos\b|\bpagando\b|\bpor\b)\s*:?\s*(\d{1,3}(?:[.,]\d{1,2})?)(?![\d.,])"
                     r"(?!\s*(?:k|kk|mil|mi|m|cpfs?)\b)")
 MULTIPLICADOR = {"k": 1_000, "mil": 1_000, "kk": 1_000_000, "mi": 1_000_000, "m": 1_000_000, "milhao": 1_000_000,
@@ -343,16 +359,26 @@ def ler_quantidade(normal: str) -> int | None:
 
 
 def ler_cpfs(normal: str) -> int | None:
+    """'02 CPFs' → 2; sem CPF, soma os passageiros: '3 adultos e 1 bebê' → 4."""
     achou = CPFS.search(normal)
-    return int(achou.group(1) or achou.group(2)) if achou else None
+    if achou:
+        return int(achou.group(1) or achou.group(2))
+    passageiros = sum(int(n) for n in PASSAGEIROS.findall(normal))
+    return passageiros or None
 
 
-def ler_oferta(normal: str) -> float | None:
+def ler_oferta(normal: str, linhas: list[str] | None = None) -> float | None:
+    """Quanto o comprador paga o milheiro: 'R$ 15', 'valor 27', 'pago 16', ou o número sozinho numa linha ('16,5')
+    ou no fim da mensagem. Só informa (o robô responde com o nosso preço)."""
     achou = OFERTA.search(normal)
+    if not achou:
+        achou = next((m for m in (LINHA_VALOR.match(linha) for linha in reversed(linhas or [])) if m), None)
+    if not achou and len(linhas or [normal]) == 1:
+        achou = FIM_VALOR.search(normal)
     if not achou:
         return None
     valor = _decimal(achou.group(1))
-    return valor if 0 < valor < 1000 else None
+    return valor if 5 <= valor < 1000 else None  # "2" sozinho é CPF ou passageiro, não preço
 
 
 def _normal(texto: str) -> str:
@@ -381,13 +407,14 @@ def ler_pedido_completo(texto: str, programas: list[str]) -> Pedido | None:
     normal = _normal(texto)
     if not normal or len(normal) > TAMANHO_MAXIMO or not programas:
         return None
-    quantidade, cpfs, oferta = ler_quantidade(normal), ler_cpfs(normal), ler_oferta(normal)
+    linhas = [_normal(linha) for linha in (texto or "").splitlines() if linha.strip()]
+    quantidade, cpfs, oferta = ler_quantidade(normal), ler_cpfs(normal), ler_oferta(normal, linhas)
     if COMPRA.search(normal):
         if VENDA.search(COMPRA.sub(" ", normal)):  # "alguém vendendo" é compra; "compro e vendo" é anúncio
             return None
         generico = True
     else:
-        curto = len([linha for linha in (texto or "").splitlines() if linha.strip()]) <= LINHAS_DO_FORMATO
+        curto = len(linhas) <= LINHAS_DO_FORMATO
         if not (curto and quantidade and (cpfs or oferta)) or VENDA.search(normal) or TENHO.search(normal):
             return None
         generico = False  # sem "compro", só vale com o programa escrito
@@ -395,7 +422,7 @@ def ler_pedido_completo(texto: str, programas: list[str]) -> Pedido | None:
     if not citados:
         if not generico or programas_citados(normal, [p for p in TODOS_OS_PROGRAMAS if p not in programas]):
             return None  # pediu um programa que o robô não vende (ex.: "compro AA"): não oferece os outros
-        if not MILHAS.search(normal):
+        if not PALAVRA_MILHAS.search(normal):  # "compro interline 244k": produto que o robô não conhece
             return None
         citados = list(programas)
     return Pedido(citados, quantidade, cpfs, oferta)

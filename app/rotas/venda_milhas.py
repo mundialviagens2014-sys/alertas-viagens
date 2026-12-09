@@ -40,7 +40,8 @@ def tela(request: Request, buscar: Inteiro = 0, db: Session = Depends(get_db), u
                         .order_by(InteressadoMilhas.id.desc()).limit(15)).all()
     respostas = db.scalars(select(RespostaVendaMilhas).order_by(RespostaVendaMilhas.id.desc()).limit(30)).all()
     return render(request, "mvo/venda_milhas.html", usuario, conf=conf, tabela=tabela, margem=vm.margem(conf),
-                  exemplo=vm.montar_resposta(a_venda[:2], conf), grupos=grupos, grupos_conta=grupos_conta,
+                  exemplo=vm.montar_resposta(a_venda[:1], conf), exemplo_programa=a_venda[0].programa if a_venda else "",
+                  grupos=grupos, grupos_conta=grupos_conta,
                   erro_conta=erro_conta, novos=novos, vistos=vistos, respostas=respostas,
                   rodada=vm.ultima_rodada(db), dinheiro=vm.dinheiro, situacoes=SITUACOES_INTERESSADO,
                   telegram_ok=bool(settings.telegram_api_id and settings.telegram_api_hash),

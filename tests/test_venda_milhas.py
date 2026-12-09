@@ -65,7 +65,13 @@ def test_preco_e_custo_medio_mais_margem(db):
     assert (tabela["Azul Fidelidade"].margem, tabela["Azul Fidelidade"].margem_propria) == (12, False)
     vm.salvar(db, {"margem": "20", "margens": {}})  # sem margens próprias: todos com a padrão
     tabela = {p.programa: p for p in vm.tabela_precos(db)}
-    assert vm.montar_resposta([tabela["Smiles"]], vm.configuracao(db)) == "Smiles: R$ 20,40 o milheiro"
+    conf = vm.configuracao(db)
+    assert vm.montar_resposta([tabela["Smiles"]], conf) == "20,40"  # como os vendedores respondem: só o valor
+    assert vm.montar_resposta([tabela["Smiles"], tabela["LATAM Pass"]], conf) == "Smiles: 20,40\nLATAM Pass: 30,00"
+    vm.salvar(db, {"mensagem": vm.MENSAGEM_ANTIGA})  # quem tinha o padrão antigo passa para o novo
+    assert vm.configuracao(db)["mensagem"] == "{preco}"
+    vm.salvar(db, {"mensagem": "{programa} a R$ {preco}"})
+    assert vm.montar_resposta([tabela["Smiles"]], vm.configuracao(db)) == "Smiles a R$ 20,40"
 
 
 @pytest.mark.parametrize("texto, esperado", [
@@ -74,7 +80,9 @@ def test_preco_e_custo_medio_mais_margem(db):
     ("Alguém vendendo latam?", ["LATAM Pass"]),
     ("Alguém com Smiles disponível?", ["Smiles"]),
     ("compro gol e latam", ["Smiles", "LATAM Pass"]),
-    ("Compro 200k", ["Smiles", "LATAM Pass"]),  # sem programa: oferece todos
+    ("Compro milhas 200k", ["Smiles", "LATAM Pass"]),  # sem programa: oferece todos
+    ("Compro 200k", None),  # sem programa nem "milhas": não sabe o que é
+    ("compro interline  244k  2 cpf  13", None),  # produto que o robô não conhece
     ("Compro e vendo milhas", None),  # anúncio
     ("Vendo Smiles 17,50", None),
     ("Tenho 300k latam pra vender", None),
@@ -91,6 +99,15 @@ def test_preco_e_custo_medio_mais_margem(db):
     ("Promoção Smiles 100k por R$ 1.500", None),
     ("AA\n100K\n2 CPFs\nR$ 30", None),  # programa que o robô não vende
     ("258K 2 CPFs R$ 15", None),  # sem "compro", precisa do programa
+    # exemplos reais dos grupos (09/12)
+    ("Latam (voo quarta)\n86.5k\n01 cpf\nR$ 25", ["LATAM Pass"]),
+    ("Azul LIMINAR\n141.6k\nR$15\n\nVoo daqui 15 dias.", None),  # Azul fora desta lista: não oferece os outros
+    ("compro smiles\n150k\n2 cpf\n16", ["Smiles"]),
+    ("COMPRO LATAM\n250K\n3 CPFS", ["LATAM Pass"]),
+    ("Vendo 1 voucher rt azul 28 dias\nPara cadastro\nFaz carnaval\n1400,00\nCom Rondônia", None),
+    ("26,00", None),  # a resposta de um vendedor
+    ("15,50 Liminar / 14,50 normal 1 CPF", None),
+    ("Julia Sudeli\n26,5", None),
 ])
 def test_le_pedidos_de_compra(texto, esperado):
     assert vm.ler_pedido(texto, ["Smiles", "LATAM Pass"]) == esperado
@@ -103,11 +120,19 @@ def test_le_pedidos_de_compra(texto, esperado):
     ("Compro Smiles 100 mil pago 16", 100_000, None, 16.0),
     ("cpf: 3 latam 80k valor 27", 80_000, 3, 27.0),
     ("Compro Smiles", None, None, None),
+    ("compro smiles\n150k\n2 cpf\n16", 150_000, 2, 16.0),  # o valor sozinho na última linha
+    ("compro smiles 150k 2 cpf 16", 150_000, 2, 16.0),  # ou no fim da mensagem
+    ("Compro smiles\n30,4k\n1cpf\n16,5", 30_400, 1, 16.5),
+    ("Latam (voo quarta)\n86.5k\n01 cpf\nR$ 25", 86_500, 1, 25.0),
+    ("Compro Latam\n138.942\n3 Adultos e 1 bebê\nR$ 24,00", 138_942, 4, 24.0),  # passageiros contam como CPFs
+    ("Compro Smiles 100k 2", 100_000, None, None),  # 2 não é preço
 ])
 def test_le_quantidade_cpfs_e_oferta(texto, quantidade, cpfs, oferta):
     pedido = vm.ler_pedido_completo(texto, ["Smiles", "LATAM Pass"])
     assert (pedido.quantidade, pedido.cpfs, pedido.oferta) == (quantidade, cpfs, oferta)
     assert (vm.milheiros(258_000), vm.milheiros(1_500), vm.milheiros(1_500_000)) == ("258K", "1,5K", "1,5 mi")
+    azul = vm.ler_pedido_completo("Azul LIMINAR\n141.6k\nR$15\n\nVoo daqui 15 dias.", ["Azul Fidelidade"])
+    assert (azul.programas, azul.quantidade, azul.oferta) == (["Azul Fidelidade"], 141_600, 15.0)
 
 
 def test_formato_dos_compradores_e_estoque(db):
@@ -123,15 +148,15 @@ def test_formato_dos_compradores_e_estoque(db):
         Msg(3, "Smiles\n200K\n02 CPFs\nR$ 15", 11, autor=Pessoa(11, "Bruno")),  # paga menos: responde mesmo assim
     ]
     _rodada(db, falso)
-    assert falso.enviadas == [("@compradores", "Smiles: R$ 19,04 o milheiro", 3)]
+    assert falso.enviadas == [("@compradores", "19,04", 3)]
     sem, com = db.query(RespostaVendaMilhas).order_by(RespostaVendaMilhas.id).all()
     assert sem.situacao == "pulada" and sem.motivo == "sem milhas: pediu 258K, Smiles tem 230K"
     assert (com.situacao, com.quantidade, com.cpfs, com.oferta) == ("enviada", 200_000, 2, 15.0)
 
-    # "compro 200k" sem programa: responde só com os programas que têm as milhas (LATAM tem 40K)
-    falso.grupos["@compradores"].append(Msg(4, "Compro 200k", 12, autor=Pessoa(12, "Caio")))
+    # "compro milhas 200k" sem programa: responde só com os programas que têm as milhas (LATAM tem 40K)
+    falso.grupos["@compradores"].append(Msg(4, "Compro milhas 200k", 12, autor=Pessoa(12, "Caio")))
     _rodada(db, falso)
-    assert falso.enviadas[-1] == ("@compradores", "Smiles: R$ 19,04 o milheiro", 4)
+    assert falso.enviadas[-1] == ("@compradores", "19,04", 4)
 
 
 # ---------------------------------------------------------------- o robô com um Telegram de mentira
@@ -234,7 +259,7 @@ def test_robo_responde_com_o_preco_e_avisa_quem_quer_comprar(db):
         Msg(7, "Compro Azul 30k", 15, autor=Pessoa(15, "Leo")),  # programa que o robô não vende agora
     ]
     resumo = _rodada(db, falso)
-    assert falso.enviadas == [("@compradores", "Smiles: R$ 19,04 o milheiro", 3)]
+    assert falso.enviadas == [("@compradores", "19,04", 3)]
     assert (resumo["pedidos"], resumo["respondidas"], resumo["puladas"]) == (2, 1, 1)
     enviada, pulada = db.query(RespostaVendaMilhas).order_by(RespostaVendaMilhas.id).all()
     assert (enviada.situacao, enviada.autor_nome, enviada.autor_usuario, enviada.resposta_id) == (
@@ -333,7 +358,7 @@ def test_tela_da_venda_de_milhas(db, site):
     vm.registrar_interessado(db, "privado", 10, "João Silva", "joaosilva", "quero 100k de smiles", programas=["Smiles"])
     tela = site.get("/venda-milhas")
     assert tela.status_code == 200 and "R$ 19,04" in tela.text and "João Silva" in tela.text
-    assert "Smiles: R$ 19,04 o milheiro" in tela.text  # exemplo de resposta
+    assert "<pre>19,04</pre>" in tela.text and "quem pede Smiles" in tela.text  # exemplo de resposta
     assert "Venda de milhas" in site.get("/manager").text and '<span class="contador">1</span>' in tela.text
 
     site.post("/venda-milhas/configuracao", data={"ligado": "1", "margem": "15", "mensagem": "{programa} a R$ {preco}",
@@ -431,7 +456,7 @@ def test_robo_fora_do_horario_e_tabela_nos_grupos(db):
     vm.salvar(db, {"dias": "0,1,2,3,4,5,6", "horarios_tabela": agora.strftime("%H:%M")})
     resumo = asyncio.run(telegram_vendas.rodada(db, falso, agora=agora + timedelta(seconds=30)))
     assert resumo["tabelas"] == 1
-    assert falso.enviadas == [("@compradores", "Smiles: R$ 19,04 o milheiro\nLATAM Pass: R$ 28,00 o milheiro", None)]
+    assert falso.enviadas == [("@compradores", "Smiles: 19,04\nLATAM Pass: 28,00", None)]
     tabela = db.query(RespostaVendaMilhas).filter(RespostaVendaMilhas.texto.like("Tabela das%")).one()
     assert tabela.situacao == "enviada" and tabela.resposta_id == 1001
     asyncio.run(telegram_vendas.rodada(db, falso, agora=agora + timedelta(seconds=60)))

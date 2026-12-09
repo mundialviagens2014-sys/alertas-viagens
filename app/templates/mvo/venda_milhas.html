@@ -119,10 +119,11 @@
 
   <label for="margem" style="margin-top:1rem">Margem padrão (%): para programa sem margem própria na tabela</label>
   <input id="margem" name="margem" type="number" step="0.1" min="0" max="300" value="{{ conf.margem }}" style="max-width:120px" {{ "disabled" if not pode_mudar }}>
-  <label for="mensagem" style="margin-top:.8rem">Mensagem (uma linha por programa)</label>
+  <label for="mensagem" style="margin-top:.8rem">Mensagem da resposta</label>
   <input id="mensagem" name="mensagem" value="{{ conf.mensagem }}" maxlength="300" style="max-width:520px" {{ "disabled" if not pode_mudar }}>
-  <p class="ajuda"><code>{programa}</code> e <code>{preco}</code> viram o nome e o valor do milheiro.</p>
-  {% if exemplo %}<div class="vm-exemplo"><span class="pequeno muted">Exemplo de resposta</span><pre>{{ exemplo }}</pre></div>{% endif %}
+  <p class="ajuda"><code>{preco}</code> vira o valor do milheiro (ex.: 19,04), como os vendedores respondem nos grupos;
+    <code>{programa}</code>, o nome do programa. Quando a resposta tem mais de um programa (a tabela, “compro milhas”), cada linha começa pelo nome.</p>
+  {% if exemplo %}<div class="vm-exemplo"><span class="pequeno muted">Exemplo: o robô responde a quem pede {{ exemplo_programa }}</span><pre>{{ exemplo }}</pre></div>{% endif %}
   <details class="vm-limites" style="margin-top:1rem">
     <summary class="pequeno">Limites (para a conta não ser tratada como spam)</summary>
     <div class="grade-campos" style="margin-top:.6rem">
