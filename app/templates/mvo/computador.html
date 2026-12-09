@@ -119,6 +119,9 @@
   </details>
   {% endif %}
 
+  <p class="aviso erro" data-pc-colar hidden><b>Colar está bloqueado neste navegador.</b> O que você copia fora da tela não
+    chega ao computador virtual. Para liberar: clique no cadeado (ou no ícone de ajustes) ao lado do endereço do MVO, lá em cima →
+    <i>Área de transferência</i> → <b>Permitir</b>, e clique em “Recarregar”.</p>
   <div class="pc-tela" data-pc-tela hidden>
     <iframe title="Computador virtual" data-pc-quadro referrerpolicy="no-referrer"
             allow="clipboard-read; clipboard-write; fullscreen; keyboard-map; local-network-access; local-network"></iframe>
@@ -137,6 +140,9 @@
     <li><b>Bilhete sem print:</b> abra a reserva no site da companhia (ex.: <i>Minhas viagens</i>) e clique no botão laranja
       <b>MVO</b> na barra do navegador (ou Alt+Shift+M). O bilhete fica pronto em <a href="/bilhetes">Bilhetes</a>.
       Na primeira vez, se o botão não aparecer, clique na peça de quebra-cabeça e fixe “Enviar reserva ao MVO”.</li>
+    <li><b>Copiar e colar:</b> o que você copia no seu computador cola na tela com Ctrl+V (e o que copia na tela cola
+      fora). Na primeira vez o Chrome pergunta se o MVO pode ver o que foi copiado: clique em <b>Permitir</b>. Se ainda assim
+      não colar, use o painel lateral da tela → <i>Clipboard</i> (área de transferência): cole o texto na caixa e ele vai para a tela.</li>
     <li><b>Para baixar um arquivo</b> (bilhete, extrato), salve no navegador e pegue no painel lateral → <i>Arquivos</i>.</li>
   </ul>
 </div>
@@ -216,7 +222,22 @@
   const usarRede = document.querySelector('[data-pc-usar-rede]');
   if (usarRede) usarRede.addEventListener('click', () => { if (redeAviso) redeAviso.textContent = ''; conferir(true); });
 
+  // Colar na tela: a tela é uma moldura de outro endereço e, no Chrome, a permissão de ler o que foi copiado é a do
+  // MVO (a página de cima). No clique em "Abrir aqui" o MVO pede essa permissão uma vez; se estiver bloqueada, explica
+  // como liberar. (O que é lido aqui é descartado: só serve para o Chrome perguntar.)
+  const avisoColar = document.querySelector('[data-pc-colar]');
+  const pedirColar = () => {
+    if (!navigator.permissions || !navigator.clipboard || !navigator.clipboard.readText) return;
+    navigator.permissions.query({ name: 'clipboard-read' }).then(p => {
+      const mostrar = () => { if (avisoColar) avisoColar.hidden = p.state !== 'denied'; };
+      mostrar();
+      p.onchange = mostrar;
+      if (p.state === 'prompt') navigator.clipboard.readText().catch(() => {});
+    }).catch(() => {});   // navegador sem essa permissão (Firefox, Safari): ele mesmo pergunta ao colar
+  };
+
   if (abrir && tela) abrir.addEventListener('click', () => {
+    pedirColar();
     tela.hidden = false;
     quadro.src = '/computador/abrir?quadro=1&onde=' + (caminho || 'lan');
     abrir.textContent = 'Recarregar';
