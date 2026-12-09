@@ -1,6 +1,6 @@
 """Manager → Venda de milhas: o robô que responde os compradores nos grupos do Telegram com o preço (custo médio +
 margem) e a lista de quem quer comprar."""
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Form, Request
@@ -383,6 +383,26 @@ def _no_grupo(db: Session, comprador: CompradorMilhas) -> str | None:
         MensagemCompradorMilhas.de == "comprador", MensagemCompradorMilhas.grupo_id.is_not(None))
         .order_by(MensagemCompradorMilhas.id.desc()))
     return ultima.grupo_nome if ultima else None
+
+
+@rotas.get("/venda-milhas/avisos")
+def avisos(desde: str = "", pedidos: Inteiro = 0, db: Session = Depends(get_db), usuario: Usuario = Depends(pode_ver)):
+    """Os avisos de compradores (o MVO pergunta de 15 em 15 segundos, em qualquer tela). Sem `desde`, só devolve de
+    onde começar a contar (agora). Cada resposta repete o último minuto e meio (`desde` volta um pouco): o que o
+    robô gravou durante a consulta não se perde, e a tela não avisa duas vezes a mesma chave."""
+    agora = datetime.now()
+    try:
+        inicio = datetime.fromisoformat(desde) if desde else None
+    except ValueError:
+        inicio = None
+    eventos = []
+    proximo = agora
+    if inicio is not None:
+        inicio = max(inicio, agora - timedelta(hours=6))
+        eventos = vm.avisos(db, inicio, com_pedidos=bool(pedidos))
+        proximo = min(agora, max(inicio, agora - timedelta(seconds=90)))
+    return JSONResponse({"desde": proximo.isoformat(), "contador": vm.para_o_menu(db), "eventos": eventos},
+                        headers={"Cache-Control": "no-store"})
 
 
 @rotas.get("/venda-milhas/conversas")

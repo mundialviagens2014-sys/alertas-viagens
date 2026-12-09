@@ -971,3 +971,52 @@ def test_faixas_de_preco_como_na_planilha(db, site):
     site.post("/venda-milhas/faixas", data={"programa": "LATAM Pass", "grupo_id": str(asm.id),
                                              "faixa_de": [""], "faixa_ate": [""], "faixa_preco": [""]})
     assert vm.faixas(db) == {} and db.query(RegraVendaMilhas).count() == 0
+
+
+def test_avisos_de_quem_quer_comprar(db, site):
+    """O aviso com som: quem quer comprar (cartão novo), mensagem nova na conversa e, se pedido, os pedidos que o
+    robô respondeu; só o que veio depois do último aviso, uma vez por pessoa."""
+    comeco = site.get("/venda-milhas/avisos").json()
+    assert comeco["eventos"] == [] and comeco["contador"] == 0 and comeco["desde"]
+    antes = datetime.now() - timedelta(seconds=5)
+    vm.registrar_interessado(db, "grupo", 10, "João Silva", "joaosilva", "Pode emitir 120K Smiles", grupo_nome="Compradores BR",
+                             programas=["Smiles"])
+    maria = vm.comprador_de(db, 20, "Maria", "maria")
+    maria.conversa = True
+    vm.anotar(db, maria, "comprador", "Pode emitir para 2 CPFs?", telegram_id=555)
+    joao = vm.comprador_de(db, 10, "João Silva", "joaosilva")
+    joao.conversa = True
+    vm.anotar(db, joao, "comprador", "Smiles 120K", telegram_id=556)  # o João já está no aviso do cartão novo
+    db.add(RespostaVendaMilhas(grupo_nome="Compradores BR", autor_id=30, autor_nome="Carlos", texto="Smiles\n258K",
+                               programas="Smiles", situacao="enviada"))
+    db.commit()
+    eventos = vm.avisos(db, antes)
+    assert [(e["tipo"], e["nome"]) for e in eventos] == [("novo", "João Silva"), ("mensagem", "Maria")]
+    novo = eventos[0]
+    assert novo["detalhe"] == "Smiles · respondeu no grupo Compradores BR" and novo["texto"] == "Pode emitir 120K Smiles"
+    assert novo["link"] == "/venda-milhas/conversas?c=10" and eventos[1]["link"] == "/venda-milhas/conversas?c=20"
+    com_pedidos = vm.avisos(db, antes, com_pedidos=True)
+    assert com_pedidos[-1]["tipo"] == "pedido" and com_pedidos[-1]["nome"] == "Carlos"
+    assert len({e["chave"] for e in com_pedidos}) == 3
+
+    # pela tela: o mesmo, com o contador do menu; depois do último aviso, nada de novo
+    r = site.get("/venda-milhas/avisos", params={"desde": antes.isoformat(timespec="seconds"), "pedidos": "1"}).json()
+    assert len(r["eventos"]) == 3 and r["contador"] >= 2
+    # a próxima consulta repete o último minuto e meio (a tela não avisa a mesma chave duas vezes)
+    assert antes.replace(microsecond=0) <= datetime.fromisoformat(r["desde"]) <= datetime.now()
+    repetidos = site.get("/venda-milhas/avisos", params={"desde": r["desde"], "pedidos": "1"}).json()["eventos"]
+    assert {e["chave"] for e in repetidos} <= {e["chave"] for e in r["eventos"]}
+    futuro = (datetime.now() + timedelta(seconds=2)).isoformat()
+    assert site.get("/venda-milhas/avisos", params={"desde": futuro}).json()["eventos"] == []
+    # mais uma mensagem no cartão de quem ainda espera (sem conversa aberta no MVO)
+    vm.registrar_interessado(db, "privado", 40, "Ana", "ana", "quero latam", programas=["LATAM Pass"])
+    cartao = vm.interessado_aberto(db, 40)
+    cartao.criado_em = datetime.now() - timedelta(minutes=5)
+    db.commit()
+    depois = datetime.now()
+    vm.registrar_interessado(db, "privado", 40, "Ana", "ana", "50 mil, 1 CPF")
+    db.commit()
+    mais = vm.avisos(db, depois)
+    assert [(e["tipo"], e["detalhe"], e["texto"]) for e in mais] == [("mensagem", "mandou outra mensagem", "50 mil, 1 CPF")]
+    # o script dos avisos vai em todas as telas de quem vê a Venda de milhas
+    assert "/static/avisos.js" in site.get("/venda-milhas").text and "data-avisos-config" in site.get("/venda-milhas").text

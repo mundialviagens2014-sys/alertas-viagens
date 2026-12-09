@@ -248,7 +248,8 @@
   {% block publico %}{% endblock %}
 {% endif %}
 {% if usuario %}<script src="/static/cartao.js?v={{ versao }}"></script>
-<script src="/static/blocos.js?v={{ versao }}" defer></script>{% endif %}
+<script src="/static/blocos.js?v={{ versao }}" defer></script>
+{% if pode(usuario, "custos") %}<script src="/static/avisos.js?v={{ versao }}" defer></script>{% endif %}{% endif %}
 <script>
   // Pede confirmação antes de ações sem volta (o texto vem do atributo data-confirmar)
   document.addEventListener('click', (e) => {

@@ -2032,3 +2032,57 @@ details.pc-nuvem[open] > summary { margin-bottom: .6rem; }
   .pr-previa iframe { display: none; }
   .pr-previa-topo { padding: .6rem .8rem; border: 1px solid var(--linha); border-radius: 10px; background: var(--papel); }
 }
+
+/* ---------------- Avisos de compradores de milhas (cartão com som, em qualquer tela; static/avisos.js) */
+.aviso-pilha { position: fixed; right: 1rem; bottom: 1rem; z-index: 80; display: grid; gap: .6rem; width: min(380px, calc(100vw - 2rem));
+  pointer-events: none; }
+.aviso-cartao { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .75rem; padding: .85rem .9rem .9rem; pointer-events: auto;
+  border: 1px solid var(--linha); border-left: 4px solid var(--laranja); border-radius: 14px; background: var(--papel); color: var(--tinta);
+  box-shadow: 0 18px 40px -16px rgba(11, 31, 75, .45), 0 2px 6px rgba(11, 31, 75, .08); }
+.aviso-cartao.mensagem { border-left-color: var(--azul); }
+.aviso-cartao.pedido { border-left-color: var(--linha-forte); }
+.aviso-icone { display: grid; place-items: center; width: 2.4rem; height: 2.4rem; border-radius: 50%; background: var(--laranja-claro); color: var(--laranja-texto); }
+.aviso-cartao.mensagem .aviso-icone { background: var(--azul-claro); color: var(--azul-texto); }
+.aviso-cartao.pedido .aviso-icone { background: var(--neutro); color: var(--tinta-2); }
+.aviso-icone svg { width: 1.3rem; height: 1.3rem; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.aviso-cartao.novo .aviso-icone { box-shadow: 0 0 0 0 rgba(255, 145, 77, .55); }
+.aviso-corpo { display: grid; gap: .15rem; min-width: 0; }
+.aviso-topo { display: flex; justify-content: space-between; gap: .6rem; align-items: baseline; }
+.aviso-topo b { color: var(--laranja-texto); font-size: .76rem; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; }
+.aviso-cartao.mensagem .aviso-topo b { color: var(--azul-texto); }
+.aviso-cartao.pedido .aviso-topo b { color: var(--tinta-2); }
+.aviso-topo time { color: var(--tinta-2); font-size: .74rem; font-variant-numeric: tabular-nums; }
+.aviso-quem { color: var(--forte); font-size: 1rem; font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; }
+.aviso-detalhe { color: var(--tinta-2); font-size: .78rem; line-height: 1.35; }
+.aviso-texto { margin: .3rem 0 0; color: var(--tinta); font-size: .86rem; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical; overflow: hidden; }
+.aviso-acoes { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .55rem; }
+.aviso-liberar { justify-self: start; margin-top: .45rem; padding: .3rem .6rem; border: 1px dashed var(--laranja); border-radius: 8px;
+  background: var(--laranja-claro); color: var(--laranja-texto); font: 600 .78rem/1.2 var(--texto); cursor: pointer; }
+.aviso-cartao.saindo { opacity: 0; transform: translateX(16px); transition: opacity .2s, transform .2s; }
+.contador.pulo { animation: aviso-pulo .5s var(--rapido); }
+@media (prefers-reduced-motion: no-preference) {
+  .aviso-cartao { animation: aviso-entrar .32s cubic-bezier(.2, .9, .3, 1.2); }
+  .aviso-cartao.novo .aviso-icone { animation: aviso-onda 1.6s ease-out 3; }
+}
+@keyframes aviso-entrar { from { opacity: 0; transform: translateY(12px) scale(.98); } to { opacity: 1; transform: none; } }
+@keyframes aviso-onda { 0% { box-shadow: 0 0 0 0 rgba(255, 145, 77, .55); } 100% { box-shadow: 0 0 0 14px rgba(255, 145, 77, 0); } }
+@keyframes aviso-pulo { 0%, 100% { transform: scale(1); } 40% { transform: scale(1.35); } }
+@media (max-width: 600px) {
+  .aviso-pilha { right: .5rem; left: .5rem; bottom: calc(5.6rem + env(safe-area-inset-bottom)); width: auto; }  /* acima da barra do app */
+}
+
+.vm-interessados-topo { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .5rem 1rem; margin-bottom: .6rem; }
+.vm-interessados-topo h2 { margin: 0; }
+.aviso-config { position: relative; }
+.aviso-config > summary { list-style: none; display: inline-flex; align-items: center; gap: .35rem; cursor: pointer; }
+.aviso-config > summary::-webkit-details-marker { display: none; }
+.aviso-config > summary .menu-icone { width: 15px; height: 15px; opacity: 1; }
+.aviso-config-caixa { position: absolute; right: 0; top: calc(100% + .4rem); z-index: 20; display: grid; gap: .55rem; width: min(360px, 86vw);
+  padding: .9rem 1rem 1rem; border: 1px solid var(--linha); border-radius: 12px; background: var(--papel); box-shadow: var(--sombra-md); }
+.aviso-config-caixa > b { color: var(--forte); }
+.aviso-config-caixa p { margin: 0; }
+.aviso-config-caixa .campo-check { margin: 0; font-size: .86rem; }
+.aviso-volume { display: flex; align-items: center; gap: .6rem; margin: 0 0 0 1.5rem; font-size: .8rem; font-weight: 500; color: var(--tinta-2); }
+.aviso-volume input { flex: 1; max-width: 180px; min-height: 0; padding: 0; border: 0; box-shadow: none; accent-color: var(--azul); }
+@media (max-width: 600px) { .aviso-config-caixa { right: auto; left: 0; } }

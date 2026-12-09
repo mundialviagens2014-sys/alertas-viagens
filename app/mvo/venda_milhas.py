@@ -1113,6 +1113,69 @@ def para_o_menu(db: Session) -> int:
     return novos_interessados(db) + len(com_mensagem)
 
 
+def _curto(texto: str | None, limite: int = 140) -> str:
+    texto = " ".join((texto or "").split())
+    return texto if len(texto) <= limite else texto[:limite - 1].rstrip() + "…"
+
+
+def avisos(db: Session, desde: datetime, com_pedidos: bool = False, limite: int = 10) -> list[dict]:
+    """O que aconteceu depois de `desde`, para o aviso na tela (com som): quem quer comprar (cartão novo em
+    "Querem comprar"), mensagem nova numa conversa e, se pedido, cada pedido que o robô respondeu nos grupos.
+    Cada aviso tem uma chave única (a tela não avisa duas vezes a mesma coisa)."""
+    eventos: list[dict] = []
+    conversa = set(db.scalars(select(CompradorMilhas.autor_id).where(CompradorMilhas.conversa.is_(True))))
+
+    def link(autor_id: int | None) -> str:
+        return f"/venda-milhas/conversas?c={autor_id}" if autor_id and autor_id in conversa else "/venda-milhas#interessados"
+
+    novos = db.scalars(select(InteressadoMilhas).where(InteressadoMilhas.criado_em > desde,
+                                                       InteressadoMilhas.situacao == "novo")
+                       .order_by(InteressadoMilhas.id)).all()
+    avisados = set()
+    for i in novos:
+        avisados.add(i.autor_id)
+        onde = "chamou no privado" if i.origem == "privado" else f"respondeu no grupo {i.grupo_nome}" if i.grupo_nome \
+            else "respondeu no grupo"
+        eventos.append({"chave": f"i{i.id}", "tipo": "novo", "titulo": "Quer comprar milhas",
+                        "nome": i.autor_nome or (f"@{i.autor_usuario}" if i.autor_usuario else "Alguém"),
+                        "detalhe": " · ".join(x for x in (i.programas, onde) if x), "texto": _curto(i.texto),
+                        "link": link(i.autor_id), "quando": f"{i.criado_em:%H:%M}"})
+    # mensagem nova numa conversa (uma por pessoa: a mais recente)
+    mensagens = db.execute(select(MensagemCompradorMilhas, CompradorMilhas)
+                           .join(CompradorMilhas, CompradorMilhas.id == MensagemCompradorMilhas.comprador_id)
+                           .where(MensagemCompradorMilhas.de == "comprador", MensagemCompradorMilhas.criado_em > desde,
+                                  CompradorMilhas.conversa.is_(True))
+                           .order_by(MensagemCompradorMilhas.id.desc())).all()
+    for m, comprador in mensagens:
+        if comprador.autor_id in avisados:
+            continue
+        avisados.add(comprador.autor_id)
+        eventos.append({"chave": f"m{m.id}", "tipo": "mensagem", "titulo": "Mensagem de comprador",
+                        "nome": comprador.nome or (f"@{comprador.usuario}" if comprador.usuario else "Comprador"),
+                        "detalhe": "no grupo " + m.grupo_nome if m.onde == "grupo" and m.grupo_nome else "no privado",
+                        "texto": _curto(m.texto), "link": link(comprador.autor_id), "quando": f"{m.criado_em:%H:%M}"})
+    # mais uma mensagem somada ao cartão de quem ainda espera atendimento (sem conversa aberta no MVO)
+    for i in db.scalars(select(InteressadoMilhas).where(InteressadoMilhas.atualizado_em > desde,
+                                                        InteressadoMilhas.criado_em <= desde,
+                                                        InteressadoMilhas.situacao == "novo")):
+        if i.autor_id in avisados:
+            continue
+        avisados.add(i.autor_id)
+        ultima = (i.texto or "").strip().split("\n")[-1]
+        eventos.append({"chave": f"i{i.id}-{i.atualizado_em:%H%M%S}", "tipo": "mensagem", "titulo": "Quer comprar milhas",
+                        "nome": i.autor_nome or "Alguém", "detalhe": "mandou outra mensagem", "texto": _curto(ultima),
+                        "link": link(i.autor_id), "quando": f"{i.atualizado_em:%H:%M}"})
+    if com_pedidos:
+        for r in db.scalars(select(RespostaVendaMilhas).where(RespostaVendaMilhas.criado_em > desde,
+                                                             RespostaVendaMilhas.situacao == "enviada")
+                            .order_by(RespostaVendaMilhas.id.desc()).limit(5)):
+            eventos.append({"chave": f"p{r.id}", "tipo": "pedido", "titulo": "O robô respondeu um pedido",
+                            "nome": r.autor_nome or "Comprador",
+                            "detalhe": " · ".join(x for x in (r.programas, r.grupo_nome) if x),
+                            "texto": _curto(r.texto), "link": "/venda-milhas#respostas", "quando": f"{r.criado_em:%H:%M}"})
+    return eventos[:limite]
+
+
 def novos_interessados(db: Session) -> int:
     return db.scalar(select(func.count(InteressadoMilhas.id)).where(InteressadoMilhas.situacao == "novo")) or 0
 

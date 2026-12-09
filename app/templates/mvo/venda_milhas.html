@@ -26,7 +26,23 @@
 
 {% set bloco_interessados %}
 <section class="cartao" id="interessados">
-  <h2>Querem comprar</h2>
+  <div class="vm-interessados-topo">
+    <h2>Querem comprar</h2>
+    <details class="aviso-config" data-avisos-config>
+      <summary class="btn mini"><svg class="menu-icone" aria-hidden="true"><use href="#i-bell"/></svg> <span data-avisos-resumo>Avisos</span></summary>
+      <div class="aviso-config-caixa">
+        <b>Avisos quando alguém quiser comprar</b>
+        <p class="pequeno muted">Em qualquer tela do MVO aparece um cartão com som. Vale para este navegador.</p>
+        <label class="campo-check"><input type="checkbox" data-aviso="som"> Tocar um som</label>
+        <label class="aviso-volume">Volume <input type="range" min="0.1" max="1" step="0.1" data-aviso="volume" aria-label="Volume do aviso"></label>
+        <label class="campo-check"><input type="checkbox" data-aviso="repetir"> Repetir o som a cada minuto até fechar o aviso</label>
+        <label class="campo-check"><input type="checkbox" data-aviso="sistema"> Notificação do computador quando o MVO estiver em outra aba ou minimizado</label>
+        <p class="pequeno" data-aviso-permissao hidden></p>
+        <label class="campo-check"><input type="checkbox" data-aviso="pedidos"> Avisar também cada pedido que o robô responder nos grupos (som curto)</label>
+        <div class="acoes"><button type="button" class="btn mini primario" data-aviso-testar>Testar o aviso</button></div>
+      </div>
+    </details>
+  </div>
   {% if novos %}
   <div class="vm-interessados">
     {% for i in novos %}
@@ -362,6 +378,49 @@
 {{ blocos_organizaveis("venda_milhas", {"interessados": bloco_interessados, "precos": bloco_precos, "robo": bloco_robo,
                                         "grupos": bloco_grupos, "respostas": bloco_respostas}) }}
 <script>
+// Avisos de compradores (som e notificação): as escolhas ficam neste navegador (static/avisos.js)
+(function () {
+  const caixa = document.querySelector('[data-avisos-config]');
+  if (!caixa) return;
+  const pronto = () => window.mvoAvisos;
+  const resumo = caixa.querySelector('[data-avisos-resumo]');
+  const permissao = caixa.querySelector('[data-aviso-permissao]');
+  function mostrarPermissao() {
+    const conf = pronto().config();
+    const estado = pronto().permissao();
+    permissao.hidden = !conf.sistema || estado === 'granted';
+    permissao.innerHTML = '';
+    if (estado === 'denied') {
+      permissao.textContent = 'O navegador bloqueou as notificações do MVO. Libere no cadeado ao lado do endereço (Notificações → Permitir).';
+    } else if (estado === 'indisponivel') {
+      permissao.textContent = 'Este navegador não mostra notificações do computador.';
+    } else if (estado !== 'granted') {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'btn mini'; b.textContent = 'Permitir as notificações';
+      b.addEventListener('click', () => pronto().permitir().then(mostrarPermissao));
+      permissao.append(b);
+    }
+  }
+  function carregar() {
+    if (!pronto()) { setTimeout(carregar, 100); return; }
+    const conf = pronto().config();
+    caixa.querySelectorAll('[data-aviso]').forEach((campo) => {
+      if (campo.type === 'checkbox') campo.checked = !!conf[campo.dataset.aviso];
+      else campo.value = conf[campo.dataset.aviso];
+    });
+    resumo.textContent = conf.som ? 'Avisos com som' : 'Avisos sem som';
+    mostrarPermissao();
+  }
+  caixa.addEventListener('change', (e) => {
+    const campo = e.target.closest('[data-aviso]');
+    if (!campo || !pronto()) return;
+    pronto().salvar({ [campo.dataset.aviso]: campo.type === 'checkbox' ? campo.checked : Number(campo.value) });
+    if (campo.dataset.aviso === 'sistema' && campo.checked && pronto().permissao() === 'default') pronto().permitir().then(mostrarPermissao);
+    carregar();
+  });
+  caixa.querySelector('[data-aviso-testar]').addEventListener('click', () => pronto() && pronto().testar());
+  carregar();
+})();
 // "Personalizar" embaixo do nome do programa: abre o submenu com as faixas e as regras dele
 document.querySelectorAll('[data-pers]').forEach((botao) => {
   const linha = document.getElementById(`pers-${botao.dataset.pers}`);
