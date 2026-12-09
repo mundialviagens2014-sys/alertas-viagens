@@ -1,0 +1,170 @@
+{% extends "base.html" %}
+{% block titulo %}Hotéis{% endblock %}
+{% block conteudo %}
+{% macro dinheiro(v) %}R$ {{ "{:,.0f}".format(v).replace(",", ".") }}{% endmacro %}
+<div class="topo">
+  <div>
+    <h1>Hotéis</h1>
+    <p class="sub">Pesquise os hotéis de uma cidade e veja as melhores opções, as promoções e o que combina com o gosto do
+      cliente. É só para a equipe: nada é enviado ao cliente.</p>
+  </div>
+  <span class="pequeno muted" title="A busca de hotéis usa a mesma cota da SerpApi do Google Flights">
+    SerpApi no mês: {{ uso.serpapi_mes }} de {{ uso.limite }} ({{ uso.hoteis_mes }} de hotéis)</span>
+</div>
+
+{% if not configurado %}
+<p class="aviso erro">Falta a chave da SerpApi (<code>SERPAPI_KEY</code>), a mesma do Google Flights. Sem ela não dá para pesquisar hotéis.</p>
+{% endif %}
+
+<form method="get" action="/hoteis" class="cartao hotel-busca">
+  <div class="campos">
+    <div class="hotel-cidade"><label for="cidade">Cidade ou região</label>
+      <input id="cidade" name="cidade" value="{{ cidade }}" placeholder="Ex.: Porto de Galinhas, Gramado, Lisboa" required></div>
+    <div><label for="entrada">Entrada</label><input id="entrada" name="entrada" type="date" value="{{ entrada.isoformat() }}" min="{{ hoje.isoformat() }}"></div>
+    <div><label for="saida">Saída</label><input id="saida" name="saida" type="date" value="{{ saida.isoformat() }}" min="{{ hoje.isoformat() }}"></div>
+    <div><label for="adultos">Adultos</label><input id="adultos" name="adultos" type="number" min="1" max="10" value="{{ adultos }}"></div>
+    <div><label for="criancas">Crianças</label><input id="criancas" name="criancas" type="number" min="0" max="6" value="{{ criancas }}"></div>
+  </div>
+  <div class="campos" style="margin-top:.8rem">
+    <div><label for="cliente">Para o cliente (opcional)</label>
+      <input id="cliente" name="cliente" list="lista-clientes" autocomplete="off" placeholder="Digite o nome"
+             value="{{ (cliente.nome ~ ' (#' ~ cliente.id ~ ')') if cliente else '' }}">
+      <datalist id="lista-clientes">{% for c in clientes %}<option value="{{ c.nome }} (#{{ c.id }})">{% endfor %}</datalist></div>
+    <div><label for="estrelas">Estrelas</label>
+      <select id="estrelas" name="estrelas"><option value="">Qualquer</option>
+        {% for n in [3, 4, 5] %}<option value="{{ n }}" {{ 'selected' if filtros.estrelas_min == n }}>{{ n }} ou mais</option>{% endfor %}</select></div>
+    <div><label for="nota">Nota dos hóspedes</label>
+      <select id="nota" name="nota"><option value="">Qualquer</option>
+        {% for n in notas %}<option value="{{ n }}" {{ 'selected' if filtros.nota_min == n }}>{{ ("%.1f"|format(n)).replace(".", ",") }} ou mais</option>{% endfor %}</select></div>
+    <div><label for="preco_max">Até R$ por noite</label><input id="preco_max" name="preco_max" inputmode="numeric" value="{{ '%.0f'|format(filtros.preco_max) if filtros.preco_max else '' }}" placeholder="Sem limite"></div>
+    <div><label for="tipo">Tipo</label>
+      <select id="tipo" name="tipo">{% for k, nome in tipos.items() %}<option value="{{ k }}" {{ 'selected' if filtros.tipo == k }}>{{ nome }}</option>{% endfor %}</select></div>
+  </div>
+  <details class="hotel-mais" {{ 'open' if filtros.comodidades or filtros.so_promocoes or filtros.cancelamento }}>
+    <summary>Comodidades e promoções</summary>
+    <div class="hotel-opcoes">
+      <label class="campo-check"><input type="checkbox" name="promocoes" value="1" {{ 'checked' if filtros.so_promocoes }}><span><b>Só promoções</b></span></label>
+      <label class="campo-check"><input type="checkbox" name="cancelamento" value="1" {{ 'checked' if filtros.cancelamento }}><span>Cancelamento grátis</span></label>
+      {% for k, (rotulo, _) in comodidades.items() %}
+      <label class="campo-check"><input type="checkbox" name="comodidade" value="{{ k }}" {{ 'checked' if k in filtros.comodidades }}><span>{{ rotulo }}</span></label>
+      {% endfor %}
+    </div>
+  </details>
+  <input type="hidden" name="ordem" value="{{ ordem }}">
+  <div class="acoes" style="margin-top:.9rem">
+    <button class="btn primario" {{ 'disabled' if not configurado }}>Pesquisar hotéis</button>
+    <span class="ajuda pequeno muted">Cada pesquisa nova gasta 1 busca da SerpApi. Repetir a mesma em até 6 horas, trocar a
+      ordem ou o cliente não gasta.</span>
+  </div>
+</form>
+
+{% if cliente %}
+<details class="cartao hotel-gostos" {{ 'open' if not tem_gostos }}>
+  <summary><b>Gostos de hotel de {{ cliente.nome }}</b>
+    {% if tem_gostos %}<span class="pequeno muted">·
+      {% if gostos.estrelas_min %}{{ gostos.estrelas_min }}+ estrelas · {% endif %}
+      {% if gostos.nota_min %}nota {{ ("%.1f"|format(gostos.nota_min)).replace(".", ",") }}+ · {% endif %}
+      {% if gostos.preco_max %}até {{ dinheiro(gostos.preco_max) }}/noite · {% endif %}
+      {% if gostos.tipo %}{{ tipos[gostos.tipo] }} · {% endif %}
+      {% for c in gostos.comodidades %}{{ comodidades[c][0] }}{{ ', ' if not loop.last }}{% endfor %}</span>
+    {% else %}<span class="pequeno muted">· ainda não preenchidos: os "melhores" ficam só pela nota, preço e promoção</span>{% endif %}
+  </summary>
+  <form method="post" action="/hoteis/gostos/{{ cliente.id }}" style="margin-top:.9rem">
+    <input type="hidden" name="volta" value="{{ volta }}">
+    <div class="campos">
+      <div><label for="g-estrelas">Estrelas no mínimo</label>
+        <select id="g-estrelas" name="estrelas_min"><option value="">Tanto faz</option>
+          {% for n in [2, 3, 4, 5] %}<option value="{{ n }}" {{ 'selected' if gostos.estrelas_min == n }}>{{ n }} ou mais</option>{% endfor %}</select></div>
+      <div><label for="g-nota">Nota no mínimo</label>
+        <select id="g-nota" name="nota_min"><option value="">Tanto faz</option>
+          {% for n in notas %}<option value="{{ n }}" {{ 'selected' if gostos.nota_min == n }}>{{ ("%.1f"|format(n)).replace(".", ",") }} ou mais</option>{% endfor %}</select></div>
+      <div><label for="g-preco">Até R$ por noite</label><input id="g-preco" name="preco_max" inputmode="numeric" value="{{ '%.0f'|format(gostos.preco_max) if gostos.preco_max else '' }}"></div>
+      <div><label for="g-tipo">Prefere</label>
+        <select id="g-tipo" name="tipo">{% for k, nome in tipos.items() %}<option value="{{ k }}" {{ 'selected' if gostos.tipo == k }}>{{ nome }}</option>{% endfor %}</select></div>
+    </div>
+    <div class="hotel-opcoes" style="margin-top:.8rem">
+      {% for k, (rotulo, _) in comodidades.items() %}
+      <label class="campo-check"><input type="checkbox" name="comodidades" value="{{ k }}" {{ 'checked' if k in gostos.comodidades }}><span>{{ rotulo }}</span></label>
+      {% endfor %}
+    </div>
+    <label for="g-obs" style="margin-top:.8rem">Observações (só para a equipe)</label>
+    <textarea id="g-obs" name="observacao" rows="2" placeholder="Ex.: viaja com a mãe idosa, gosta de ficar perto do centro">{{ gostos.observacao }}</textarea>
+    <div class="acoes" style="margin-top:.7rem"><button class="btn">Guardar gostos</button></div>
+  </form>
+</details>
+{% endif %}
+
+{% if erro %}<p class="aviso erro">{{ erro }}</p>{% endif %}
+
+{% if resultado %}
+<div class="numeros colunas-4">
+  <div class="numero"><b>{{ resumo.total }}</b><span>hotéis em {{ cidade }}</span><small>{{ noites }} noite{{ 's' if noites != 1 }} · {{ entrada.strftime("%d/%m") }} a {{ saida.strftime("%d/%m") }}</small></div>
+  <a class="numero {{ 'destaque' if ordem == 'promocoes' }}" href="{{ links_ordem.promocoes }}"><b>{{ resumo.promocoes }}</b><span>com promoção</span></a>
+  <div class="numero"><b>{{ dinheiro(resumo.menor) if resumo.menor else "—" }}</b><span>menor diária</span></div>
+  <div class="numero"><b>{{ dinheiro(resumo.media) if resumo.media else "—" }}</b><span>diária média</span></div>
+</div>
+
+<div class="filtros">
+  {% for k, nome in ordens.items() %}
+  <a class="{{ 'ativo' if ordem == k }}" href="{{ links_ordem[k] }}">{% if k == "melhores" %}{{ ("Melhores para " ~ cliente.nome.split()[0]) if cliente else "Melhores opções" }}{% else %}{{ nome }}{% endif %}</a>
+  {% endfor %}
+  <span class="pequeno muted" style="margin-left:auto">
+    {% if resultado.do_cache %}Resultado de {{ resultado.quando[11:16] }} (não gastou busca) · <a href="{{ link_nova }}">atualizar</a>{% else %}Pesquisado agora{% endif %}
+    {% if resultado.link %} · <a href="{{ resultado.link }}" target="_blank" rel="noopener noreferrer">ver no Google Hotels</a>{% endif %}
+  </span>
+</div>
+
+{% if lista %}
+<div class="hoteis">
+  {% for h in lista %}
+  <article class="hotel cartao">
+    <div class="hotel-foto">
+      {% if h.imagem %}<img src="{{ h.imagem }}" alt="" loading="lazy" referrerpolicy="no-referrer">{% endif %}
+      {% if loop.index <= 3 and ordem == "melhores" %}<span class="hotel-posicao">{{ loop.index }}º</span>{% endif %}
+    </div>
+    <div class="hotel-corpo">
+      <div class="hotel-cabeca">
+        <div>
+          <h3>{{ h.nome }}</h3>
+          <div class="pequeno muted">
+            {% if h.estrelas %}<span class="hotel-estrelas" title="{{ h.estrelas }} estrelas">{{ "★" * h.estrelas }}</span> · {% endif %}
+            {% if h.nota %}<b class="hotel-nota">{{ ("%.1f"|format(h.nota)).replace(".", ",") }}</b> ({{ "{:,}".format(h.avaliacoes).replace(",", ".") }} avaliações){% else %}sem avaliações{% endif %}
+            {% if h.nota_local %} · localização {{ ("%.1f"|format(h.nota_local)).replace(".", ",") }}{% endif %}
+          </div>
+        </div>
+        <div class="hotel-preco">
+          {% if h.preco_noite %}<b>{{ dinheiro(h.preco_noite) }}</b><span>por noite</span>
+            {% if h.preco_total %}<small>{{ dinheiro(h.preco_total) }} no total</small>{% endif %}
+          {% else %}<span>sem preço para as datas</span>{% endif %}
+        </div>
+      </div>
+      <div class="acoes" style="gap:.3rem; margin:.45rem 0">
+        {% if h.promocao %}<span class="etiqueta hotel-promo" title="{{ h.promocao_texto }}">Promoção{% if h.promocao_texto %}: {{ h.promocao_texto|truncate(60) }}{% endif %}</span>{% endif %}
+        {% if h.tipo %}<span class="etiqueta">{{ h.tipo }}</span>{% endif %}
+        {% if h.eco %}<span class="etiqueta ok">sustentável</span>{% endif %}
+      </div>
+      {% if cliente and (h.combina or h.falta) %}
+      <div class="chips hotel-combina">
+        {% for c in h.combina %}<span class="chip">✓ {{ c }}</span>{% endfor %}
+        {% for c in h.falta %}<span class="chip off">{{ c }}</span>{% endfor %}
+      </div>
+      {% endif %}
+      {% if h.descricao %}<p class="pequeno hotel-descricao">{{ h.descricao|truncate(220) }}</p>{% endif %}
+      {% if h.comodidades %}<p class="pequeno muted hotel-comodidades">{{ h.comodidades[:10]|join(" · ") }}{% if h.comodidades|length > 10 %} · +{{ h.comodidades|length - 10 }}{% endif %}</p>{% endif %}
+      {% if h.perto %}<p class="pequeno muted" style="margin:.2rem 0 0">Perto de: {{ h.perto|join(", ") }}</p>{% endif %}
+      <div class="acoes" style="margin-top:.6rem">
+        {% if h.site %}<a class="btn mini" href="{{ h.site }}" target="_blank" rel="noopener noreferrer">Site do hotel</a>{% endif %}
+        {% if h.mapa %}<a class="btn mini fantasma" href="{{ h.mapa }}" target="_blank" rel="noopener noreferrer">Mapa</a>{% endif %}
+        {% if h.entrada or h.saida %}<span class="pequeno muted">Check-in {{ h.entrada or "—" }} · check-out {{ h.saida or "—" }}</span>{% endif %}
+      </div>
+    </div>
+  </article>
+  {% endfor %}
+</div>
+{% else %}
+<div class="vazio"><b>Nenhum hotel com esses filtros</b>Tire alguma comodidade ou aumente o preço máximo.</div>
+{% endif %}
+{% elif not erro %}
+<div class="vazio"><b>Pesquise uma cidade</b>{% if cliente %}Escolha a cidade e as datas da viagem de {{ cliente.nome.split()[0] }}.{% else %}Escolha também o cliente para ver primeiro o que combina com o gosto do cliente.{% endif %}</div>
+{% endif %}
+{% endblock %}

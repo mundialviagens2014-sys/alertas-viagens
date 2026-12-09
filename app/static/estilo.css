@@ -1639,3 +1639,30 @@ details.pc-nuvem[open] > summary { margin-bottom: .6rem; }
 .org-linha.arrastando { opacity: .5; border-style: dashed; }
 @media (prefers-reduced-motion: no-preference) { .org-linha.mexeu { animation: vm-acender 1s ease-out; } }
 @media (max-width: 560px) { .org-item { margin-left: .5rem; } .org-olho-texto { display: none; } }
+
+/* ---------- Hotéis: pesquisa por cidade, cartões com foto, preço e o que combina com o cliente ---------- */
+.hotel-mais { margin-top: .9rem; }
+.hotel-mais summary, .hotel-gostos summary { cursor: pointer; font-weight: 600; color: var(--azul-texto); font-size: .9rem; }
+.hotel-gostos summary { color: var(--forte); }
+.hotel-opcoes { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: .45rem .9rem; margin-top: .7rem; font-size: .88rem; }
+.hoteis { display: grid; gap: 1rem; }
+.hotel { display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: 1.1rem; padding: .9rem; margin: 0; }
+.hotel-foto { position: relative; border-radius: var(--raio-pequeno); overflow: hidden; background: var(--papel-2); min-height: 150px; }
+.hotel-foto img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.hotel-posicao { position: absolute; top: .45rem; left: .45rem; background: var(--azul); color: #fff; font: 700 .78rem/1 var(--titulo); padding: .3rem .45rem; border-radius: 6px; }
+.hotel-cabeca { display: flex; justify-content: space-between; gap: 1rem; align-items: flex-start; }
+.hotel-cabeca h3 { margin: 0 0 .15rem; font-size: 1.05rem; color: var(--forte); line-height: 1.25; }
+.hotel-estrelas { color: #d99a00; letter-spacing: .05em; }
+.hotel-nota { color: var(--forte); }
+.hotel-preco { text-align: right; flex: none; }
+.hotel-preco b { display: block; font: 700 1.25rem/1.1 var(--titulo); color: var(--forte); font-variant-numeric: tabular-nums; }
+.hotel-preco span, .hotel-preco small { display: block; font-size: .75rem; color: var(--tinta-2); }
+.etiqueta.hotel-promo { background: var(--laranja-claro); color: var(--laranja-texto); text-transform: none; letter-spacing: 0; white-space: normal; }
+.hotel-combina { margin: .1rem 0 .35rem; }
+.hotel-combina .chip { font-family: inherit; font-size: .76rem; letter-spacing: 0; }
+.hotel-descricao { margin: .35rem 0 .2rem; color: var(--tinta); }
+.hotel-comodidades { margin: .2rem 0 0; }
+@media (max-width: 640px) {
+  .hotel { grid-template-columns: 1fr; }
+  .hotel-foto { min-height: 170px; }
+}

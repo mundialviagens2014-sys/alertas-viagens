@@ -68,6 +68,7 @@ from .rotas import venda_milhas as rotas_venda_milhas
 from . import email_envio
 from .mvo.bilhetes import situacao_robo
 from .rotas import assistente as rotas_assistente
+from .rotas import hoteis as rotas_hoteis
 from .parser import PromocaoExtraida, extrair
 from .permissoes import pode
 from .web import (
@@ -252,6 +253,7 @@ app.include_router(rotas_computador.rotas)
 app.include_router(rotas_instagram.rotas)
 app.include_router(rotas_venda_milhas.rotas)
 app.include_router(rotas_assistente.rotas)
+app.include_router(rotas_hoteis.rotas)
 
 
 

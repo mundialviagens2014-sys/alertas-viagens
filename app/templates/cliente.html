@@ -8,7 +8,10 @@
     <h1>{{ cliente.nome }}</h1>
     <p class="sub">{{ cliente.telefone|telefone }} · cliente desde {{ cliente.criado_em|data }}</p>
   </div>
-  <a class="btn" href="/clientes">← Clientes</a>
+  <div class="acoes">
+    <a class="btn" href="/hoteis?cliente={{ cliente.id }}" title="Pesquisar hotéis com os gostos deste cliente (só para a equipe)">Hotéis para o cliente</a>
+    <a class="btn" href="/clientes">← Clientes</a>
+  </div>
 </div>
 
 <div class="grade-2">

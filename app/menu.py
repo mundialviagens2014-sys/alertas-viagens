@@ -33,6 +33,7 @@ class Secao:
 
 PRECOS = Item("precos", "Lista de preços", "/precos", "receipt-text", ("precos",))
 EQUIPE = Item("equipe", "Equipe e acessos", "/equipe", "shield-check", ("equipe", "registro"), requer=("usuarios",))
+HOTEIS = Item("hoteis", "Hotéis", "/hoteis", "bed-double", ("hoteis",))
 CONFIGURACOES = Item("configuracoes", "Configurações", "/configuracoes", "settings", ("configuracoes",))
 RESPOSTAS_WHATSAPP = Item("whatsapp_respostas", "Respostas do WhatsApp", "/whatsapp/respostas", "message-circle-reply",
                           ("whatsapp_respostas",), condicao="api_whatsapp", contador="respostas_whatsapp")
@@ -45,6 +46,7 @@ MENUS: dict[str, tuple[Secao, ...]] = {
             Item("clientes", "Clientes", "/clientes", "users",
                  ("clientes", "cliente", "cliente_form", "importar", "formulario")),
             Item("promocoes", "Promoções", "/promocoes", "badge-percent", ("promocoes", "promocao_nova")),
+            HOTEIS,
             Item("instagram", "Instagram", "/instagram", "camera", ("instagram",), contador="instagram_prontos"),
             Item("telegram", "Grupos do Telegram", "/telegram", "send", ("telegram",)),
             Item("whatsapp", "Grupos do WhatsApp", "/whatsapp", "message-circle", ("whatsapp",)),
@@ -60,6 +62,7 @@ MENUS: dict[str, tuple[Secao, ...]] = {
             Item("reengajar", "Trazer de volta", "/crm/reengajar", "rotate-ccw", ("reengajar",)),
             RESPOSTAS_WHATSAPP,
             Item("clientes", "Clientes", "/clientes", "users"),
+            HOTEIS,
             Item("pedidos", "Pedidos de emissão", "/pedidos", "clipboard-list", requer=("milhas_ver",)),
         )),
         Secao("ajustes", "Ajustes", (Item("precos", "Lista de preços", "/precos", "receipt-text", ("precos",),
