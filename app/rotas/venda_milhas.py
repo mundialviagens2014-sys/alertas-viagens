@@ -62,7 +62,7 @@ def tela(request: Request, buscar: Inteiro = 0, abrir: str = "", db: Session = D
                   rodada=vm.ultima_rodada(db), dinheiro=vm.dinheiro, situacoes=SITUACOES_INTERESSADO,
                   telegram_ok=bool(settings.telegram_api_id and settings.telegram_api_hash),
                   agendador=settings.coleta_automatica, pagina="venda_milhas", nomes_dias=vm.DIAS_SEMANA,
-                  dias_ligados=vm.dias(conf), horario=vm.descrever_horario(conf), painel=vm.painel(db),
+                  dias_ligados=vm.dias(conf), horario=vm.descrever_horario(conf), semana=_semana(conf), painel=vm.painel(db),
                   milheiros=vm.milheiros, em_mil=vm.em_mil, descrever_faixa=vm.descrever_faixa, a_venda=a_venda, preco_no_grupo=vm.preco_no_grupo,
                   descrever_precificacao=vm.descrever_precificacao, arredondar=vm.ARREDONDAR,
                   com_conversa={c.autor_id for c in vm.conversas(db, todas=True)},
@@ -75,6 +75,26 @@ def tela(request: Request, buscar: Inteiro = 0, abrir: str = "", db: Session = D
 def painel(db: Session = Depends(get_db), usuario: Usuario = Depends(pode_ver)):
     """A situação ao vivo dos grupos (a tela pergunta de 10 em 10 segundos)."""
     return vm.painel(db)
+
+
+def _semana(conf: dict) -> list[dict]:
+    """As 7 linhas de "Dias e horários": o dia, se está ligado e o horário (dia desligado mostra o mais usado)."""
+    janelas = vm.janelas(conf)
+    comum = max(janelas.values(), key=list(janelas.values()).count) if janelas else ("09:00", "18:00")
+    return [{"dia": d, "nome": vm.DIAS_NOME[d].capitalize(), "ligado": d in janelas,
+             "inicio": janelas.get(d, comum)[0], "fim": janelas.get(d, comum)[1]} for d in range(7)]
+
+
+def _horarios_do_form(form) -> dict:
+    """Os dias e o horário de cada um. A tela manda inicio_0..inicio_6 e fim_0..fim_6 com os dias marcados; sem
+    nenhum dia marcado, vale todos (como antes). Formulário antigo (um horário só): dias + hora_inicio/hora_fim."""
+    marcados = [d for d in form.getlist("dia") if d.isdigit() and int(d) < 7]
+    if any(f"inicio_{d}" in form for d in range(7)):
+        usados = marcados or [str(d) for d in range(7)]
+        return {"horarios_semana": {d: (form.get(f"inicio_{d}") or "00:00", form.get(f"fim_{d}") or "23:59")
+                                    for d in usados}}
+    return {"dias": ",".join(marcados), "hora_inicio": form.get("hora_inicio") or "00:00",
+            "hora_fim": form.get("hora_fim") or "23:59", "horarios_semana": {}}
 
 
 def _valor(texto) -> float | None:
@@ -122,8 +142,7 @@ async def salvar_configuracao(request: Request, db: Session = Depends(get_db), u
                    "precos_fixos": fixos, "quantidades": milhas, "maximos": limites,
                    "mensagem": form.get("mensagem") or "", "minutos_grupo": form.get("minutos_grupo") or "0",
                    "respostas_hora": form.get("respostas_hora") or "60",
-                   "fora": "|".join(fora), "dias": ",".join(form.getlist("dia")),
-                   "hora_inicio": form.get("hora_inicio") or "00:00", "hora_fim": form.get("hora_fim") or "23:59",
+                   "fora": "|".join(fora), **_horarios_do_form(form),
                    "horarios_tabela": form.get("horarios_tabela") or ""})
     depois = vm.configuracao(db)
     mudou = [campo for campo in vm.PADROES if antes.get(campo) != depois.get(campo)]

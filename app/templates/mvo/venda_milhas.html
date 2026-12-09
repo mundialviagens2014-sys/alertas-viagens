@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block titulo %}Venda de milhas{% endblock %}
 {% block conteudo %}
-{% from "_blocos.html" import blocos_organizaveis, botao_organizar with context %}
+{% from "_blocos.html" import blocos_organizaveis with context %}
 {% set pode_mudar = pode(usuario, "configurar") %}
 <div class="topo">
   <div>
@@ -11,7 +11,6 @@
       a agência tem (contas + a receber), o robô não responde. Quem responde ao robô ou chama no privado aparece aqui.</p>
   </div>
   <div class="acoes">
-    {{ botao_organizar("venda_milhas") }}
     <a class="btn{{ ' primario' if conversas_novas }}" href="/venda-milhas/conversas">Conversas{% if conversas_novas %} <span class="contador-chat">{{ conversas_novas }}</span>{% endif %}</a>
     {% if conf.ligado == "1" %}<span class="etiqueta ok">robô ligado</span>{% else %}<span class="etiqueta off">robô desligado</span>{% endif %}
     <span class="pequeno muted">{{ horario }}{% if conf.horarios_tabela %} · tabela às {{ conf.horarios_tabela }}{% endif %}</span>
@@ -203,20 +202,21 @@
     <span><b>Responder os compradores sozinho</b><br>
     <small class="muted">A cada 30 segundos o robô lê os grupos abaixo e responde, na mesma conversa, quem pede milhas: a resposta sai em menos de 1 minuto. Pedido com mais de 30 minutos fica sem resposta.</small></span></label>
 
-  <span class="rotulo-campo" style="margin-top:1rem">Dias</span>
-  <div class="chips">
-    {% for nome in nomes_dias %}
-    <label class="chip-check"><input form="precos" type="checkbox" name="dia" value="{{ loop.index0 }}" {{ "checked" if loop.index0 in dias_ligados }} {{ "disabled" if not pode_mudar }}><span>{{ nome }}</span></label>
+  <span class="rotulo-campo" style="margin-top:1rem">Dias e horários</span>
+  <div class="vm-semana" data-semana>
+    {% for d in semana %}
+    <div class="vm-dia{{ '' if d.ligado else ' desligado' }}">
+      <label class="chip-check"><input form="precos" type="checkbox" name="dia" value="{{ d.dia }}" {{ "checked" if d.ligado }} {{ "disabled" if not pode_mudar }}><span>{{ d.nome }}</span></label>
+      <label class="vm-hora"><span>das</span><input form="precos" type="time" name="inicio_{{ d.dia }}" value="{{ d.inicio }}" aria-label="{{ d.nome }}: das" {{ "disabled" if not pode_mudar }}></label>
+      <label class="vm-hora"><span>até as</span><input form="precos" type="time" name="fim_{{ d.dia }}" value="{{ d.fim }}" aria-label="{{ d.nome }}: até as" {{ "disabled" if not pode_mudar }}></label>
+      <span class="pequeno muted vm-dia-fora">{{ "" if d.ligado else "não responde" }}</span>
+    </div>
     {% endfor %}
   </div>
-  <div class="grade-campos" style="margin-top:.8rem">
-    <div><label for="hora_inicio">Horário do robô: das</label>
-      <input form="precos" id="hora_inicio" name="hora_inicio" type="time" value="{{ conf.hora_inicio }}" style="max-width:140px" {{ "disabled" if not pode_mudar }}></div>
-    <div><label for="hora_fim">até as</label>
-      <input form="precos" id="hora_fim" name="hora_fim" type="time" value="{{ conf.hora_fim }}" style="max-width:140px" {{ "disabled" if not pode_mudar }}></div>
-  </div>
-  <p class="ajuda">Agora: {{ horario }}. Dentro desse horário, o robô responde na hora (em menos de 1 minuto), sempre que alguém
-    pedir. Fora dele, o pedido fica sem resposta (aparece abaixo, com o motivo). Quem responde ao robô ou chama no privado
+  {% if pode_mudar %}<button type="button" class="btn mini" data-copiar-horario style="margin-top:.5rem">Usar o horário de segunda nos outros dias marcados</button>{% endif %}
+  <p class="ajuda">Agora: {{ horario }}. Cada dia tem o seu horário (ex.: sábado das 08:00 às 12:00); dia sem marcar, o robô
+    não responde. Dentro do horário, responde na hora (em menos de 1 minuto), sempre que alguém pedir. Se o fim é antes do
+    início (22:00 às 02:00), vale até a madrugada seguinte. Fora dele, o pedido fica sem resposta (aparece abaixo, com o motivo). Quem responde ao robô ou chama no privado
     aparece aqui a qualquer hora.</p>
   <details class="vm-limites" style="margin-top:.8rem" {{ "open" if conf.horarios_tabela }}>
     <summary class="pequeno">Opcional: postar a tabela de preços em horários fixos</summary>

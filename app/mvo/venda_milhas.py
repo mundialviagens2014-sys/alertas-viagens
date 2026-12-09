@@ -40,6 +40,7 @@ PADROES = {
     "margens": "",  # margem de cada programa, em JSON: {"LATAM Pass": 12, "Smiles": 10}
     "precos_fixos": "",  # preço digitado de cada programa, em JSON: {"Smiles": 19.5} (não segue o custo)
     "quantidades": "",  # milhas à venda digitadas para o robô, em JSON: {"LATAM Pass": 300000} (no lugar do estoque)
+    "horarios_semana": "",  # horário de cada dia, em JSON: {"0": ["09:00", "18:00"], "5": ["08:00", "12:00"]}
     "maximos": "",  # o máximo de milhas por pedido, em JSON: {"Smiles": 20000} (pedido maior fica sem resposta)
     "mensagem": MENSAGEM_PADRAO,
     # limites com nomes novos desde 09/12 ("pode mandar mensagem quantas vezes for preciso"): os valores antigos
@@ -203,6 +204,15 @@ def salvar(db: Session, valores: dict) -> None:
             valores[campo] = lidas[0] if lidas else PADROES[campo]
     if "horarios_tabela" in valores:
         valores["horarios_tabela"] = ", ".join(_horarios(str(valores["horarios_tabela"]))[:12])
+    if isinstance(valores.get("horarios_semana"), dict):  # {dia: (início, fim)}; dia sem horário fica de fora
+        semana = {}
+        for dia, (inicio, fim) in valores["horarios_semana"].items():
+            if str(dia).isdigit() and int(dia) < 7:
+                inicio, fim = (_horarios(str(inicio)) or ["00:00"])[0], (_horarios(str(fim)) or ["23:59"])[0]
+                semana[str(int(dia))] = [inicio, fim]
+        valores["horarios_semana"] = json.dumps(dict(sorted(semana.items()))) if semana else ""
+        if semana:
+            valores["dias"] = ",".join(semana)
     for campo, (padrao, minimo, maximo) in {"minutos_grupo": (0, 0, 1440), "respostas_hora": (60, 1, 200)}.items():
         if campo in valores:
             valores[campo] = f"{int(_numero(valores[campo], padrao, minimo, maximo))}"
@@ -218,9 +228,30 @@ def _horarios(texto: str) -> list[str]:
     return horarios(texto)
 
 
-def dias(conf: dict) -> list[int]:
+DIAS_NOME = ["segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo"]
+
+
+def janelas(conf: dict) -> dict[int, tuple[str, str]]:
+    """O horário do robô em cada dia ligado: {0: ("09:00", "18:00"), 5: ("08:00", "12:00")}. Sem o horário por dia
+    (configuração de antes), os dias escolhidos com o mesmo horário."""
+    try:
+        semana = json.loads(conf.get("horarios_semana") or "{}")
+    except ValueError:
+        semana = {}
+    if isinstance(semana, dict) and semana:
+        saida = {}
+        for dia, par in semana.items():
+            if str(dia).isdigit() and int(dia) < 7 and isinstance(par, list) and len(par) == 2:
+                saida[int(dia)] = (str(par[0]), str(par[1]))
+        if saida:
+            return dict(sorted(saida.items()))
     escolhidos = [int(d) for d in (conf.get("dias") or "").split(",") if d.isdigit() and int(d) < 7]
-    return sorted(set(escolhidos)) or list(range(7))
+    inicio, fim = conf.get("hora_inicio") or "00:00", conf.get("hora_fim") or "23:59"
+    return {d: (inicio, fim) for d in sorted(set(escolhidos)) or range(7)}
+
+
+def dias(conf: dict) -> list[int]:
+    return list(janelas(conf))
 
 
 def _minutos(hhmm: str) -> int:
@@ -229,34 +260,51 @@ def _minutos(hhmm: str) -> int:
 
 
 def no_horario(conf: dict, agora: datetime | None = None) -> bool:
-    """O robô responde pedidos agora? (dia escolhido e dentro do horário; com o fim antes do início, a janela passa
-    da meia-noite e vale o dia em que ela começou)."""
+    """O robô responde pedidos agora? (dentro do horário do dia; com o fim antes do início, a janela passa da
+    meia-noite e vale o dia em que ela começou: sexta das 22:00 às 02:00 vale até sábado 02:00)."""
     agora = agora or datetime.now()
-    inicio, fim = _minutos(conf.get("hora_inicio") or "00:00"), _minutos(conf.get("hora_fim") or "23:59")
-    minuto = agora.hour * 60 + agora.minute
-    if inicio <= fim:
-        return agora.weekday() in dias(conf) and inicio <= minuto <= fim
-    if minuto >= inicio:
-        return agora.weekday() in dias(conf)
-    return minuto <= fim and (agora.weekday() - 1) % 7 in dias(conf)
+    semana, minuto = janelas(conf), agora.hour * 60 + agora.minute
+    hoje = semana.get(agora.weekday())
+    if hoje:
+        inicio, fim = _minutos(hoje[0]), _minutos(hoje[1])
+        if (inicio <= fim and inicio <= minuto <= fim) or (inicio > fim and minuto >= inicio):
+            return True
+    ontem = semana.get((agora.weekday() - 1) % 7)
+    if ontem:
+        inicio, fim = _minutos(ontem[0]), _minutos(ontem[1])
+        if inicio > fim and minuto <= fim:
+            return True
+    return False
 
 
 def _lista_de_dias(numeros: list[int]) -> str:
+    """[0..4] → "segunda a sexta"; [5] → "sábado"; [0, 2] → "segunda e quarta"; os 7 → "todos os dias"."""
     if len(numeros) == 7:
         return "todos os dias"
-    if numeros == [0, 1, 2, 3, 4]:
-        return "segunda a sexta"
-    if numeros == [0, 1, 2, 3, 4, 5]:
-        return "segunda a sábado"
-    nomes = [DIAS_SEMANA[d] for d in numeros]
-    return nomes[0] if len(nomes) == 1 else ", ".join(nomes[:-1]) + " e " + nomes[-1]
+    partes, i = [], 0
+    while i < len(numeros):  # dias seguidos (3 ou mais) viram "de ... a ..."
+        j = i
+        while j + 1 < len(numeros) and numeros[j + 1] == numeros[j] + 1:
+            j += 1
+        if j - i >= 2:
+            partes.append(f"{DIAS_NOME[numeros[i]]} a {DIAS_NOME[numeros[j]]}")
+        else:
+            partes += [DIAS_NOME[d] for d in numeros[i:j + 1]]
+        i = j + 1
+    return partes[0] if len(partes) == 1 else ", ".join(partes[:-1]) + " e " + partes[-1]
 
 
 def descrever_horario(conf: dict) -> str:
-    """"segunda a sexta, das 08:00 às 18:00" (para a tela e para o motivo de não ter respondido)."""
-    inicio, fim = conf.get("hora_inicio") or "00:00", conf.get("hora_fim") or "23:59"
-    horario = "o dia todo" if (inicio, fim) == ("00:00", "23:59") else f"das {inicio} às {fim}"
-    return f"{_lista_de_dias(dias(conf))}, {horario}"
+    """"segunda a sexta, das 09:00 às 18:00 · sábado, das 08:00 às 12:00" (para a tela e para o motivo de não ter
+    respondido). Dias com o mesmo horário ficam juntos."""
+    por_horario: dict[tuple[str, str], list[int]] = {}
+    for dia, par in janelas(conf).items():
+        por_horario.setdefault(par, []).append(dia)
+    partes = []
+    for (inicio, fim), dias_ in sorted(por_horario.items(), key=lambda item: item[1][0]):
+        horario = "o dia todo" if (inicio, fim) == ("00:00", "23:59") else f"das {inicio} às {fim}"
+        partes.append(f"{_lista_de_dias(dias_)}, {horario}")
+    return " · ".join(partes)
 
 
 def tabela_na_hora(db: Session, conf: dict, agora: datetime | None = None) -> datetime | None:

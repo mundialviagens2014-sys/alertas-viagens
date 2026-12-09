@@ -1,6 +1,7 @@
 """Robô de venda de milhas no Telegram: preço (custo médio do estoque + compras a receber + margem), pedidos de
 compra nos grupos, limites contra spam e interessados no MVO."""
 import asyncio
+import re
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
@@ -491,9 +492,41 @@ def test_dias_e_horario_do_robo(db):
     sexta = SEGUNDA + timedelta(days=4)
     assert vm.no_horario(conf, sexta.replace(hour=23)) and vm.no_horario(conf, (sexta + timedelta(days=1)).replace(hour=1))
     assert not vm.no_horario(conf, sexta.replace(hour=1)) and not vm.no_horario(conf, sexta.replace(hour=19))
-    assert vm.descrever_horario(conf) == "sex, das 20:00 às 02:00"
+    assert vm.descrever_horario(conf) == "sexta, das 20:00 às 02:00"
     vm.salvar(db, {"dias": "", "hora_inicio": "lixo"})  # nada marcado volta para todos os dias
     assert vm.dias(vm.configuracao(db)) == list(range(7)) and vm.configuracao(db)["hora_inicio"] == "00:00"
+
+
+def test_horario_de_cada_dia_da_semana(db, site):
+    """Cada dia com o seu horário: segunda a sexta das 9 às 18, sábado das 8 às 12, domingo não responde."""
+    dados = {"ligado": "1", "margem": "12", "dia": ["0", "1", "2", "3", "4", "5"]}
+    for d in range(7):
+        dados[f"inicio_{d}"], dados[f"fim_{d}"] = ("08:00", "12:00") if d == 5 else ("09:00", "18:00")
+    site.post("/venda-milhas/configuracao", data=dados)
+    conf = vm.configuracao(db)
+    assert vm.janelas(conf) == {0: ("09:00", "18:00"), 1: ("09:00", "18:00"), 2: ("09:00", "18:00"),
+                                3: ("09:00", "18:00"), 4: ("09:00", "18:00"), 5: ("08:00", "12:00")}
+    assert vm.descrever_horario(conf) == "segunda a sexta, das 09:00 às 18:00 · sábado, das 08:00 às 12:00"
+    sabado, domingo = SEGUNDA + timedelta(days=5), SEGUNDA + timedelta(days=6)
+    assert vm.no_horario(conf, sabado.replace(hour=11)) and not vm.no_horario(conf, sabado.replace(hour=13))
+    assert vm.no_horario(conf, SEGUNDA.replace(hour=17)) and not vm.no_horario(conf, SEGUNDA.replace(hour=8, minute=30))
+    assert not vm.no_horario(conf, domingo.replace(hour=10)) and vm.dias(conf) == [0, 1, 2, 3, 4, 5]
+
+    # a tela mostra um dia por linha, com o horário de cada um; domingo desmarcado ("não responde")
+    tela = site.get("/venda-milhas").text
+    assert 'name="inicio_5" value="08:00"' in tela and 'name="fim_5" value="12:00"' in tela
+    assert re.search(r'<div class="vm-dia desligado">\s*<label class="chip-check"><input form="precos" type="checkbox" name="dia" value="6"', tela)
+    assert "sábado, das 08:00 às 12:00" in tela
+
+    # sexta à noite passando da meia-noite: vale até a madrugada de sábado
+    dados["inicio_4"], dados["fim_4"] = "20:00", "02:00"
+    site.post("/venda-milhas/configuracao", data=dados)
+    conf = vm.configuracao(db)
+    assert vm.no_horario(conf, sabado.replace(hour=1)) and vm.no_horario(conf, sabado.replace(hour=9))
+
+    # nenhum dia marcado: todos os dias, cada um com o horário da linha
+    site.post("/venda-milhas/configuracao", data={k: v for k, v in dados.items() if k != "dia"})
+    assert vm.dias(vm.configuracao(db)) == list(range(7))
 
 
 def test_tabela_nos_horarios(db):

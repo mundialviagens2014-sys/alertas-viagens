@@ -1668,6 +1668,7 @@ details.pc-nuvem[open] > summary { margin-bottom: .6rem; }
 }
 /* Organizar blocos: os blocos da página viram barras para arrastar, subir/descer e esconder (só para a conta) */
 .blocos { display: grid; gap: var(--espaco-cartoes, 1.1rem); }
+.blocos-rodape { display: flex; justify-content: flex-end; margin-top: 1rem; }  /* "Organizar blocos": fim da página, à direita */
 .blocos > .bloco > .cartao, .blocos > .bloco > form.cartao { margin: 0; }
 .blocos-edicao { position: sticky; top: .5rem; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
   gap: .5rem 1rem; margin-bottom: .8rem; padding: .7rem .9rem; border-radius: var(--raio-pequeno); background: var(--papel);
@@ -1687,3 +1688,20 @@ details.pc-nuvem[open] > summary { margin-bottom: .6rem; }
 .bloco.bloco-escondido .bloco-barra { background: var(--papel-2); border-style: dashed; }
 .bloco.bloco-escondido .bloco-nome { color: var(--tinta-2); text-decoration: line-through; text-decoration-thickness: 1px; }
 .bloco.arrastando .bloco-barra { opacity: .5; border-style: dashed; }
+
+/* Venda de milhas: dias e horários do robô, um dia por linha */
+.vm-semana { display: grid; gap: .35rem; margin-top: .35rem; max-width: 560px; }
+.vm-dia { display: grid; grid-template-columns: 7.6rem auto auto 1fr; align-items: center; gap: .4rem .8rem; }
+.vm-dia .chip-check { margin: 0; }
+.vm-dia .chip-check span { width: 100%; }
+.vm-hora { display: inline-flex; align-items: center; gap: .35rem; margin: 0; font-size: .82rem; color: var(--tinta-2); font-weight: 500; }
+.vm-hora input { width: 7.2rem; padding-block: .3rem; }
+.vm-hora > span { white-space: nowrap; }
+.vm-dia.desligado .vm-hora { opacity: .4; }
+@media (max-width: 560px) {
+  .vm-dia { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .vm-dia .chip-check { grid-column: 1 / -1; width: fit-content; }
+  .vm-dia-fora { display: none; }
+  .vm-hora { min-width: 0; }
+  .vm-hora input { width: 100%; min-width: 0; }
+}
