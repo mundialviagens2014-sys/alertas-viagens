@@ -20,7 +20,7 @@ from app.models_mvo import (
     RespostaVendaMilhas,
 )
 from app.mvo import venda_milhas as vm
-from app.servicos import gerar_hash_senha
+from app.servicos import gerar_hash_senha, gravar_estado
 
 
 def _conta(db, nome, programa, saldo, custo, **extra) -> ContaPrograma:
@@ -139,7 +139,7 @@ def test_formato_dos_compradores_e_estoque(db):
     _estoque(db)  # Smiles: 150K com custo + 30K sem custo + 50K a receber = 230K
     db.add(GrupoCompradores(identificador="@compradores"))
     db.commit()
-    vm.salvar(db, {"ligado": "1", "fora": "Azul Fidelidade", "intervalo_grupo": "0"})
+    vm.salvar(db, {"ligado": "1", "fora": "Azul Fidelidade"})
     falso = TelegramFalso()
     falso.grupos["@compradores"] = [Msg(1, "bom dia", 11)]
     _rodada(db, falso)  # 1ª leitura
@@ -157,6 +157,12 @@ def test_formato_dos_compradores_e_estoque(db):
     falso.grupos["@compradores"].append(Msg(4, "Compro milhas 200k", 12, autor=Pessoa(12, "Caio")))
     _rodada(db, falso)
     assert falso.enviadas[-1] == ("@compradores", "19,04", 4)
+
+    # a mesma pessoa pede de novo, logo depois: responde de novo (quantas vezes for preciso)
+    falso.grupos["@compradores"] += [Msg(2001, "compro smiles\n100k\n1 cpf\n16", 11, autor=Pessoa(11, "Bruno")),
+                                     Msg(2002, "compro latam 20k", 11, autor=Pessoa(11, "Bruno"))]
+    _rodada(db, falso)
+    assert falso.enviadas[-2:] == [("@compradores", "19,04", 2001), ("@compradores", "28,00", 2002)]
 
 
 # ---------------------------------------------------------------- o robô com um Telegram de mentira
@@ -238,7 +244,7 @@ def test_robo_responde_com_o_preco_e_avisa_quem_quer_comprar(db):
     _estoque(db)
     db.add(GrupoCompradores(identificador="@compradores"))
     db.commit()
-    vm.salvar(db, {"ligado": "1", "fora": "Azul Fidelidade"})
+    vm.salvar(db, {"ligado": "1", "fora": "Azul Fidelidade", "minutos_grupo": "1"})  # com intervalo no grupo
     assert vm.pronto_para_rodar(db)
     falso = TelegramFalso()
     joao = Pessoa(10, "João", "Silva", "joaosilva")
@@ -331,17 +337,19 @@ def test_robo_roda_a_cada_30_segundos_e_dentro_da_leitura(db, monkeypatch):
 def test_limites_contra_spam(db):
     db.add(GrupoCompradores(identificador="@a"))
     db.commit()
-    conf = {**vm.configuracao(db), "max_hora": "2", "intervalo_grupo": "0", "repetir_horas": "12"}
+    padrao = vm.configuracao(db)
+    assert (padrao["minutos_grupo"], padrao["respostas_hora"]) == ("0", "60")  # responde todo pedido
+    gravar_estado(db, "venda_milhas:intervalo_grupo", "1")  # os limites antigos ficam para trás
+    assert vm.configuracao(db)["minutos_grupo"] == "0"
     agora = datetime.now()
-    assert vm.motivo_para_pular(db, 1, 10, conf, agora) is None
-    db.add(RespostaVendaMilhas(grupo_id=1, autor_id=10, situacao="enviada", criado_em=agora - timedelta(hours=3)))
+    db.add(RespostaVendaMilhas(grupo_id=1, autor_id=10, situacao="enviada", criado_em=agora - timedelta(seconds=20)))
     db.commit()
-    assert "últimas 12 h" in vm.motivo_para_pular(db, 1, 10, conf, agora)  # a mesma pessoa
-    assert vm.motivo_para_pular(db, 1, 11, conf, agora) is None
-    db.add_all([RespostaVendaMilhas(grupo_id=1, autor_id=i, situacao="enviada", criado_em=agora - timedelta(minutes=10))
-                for i in (21, 22)])
+    assert vm.motivo_para_pular(db, 1, padrao, agora) is None  # a mesma pessoa, logo depois: responde de novo
+    conf = {**padrao, "respostas_hora": "2", "minutos_grupo": "5"}
+    assert vm.motivo_para_pular(db, 1, conf, agora) == "respondeu neste grupo há menos de 5 min"
+    db.add(RespostaVendaMilhas(grupo_id=1, autor_id=21, situacao="enviada", criado_em=agora - timedelta(minutes=10)))
     db.commit()
-    assert vm.motivo_para_pular(db, 1, 11, conf, agora) == "limite de 2 respostas por hora"
+    assert vm.motivo_para_pular(db, 1, conf, agora) == "limite de 2 respostas por hora"
 
 
 @pytest.fixture
@@ -357,19 +365,19 @@ def test_tela_da_venda_de_milhas(db, site):
     _estoque(db)
     vm.registrar_interessado(db, "privado", 10, "João Silva", "joaosilva", "quero 100k de smiles", programas=["Smiles"])
     tela = site.get("/venda-milhas")
-    assert tela.status_code == 200 and "R$ 19,04" in tela.text and "João Silva" in tela.text
+    assert tela.status_code == 200 and 'value="19.04"' in tela.text and "João Silva" in tela.text
     assert "<pre>19,04</pre>" in tela.text and "quem pede Smiles" in tela.text  # exemplo de resposta
     assert "Venda de milhas" in site.get("/manager").text and '<span class="contador">1</span>' in tela.text
 
     site.post("/venda-milhas/configuracao", data={"ligado": "1", "margem": "15", "mensagem": "{programa} a R$ {preco}",
-                                                    "vender": ["Smiles"], "intervalo_grupo": "10", "max_hora": "30",
-                                                    "repetir_horas": "24", "dia": ["0", "1", "2", "3", "4"],
+                                                    "vender": ["Smiles"], "minutos_grupo": "10", "respostas_hora": "40",
+                                                    "dia": ["0", "1", "2", "3", "4"],
                                                     "programa_margem": ["Smiles", "LATAM Pass", "Azul Fidelidade"],
                                                     "margem_programa": ["10", "12", ""],
                                                     "hora_inicio": "08:00", "hora_fim": "18:00",
                                                     "horarios_tabela": "9h e 15h"})
     conf = vm.configuracao(db)
-    assert (conf["ligado"], conf["margem"], conf["intervalo_grupo"], conf["max_hora"]) == ("1", "15", "10", "30")
+    assert (conf["ligado"], conf["margem"], conf["minutos_grupo"], conf["respostas_hora"]) == ("1", "15", "10", "40")
     assert (conf["dias"], conf["hora_inicio"], conf["hora_fim"], conf["horarios_tabela"]) == (
         "0,1,2,3,4", "08:00", "18:00", "09:00, 15:00")
     assert "segunda a sexta, das 08:00 às 18:00 · tabela às 09:00, 15:00" in site.get("/venda-milhas").text
@@ -377,7 +385,7 @@ def test_tela_da_venda_de_milhas(db, site):
     assert vm.margens(conf) == {"Smiles": 10, "LATAM Pass": 12}
     tela = site.get("/venda-milhas").text
     assert "Smiles a R$ 18,70" in tela  # 17 × 1,10 (a margem do programa, não a padrão de 15%)
-    assert 'placeholder="15"' in tela and "R$ 25,30" in tela  # Azul sem margem própria: 22 × 1,15
+    assert 'placeholder="15"' in tela and 'value="25.30"' in tela  # Azul sem margem própria: 22 × 1,15
     registro = db.query(RegistroAcesso).filter_by(acao="venda_milhas").one()
     assert "Smiles 10%" in registro.detalhe and "LATAM Pass 12%" in registro.detalhe
 
@@ -395,6 +403,51 @@ def test_tela_da_venda_de_milhas(db, site):
         emissor.post("/login", data={"login": "rafa", "senha": "senha-do-rafa"})
         assert emissor.get("/venda-milhas").status_code == 403
         assert "/venda-milhas" not in emissor.get("/manager").text
+
+
+def test_preco_digitado_ou_pela_margem(db, site):
+    """Na tabela de preços dá para mudar a margem (o preço acompanha) ou o preço (fica fixo; a margem acompanha)."""
+    _estoque(db)  # custo médio: Smiles 17, LATAM 25, Azul 22
+    _conta(db, "Eva", "Livelo", 20_000, 0.0)  # sem custo: só vende com preço digitado
+
+    def linhas(*valores):  # (programa, margem, preço, modo, margem de antes, preço de antes)
+        campos = ("programa_margem", "margem_programa", "preco_programa", "modo_programa", "margem_antes", "preco_antes")
+        return {campo: [linha[i] for linha in valores] for i, campo in enumerate(campos)}
+
+    def postar(*valores):
+        site.post("/venda-milhas/configuracao", data={"ligado": "1", "margem": "12",
+                                                        "vender": ["Smiles", "LATAM Pass", "Azul Fidelidade", "Livelo"],
+                                                        **linhas(*valores)})
+        return {p.programa: p for p in vm.tabela_precos(db)}
+
+    # a tela marcou o que mudou: Smiles pelo preço (fixo), LATAM pela margem, Livelo (sem custo) pelo preço
+    tabela = postar(("Smiles", "17.6", "20", "preco", "", "19.04"), ("LATAM Pass", "20", "30.00", "margem", "", "28.00"),
+                    ("Azul Fidelidade", "", "24.64", "", "", "24.64"), ("Livelo", "", "30", "preco", "", ""))
+    smiles, latam, azul, livelo = (tabela[p] for p in ("Smiles", "LATAM Pass", "Azul Fidelidade", "Livelo"))
+    assert (smiles.preco, smiles.preco_fixo, smiles.margem) == (20.0, True, 17.6)  # 20 ÷ 17 = +17,6%
+    assert (latam.preco, latam.preco_fixo, latam.margem) == (30.0, False, 20)
+    assert (azul.preco, azul.preco_fixo) == (24.64, False)
+    assert (livelo.preco, livelo.preco_fixo, livelo.custo_medio) == (30.0, True, None)
+    assert vm.montar_resposta([smiles], vm.configuracao(db)) == "20,00"
+
+    # o custo muda: o preço fixo fica, o da margem acompanha
+    _conta(db, "Gil", "Smiles", 50_000, 1000.0)
+    _conta(db, "Gil", "LATAM Pass", 40_000, 1400.0)
+    tabela = {p.programa: p for p in vm.tabela_precos(db)}
+    assert tabela["Smiles"].preco == 20.0 and tabela["LATAM Pass"].preco == 36.0  # LATAM: 30 × 1,20
+
+    # sem ajuda da tela (sem modo): compara com os valores de antes; sem mudança, o preço fixo continua
+    tabela = postar(("Smiles", "11.1", "20.00", "", "11.1", "20.00"), ("LATAM Pass", "20", "36.00", "", "20", "36.00"),
+                    ("Azul Fidelidade", "", "24.64", "", "", "24.64"), ("Livelo", "", "32", "", "", "30.00"))
+    assert tabela["Smiles"].preco_fixo and tabela["LATAM Pass"].margem == 20 and tabela["Livelo"].preco == 32.0
+
+    # apagar o preço (ou mexer na margem) volta para custo + margem
+    tabela = postar(("Smiles", "10", "", "preco", "11.1", "20.00"), ("LATAM Pass", "20", "36.00", "", "20", "36.00"),
+                    ("Azul Fidelidade", "", "24.64", "", "", "24.64"), ("Livelo", "", "", "preco", "", "32.00"))
+    assert (tabela["Smiles"].preco_fixo, tabela["Smiles"].margem) == (False, 10)
+    assert tabela["Livelo"].preco is None and not tabela["Livelo"].preco_fixo
+    tela = site.get("/venda-milhas").text
+    assert 'name="preco_programa"' in tela and "sem custo: digite o preço" in tela
 
 
 # ---------------------------------------------------------------- dias, horário e tabela nos horários

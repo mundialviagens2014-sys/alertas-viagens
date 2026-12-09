@@ -152,7 +152,7 @@ async def _grupo(db: Session, client, grupo: GrupoCompradores, conf: dict, preco
             motivo = f"fora do horário ({vm.descrever_horario(conf)})"
         if not motivo:  # pediu mais milhas do que a agência tem: não responde
             programas, motivo = vm.com_estoque(pedido, precos)
-        motivo = motivo or vm.motivo_para_pular(db, grupo.id, msg.sender_id, conf, agora)
+        motivo = motivo or vm.motivo_para_pular(db, grupo.id, conf, agora)
         if motivo:
             registro.situacao, registro.motivo = "pulada", motivo
             resumo["puladas"] += 1

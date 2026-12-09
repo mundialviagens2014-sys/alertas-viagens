@@ -56,24 +56,56 @@ def painel(db: Session = Depends(get_db), usuario: Usuario = Depends(pode_ver)):
     return vm.painel(db)
 
 
+def _valor(texto) -> float | None:
+    try:
+        return float(str(texto).replace(",", ".").strip())
+    except ValueError:
+        return None
+
+
+def _margens_e_precos(form, antes: dict) -> tuple[dict, dict]:
+    """Cada linha da tabela de preços manda (em listas paralelas) o programa, a margem, o preço, o que a pessoa
+    mexeu por último (modo, preenchido na tela) e os valores de antes. Mexeu no preço: o preço fica fixo. Mexeu na
+    margem (ou apagou o preço): volta a ser custo + margem. Não mexeu: fica como estava."""
+    fixos_antes = vm.precos_fixos(antes)
+    programas = form.getlist("programa_margem")
+    colunas = [form.getlist(nome) for nome in ("margem_programa", "preco_programa", "modo_programa", "margem_antes",
+                                               "preco_antes")]
+    margens, fixos = {}, {}
+    for i, programa in enumerate(programas):
+        margem, preco, modo, margem_antes, preco_antes = (coluna[i] if i < len(coluna) else "" for coluna in colunas)
+        if modo not in ("margem", "preco"):  # sem a tela ajudar: compara com os valores de antes
+            mudou_preco = _valor(preco) != _valor(preco_antes) and not (
+                _valor(preco) and _valor(preco_antes) and abs(_valor(preco) - _valor(preco_antes)) < 0.005)
+            modo = "preco" if mudou_preco else "margem" if _valor(margem) != _valor(margem_antes) else ""
+        if modo == "preco" and (_valor(preco) or 0) > 0:
+            fixos[programa] = _valor(preco)
+        elif modo or programa not in fixos_antes:
+            margens[programa] = margem
+        else:
+            fixos[programa] = fixos_antes[programa]
+    return margens, fixos
+
+
 @rotas.post("/venda-milhas/configuracao")
 async def salvar_configuracao(request: Request, db: Session = Depends(get_db), usuario: Usuario = Depends(pode_mudar)):
     form = await request.form()
     antes = vm.configuracao(db)
     vender = set(form.getlist("vender"))
     fora = [p.programa for p in vm.tabela_precos(db, antes) if p.programa not in vender]
-    # a margem de cada programa vem em duas listas paralelas (o nome do programa e a %); vazia: usa a padrão
-    margens = dict(zip(form.getlist("programa_margem"), form.getlist("margem_programa")))
+    margens, fixos = _margens_e_precos(form, antes)
     vm.salvar(db, {"ligado": "1" if form.get("ligado") else "0", "margem": form.get("margem") or "12", "margens": margens,
-                   "mensagem": form.get("mensagem") or "", "intervalo_grupo": form.get("intervalo_grupo") or "5",
-                   "max_hora": form.get("max_hora") or "30", "repetir_horas": form.get("repetir_horas") or "12",
+                   "precos_fixos": fixos,
+                   "mensagem": form.get("mensagem") or "", "minutos_grupo": form.get("minutos_grupo") or "0",
+                   "respostas_hora": form.get("respostas_hora") or "60",
                    "fora": "|".join(fora), "dias": ",".join(form.getlist("dia")),
                    "hora_inicio": form.get("hora_inicio") or "00:00", "hora_fim": form.get("hora_fim") or "23:59",
                    "horarios_tabela": form.get("horarios_tabela") or ""})
     depois = vm.configuracao(db)
     mudou = [campo for campo in vm.PADROES if antes.get(campo) != depois.get(campo)]
     if mudou:
-        proprias = ", ".join(f"{p} {m:g}%" for p, m in vm.margens(depois).items())
+        proprias = ", ".join([f"{p} {m:g}%" for p, m in vm.margens(depois).items()]
+                             + [f"{p} R$ {vm.dinheiro(v)} fixo" for p, v in vm.precos_fixos(depois).items()])
         texto = (f"margem padrão {depois['margem']}%" + (f" ({proprias})" if proprias else "")
                  + f", robô {'ligado' if vm.ligado(depois) else 'desligado'}")
         registrar(db, usuario, "venda_milhas", None, f"Venda de milhas: {texto}", ip_de(request))

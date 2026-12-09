@@ -34,10 +34,12 @@ PADROES = {
     "ligado": "0",
     "margem": "12",  # % sobre o custo médio: a padrão, para programa sem margem própria
     "margens": "",  # margem de cada programa, em JSON: {"LATAM Pass": 12, "Smiles": 10}
+    "precos_fixos": "",  # preço digitado de cada programa, em JSON: {"Smiles": 19.5} (não segue o custo)
     "mensagem": MENSAGEM_PADRAO,
-    "intervalo_grupo": "1",  # minutos entre duas respostas no mesmo grupo
-    "max_hora": "30",  # respostas por hora, somando os grupos
-    "repetir_horas": "12",  # a mesma pessoa só recebe de novo depois disso
+    # limites com nomes novos desde 09/12 ("pode mandar mensagem quantas vezes for preciso"): os valores antigos
+    # (intervalo_grupo 1 min, max_hora 30, repetir_horas 12 h para a mesma pessoa) ficam para trás
+    "minutos_grupo": "0",  # minutos entre duas respostas no mesmo grupo (0: responde todo pedido)
+    "respostas_hora": "60",  # respostas por hora, somando os grupos: a proteção contra o bloqueio do Telegram
     "fora": "",  # programas que o robô não vende (separados por |)
     "dias": "0,1,2,3,4,5,6",  # dias em que o robô trabalha (0 = segunda)
     "hora_inicio": "00:00",  # responde os pedidos deste horário...
@@ -85,6 +87,17 @@ def margens(conf: dict) -> dict[str, float]:
     return {str(p): _numero(v, 12, 0, 300) for p, v in lidas.items()} if isinstance(lidas, dict) else {}
 
 
+def precos_fixos(conf: dict) -> dict[str, float]:
+    """O preço que alguém digitou para o programa (vale no lugar de custo + margem)."""
+    try:
+        lidos = json.loads(conf.get("precos_fixos") or "{}")
+    except ValueError:
+        return {}
+    if not isinstance(lidos, dict):
+        return {}
+    return {str(p): round(_numero(v, 0, 0, 10_000), 2) for p, v in lidos.items() if _numero(v, 0, 0, 10_000) > 0}
+
+
 def margem_de(conf: dict, programa: str) -> float:
     return margens(conf).get(programa, margem(conf))
 
@@ -109,6 +122,10 @@ def salvar(db: Session, valores: dict) -> None:
     if isinstance(valores.get("margens"), dict):
         valores["margens"] = json.dumps({str(p)[:80]: round(_numero(v, 12, 0, 300), 2)
                                          for p, v in valores["margens"].items() if str(v).strip()}, ensure_ascii=False)
+    if isinstance(valores.get("precos_fixos"), dict):
+        valores["precos_fixos"] = json.dumps({str(p)[:80]: round(_numero(v, 0, 0, 10_000), 2)
+                                              for p, v in valores["precos_fixos"].items()
+                                              if _numero(v, 0, 0, 10_000) > 0}, ensure_ascii=False)
     if "mensagem" in valores:
         texto = (valores["mensagem"] or "").replace("\r\n", "\n").strip()[:300]
         valores["mensagem"] = texto if "{preco}" in texto else MENSAGEM_PADRAO
@@ -121,8 +138,7 @@ def salvar(db: Session, valores: dict) -> None:
             valores[campo] = lidas[0] if lidas else PADROES[campo]
     if "horarios_tabela" in valores:
         valores["horarios_tabela"] = ", ".join(_horarios(str(valores["horarios_tabela"]))[:12])
-    for campo, (padrao, minimo, maximo) in {"intervalo_grupo": (1, 0, 1440), "max_hora": (30, 1, 200),
-                                             "repetir_horas": (12, 0, 720)}.items():
+    for campo, (padrao, minimo, maximo) in {"minutos_grupo": (0, 0, 1440), "respostas_hora": (60, 1, 200)}.items():
         if campo in valores:
             valores[campo] = f"{int(_numero(valores[campo], padrao, minimo, maximo))}"
     for campo, valor in valores.items():
@@ -219,7 +235,8 @@ class Preco:
     custo_medio: float | None = None  # R$ por milheiro
     margem: float = 12.0  # % deste programa
     margem_propria: bool = False  # False: usa a margem padrão
-    preco: float | None = None  # custo médio + margem
+    preco: float | None = None  # custo médio + margem, ou o preço digitado
+    preco_fixo: bool = False  # True: alguém digitou o preço (a margem mostrada é a que esse preço dá)
     vender: bool = True
 
     @property
@@ -258,13 +275,17 @@ def tabela_precos(db: Session, conf: dict | None = None) -> list[Preco]:
             p = precos.setdefault(nome, Preco(nome))
             p.pontos_a_receber += compra.pontos
             p.valor_a_receber += compra.valor
-    proprias, fora = margens(conf), programas_fora(conf)
+    proprias, fora, fixos = margens(conf), programas_fora(conf), precos_fixos(conf)
     for p in precos.values():
         p.margem_propria = p.programa in proprias
         p.margem = proprias.get(p.programa, margem(conf))
         if p.total > 0 and p.custo + p.valor_a_receber > 0:
             p.custo_medio = round((p.custo + p.valor_a_receber) / p.total * 1000, 2)
             p.preco = round(p.custo_medio * (1 + p.margem / 100), 2)
+        if p.programa in fixos:  # preço digitado: vale ele, e a margem é a que ele dá sobre o custo
+            p.preco, p.preco_fixo = fixos[p.programa], True
+            if p.custo_medio:
+                p.margem = round((p.preco / p.custo_medio - 1) * 100, 1)
         p.vender = p.programa not in fora
     return sorted(precos.values(), key=lambda p: (p.preco is None, -p.total, p.programa))
 
@@ -454,23 +475,18 @@ def fala_de_milhas(texto: str, programas: list[str]) -> bool:
 # ---------------------------------------------------------------- limites e registros
 
 
-def motivo_para_pular(db: Session, grupo_id: int, autor_id: int | None, conf: dict,
-                      agora: datetime | None = None) -> str | None:
+def motivo_para_pular(db: Session, grupo_id: int, conf: dict, agora: datetime | None = None) -> str | None:
     """Por que o robô não responde agora (None: pode responder). Os limites evitam que a conta da agência seja
-    tratada como spam pelo Telegram."""
+    tratada como spam pelo Telegram. A mesma pessoa recebe resposta a cada pedido, quantas vezes pedir."""
     agora = agora or datetime.now()
     enviadas = select(func.count(RespostaVendaMilhas.id)).where(RespostaVendaMilhas.situacao == "enviada")
-    maximo = int(_numero(conf.get("max_hora"), 30, 1, 200))
+    maximo = int(_numero(conf.get("respostas_hora"), 60, 1, 200))
     if db.scalar(enviadas.where(RespostaVendaMilhas.criado_em >= agora - timedelta(hours=1))) >= maximo:
         return f"limite de {maximo} respostas por hora"
-    minutos = int(_numero(conf.get("intervalo_grupo"), 1, 0, 1440))
+    minutos = int(_numero(conf.get("minutos_grupo"), 0, 0, 1440))
     if minutos and db.scalar(enviadas.where(RespostaVendaMilhas.grupo_id == grupo_id,
                                             RespostaVendaMilhas.criado_em >= agora - timedelta(minutes=minutos))):
         return f"respondeu neste grupo há menos de {minutos} min"
-    horas = int(_numero(conf.get("repetir_horas"), 12, 0, 720))
-    if autor_id and horas and db.scalar(enviadas.where(RespostaVendaMilhas.autor_id == autor_id,
-                                                       RespostaVendaMilhas.criado_em >= agora - timedelta(hours=horas))):
-        return f"já respondeu esta pessoa nas últimas {horas} h"
     return None
 
 

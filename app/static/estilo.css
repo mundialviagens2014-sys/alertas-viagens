@@ -1478,6 +1478,10 @@ details.pc-nuvem[open] > summary { margin-bottom: .6rem; }
 .vm-exemplo { margin-top: .8rem; padding: .6rem .8rem; border-radius: var(--raio-pequeno); background: var(--papel-2); border: 1px solid var(--linha); }
 .vm-exemplo pre, .vm-resposta { margin: .2rem 0 0; white-space: pre-wrap; font-family: inherit; font-size: .9rem; }
 .vm-margem { width: 5.5rem; text-align: right; padding-block: .3rem; }
+.vm-valor { display: inline-flex; align-items: center; gap: .3rem; margin: 0; font-weight: 600; color: var(--laranja-texto); }
+#precos input.vm-margem { width: 5.5rem; }
+#precos .vm-valor input.vm-margem { width: 6.2rem; font-weight: 600; color: var(--laranja-texto); }
+.vm-modo { margin-top: .15rem; }
 /* grupos ao vivo: o ponto que pulsa enquanto o robô lê e o que ele achou */
 .vm-ao-vivo { display: flex; align-items: baseline; gap: .5rem; margin: 0 0 .6rem; }
 .vm-ao-vivo .vm-ponto { top: -.05em; }

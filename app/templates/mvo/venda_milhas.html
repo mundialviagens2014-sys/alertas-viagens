@@ -66,7 +66,7 @@
 <form class="cartao" id="precos" method="post" action="/venda-milhas/configuracao" autocomplete="off">
   <h2>Preços de venda</h2>
   <p class="ajuda" style="margin-top:0">Custo médio de cada programa: o que as milhas das contas custaram (Disponibilidade) somado às compras de
-    fornecedores ainda não recebidas, dividido pelo total de milhas. O preço de venda é o custo médio mais a margem do programa.</p>
+    fornecedores ainda não recebidas, dividido pelo total de milhas. O preço de venda é o custo médio mais a margem, ou o preço que você digitar.</p>
   {% if tabela %}
   <div class="rolagem"><table class="tabela">
     <thead><tr><th>Vender</th><th>Programa</th><th class="num">Milhas nas contas</th><th class="num">A receber</th><th class="num">Custo médio</th><th class="num">Margem (%)</th><th class="num">Preço de venda</th></tr></thead>
@@ -77,14 +77,24 @@
         <td class="num">{{ "{:,}".format(p.pontos).replace(",", ".") }}</td>
         <td class="num">{{ "{:,}".format(p.pontos_a_receber).replace(",", ".") if p.pontos_a_receber else "—" }}</td>
         <td class="num">{{ "R$ " ~ dinheiro(p.custo_medio) if p.custo_medio else "—" }}</td>
+        {% set margem_valor = ('%g'|format(p.margem)) if (p.preco_fixo and p.custo_medio) or (not p.preco_fixo and p.margem_propria) else '' %}
+        {% set preco_valor = '%.2f'|format(p.preco) if p.preco else '' %}
         <td class="num"><input type="hidden" name="programa_margem" value="{{ p.programa }}">
-          <input class="vm-margem" type="number" step="0.1" min="0" max="300" name="margem_programa" aria-label="Margem de {{ p.programa }} (%)"
-            value="{{ '%g'|format(p.margem) if p.margem_propria else '' }}" placeholder="{{ '%g'|format(margem) }}" {{ "disabled" if not pode_mudar }}></td>
-        <td class="num"><b class="vm-preco">{{ "R$ " ~ dinheiro(p.preco) if p.preco else "sem custo" }}</b></td>
+          <input type="hidden" name="modo_programa" value="">
+          <input type="hidden" name="margem_antes" value="{{ margem_valor }}">
+          <input class="vm-margem" type="number" step="any" name="margem_programa" aria-label="Margem de {{ p.programa }} (%)"
+            value="{{ margem_valor }}" placeholder="{{ '%g'|format(margem) if p.custo_medio else '—' }}"
+            data-custo="{{ p.custo_medio or '' }}" data-padrao="{{ margem }}" {{ "disabled" if not pode_mudar }} {{ "readonly" if not p.custo_medio }}></td>
+        <td class="num"><input type="hidden" name="preco_antes" value="{{ preco_valor }}">
+          <label class="vm-valor"><span>R$</span><input class="vm-margem" type="number" step="0.01" min="0" name="preco_programa"
+            aria-label="Preço de venda de {{ p.programa }} (R$ o milheiro)" value="{{ preco_valor }}" placeholder="digite" {{ "disabled" if not pode_mudar }}></label>
+          <div class="pequeno muted vm-modo">{{ "preço fixo" if p.preco_fixo else ("custo + margem" if p.preco else "sem custo: digite o preço") }}</div></td>
       </tr>
     {% endfor %}</tbody>
   </table></div>
-  <p class="ajuda">Preço por milheiro (1.000 milhas). Margem em branco: usa a margem padrão ({{ "%g"|format(margem) }}%). Desmarque o que o robô não deve oferecer.</p>
+  <p class="ajuda">Preço por milheiro (1.000 milhas). Mude a margem e o preço acompanha; mude o preço e a margem acompanha.
+    O preço digitado fica fixo (não muda quando o custo muda); para voltar a seguir o custo, mude a margem ou apague o preço.
+    Margem em branco: usa a margem padrão ({{ "%g"|format(margem) }}%). Desmarque o que o robô não deve oferecer.</p>
   {% else %}
   <div class="vazio"><b>Nenhuma milha em estoque</b>O preço aparece quando houver saldo com custo nas contas ou compras de fornecedores a receber.</div>
   {% endif %}
@@ -127,12 +137,10 @@
   <details class="vm-limites" style="margin-top:1rem">
     <summary class="pequeno">Limites (para a conta não ser tratada como spam)</summary>
     <div class="grade-campos" style="margin-top:.6rem">
-      <div><label for="intervalo_grupo">Minutos entre respostas no mesmo grupo</label>
-        <input id="intervalo_grupo" name="intervalo_grupo" type="number" min="0" max="1440" value="{{ conf.intervalo_grupo }}" style="max-width:120px" {{ "disabled" if not pode_mudar }}></div>
-      <div><label for="max_hora">Respostas por hora (todos os grupos)</label>
-        <input id="max_hora" name="max_hora" type="number" min="1" max="200" value="{{ conf.max_hora }}" style="max-width:120px" {{ "disabled" if not pode_mudar }}></div>
-      <div><label for="repetir_horas">Mesma pessoa de novo só depois de (horas)</label>
-        <input id="repetir_horas" name="repetir_horas" type="number" min="0" max="720" value="{{ conf.repetir_horas }}" style="max-width:120px" {{ "disabled" if not pode_mudar }}></div>
+      <div><label for="minutos_grupo">Minutos entre respostas no mesmo grupo (0: responde todos)</label>
+        <input id="minutos_grupo" name="minutos_grupo" type="number" min="0" max="1440" value="{{ conf.minutos_grupo }}" style="max-width:120px" {{ "disabled" if not pode_mudar }}></div>
+      <div><label for="respostas_hora">Respostas por hora (todos os grupos)</label>
+        <input id="respostas_hora" name="respostas_hora" type="number" min="1" max="200" value="{{ conf.respostas_hora }}" style="max-width:120px" {{ "disabled" if not pode_mudar }}></div>
     </div>
   </details>
   {% if pode_mudar %}<div class="acoes" style="margin-top:1rem"><button class="btn primario">Salvar</button></div>{% endif %}
@@ -221,6 +229,30 @@
   {% endif %}
 </section>
 <script>
+// tabela de preços: a margem e o preço andam juntos (o que foi mexido por último é o que vale)
+document.querySelectorAll('#precos tbody tr').forEach((tr) => {
+  const margem = tr.querySelector('[name="margem_programa"]');
+  const preco = tr.querySelector('[name="preco_programa"]');
+  const modo = tr.querySelector('[name="modo_programa"]');
+  const aviso = tr.querySelector('.vm-modo');
+  if (!margem || !preco || !modo) return;
+  const custo = parseFloat(margem.dataset.custo);
+  const padrao = parseFloat(margem.dataset.padrao);
+  margem.addEventListener('input', () => {
+    modo.value = 'margem';
+    const m = margem.value === '' ? padrao : parseFloat(margem.value);
+    if (custo && !Number.isNaN(m)) preco.value = (custo * (1 + m / 100)).toFixed(2);
+    aviso.textContent = 'custo + margem';
+  });
+  preco.addEventListener('input', () => {
+    modo.value = 'preco';
+    const v = parseFloat(preco.value);
+    if (custo && !Number.isNaN(v)) margem.value = String(Math.round((v / custo - 1) * 1000) / 10);
+    if (preco.value === '' && custo) margem.value = '';
+    aviso.textContent = preco.value === '' ? (custo ? 'custo + margem' : 'sem custo: digite o preço') : 'preço fixo';
+  });
+});
+
 (() => {
   const linhas = document.querySelectorAll('.vm-grupos tr[data-grupo]');
   if (!linhas.length) return;
