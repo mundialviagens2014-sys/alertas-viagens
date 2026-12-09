@@ -8,6 +8,7 @@ responde à mensagem do robô ou escreve no privado da conta da agência vira um
 A parte do Telegram (ler, responder) fica em collectors/telegram_vendas.py; aqui fica o que não depende dele.
 """
 import json
+import math
 import re
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -18,10 +19,12 @@ from sqlalchemy.orm import Session
 from ..aeroportos import sem_acento
 from ..models_mvo import (
     Colaborador,
+    CompradorMilhas,
     CompraExterna,
     ContaPrograma,
     GrupoCompradores,
     InteressadoMilhas,
+    MensagemCompradorMilhas,
     RespostaVendaMilhas,
 )
 from ..programas import PROGRAMAS_PADRAO
@@ -35,6 +38,7 @@ PADROES = {
     "margem": "12",  # % sobre o custo médio: a padrão, para programa sem margem própria
     "margens": "",  # margem de cada programa, em JSON: {"LATAM Pass": 12, "Smiles": 10}
     "precos_fixos": "",  # preço digitado de cada programa, em JSON: {"Smiles": 19.5} (não segue o custo)
+    "quantidades": "",  # milhas à venda digitadas para o robô, em JSON: {"LATAM Pass": 300000} (no lugar do estoque)
     "mensagem": MENSAGEM_PADRAO,
     # limites com nomes novos desde 09/12 ("pode mandar mensagem quantas vezes for preciso"): os valores antigos
     # (intervalo_grupo 1 min, max_hora 30, repetir_horas 12 h para a mesma pessoa) ficam para trás
@@ -87,6 +91,32 @@ def margens(conf: dict) -> dict[str, float]:
     return {str(p): _numero(v, 12, 0, 300) for p, v in lidas.items()} if isinstance(lidas, dict) else {}
 
 
+def ler_milhas(texto) -> int | None:
+    """'300k', '300.000', '300000', '1,5kk' → milhas; vazio ou inválido → None."""
+    texto = str(texto or "").strip().lower().replace(" ", "")
+    if not texto:
+        return None
+    if re.fullmatch(r"\d+", texto):
+        return int(texto)
+    if re.fullmatch(r"\d{1,3}(?:\.\d{3})+", texto):
+        return int(texto.replace(".", ""))
+    achou = QUANTIDADE.fullmatch(texto)
+    if achou:
+        return int(round(_decimal(achou.group(1)) * MULTIPLICADOR[achou.group(2)]))
+    return None
+
+
+def quantidades(conf: dict) -> dict[str, int]:
+    """As milhas à venda que alguém digitou para o robô (valem no lugar do estoque do sistema)."""
+    try:
+        lidas = json.loads(conf.get("quantidades") or "{}")
+    except ValueError:
+        return {}
+    if not isinstance(lidas, dict):
+        return {}
+    return {str(p): int(v) for p, v in lidas.items() if isinstance(v, (int, float)) and v >= 0}
+
+
 def precos_fixos(conf: dict) -> dict[str, float]:
     """O preço que alguém digitou para o programa (vale no lugar de custo + margem)."""
     try:
@@ -122,6 +152,10 @@ def salvar(db: Session, valores: dict) -> None:
     if isinstance(valores.get("margens"), dict):
         valores["margens"] = json.dumps({str(p)[:80]: round(_numero(v, 12, 0, 300), 2)
                                          for p, v in valores["margens"].items() if str(v).strip()}, ensure_ascii=False)
+    if isinstance(valores.get("quantidades"), dict):
+        lidas = {str(p)[:80]: ler_milhas(v) for p, v in valores["quantidades"].items()}
+        valores["quantidades"] = json.dumps({p: min(v, 100_000_000) for p, v in lidas.items() if v is not None},
+                                            ensure_ascii=False)
     if isinstance(valores.get("precos_fixos"), dict):
         valores["precos_fixos"] = json.dumps({str(p)[:80]: round(_numero(v, 0, 0, 10_000), 2)
                                               for p, v in valores["precos_fixos"].items()
@@ -232,6 +266,7 @@ class Preco:
     pontos_a_receber: int = 0  # compras de fornecedor ainda não recebidas
     valor_a_receber: float = 0.0
     pontos_sem_custo: int = 0  # saldo sem custo lançado: fica fora da média
+    pontos_livres: int = 0  # o disponível das contas (saldo menos o que o colaborador reservou), com ou sem custo
     custo_medio: float | None = None  # R$ por milheiro
     margem: float = 12.0  # % deste programa
     margem_propria: bool = False  # False: usa a margem padrão
@@ -243,10 +278,18 @@ class Preco:
     def total(self) -> int:
         return self.pontos + self.pontos_a_receber
 
+    quantidade_fixa: int | None = None  # milhas à venda digitadas para o robô (no lugar do estoque do sistema)
+
+    @property
+    def estoque_sistema(self) -> int:
+        """As milhas que o sistema mostra: o disponível das contas (como na Disponibilidade, sem o que o colaborador
+        reservou) e as compras a receber."""
+        return self.pontos_livres + self.pontos_a_receber
+
     @property
     def estoque(self) -> int:
-        """As milhas que a agência tem para vender: nas contas (com ou sem custo lançado) e a receber."""
-        return self.pontos + self.pontos_sem_custo + self.pontos_a_receber
+        """As milhas que o robô pode vender: as digitadas na tabela ou, sem elas, as do sistema."""
+        return self.quantidade_fixa if self.quantidade_fixa is not None else self.estoque_sistema
 
 
 def tabela_precos(db: Session, conf: dict | None = None) -> list[Preco]:
@@ -262,6 +305,7 @@ def tabela_precos(db: Session, conf: dict | None = None) -> list[Preco]:
     ).all()
     for conta in contas:
         p = precos.setdefault(conta.programa, Preco(conta.programa))
+        p.pontos_livres += conta.disponivel
         if (conta.custo_total or 0) > 0:
             p.pontos += conta.saldo
             p.custo += conta.custo_total
@@ -275,8 +319,9 @@ def tabela_precos(db: Session, conf: dict | None = None) -> list[Preco]:
             p = precos.setdefault(nome, Preco(nome))
             p.pontos_a_receber += compra.pontos
             p.valor_a_receber += compra.valor
-    proprias, fora, fixos = margens(conf), programas_fora(conf), precos_fixos(conf)
+    proprias, fora, fixos, digitadas = margens(conf), programas_fora(conf), precos_fixos(conf), quantidades(conf)
     for p in precos.values():
+        p.quantidade_fixa = digitadas.get(p.programa)
         p.margem_propria = p.programa in proprias
         p.margem = proprias.get(p.programa, margem(conf))
         if p.total > 0 and p.custo + p.valor_a_receber > 0:
@@ -304,14 +349,49 @@ def milheiros(pontos: int) -> str:
     return texto.replace(",", "x").replace(".", ",").replace("x", ".") + "K"
 
 
-def montar_resposta(precos: list[Preco], conf: dict) -> str:
+ARREDONDAR = {"cima": "para cima", "baixo": "para baixo", "proximo": "para o mais próximo"}
+
+
+def preco_no_grupo(valor: float, grupo: GrupoCompradores | None) -> float:
+    """O preço com a precificação do grupo: soma o ajuste e arredonda para o múltiplo aceito (ex.: de R$ 0,25 em
+    R$ 0,25, 12,20 vira 12,25 para cima, 12,00 para baixo)."""
+    if grupo is None:
+        return valor
+    valor = valor + (grupo.ajuste_preco or 0)
+    passo = grupo.passo_preco or 0
+    if passo > 0:
+        vezes = valor / passo
+        if (grupo.arredondar or "cima") == "baixo":
+            vezes = math.floor(vezes + 1e-9)
+        elif grupo.arredondar == "proximo":
+            vezes = math.floor(vezes + 0.5)
+        else:
+            vezes = math.ceil(vezes - 1e-9)
+        valor = vezes * passo
+    return round(max(valor, 0), 2)
+
+
+def descrever_precificacao(grupo: GrupoCompradores) -> str:
+    """'de R$ 0,25 em R$ 0,25, para cima · + R$ 0,50' (vazio: o preço da tabela, sem mudança)."""
+    partes = []
+    if grupo.passo_preco:
+        partes.append(f"de R$ {dinheiro(grupo.passo_preco)} em R$ {dinheiro(grupo.passo_preco)}, "
+                      f"{ARREDONDAR.get(grupo.arredondar or 'cima', 'para cima')}")
+    if grupo.ajuste_preco:
+        sinal = "+" if grupo.ajuste_preco > 0 else "−"
+        partes.append(f"{sinal} R$ {dinheiro(abs(grupo.ajuste_preco))}")
+    return " · ".join(partes)
+
+
+def montar_resposta(precos: list[Preco], conf: dict, grupo: GrupoCompradores | None = None) -> str:
     """Uma linha por programa, no modelo de Venda de milhas ({programa} e {preco}). Com mais de um programa (a tabela,
-    "compro milhas") e um modelo sem {programa}, cada linha começa pelo nome: "Smiles: 19,04"."""
+    "compro milhas") e um modelo sem {programa}, cada linha começa pelo nome: "Smiles: 19,04". Com o grupo, o preço
+    segue a precificação dele (ajuste e múltiplo aceito)."""
     modelo = conf.get("mensagem") or MENSAGEM_PADRAO
     com_preco = [p for p in precos if p.preco]
     linhas = []
     for p in com_preco:
-        linha = modelo.replace("{programa}", p.programa).replace("{preco}", dinheiro(p.preco))
+        linha = modelo.replace("{programa}", p.programa).replace("{preco}", dinheiro(preco_no_grupo(p.preco, grupo)))
         if len(com_preco) > 1 and "{programa}" not in modelo:
             linha = f"{p.programa}: {linha}"
         linhas.append(linha)
@@ -491,11 +571,137 @@ def motivo_para_pular(db: Session, grupo_id: int, conf: dict, agora: datetime | 
 
 
 def ids_do_robo(db: Session, grupo_id: int, dias: int = 7) -> set[int]:
-    """As mensagens do robô no grupo (quem responde a uma delas quer comprar)."""
+    """As mensagens da agência no grupo: do robô e as mandadas pelo MVO (quem responde a uma delas quer comprar)."""
     desde = datetime.now() - timedelta(days=dias)
-    return set(db.scalars(select(RespostaVendaMilhas.resposta_id).where(
+    do_robo = set(db.scalars(select(RespostaVendaMilhas.resposta_id).where(
         RespostaVendaMilhas.grupo_id == grupo_id, RespostaVendaMilhas.resposta_id.is_not(None),
         RespostaVendaMilhas.criado_em >= desde)))
+    do_mvo = set(db.scalars(select(MensagemCompradorMilhas.telegram_id).where(
+        MensagemCompradorMilhas.grupo_id == grupo_id, MensagemCompradorMilhas.onde == "grupo",
+        MensagemCompradorMilhas.de == "agencia", MensagemCompradorMilhas.telegram_id.is_not(None),
+        MensagemCompradorMilhas.criado_em >= desde)))
+    return do_robo | do_mvo
+
+
+# ---------------------------------------------------------------- conversa com cada comprador (mini chat no MVO)
+
+
+def comprador_de(db: Session, autor_id: int, nome: str | None = None, usuario: str | None = None,
+                 access_hash: int | None = None, grupo: GrupoCompradores | None = None) -> CompradorMilhas:
+    """O comprador (cria na primeira vez) com o nome, o @ e o endereço do Telegram mais recentes."""
+    comprador = db.scalar(select(CompradorMilhas).where(CompradorMilhas.autor_id == autor_id))
+    if comprador is None:
+        comprador = CompradorMilhas(autor_id=autor_id, lido_ate=0)
+        db.add(comprador)
+    comprador.nome = (nome or "")[:160] or comprador.nome
+    comprador.usuario = (usuario or "")[:80] or comprador.usuario
+    comprador.access_hash = access_hash or comprador.access_hash
+    if grupo is not None:
+        comprador.grupo_id, comprador.grupo_nome = grupo.id, grupo.nome or grupo.identificador
+    db.flush()
+    return comprador
+
+
+def anotar(db: Session, comprador: CompradorMilhas, de: str, texto: str, onde: str = "privado",
+           telegram_id: int | None = None, grupo: GrupoCompradores | None = None, responde_a: int | None = None,
+           situacao: str | None = None, enviado_por: str | None = None, quando: datetime | None = None,
+           pedido: bool = False) -> MensagemCompradorMilhas | None:
+    """Uma mensagem na conversa (a mesma mensagem do Telegram não entra duas vezes). pedido: o pedido de compra no
+    grupo, que o robô respondeu; a conversa só abre quando a pessoa responde ou chama."""
+    if telegram_id:  # no privado o id é da conversa com a pessoa; no grupo, do grupo
+        mesma = select(MensagemCompradorMilhas.id).where(
+            MensagemCompradorMilhas.comprador_id == comprador.id, MensagemCompradorMilhas.onde == onde,
+            MensagemCompradorMilhas.telegram_id == telegram_id)
+        if onde == "grupo" and grupo is not None:
+            mesma = mesma.where(MensagemCompradorMilhas.grupo_id == grupo.id)
+        if db.scalar(mesma):
+            return None
+    quando = quando or datetime.now()
+    mensagem = MensagemCompradorMilhas(
+        comprador=comprador, de=de, onde=onde, texto=(texto or "").strip()[:4000], telegram_id=telegram_id,
+        grupo_id=grupo.id if grupo is not None and onde == "grupo" else None,
+        grupo_nome=(grupo.nome or grupo.identificador) if grupo is not None and onde == "grupo" else None,
+        responde_a=responde_a, situacao=situacao or ("recebida" if de == "comprador" else "enviada"),
+        enviado_por=enviado_por, criado_em=quando)
+    db.add(mensagem)
+    if de == "comprador" and not pedido:
+        comprador.conversa = True
+    comprador.ultima_mensagem_em = max(comprador.ultima_mensagem_em or quando, quando)
+    db.flush()
+    if pedido:  # o robô já respondeu o pedido: não conta como mensagem nova
+        comprador.lido_ate = max(comprador.lido_ate or 0, mensagem.id)
+    return mensagem
+
+
+def destino_no_grupo(db: Session, comprador: CompradorMilhas) -> tuple[GrupoCompradores, int | None]:
+    """Onde responder a pessoa no grupo: em resposta à última mensagem dela lá."""
+    ultima = db.scalar(select(MensagemCompradorMilhas).where(
+        MensagemCompradorMilhas.comprador_id == comprador.id, MensagemCompradorMilhas.onde == "grupo",
+        MensagemCompradorMilhas.de == "comprador", MensagemCompradorMilhas.grupo_id.is_not(None))
+        .order_by(MensagemCompradorMilhas.id.desc()))
+    grupo = db.get(GrupoCompradores, ultima.grupo_id) if ultima else None
+    if grupo is None:
+        raise ValueError("Esta pessoa ainda não escreveu em nenhum grupo: mande no privado.")
+    return grupo, ultima.telegram_id
+
+
+def reenviar(db: Session, mensagem: MensagemCompradorMilhas, onde: str | None = None) -> MensagemCompradorMilhas:
+    """A mensagem que não saiu volta para a fila (no mesmo lugar, ou agora no grupo/no privado)."""
+    if onde == "grupo" and mensagem.onde != "grupo":
+        grupo, mensagem.responde_a = destino_no_grupo(db, mensagem.comprador)
+        mensagem.onde, mensagem.grupo_id, mensagem.grupo_nome = "grupo", grupo.id, grupo.nome or grupo.identificador
+    elif onde == "privado" and mensagem.onde != "privado":
+        mensagem.onde, mensagem.grupo_id, mensagem.grupo_nome, mensagem.responde_a = "privado", None, None, None
+    mensagem.situacao, mensagem.erro = "pendente", None
+    db.commit()
+    return mensagem
+
+
+def enfileirar(db: Session, comprador: CompradorMilhas, texto: str, onde: str, por: str) -> MensagemCompradorMilhas:
+    """Mensagem escrita no MVO: fica "enviando" até o robô mandar (em segundos). No grupo, vai em resposta à última
+    mensagem do comprador lá."""
+    grupo, responde_a = destino_no_grupo(db, comprador) if onde == "grupo" else (None, None)
+    mensagem = anotar(db, comprador, "agencia", texto, onde=onde, grupo=grupo, responde_a=responde_a,
+                      situacao="pendente", enviado_por=por)
+    db.commit()
+    return mensagem
+
+
+def pendentes(db: Session) -> list[MensagemCompradorMilhas]:
+    return list(db.scalars(select(MensagemCompradorMilhas).where(MensagemCompradorMilhas.situacao == "pendente")
+                           .order_by(MensagemCompradorMilhas.id)))
+
+
+def tem_pendentes(db: Session) -> bool:
+    return bool(db.scalar(select(func.count(MensagemCompradorMilhas.id))
+                          .where(MensagemCompradorMilhas.situacao == "pendente")))
+
+
+def nao_lidas(db: Session) -> dict[int, int]:
+    """Quantas mensagens novas cada comprador mandou que ninguém viu no MVO (id do comprador → quantas)."""
+    linhas = db.execute(select(MensagemCompradorMilhas.comprador_id, func.count(MensagemCompradorMilhas.id))
+                        .join(CompradorMilhas, CompradorMilhas.id == MensagemCompradorMilhas.comprador_id)
+                        .where(MensagemCompradorMilhas.de == "comprador",
+                               MensagemCompradorMilhas.id > CompradorMilhas.lido_ate)
+                        .group_by(MensagemCompradorMilhas.comprador_id)).all()
+    return dict(linhas)
+
+
+def marcar_lida(db: Session, comprador: CompradorMilhas) -> None:
+    ultima = db.scalar(select(func.max(MensagemCompradorMilhas.id))
+                       .where(MensagemCompradorMilhas.comprador_id == comprador.id))
+    if ultima and ultima > (comprador.lido_ate or 0):
+        comprador.lido_ate = ultima
+        db.commit()
+
+
+def conversas(db: Session, todas: bool = False) -> list[CompradorMilhas]:
+    """Os compradores com conversa (responderam ou chamaram), a mais recente primeiro; todas: também quem só
+    recebeu o preço."""
+    consulta = select(CompradorMilhas).where(CompradorMilhas.ultima_mensagem_em.is_not(None))
+    if not todas:
+        consulta = consulta.where(CompradorMilhas.conversa.is_(True))
+    return list(db.scalars(consulta.order_by(CompradorMilhas.ultima_mensagem_em.desc()).limit(200)))
 
 
 def compradores_recentes(db: Session, dias: int = 7) -> set[int]:
@@ -506,17 +712,22 @@ def compradores_recentes(db: Session, dias: int = 7) -> set[int]:
         RespostaVendaMilhas.criado_em >= desde)))
 
 
+def interessado_aberto(db: Session, autor_id: int | None) -> InteressadoMilhas | None:
+    """O cartão da pessoa em "Querem comprar" que ninguém atendeu ainda (dos últimos 2 dias)."""
+    if not autor_id:
+        return None
+    return db.scalar(select(InteressadoMilhas).where(
+        InteressadoMilhas.autor_id == autor_id, InteressadoMilhas.situacao == "novo",
+        InteressadoMilhas.criado_em >= datetime.now() - timedelta(days=2)).order_by(InteressadoMilhas.id.desc()))
+
+
 def registrar_interessado(db: Session, origem: str, autor_id: int | None, autor_nome: str | None,
                           autor_usuario: str | None, texto: str, grupo_nome: str | None = None,
                           programas: list[str] | None = None, link: str | None = None,
                           grupo_id: int | None = None) -> InteressadoMilhas:
     """Um interessado novo, ou a mensagem nova somada ao interessado da mesma pessoa ainda sem atendimento."""
     texto = (texto or "").strip()
-    aberto = None
-    if autor_id:
-        aberto = db.scalar(select(InteressadoMilhas).where(
-            InteressadoMilhas.autor_id == autor_id, InteressadoMilhas.situacao == "novo",
-            InteressadoMilhas.criado_em >= datetime.now() - timedelta(days=2)).order_by(InteressadoMilhas.id.desc()))
+    aberto = interessado_aberto(db, autor_id)
     if aberto:
         aberto.texto = ((aberto.texto or "") + "\n" + texto).strip()[-2000:]
         aberto.atualizado_em = datetime.now()
@@ -618,6 +829,12 @@ def painel(db: Session, agora: datetime | None = None) -> dict:
         })
     return {"ligado": ligado_, "no_horario": dentro, "horario": descrever_horario(conf),
             "agora": agora.isoformat(timespec="seconds"), "novos": novos_interessados(db), "grupos": grupos}
+
+
+def para_o_menu(db: Session) -> int:
+    """O número no menu: quem quer comprar e ninguém atendeu, mais as conversas com mensagem nova."""
+    com_mensagem = {c for c in nao_lidas(db)}
+    return novos_interessados(db) + len(com_mensagem)
 
 
 def novos_interessados(db: Session) -> int:

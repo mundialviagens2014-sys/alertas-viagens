@@ -10,6 +10,7 @@
       a agência tem (contas + a receber), o robô não responde. Quem responde ao robô ou chama no privado aparece aqui.</p>
   </div>
   <div class="acoes">
+    <a class="btn{{ ' primario' if conversas_novas }}" href="/venda-milhas/conversas">Conversas{% if conversas_novas %} <span class="contador-chat">{{ conversas_novas }}</span>{% endif %}</a>
     {% if conf.ligado == "1" %}<span class="etiqueta ok">robô ligado</span>{% else %}<span class="etiqueta off">robô desligado</span>{% endif %}
     <span class="pequeno muted">{{ horario }}{% if conf.horarios_tabela %} · tabela às {{ conf.horarios_tabela }}{% endif %}</span>
     {% if rodada %}<span class="pequeno muted" title="{{ rodada.erros|join(' · ') if rodada.erros }}">última rodada {{ rodada.em }}{% if rodada.respondidas %} · {{ rodada.respondidas }} resposta{{ 's' if rodada.respondidas != 1 }}{% endif %}{% if rodada.erros %} · <span style="color:var(--erro)">{{ rodada.erros|length }} erro{{ 's' if rodada.erros|length != 1 }}</span>{% endif %}</span>{% endif %}
@@ -37,7 +38,8 @@
       </div>
       <p class="vm-texto">{{ i.texto }}</p>
       <div class="acoes">
-        {% if i.link_conversa %}<a class="btn mini primario" href="{{ i.link_conversa }}" target="_blank" rel="noopener">Conversar no Telegram</a>{% endif %}
+        {% if i.autor_id in com_conversa %}<a class="btn mini primario" href="/venda-milhas/conversas?c={{ i.autor_id }}">Responder pelo MVO</a>{% endif %}
+        {% if i.link_conversa %}<a class="btn mini{{ ' primario' if i.autor_id not in com_conversa }}" href="{{ i.link_conversa }}" target="_blank" rel="noopener">Abrir no Telegram</a>{% endif %}
         {% if i.link %}<a class="btn mini" href="{{ i.link }}" target="_blank" rel="noopener">Ver no grupo</a>{% endif %}
         <form class="inline" method="post" action="/venda-milhas/interessados/{{ i.id }}"><input type="hidden" name="situacao" value="atendido"><button class="btn mini">Atendido</button></form>
         <form class="inline" method="post" action="/venda-milhas/interessados/{{ i.id }}"><input type="hidden" name="situacao" value="descartado"><button class="btn mini fantasma">Descartar</button></form>
@@ -69,7 +71,7 @@
     fornecedores ainda não recebidas, dividido pelo total de milhas. O preço de venda é o custo médio mais a margem, ou o preço que você digitar.</p>
   {% if tabela %}
   <div class="rolagem"><table class="tabela">
-    <thead><tr><th>Vender</th><th>Programa</th><th class="num">Milhas nas contas</th><th class="num">A receber</th><th class="num">Custo médio</th><th class="num">Margem (%)</th><th class="num">Preço de venda</th></tr></thead>
+    <thead><tr><th>Vender</th><th>Programa</th><th class="num">Milhas nas contas</th><th class="num">A receber</th><th class="num">Custo médio</th><th class="num">Margem (%)</th><th class="num">Preço de venda</th><th class="num" title="O robô só responde quem pede até esta quantidade">Milhas à venda</th></tr></thead>
     <tbody>{% for p in tabela %}
       <tr style="{{ '' if p.vender and p.preco else 'opacity:.6' }}">
         <td><input type="checkbox" name="vender" value="{{ p.programa }}" aria-label="Vender {{ p.programa }}" {{ "checked" if p.vender }} {{ "disabled" if not pode_mudar }}></td>
@@ -89,11 +91,18 @@
           <label class="vm-valor"><span>R$</span><input class="vm-margem" type="number" step="0.01" min="0" name="preco_programa"
             aria-label="Preço de venda de {{ p.programa }} (R$ o milheiro)" value="{{ preco_valor }}" placeholder="digite" {{ "disabled" if not pode_mudar }}></label>
           <div class="pequeno muted vm-modo">{{ "preço fixo" if p.preco_fixo else ("custo + margem" if p.preco else "sem custo: digite o preço") }}</div></td>
+        <td class="num"><input class="vm-margem vm-milhas" name="quantidade_programa" inputmode="numeric" autocomplete="off"
+            aria-label="Milhas à venda de {{ p.programa }} (vazio: o estoque do sistema)"
+            value="{{ '{:,}'.format(p.quantidade_fixa).replace(',', '.') if p.quantidade_fixa is not none else '' }}"
+            placeholder="{{ '{:,}'.format(p.estoque_sistema).replace(',', '.') }}" {{ "disabled" if not pode_mudar }}>
+          <div class="pequeno muted">{{ "digitado" if p.quantidade_fixa is not none else "do sistema" }}{% if p.quantidade_fixa is not none %} · sistema: {{ milheiros(p.estoque_sistema) }}{% endif %}</div></td>
       </tr>
     {% endfor %}</tbody>
   </table></div>
   <p class="ajuda">Preço por milheiro (1.000 milhas). Mude a margem e o preço acompanha; mude o preço e a margem acompanha.
     O preço digitado fica fixo (não muda quando o custo muda); para voltar a seguir o custo, mude a margem ou apague o preço.
+    Milhas à venda: o robô só responde quem pede até essa quantidade (ex.: 300k); vazio, vale o estoque do sistema
+    (o disponível das contas, sem o reservado, mais as compras a receber).
     Margem em branco: usa a margem padrão ({{ "%g"|format(margem) }}%). Desmarque o que o robô não deve oferecer.</p>
   {% else %}
   <div class="vazio"><b>Nenhuma milha em estoque</b>O preço aparece quando houver saldo com custo nas contas ou compras de fornecedores a receber.</div>
@@ -178,6 +187,10 @@
             <span class="vm-situacao {{ p.tom }}" data-campo="situacao"><i class="vm-ponto{{ ' pulsa' if p.pulsando }}"></i><span data-campo="texto">{{ p.situacao }}</span></span></div>
           {% if g.nome %}<div class="codigo pequeno muted">{{ g.identificador }}</div>{% endif %}
           <div class="pequeno vm-erro" data-campo="erro"{% if not p.erro %} hidden{% endif %}>{{ p.erro or "" }}</div>
+          {% set regra = descrever_precificacao(g) %}
+          {% if pode_mudar %}<button type="button" class="vm-prec-botao pequeno" data-prec="{{ g.id }}" aria-expanded="false"
+            aria-controls="prec-{{ g.id }}"><span class="vm-prec-rotulo">Preço neste grupo:</span> {{ regra or "igual à tabela" }}</button>
+          {% elif regra %}<div class="pequeno muted">Preço neste grupo: {{ regra }}</div>{% endif %}
         </td>
         <td data-campo="hoje">{% include "mvo/_vm_hoje.html" %}</td>
         <td class="pequeno" data-campo="leitura">{% include "mvo/_vm_leitura.html" %}</td>
@@ -185,6 +198,23 @@
           <form class="inline" method="post" action="/venda-milhas/grupos/{{ g.id }}/alternar"><button class="btn mini">{{ "Pausar" if g.ativo else "Reativar" }}</button></form>
           <form class="inline" method="post" action="/venda-milhas/grupos/{{ g.id }}/excluir" onsubmit="return confirm('Tirar este grupo do robô?')"><button class="btn mini fantasma">Remover</button></form>{% endif %}</td>
       </tr>
+      {% if pode_mudar %}
+      <tr class="vm-prec-linha" id="prec-{{ g.id }}" hidden><td colspan="4">
+        <form method="post" action="/venda-milhas/grupos/{{ g.id }}/precificacao" class="vm-prec-form">
+          <b class="vm-prec-titulo">Preço em {{ g.nome or g.identificador }}</b>
+          <label>Valores de R$ … em R$ (o que o grupo aceita)
+            <input name="passo" type="number" step="0.01" min="0" max="100" value="{{ '%.2f'|format(g.passo_preco) if g.passo_preco else '' }}" placeholder="ex.: 0,25"></label>
+          <label>Arredondar
+            <select name="arredondar">{% for valor, nome in arredondar.items() %}<option value="{{ valor }}" {{ "selected" if (g.arredondar or "cima") == valor }}>{{ nome }}</option>{% endfor %}</select></label>
+          <label>Ajuste no preço (R$, pode ser negativo)
+            <input name="ajuste" type="number" step="0.01" min="-100" max="100" value="{{ '%.2f'|format(g.ajuste_preco) if g.ajuste_preco else '' }}" placeholder="0,00"></label>
+          <button class="btn mini primario">Salvar</button>
+          {% if a_venda %}<p class="pequeno muted vm-prec-ex" data-precos='{{ a_venda[:3]|map(attribute="preco")|list|tojson }}' data-nomes='{{ a_venda[:3]|map(attribute="programa")|list|tojson }}'>
+            Neste grupo: {% for pv in a_venda[:3] %}{{ pv.programa }} R$ {{ dinheiro(pv.preco) }} → <b>R$ {{ dinheiro(preco_no_grupo(pv.preco, g)) }}</b>{{ " · " if not loop.last }}{% endfor %}</p>{% endif %}
+          <p class="pequeno muted vm-prec-ex2">Vazio: o preço da tabela, sem mudança. Ex.: grupo que só aceita de R$ 0,25 em R$ 0,25 → 12,20 vira 12,25 (para cima).</p>
+        </form>
+      </td></tr>
+      {% endif %}
     {% endfor %}</tbody>
   </table></div>
   <div class="aviso vm-novidade" id="vm-novidade" hidden role="status">
@@ -229,6 +259,32 @@
   {% endif %}
 </section>
 <script>
+// precificação do grupo: o botão abre a linha com o formulário, embaixo do grupo
+document.querySelectorAll('[data-prec]').forEach((botao) => {
+  const linha = document.getElementById(`prec-${botao.dataset.prec}`);
+  botao.addEventListener('click', () => {
+    linha.hidden = !linha.hidden;
+    botao.setAttribute('aria-expanded', String(!linha.hidden));
+    if (!linha.hidden) linha.querySelector('input')?.focus();
+  });
+});
+// o exemplo acompanha o que é digitado (mesma conta do servidor)
+document.querySelectorAll('.vm-prec-form').forEach((form) => {
+  const ex = form.querySelector('.vm-prec-ex');
+  if (!ex) return;
+  const precos = JSON.parse(ex.dataset.precos), nomes = JSON.parse(ex.dataset.nomes);
+  const real = (v) => v.toFixed(2).replace('.', ',');
+  const conta = () => {
+    const passo = parseFloat(form.passo.value) || 0, ajuste = parseFloat(form.ajuste.value) || 0, modo = form.arredondar.value;
+    ex.innerHTML = 'Neste grupo: ' + precos.map((p, i) => {
+      let v = p + ajuste;
+      if (passo > 0) { const k = v / passo; v = (modo === 'baixo' ? Math.floor(k + 1e-9) : modo === 'proximo' ? Math.floor(k + 0.5) : Math.ceil(k - 1e-9)) * passo; }
+      return `${nomes[i].replace(/[<>&]/g, '')} R$ ${real(p)} → <b>R$ ${real(Math.max(v, 0))}</b>`;
+    }).join(' · ');
+  };
+  form.addEventListener('input', conta);
+});
+
 // tabela de preços: a margem e o preço andam juntos (o que foi mexido por último é o que vale)
 document.querySelectorAll('#precos tbody tr').forEach((tr) => {
   const margem = tr.querySelector('[name="margem_programa"]');

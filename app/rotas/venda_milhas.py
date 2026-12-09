@@ -1,8 +1,9 @@
 """Manager → Venda de milhas: o robô que responde os compradores nos grupos do Telegram com o preço (custo médio +
 margem) e a lista de quem quer comprar."""
-from datetime import datetime
+from datetime import date, datetime
 
 from fastapi import APIRouter, Depends, Form, Request
+from fastapi.responses import JSONResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -10,7 +11,14 @@ from .. import coleta
 from ..config import settings
 from ..database import get_db
 from ..models import Usuario
-from ..models_mvo import SITUACOES_INTERESSADO, GrupoCompradores, InteressadoMilhas, RespostaVendaMilhas
+from ..models_mvo import (
+    SITUACOES_INTERESSADO,
+    CompradorMilhas,
+    GrupoCompradores,
+    InteressadoMilhas,
+    MensagemCompradorMilhas,
+    RespostaVendaMilhas,
+)
 from ..mvo import venda_milhas as vm
 from ..mvo.contas import registrar
 from ..web import Inteiro, avisar, exigir, ip_de, render, voltar
@@ -47,7 +55,10 @@ def tela(request: Request, buscar: Inteiro = 0, db: Session = Depends(get_db), u
                   telegram_ok=bool(settings.telegram_api_id and settings.telegram_api_hash),
                   agendador=settings.coleta_automatica, pagina="venda_milhas", nomes_dias=vm.DIAS_SEMANA,
                   dias_ligados=vm.dias(conf), horario=vm.descrever_horario(conf), painel=vm.painel(db),
-                  milheiros=vm.milheiros)
+                  milheiros=vm.milheiros, a_venda=a_venda, preco_no_grupo=vm.preco_no_grupo,
+                  descrever_precificacao=vm.descrever_precificacao, arredondar=vm.ARREDONDAR,
+                  com_conversa={c.autor_id for c in vm.conversas(db, todas=True)},
+                  conversas_novas=len(vm.nao_lidas(db)))
 
 
 @rotas.get("/venda-milhas/painel")
@@ -94,8 +105,10 @@ async def salvar_configuracao(request: Request, db: Session = Depends(get_db), u
     vender = set(form.getlist("vender"))
     fora = [p.programa for p in vm.tabela_precos(db, antes) if p.programa not in vender]
     margens, fixos = _margens_e_precos(form, antes)
+    # as milhas à venda de cada programa (vazio: o estoque do sistema), na mesma ordem das linhas
+    milhas = dict(zip(form.getlist("programa_margem"), form.getlist("quantidade_programa")))
     vm.salvar(db, {"ligado": "1" if form.get("ligado") else "0", "margem": form.get("margem") or "12", "margens": margens,
-                   "precos_fixos": fixos,
+                   "precos_fixos": fixos, "quantidades": milhas,
                    "mensagem": form.get("mensagem") or "", "minutos_grupo": form.get("minutos_grupo") or "0",
                    "respostas_hora": form.get("respostas_hora") or "60",
                    "fora": "|".join(fora), "dias": ",".join(form.getlist("dia")),
@@ -105,7 +118,8 @@ async def salvar_configuracao(request: Request, db: Session = Depends(get_db), u
     mudou = [campo for campo in vm.PADROES if antes.get(campo) != depois.get(campo)]
     if mudou:
         proprias = ", ".join([f"{p} {m:g}%" for p, m in vm.margens(depois).items()]
-                             + [f"{p} R$ {vm.dinheiro(v)} fixo" for p, v in vm.precos_fixos(depois).items()])
+                             + [f"{p} R$ {vm.dinheiro(v)} fixo" for p, v in vm.precos_fixos(depois).items()]
+                             + [f"{p} {vm.milheiros(v)} à venda" for p, v in vm.quantidades(depois).items()])
         texto = (f"margem padrão {depois['margem']}%" + (f" ({proprias})" if proprias else "")
                  + f", robô {'ligado' if vm.ligado(depois) else 'desligado'}")
         registrar(db, usuario, "venda_milhas", None, f"Venda de milhas: {texto}", ip_de(request))
@@ -157,6 +171,128 @@ def excluir_grupo(grupo_id: int, request: Request, db: Session = Depends(get_db)
         db.commit()
         avisar(request, "Grupo removido.")
     return voltar("/venda-milhas#grupos")
+
+
+@rotas.post("/venda-milhas/grupos/{grupo_id}/precificacao")
+def precificar_grupo(grupo_id: int, request: Request, passo: str = Form(""), arredondar: str = Form("cima"),
+                     ajuste: str = Form(""), db: Session = Depends(get_db), usuario: Usuario = Depends(pode_mudar)):
+    """A precificação do grupo: soma um ajuste em R$ e arredonda para o múltiplo que o grupo aceita (ex.: 0,25)."""
+    grupo = db.get(GrupoCompradores, grupo_id)
+    if grupo is None:
+        return voltar("/venda-milhas#grupos")
+    valor_passo, valor_ajuste = _valor(passo), _valor(ajuste)
+    grupo.passo_preco = round(min(valor_passo, 100), 2) if valor_passo and valor_passo >= 0.01 else None
+    grupo.arredondar = arredondar if arredondar in vm.ARREDONDAR else "cima"
+    grupo.ajuste_preco = round(max(min(valor_ajuste, 100), -100), 2) if valor_ajuste else None
+    descricao = vm.descrever_precificacao(grupo) or "igual à tabela"
+    registrar(db, usuario, "venda_milhas", None,
+              f"Venda de milhas: precificação do grupo {grupo.nome or grupo.identificador}: {descricao}", ip_de(request))
+    db.commit()
+    avisar(request, f"Precificação de {grupo.nome or grupo.identificador}: {descricao}.")
+    return voltar("/venda-milhas#grupos")
+
+
+# ---------------------------------------------------------------- conversas com os compradores (mini chat)
+
+
+def _comprador(db: Session, autor_id: int) -> CompradorMilhas | None:
+    return db.scalar(select(CompradorMilhas).where(CompradorMilhas.autor_id == autor_id))
+
+
+def _json(m: MensagemCompradorMilhas) -> dict:
+    return {"id": m.id, "de": m.de, "onde": m.onde, "grupo": m.grupo_nome, "texto": m.texto, "situacao": m.situacao,
+            "erro": m.erro, "por": m.enviado_por, "hora": m.criado_em.strftime("%H:%M"),
+            "dia": m.criado_em.strftime("%d/%m/%Y"), "hoje": m.criado_em.date() == date.today()}
+
+
+def _no_grupo(db: Session, comprador: CompradorMilhas) -> str | None:
+    """O grupo onde dá para responder a pessoa (o último onde ela escreveu)."""
+    ultima = db.scalar(select(MensagemCompradorMilhas).where(
+        MensagemCompradorMilhas.comprador_id == comprador.id, MensagemCompradorMilhas.onde == "grupo",
+        MensagemCompradorMilhas.de == "comprador", MensagemCompradorMilhas.grupo_id.is_not(None))
+        .order_by(MensagemCompradorMilhas.id.desc()))
+    return ultima.grupo_nome if ultima else None
+
+
+@rotas.get("/venda-milhas/conversas")
+def conversas(request: Request, c: Inteiro = 0, todas: Inteiro = 0, db: Session = Depends(get_db),
+              usuario: Usuario = Depends(pode_ver)):
+    lista = vm.conversas(db, todas=bool(todas))
+    escolhido = _comprador(db, c) if c else (lista[0] if lista else None)
+    if escolhido is not None and escolhido not in lista:
+        lista.insert(0, escolhido)
+    if escolhido is not None:
+        vm.marcar_lida(db, escolhido)
+    ultimas = {}
+    for comprador in lista:
+        ultimas[comprador.id] = db.scalar(select(MensagemCompradorMilhas).where(
+            MensagemCompradorMilhas.comprador_id == comprador.id).order_by(MensagemCompradorMilhas.id.desc()))
+    return render(request, "mvo/venda_milhas_conversas.html", usuario, conversas=lista, escolhido=escolhido,
+                  aberta=bool(c), todas=bool(todas), nao_lidas=vm.nao_lidas(db), ultimas=ultimas, hoje=date.today(),
+                  no_grupo=_no_grupo(db, escolhido) if escolhido else None, agendador=settings.coleta_automatica,
+                  telegram_ok=bool(settings.telegram_api_id and settings.telegram_api_hash), pagina="venda_milhas")
+
+
+@rotas.get("/venda-milhas/conversas/{autor_id}/novas")
+def conversa_novas(autor_id: int, depois: Inteiro = 0, vendo: Inteiro = 0, db: Session = Depends(get_db),
+                   usuario: Usuario = Depends(pode_ver)):
+    """O que chegou na conversa aberta (a tela pergunta de poucos em poucos segundos) e como estão as mensagens
+    mandadas pelo MVO (enviando, enviada, não enviada)."""
+    comprador = _comprador(db, autor_id)
+    if comprador is None:
+        return JSONResponse({"erro": "Conversa não encontrada."}, status_code=404)
+    novas = db.scalars(select(MensagemCompradorMilhas).where(
+        MensagemCompradorMilhas.comprador_id == comprador.id, MensagemCompradorMilhas.id > depois)
+        .order_by(MensagemCompradorMilhas.id)).all()
+    nossas = db.scalars(select(MensagemCompradorMilhas).where(
+        MensagemCompradorMilhas.comprador_id == comprador.id, MensagemCompradorMilhas.de == "agencia")
+        .order_by(MensagemCompradorMilhas.id.desc()).limit(30)).all()
+    if vendo:
+        vm.marcar_lida(db, comprador)
+    outras = {str(db.get(CompradorMilhas, cid).autor_id): n for cid, n in vm.nao_lidas(db).items() if cid != comprador.id}
+    return {"mensagens": [_json(m) for m in novas], "estados": {str(m.id): _json(m) for m in nossas},
+            "nao_lidas": outras}
+
+
+@rotas.post("/venda-milhas/conversas/{autor_id}/enviar")
+async def conversa_enviar(autor_id: int, request: Request, db: Session = Depends(get_db),
+                          usuario: Usuario = Depends(pode_ver)):
+    form = await request.form()
+    texto = str(form.get("texto") or "").strip()[:4000]
+    onde = "grupo" if form.get("onde") == "grupo" else "privado"
+    pela_tela = request.headers.get("x-requested-with") == "fetch"
+    comprador = _comprador(db, autor_id)
+    erro = None if comprador and texto else "Escreva a mensagem." if comprador else "Conversa não encontrada."
+    mensagem = None
+    if not erro:
+        try:
+            mensagem = vm.enfileirar(db, comprador, texto, onde, usuario.nome)
+        except ValueError as e:
+            erro = str(e)
+    if erro:
+        if pela_tela:
+            return JSONResponse({"erro": erro}, status_code=400)
+        avisar(request, erro, "erro")
+        return voltar(f"/venda-milhas/conversas?c={autor_id}")
+    coleta.adiantar_venda_milhas()  # sai em segundos, sem esperar a próxima rodada
+    if pela_tela:
+        return {"mensagem": _json(mensagem)}
+    return voltar(f"/venda-milhas/conversas?c={autor_id}")
+
+
+@rotas.post("/venda-milhas/conversas/mensagens/{mensagem_id}/reenviar")
+def conversa_reenviar(mensagem_id: int, request: Request, onde: str = Form(""), db: Session = Depends(get_db),
+                      usuario: Usuario = Depends(pode_ver)):
+    """Mensagem que não saiu: tenta de novo (no mesmo lugar, ou no grupo/no privado)."""
+    mensagem = db.get(MensagemCompradorMilhas, mensagem_id)
+    if mensagem is None or mensagem.de != "agencia" or mensagem.situacao != "falhou":
+        return JSONResponse({"erro": "Esta mensagem não pode ser reenviada."}, status_code=400)
+    try:
+        mensagem = vm.reenviar(db, mensagem, onde or None)
+    except ValueError as e:
+        return JSONResponse({"erro": str(e)}, status_code=400)
+    coleta.adiantar_venda_milhas()
+    return {"mensagem": _json(mensagem)}
 
 
 @rotas.post("/venda-milhas/interessados/{interessado_id}")

@@ -129,13 +129,14 @@ def _venda_milhas() -> None:
     from .mvo import venda_milhas
 
     with SessionLocal() as db:
-        if not venda_milhas.pronto_para_rodar(db):
+        pronto = venda_milhas.pronto_para_rodar(db)
+        if not pronto and not venda_milhas.tem_pendentes(db):  # desligado, mas com resposta do MVO: só manda
             return
     if not _trava_telegram.acquire(blocking=False):
         return
     try:
         with SessionLocal() as db:
-            resumo = telegram_vendas.rodar(db)
+            resumo = telegram_vendas.rodar(db, so_envios=not pronto)
     except Exception as erro:
         log.exception("Falha no robô de venda de milhas")
         resumo = {"erro": str(erro)}
@@ -176,6 +177,21 @@ def _google_se_for_hora():
     executar("google_flights")
 
 
+_agendador = None  # o agendador do site (para adiantar o robô quando alguém responde um comprador pelo MVO)
+
+
+def adiantar_venda_milhas() -> bool:
+    """Roda o robô de venda de milhas já (a mensagem escrita no MVO sai em segundos, sem esperar a próxima rodada).
+    Se a leitura das promoções estiver com o Telegram, é ela que manda, no meio da leitura."""
+    if _agendador is None:
+        return False
+    try:
+        _agendador.modify_job("venda_milhas", next_run_time=datetime.now(timezone.utc))
+        return True
+    except Exception:  # sem o robô agendado (sem Telegram configurado)
+        return False
+
+
 def telegram_vendas_intervalo() -> int:
     from .collectors.telegram_vendas import INTERVALO_SEGUNDOS
 
@@ -208,5 +224,7 @@ def iniciar_agendador():
     # pontos com data futura (ex.: bônus que cai no dia 15) entram no saldo na data
     agendador.add_job(_atualizar_saldos_do_dia, "cron", hour=0, minute=5, id="saldos", max_instances=1, coalesce=True)
     agendador.start()
+    global _agendador
+    _agendador = agendador
     log.info("Coleta automática ligada: %s", [j.id for j in agendador.get_jobs()])
     return agendador

@@ -641,6 +641,10 @@ class GrupoCompradores(Base):
     peer: Mapped[str | None] = mapped_column(String(80))
     lidas_ultima: Mapped[int | None] = mapped_column(Integer)  # mensagens novas na última leitura
     pedidos_ultima: Mapped[int | None] = mapped_column(Integer)  # pedidos de compra encontrados na última leitura
+    # precificação deste grupo: alguns só aceitam valores de R$ 0,25 em R$ 0,25 (o bot do grupo apaga o resto)
+    ajuste_preco: Mapped[float | None] = mapped_column(Float)  # R$ somados ao preço neste grupo (pode ser negativo)
+    passo_preco: Mapped[float | None] = mapped_column(Float)  # o preço vira múltiplo disto (ex.: 0,25)
+    arredondar: Mapped[str | None] = mapped_column(String(8))  # cima (padrão), baixo, proximo
 
 
 class RespostaVendaMilhas(Base):
@@ -699,3 +703,52 @@ class InteressadoMilhas(Base):
     def link_conversa(self) -> str | None:
         """Abrir a conversa com a pessoa no Telegram (quando ela tem @)."""
         return f"https://t.me/{self.autor_usuario}" if self.autor_usuario else None
+
+
+class CompradorMilhas(Base):
+    """Uma pessoa do Telegram que pediu milhas, recebeu o preço ou chamou a agência: a conversa com ela fica no MVO
+    (Venda de milhas → Conversas), para responder dali."""
+
+    __tablename__ = "compradores_milhas"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    autor_id: Mapped[int] = mapped_column(BigInteger, unique=True, index=True)  # o id da pessoa no Telegram
+    nome: Mapped[str | None] = mapped_column(String(160))
+    usuario: Mapped[str | None] = mapped_column(String(80))
+    access_hash: Mapped[int | None] = mapped_column(BigInteger)  # para mandar mensagem no privado dela
+    grupo_id: Mapped[int | None] = mapped_column(ForeignKey("grupos_compradores.id", ondelete="SET NULL"))
+    grupo_nome: Mapped[str | None] = mapped_column(String(200))  # o último grupo onde ela pediu
+    conversa: Mapped[bool] = mapped_column(Boolean, default=False, index=True)  # respondeu ou chamou: quer comprar
+    criado_em: Mapped[datetime] = mapped_column(DateTime, default=agora)
+    ultima_mensagem_em: Mapped[datetime | None] = mapped_column(DateTime, index=True)
+    lido_ate: Mapped[int] = mapped_column(Integer, default=0)  # a última mensagem dela que alguém viu no MVO
+
+    mensagens: Mapped[list["MensagemCompradorMilhas"]] = relationship(
+        back_populates="comprador", cascade="all, delete-orphan", order_by="MensagemCompradorMilhas.id")
+
+    @property
+    def link_telegram(self) -> str | None:
+        return f"https://t.me/{self.usuario}" if self.usuario else None
+
+
+class MensagemCompradorMilhas(Base):
+    """Uma mensagem da conversa com o comprador: dele (no grupo ou no privado), do robô (o preço) ou da agência
+    (mandada pelo MVO, que o robô envia, ou pelo celular)."""
+
+    __tablename__ = "mensagens_compradores_milhas"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    comprador_id: Mapped[int] = mapped_column(ForeignKey("compradores_milhas.id", ondelete="CASCADE"), index=True)
+    de: Mapped[str] = mapped_column(String(10))  # comprador, robo, agencia
+    onde: Mapped[str] = mapped_column(String(10), default="privado")  # privado, grupo
+    grupo_id: Mapped[int | None] = mapped_column(ForeignKey("grupos_compradores.id", ondelete="SET NULL"))
+    grupo_nome: Mapped[str | None] = mapped_column(String(200))
+    telegram_id: Mapped[int | None] = mapped_column(Integer, index=True)  # a mensagem no Telegram (no grupo ou no privado)
+    responde_a: Mapped[int | None] = mapped_column(Integer)  # no grupo: a mensagem do comprador que ela responde
+    texto: Mapped[str] = mapped_column(Text, default="")
+    situacao: Mapped[str] = mapped_column(String(10), default="recebida")  # recebida, pendente, enviada, falhou
+    erro: Mapped[str | None] = mapped_column(String(300))
+    enviado_por: Mapped[str | None] = mapped_column(String(120))  # quem escreveu no MVO ("pelo celular" se não foi)
+    criado_em: Mapped[datetime] = mapped_column(DateTime, default=agora, index=True)
+
+    comprador: Mapped[CompradorMilhas] = relationship(back_populates="mensagens")

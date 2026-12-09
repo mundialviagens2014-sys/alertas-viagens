@@ -198,7 +198,7 @@ def compradores_milhas() -> int:
     from .mvo import venda_milhas
 
     with SessionLocal() as db:
-        return venda_milhas.novos_interessados(db)
+        return venda_milhas.para_o_menu(db)
 
 
 def computador_pronto() -> bool:

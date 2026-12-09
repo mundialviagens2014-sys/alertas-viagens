@@ -6,6 +6,9 @@ Cada rodada (a cada 30 segundos, com o robô ligado; o pedido é respondido em m
   2. Quem responde a uma mensagem do robô no grupo vira interessado no MVO.
   3. Mensagem no privado da conta, de quem recebeu o preço ou que fala de milhas, também vira interessado.
   4. Nos horários escolhidos (e nos dias escolhidos), posta a tabela de preços em cada grupo.
+  5. A conversa com cada comprador (o pedido, o preço, o que ele respondeu no grupo e no privado) fica no MVO, e o
+     que alguém escreve lá o robô manda no Telegram (no privado ou em resposta no grupo), no começo da rodada.
+O preço de cada grupo segue a precificação dele (ajuste em R$ e múltiplo aceito, ex.: de R$ 0,25 em R$ 0,25).
 Pedido fora dos dias e do horário de Venda de milhas fica sem resposta (aparece com o motivo).
 
 Na primeira leitura de um grupo, o robô só marca onde parou: não responde o que já passou. Pedido com mais de
@@ -22,7 +25,7 @@ from datetime import datetime
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..models_mvo import GrupoCompradores, RespostaVendaMilhas
+from ..models_mvo import CompradorMilhas, GrupoCompradores, RespostaVendaMilhas
 from ..mvo import venda_milhas as vm
 from ..servicos import gravar_estado, ler_estado
 from . import telegram
@@ -103,6 +106,58 @@ def _local(data: datetime) -> datetime:
     return data.astimezone().replace(tzinfo=None) if data.tzinfo else data
 
 
+def _texto(msg) -> str:
+    """O texto da mensagem; foto, áudio ou arquivo sem texto aparecem como anexo."""
+    texto = (getattr(msg, "message", None) or "").strip()
+    if texto:
+        return texto
+    return "📎 anexo (abra no Telegram)" if getattr(msg, "media", None) else ""
+
+
+def _pessoa(comprador: CompradorMilhas):
+    """Para onde mandar no privado: o endereço guardado da pessoa (id + hash) ou o @."""
+    if comprador.access_hash:
+        from telethon.tl.types import InputPeerUser
+
+        return InputPeerUser(comprador.autor_id, comprador.access_hash)
+    return f"@{comprador.usuario}" if comprador.usuario else comprador.autor_id
+
+
+def _erro_de_envio(erro: Exception) -> str:
+    nome = type(erro).__name__
+    if "Privacy" in nome or nome in ("PeerIdInvalidError", "InputUserDeactivatedError", "UserIsBlockedError"):
+        return "O Telegram não deixou mandar no privado desta pessoa: responda no grupo."
+    if nome in ("FloodWaitError", "PeerFloodError", "SlowModeWaitError"):
+        return "O Telegram pediu para esperar antes de mandar mais mensagens: tente de novo daqui a pouco."
+    if nome == "ChatWriteForbiddenError":
+        return "A conta da agência não pode escrever neste grupo."
+    return str(erro)[:280]
+
+
+async def _enviar_pendentes(db: Session, client, resumo: dict, pode_enviar: list) -> None:
+    """O que alguém escreveu no MVO para um comprador: manda no privado dele ou em resposta no grupo."""
+    for mensagem in vm.pendentes(db):
+        if not pode_enviar[0]:
+            break
+        try:
+            if mensagem.onde == "grupo":
+                grupo = db.get(GrupoCompradores, mensagem.grupo_id) if mensagem.grupo_id else None
+                if grupo is None:
+                    raise ValueError("Este grupo saiu do robô: mande no privado.")
+                enviada = await client.send_message(await _endereco(client, grupo), mensagem.texto,
+                                                    reply_to=mensagem.responde_a)
+            else:
+                enviada = await client.send_message(_pessoa(mensagem.comprador), mensagem.texto)
+            mensagem.telegram_id, mensagem.situacao, mensagem.erro = getattr(enviada, "id", None), "enviada", None
+            resumo["mvo"] = resumo.get("mvo", 0) + 1
+        except Exception as erro:
+            log.warning("Venda de milhas: falha ao mandar mensagem do MVO: %s", erro)
+            mensagem.situacao, mensagem.erro = "falhou", _erro_de_envio(erro)
+            if type(erro).__name__ in ("FloodWaitError", "PeerFloodError"):
+                pode_enviar[0] = False
+        db.commit()
+
+
 class _Parar(Exception):
     """O Telegram pediu para esperar (flood): nenhuma resposta a mais nesta rodada."""
 
@@ -133,6 +188,10 @@ async def _grupo(db: Session, client, grupo: GrupoCompradores, conf: dict, preco
         if getattr(msg, "reply_to_msg_id", None) in do_robo:  # respondeu ao preço: quer comprar
             vm.registrar_interessado(db, "grupo", msg.sender_id, nome, usuario, texto, grupo_nome=grupo.nome,
                                      programas=vm.programas_citados(texto, list(precos)), link=link, grupo_id=grupo.id)
+            comprador = vm.comprador_de(db, msg.sender_id, nome, usuario, getattr(autor, "access_hash", None), grupo)
+            vm.anotar(db, comprador, "comprador", _texto(msg), onde="grupo", telegram_id=msg.id, grupo=grupo,
+                      quando=_local(msg.date))
+            db.commit()
             resumo["interessados"] += 1
             continue
         if agora - _local(msg.date) > vm.IDADE_MAXIMA:
@@ -159,11 +218,17 @@ async def _grupo(db: Session, client, grupo: GrupoCompradores, conf: dict, preco
             db.add(registro)
             db.commit()
             continue
-        registro.resposta = vm.montar_resposta([precos[p] for p in programas], conf)
+        registro.resposta = vm.montar_resposta([precos[p] for p in programas], conf, grupo)
         try:
             enviada = await client.send_message(entidade, registro.resposta, reply_to=msg.id)
             registro.resposta_id = getattr(enviada, "id", None)
             resumo["respondidas"] += 1
+            # a conversa com o comprador começa aqui: o pedido dele e o nosso preço
+            comprador = vm.comprador_de(db, msg.sender_id, nome, usuario, getattr(autor, "access_hash", None), grupo)
+            vm.anotar(db, comprador, "comprador", texto, onde="grupo", telegram_id=msg.id, grupo=grupo,
+                      quando=_local(msg.date), pedido=True)
+            vm.anotar(db, comprador, "robo", registro.resposta, onde="grupo", telegram_id=registro.resposta_id,
+                      grupo=grupo, responde_a=msg.id)
         except Exception as erro:  # sem permissão de escrever, modo lento, flood...
             registro.situacao, registro.motivo = "falhou", str(erro)[:200]
             resumo["erros"].append(f"{grupo.nome or grupo.identificador}: {erro}")
@@ -177,11 +242,11 @@ async def _grupo(db: Session, client, grupo: GrupoCompradores, conf: dict, preco
 
 async def _postar_tabela(db: Session, client, grupos: list, conf: dict, precos: dict, hora: datetime,
                          resumo: dict, pode_enviar: list) -> None:
-    """A tabela de preços (uma linha por programa) em cada grupo, no horário escolhido."""
-    texto = vm.montar_resposta(list(precos.values()), conf)
+    """A tabela de preços (uma linha por programa) em cada grupo, no horário escolhido (com a precificação do grupo)."""
     for grupo in grupos:
         if not pode_enviar[0]:
             break
+        texto = vm.montar_resposta(list(precos.values()), conf, grupo)
         registro = RespostaVendaMilhas(grupo_id=grupo.id, grupo_nome=grupo.nome, texto=f"Tabela das {hora:%H:%M}",
                                        programas=", ".join(precos)[:300], resposta=texto)
         try:
@@ -217,23 +282,39 @@ async def _privado(db: Session, client, dialogos, precos: dict, eu_id: int, resu
         if not mensagens:
             continue
         gravar_estado(db, chave, str(max(m.id for m in mensagens)))
-        novas = [m for m in sorted(mensagens, key=lambda m: m.id)
-                 if not getattr(m, "out", False) and (m.message or "").strip() and _local(m.date) >= desde]
-        texto = "\n".join(m.message.strip() for m in novas)
-        if texto and (pessoa.id in compradores or vm.fala_de_milhas(texto, list(precos))):
+        recentes = [m for m in sorted(mensagens, key=lambda m: m.id) if _texto(m) and _local(m.date) >= desde]
+        novas = [m for m in recentes if not getattr(m, "out", False)]
+        texto = "\n".join(_texto(m) for m in novas)
+        conhecido = db.scalar(select(CompradorMilhas).where(CompradorMilhas.autor_id == pessoa.id))
+        if not conhecido and not (texto and (pessoa.id in compradores or vm.fala_de_milhas(texto, list(precos)))):
+            continue  # conversa que não é de milhas: fica fora do MVO
+        em_conversa = bool(conhecido and conhecido.conversa)
+        comprador = vm.comprador_de(db, pessoa.id, _nome(pessoa), getattr(pessoa, "username", None),
+                                    getattr(pessoa, "access_hash", None))
+        for m in recentes:  # o que ele escreveu e o que a agência respondeu pelo celular (o que saiu do MVO já está)
+            saiu = getattr(m, "out", False)
+            vm.anotar(db, comprador, "agencia" if saiu else "comprador", _texto(m), onde="privado", telegram_id=m.id,
+                      enviado_por="pelo Telegram" if saiu else None, quando=_local(m.date))
+        db.commit()
+        # conversa que já estava aberta no MVO (e o cartão já foi atendido): aparece como mensagem nova, não cartão
+        if texto and (not em_conversa or vm.interessado_aberto(db, pessoa.id)):
             vm.registrar_interessado(db, "privado", pessoa.id, _nome(pessoa), getattr(pessoa, "username", None), texto,
                                      programas=vm.programas_citados(texto, list(precos)))
             resumo["interessados"] += 1
 
 
-async def rodada(db: Session, client, agora: datetime | None = None) -> dict:
-    """Uma passada pelos grupos de compradores e pelo privado (client: o TelegramClient já conectado)."""
+async def rodada(db: Session, client, agora: datetime | None = None, so_envios: bool = False) -> dict:
+    """Uma passada pelos grupos de compradores e pelo privado (client: o TelegramClient já conectado). Começa mandando
+    o que foi escrito no MVO; so_envios: só isso (robô desligado, mas alguém respondeu um comprador pelo MVO)."""
     agora = agora or datetime.now()
     resumo = {"lidas": 0, "pedidos": 0, "respondidas": 0, "puladas": 0, "interessados": 0, "tabelas": 0, "erros": []}
+    pode_enviar = [True]
+    await _enviar_pendentes(db, client, resumo, pode_enviar)
+    if so_envios:
+        return resumo
     conf = vm.configuracao(db)
     precos = {p.programa: p for p in vm.tabela_precos(db, conf) if p.vender and p.preco}
     eu_id = await _meu_id(client)
-    pode_enviar = [True]
     grupos = db.scalars(select(GrupoCompradores).where(GrupoCompradores.ativo.is_(True))).all()
     for grupo in grupos:
         try:
@@ -260,22 +341,25 @@ async def rodada(db: Session, client, agora: datetime | None = None) -> dict:
     return resumo
 
 
-async def _rodar(db: Session) -> dict:
+async def _rodar(db: Session, so_envios: bool) -> dict:
     client = await telegram._conectar()
     try:
-        return await rodada(db, client)
+        return await rodada(db, client, so_envios=so_envios)
     finally:
         await client.disconnect()
 
 
-def rodar(db: Session) -> dict:
-    """Roda uma rodada e guarda o resumo (aparece em Venda de milhas)."""
+def rodar(db: Session, so_envios: bool = False) -> dict:
+    """Roda uma rodada e guarda o resumo (aparece em Venda de milhas). Mensagem do MVO esperando: roda na hora."""
     global _ultima_vez
-    if time.monotonic() - _ultima_vez < INTERVALO_SEGUNDOS / 2:  # a leitura das promoções acabou de rodar o robô
+    recente = time.monotonic() - _ultima_vez < INTERVALO_SEGUNDOS / 2  # a leitura das promoções acabou de rodar
+    if recente and not vm.tem_pendentes(db):
         return {"lidas": 0, "pedidos": 0, "respondidas": 0, "puladas": 0, "interessados": 0, "erros": []}
-    _ultima_vez = time.monotonic()
-    resumo = asyncio.run(_rodar(db))
-    vm.guardar_rodada(db, resumo)
+    if not so_envios:
+        _ultima_vez = time.monotonic()
+    resumo = asyncio.run(_rodar(db, so_envios))
+    if not so_envios:
+        vm.guardar_rodada(db, resumo)
     return resumo
 
 
@@ -283,15 +367,20 @@ async def vender_se_for_hora(client) -> None:
     """Chamado pela leitura das promoções, que pode levar minutos com o Telegram: roda o robô com a mesma conexão,
     de 30 em 30 segundos, para o comprador não esperar a leitura acabar."""
     global _ultima_vez
-    if time.monotonic() - _ultima_vez < INTERVALO_SEGUNDOS:
-        return
-    _ultima_vez = time.monotonic()
     from ..database import SessionLocal
 
     with SessionLocal() as db:
         try:
-            if not vm.pronto_para_rodar(db):
+            pendentes = vm.tem_pendentes(db)  # mensagem do MVO esperando: manda já, sem esperar os 30 segundos
+            if time.monotonic() - _ultima_vez < INTERVALO_SEGUNDOS and not pendentes:
                 return
-            vm.guardar_rodada(db, await rodada(db, client))
+            pronto = vm.pronto_para_rodar(db)
+            if not pronto and not pendentes:
+                return
+            if pronto:
+                _ultima_vez = time.monotonic()
+                vm.guardar_rodada(db, await rodada(db, client))
+            else:
+                await rodada(db, client, so_envios=True)
         except Exception:  # o robô não pode atrapalhar a leitura das promoções
             log.exception("Venda de milhas (durante a leitura das promoções)")

@@ -1,0 +1,253 @@
+{% extends "base.html" %}
+{% block titulo %}Conversas · Venda de milhas{% endblock %}
+{% macro avatar(nome, tamanho="2.75rem") -%}
+<span class="avatar vm-avatar" style="width:{{ tamanho }}; height:{{ tamanho }}" aria-hidden="true">{{ (nome or "?")[:1]|upper }}</span>
+{%- endmacro %}
+{% macro hora(q) -%}{{ q.strftime('%H:%M') if q.date() == hoje else q.strftime('%d/%m') }}{%- endmacro %}
+{% macro estado(m) -%}
+  {%- if m.situacao == "pendente" %}<span class="tique" title="O robô manda em segundos">enviando…</span>
+  {%- elif m.situacao == "falhou" %}<span class="tique falhou" title="{{ m.erro or '' }}">não enviada</span>
+  {%- else %}<span class="tique" title="Enviada">✓</span>{% endif -%}
+{%- endmacro %}
+{% macro bolha(m) -%}
+  {% if m.de == "comprador" %}
+  <div class="msg cliente" data-id="{{ m.id }}">{% if m.onde == "grupo" %}<span class="msg-rotulo">no grupo {{ m.grupo_nome or "" }}</span>{% endif %}{{ m.texto|trim }}<span class="meta">{{ m.criado_em.strftime('%H:%M') }}</span></div>
+  {% else %}
+  <div class="msg equipe{{ ' vm-robo' if m.de == 'robo' }}" data-id="{{ m.id }}" data-situacao="{{ m.situacao }}">
+    {%- if m.de == "robo" %}<span class="msg-rotulo">Robô{% if m.grupo_nome %} · no grupo {{ m.grupo_nome }}{% endif %}</span>
+    {%- elif m.onde == "grupo" %}<span class="msg-rotulo">no grupo {{ m.grupo_nome or "" }}</span>{% endif -%}
+    {{ m.texto|trim }}<span class="meta">{% if m.enviado_por %}{{ m.enviado_por }} · {% endif %}{{ m.criado_em.strftime('%H:%M') }} {{ estado(m) }}</span>
+    {%- if m.situacao == "falhou" %}<span class="msg-aviso">{{ m.erro or "Não foi enviada." }}
+      <button type="button" class="btn mini" data-reenviar="{{ m.id }}">Tentar de novo</button>
+      {% if m.onde == "privado" and no_grupo %}<button type="button" class="btn mini" data-reenviar="{{ m.id }}" data-onde="grupo">Mandar no grupo</button>{% endif %}</span>{% endif -%}
+  </div>
+  {% endif %}
+{%- endmacro %}
+
+{% block conteudo %}
+<div class="topo">
+  <div>
+    <h1>Conversas com compradores</h1>
+    <p class="sub">A conversa com quem respondeu ao preço ou chamou a agência no Telegram. O que você escreve aqui o robô
+      manda pela conta da agência, em segundos: no privado da pessoa ou em resposta a ela no grupo.</p>
+  </div>
+  <div class="acoes"><a class="btn" href="/venda-milhas">← Venda de milhas</a></div>
+</div>
+
+{% if not telegram_ok %}
+<div class="aviso erro">A conta do Telegram da agência ainda não está configurada: as mensagens não saem.</div>
+{% elif not agendador %}
+<div class="aviso erro">A leitura automática está desligada (COLETA_AUTOMATICA): as mensagens ficam esperando.</div>
+{% endif %}
+
+<div class="chat vm-chat{{ ' aberta' if aberta }}" data-chat>
+  <aside class="chat-lista" aria-label="Compradores">
+    <div class="chat-lista-topo">
+      <input type="search" placeholder="Buscar por nome ou @" data-busca-chat aria-label="Buscar comprador">
+      <div class="filtros">
+        <a href="?" class="{{ 'ativo' if not todas }}">Querem comprar</a>
+        <a href="?todas=1" class="{{ 'ativo' if todas }}">Todos que receberam preço</a>
+      </div>
+    </div>
+    <nav class="chat-itens">
+      {% for c in conversas %}
+      {% set u = ultimas.get(c.id) %}{% set n = nao_lidas.get(c.id, 0) %}
+      <a href="?c={{ c.autor_id }}{{ '&todas=1' if todas }}" class="chat-item{{ ' ativo' if escolhido and c.id == escolhido.id }}{{ ' nao-lida' if n }}"
+         data-alvo="{{ c.autor_id }}" data-procura="{{ (c.nome or '')|lower }} {{ (c.usuario or '')|lower }}">
+        {{ avatar(c.nome) }}
+        <span class="chat-item-texto">
+          <span class="linha1"><b>{{ c.nome or ("@" ~ c.usuario if c.usuario else "Sem nome") }}</b>{% if c.ultima_mensagem_em %}<time>{{ hora(c.ultima_mensagem_em) }}</time>{% endif %}</span>
+          <span class="linha2">
+            <span class="chat-previa">{% if u and u.de != "comprador" %}{{ "Robô: " if u.de == "robo" else "Você: " }}{% endif %}{{ u.texto|truncate(60) if u else "" }}</span>
+            {% if n %}<span class="contador-chat" data-contador>{{ n }}</span>{% endif %}
+          </span>
+        </span>
+      </a>
+      {% else %}
+      <p class="chat-sem">{% if todas %}Ninguém recebeu preço do robô ainda.{% else %}Ninguém respondeu ao preço nem chamou a agência ainda.
+        <a href="?todas=1">Ver todos que receberam preço</a>{% endif %}</p>
+      {% endfor %}
+      <p class="chat-sem" data-sem-resultado hidden>Ninguém com esse nome.</p>
+    </nav>
+  </aside>
+
+  <section class="chat-painel">
+    {% if escolhido %}
+    <div class="conversa" data-conversa="{{ escolhido.autor_id }}" data-ultima="{{ escolhido.mensagens[-1].id if escolhido.mensagens else 0 }}">
+      <header class="conversa-topo">
+        <a class="voltar-chat" href="?{{ 'todas=1' if todas }}" data-voltar aria-label="Voltar para a lista">←</a>
+        {{ avatar(escolhido.nome, "2.5rem") }}
+        <div class="conversa-quem">
+          <b>{{ escolhido.nome or "Sem nome" }}</b>
+          <span>{% if escolhido.usuario %}<a href="{{ escolhido.link_telegram }}" target="_blank" rel="noopener">@{{ escolhido.usuario }}</a>{% else %}sem @ no Telegram{% endif %}
+            {% if escolhido.grupo_nome %} · {{ escolhido.grupo_nome }}{% endif %}</span>
+        </div>
+        <div class="conversa-acoes">
+          {% if escolhido.link_telegram %}<a class="btn mini" href="{{ escolhido.link_telegram }}" target="_blank" rel="noopener"><span class="so-largo">Abrir no&nbsp;</span>Telegram</a>{% endif %}
+        </div>
+      </header>
+
+      <div class="conversa-mensagens" data-mensagens>
+        {% set ns = namespace(dia=None) %}
+        {% for m in escolhido.mensagens %}
+          {% if m.criado_em.date() != ns.dia %}{% set ns.dia = m.criado_em.date() %}
+          <div class="dia" data-dia="{{ m.criado_em.strftime('%d/%m/%Y') }}">{{ "Hoje" if ns.dia == hoje else m.criado_em.strftime('%d/%m/%Y') }}</div>
+          {% endif %}
+          {{ bolha(m) }}
+        {% else %}
+          <p class="conversa-vazia" data-vazia><span>Nenhuma mensagem ainda.</span></p>
+        {% endfor %}
+      </div>
+
+      <form class="conversa-envio vm-envio" method="post" action="/venda-milhas/conversas/{{ escolhido.autor_id }}/enviar" data-enviar>
+        <div class="vm-onde">
+          <label class="vm-onde-op"><input type="radio" name="onde" value="privado" checked> No privado</label>
+          <label class="vm-onde-op{{ ' desligado' if not no_grupo }}" title="{{ 'Em resposta à última mensagem dela em ' ~ no_grupo if no_grupo else 'Ela ainda não escreveu em nenhum grupo' }}">
+            <input type="radio" name="onde" value="grupo" {{ "disabled" if not no_grupo }}> No grupo{% if no_grupo %} <span class="muted">({{ no_grupo }})</span>{% endif %}</label>
+        </div>
+        <div class="vm-escrever">
+          <textarea name="texto" rows="1" placeholder="Escreva para {{ (escolhido.nome or 'o comprador').split(' ')[0] }}" required data-crescer aria-label="Mensagem"></textarea>
+          <button class="btn primario enviar-chat" aria-label="Enviar">
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M3.4 20.4 21 12 3.4 3.6 3.4 10l12.6 2-12.6 2z"/></svg>
+          </button>
+        </div>
+        <p class="vm-envio-erro" data-erro hidden role="alert"></p>
+      </form>
+    </div>
+    {% else %}
+    <div class="conversa-vazia">
+      {{ avatar("?", "4rem") }}
+      <b>Nenhuma conversa ainda</b>
+      <span>Quando alguém responder ao preço do robô no grupo ou chamar a agência no privado, a conversa aparece aqui.</span>
+    </div>
+    {% endif %}
+  </section>
+</div>
+
+<script>
+(() => {
+  const chat = document.querySelector("[data-chat]");
+  if (!chat) return;
+  const itens = [...chat.querySelectorAll(".chat-item")];
+
+  // busca na lista
+  const busca = chat.querySelector("[data-busca-chat]");
+  const semResultado = chat.querySelector("[data-sem-resultado]");
+  if (busca) busca.addEventListener("input", () => {
+    const q = busca.value.trim().toLowerCase().replace(/^@/, ""); let visiveis = 0;
+    itens.forEach(i => { const ok = !q || i.dataset.procura.includes(q); i.hidden = !ok; visiveis += ok; });
+    if (semResultado) semResultado.hidden = visiveis > 0 || !itens.length;
+  });
+
+  const conversa = chat.querySelector("[data-conversa]");
+  if (!conversa) return;
+  const autor = conversa.dataset.conversa;
+  const caixa = conversa.querySelector("[data-mensagens]");
+  const form = conversa.querySelector("[data-enviar]");
+  const texto = form.querySelector("textarea");
+  const erro = form.querySelector("[data-erro]");
+  let ultima = Number(conversa.dataset.ultima) || 0;
+  const rolarFim = () => { caixa.scrollTop = caixa.scrollHeight; };
+  const perto = () => caixa.scrollHeight - caixa.scrollTop - caixa.clientHeight < 120;
+
+  const el = (tag, classe, conteudo) => { const e = document.createElement(tag); if (classe) e.className = classe; if (conteudo != null) e.textContent = conteudo; return e; };
+  const rotuloEstado = (m) => m.situacao === "pendente" ? ["tique", "enviando…"] : m.situacao === "falhou" ? ["tique falhou", "não enviada"] : ["tique", "✓"];
+
+  function bolha(m) {
+    const nossa = m.de !== "comprador";
+    const b = el("div", "msg " + (nossa ? "equipe" : "cliente") + (m.de === "robo" ? " vm-robo" : ""));
+    b.dataset.id = m.id; b.dataset.situacao = m.situacao;
+    const rotulo = m.de === "robo" ? "Robô" + (m.grupo ? " · no grupo " + m.grupo : "") : m.onde === "grupo" ? "no grupo " + (m.grupo || "") : "";
+    if (rotulo) b.append(el("span", "msg-rotulo", rotulo));
+    b.append(document.createTextNode(m.texto));
+    const meta = el("span", "meta", (m.por ? m.por + " · " : "") + m.hora + " ");
+    if (nossa) { const [c, t] = rotuloEstado(m); const s = el("span", c, t); if (m.erro) s.title = m.erro; meta.append(s); }
+    b.append(meta);
+    if (m.situacao === "falhou") b.append(avisoFalha(m));
+    return b;
+  }
+  function avisoFalha(m) {
+    const a = el("span", "msg-aviso", (m.erro || "Não foi enviada.") + " ");
+    const de_novo = el("button", "btn mini", "Tentar de novo"); de_novo.type = "button"; de_novo.dataset.reenviar = m.id;
+    a.append(de_novo);
+    const grupo = form.querySelector('input[value="grupo"]');
+    if (m.onde === "privado" && grupo && !grupo.disabled) {
+      const g = el("button", "btn mini", "Mandar no grupo"); g.type = "button"; g.dataset.reenviar = m.id; g.dataset.onde = "grupo"; a.append(" ", g);
+    }
+    return a;
+  }
+  function atualizar(m) {  // uma mensagem nossa mudou de situação (enviando → enviada / não enviada)
+    const b = caixa.querySelector(`[data-id="${m.id}"]`);
+    if (!b || b.dataset.situacao === m.situacao) return;
+    b.replaceWith(bolha(m));
+  }
+  function acrescentar(m) {
+    if (caixa.querySelector(`[data-id="${m.id}"]`)) return atualizar(m);
+    caixa.querySelector("[data-vazia]")?.remove();
+    const dias = caixa.querySelectorAll("[data-dia]");
+    if (!dias.length || dias[dias.length - 1].dataset.dia !== m.dia) {
+      const d = el("div", "dia", m.hoje ? "Hoje" : m.dia); d.dataset.dia = m.dia; caixa.append(d);
+    }
+    caixa.append(bolha(m));
+    ultima = Math.max(ultima, m.id);
+  }
+
+  // enviar: aparece na hora como "enviando…", o robô manda em segundos
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const valor = texto.value.trim();
+    if (!valor) return;
+    erro.hidden = true;
+    const dados = new FormData(form);
+    texto.value = ""; texto.style.height = "auto";
+    try {
+      const r = await fetch(form.action, { method: "POST", body: dados, headers: { "x-requested-with": "fetch" } });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.erro || "Não consegui enviar.");
+      acrescentar(j.mensagem); rolarFim();
+    } catch (falha) {
+      texto.value = valor; erro.textContent = falha.message; erro.hidden = false;
+    }
+  });
+  texto.addEventListener("input", () => { texto.style.height = "auto"; texto.style.height = Math.min(texto.scrollHeight, 160) + "px"; });
+  texto.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && texto.value.trim()) { e.preventDefault(); form.requestSubmit(); } });
+
+  caixa.addEventListener("click", async (e) => {
+    const botao = e.target.closest("[data-reenviar]");
+    if (!botao) return;
+    botao.disabled = true;
+    const dados = new FormData(); if (botao.dataset.onde) dados.append("onde", botao.dataset.onde);
+    const r = await fetch(`/venda-milhas/conversas/mensagens/${botao.dataset.reenviar}/reenviar`, { method: "POST", body: dados, headers: { "x-requested-with": "fetch" } });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { botao.disabled = false; erro.textContent = j.erro || "Não consegui reenviar."; erro.hidden = false; return; }
+    const antiga = caixa.querySelector(`[data-id="${botao.dataset.reenviar}"]`);
+    if (j.mensagem.id !== Number(botao.dataset.reenviar)) { antiga?.remove(); acrescentar(j.mensagem); rolarFim(); }
+    else antiga?.replaceWith(bolha(j.mensagem));
+  });
+
+  // o que chegou: pergunta de 4 em 4 segundos com a tela aberta
+  async function buscar() {
+    if (document.hidden) return;
+    try {
+      const r = await fetch(`/venda-milhas/conversas/${autor}/novas?depois=${ultima}&vendo=1`, { cache: "no-store" });
+      if (!r.ok) return;
+      const j = await r.json();
+      const descer = perto();
+      j.mensagens.forEach(acrescentar);
+      Object.values(j.estados).forEach(atualizar);
+      if (j.mensagens.length && descer) rolarFim();
+      itens.forEach(i => {  // as outras conversas: o número de mensagens novas
+        const n = j.nao_lidas[i.dataset.alvo] || 0;
+        let contador = i.querySelector("[data-contador]");
+        if (!n) { contador?.remove(); i.classList.remove("nao-lida"); return; }
+        if (!contador) { contador = el("span", "contador-chat"); contador.dataset.contador = ""; i.querySelector(".linha2").append(contador); }
+        contador.textContent = n; i.classList.add("nao-lida");
+      });
+    } catch {}
+  }
+  setInterval(buscar, 4000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) buscar(); });
+  rolarFim();
+})();
+</script>
+{% endblock %}

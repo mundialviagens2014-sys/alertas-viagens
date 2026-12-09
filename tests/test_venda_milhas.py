@@ -153,7 +153,7 @@ def test_formato_dos_compradores_e_estoque(db):
     assert sem.situacao == "pulada" and sem.motivo == "sem milhas: pediu 258K, Smiles tem 230K"
     assert (com.situacao, com.quantidade, com.cpfs, com.oferta) == ("enviada", 200_000, 2, 15.0)
 
-    # "compro milhas 200k" sem programa: responde só com os programas que têm as milhas (LATAM tem 40K)
+    # "compro milhas 200k" sem programa: responde só com os programas que têm as milhas
     falso.grupos["@compradores"].append(Msg(4, "Compro milhas 200k", 12, autor=Pessoa(12, "Caio")))
     _rodada(db, falso)
     assert falso.enviadas[-1] == ("@compradores", "19,04", 4)
@@ -163,6 +163,16 @@ def test_formato_dos_compradores_e_estoque(db):
                                      Msg(2002, "compro latam 20k", 11, autor=Pessoa(11, "Bruno"))]
     _rodada(db, falso)
     assert falso.enviadas[-2:] == [("@compradores", "19,04", 2001), ("@compradores", "28,00", 2002)]
+
+    # pediu mais do que o sistema tem: 500K de LATAM com 450K disponíveis (o reservado pelo colaborador não conta)
+    _conta(db, "Gil", "LATAM Pass", 430_000, 9000.0, saldo_reservado=20_000)  # LATAM: 40K + 410K livres = 450K
+    falso.grupos["@compradores"] += [Msg(2101, "Compro LATAM\n500K\n2 CPFs\nR$ 25", 31, autor=Pessoa(31, "Rui")),
+                                     Msg(2102, "Compro LATAM\n450K\n2 CPFs\nR$ 25", 32, autor=Pessoa(32, "Tati"))]
+    _rodada(db, falso)
+    sem_latam = db.query(RespostaVendaMilhas).filter_by(mensagem_id=2101).one()
+    assert sem_latam.situacao == "pulada" and sem_latam.motivo == "sem milhas: pediu 500K, LATAM Pass tem 450K"
+    assert db.query(RespostaVendaMilhas).filter_by(mensagem_id=2102).one().situacao == "enviada"
+    assert [e[2] for e in falso.enviadas].count(2101) == 0
 
 
 # ---------------------------------------------------------------- o robô com um Telegram de mentira
@@ -175,6 +185,7 @@ class Pessoa:
     last_name: str = ""
     username: str | None = None
     bot: bool = False
+    access_hash: int | None = None
 
 
 @dataclass
@@ -212,6 +223,7 @@ class TelegramFalso:
         self.dialogos: list[Dialogo] = []
         self.pedidos_de_conversas: list = []
         self.proximo_id = 1000
+        self.recusar: set = set()  # pessoas que não aceitam mensagem no privado
 
     async def get_me(self):
         return Pessoa(999, "Agência")
@@ -229,6 +241,15 @@ class TelegramFalso:
             yield m
 
     async def send_message(self, alvo, texto, reply_to=None):
+        if not isinstance(alvo, Grupo):  # no privado de alguém (InputPeerUser, @ ou id)
+            pessoa = getattr(alvo, "user_id", alvo)
+            if pessoa in self.recusar:
+                raise type("UserPrivacyRestrictedError", (Exception,), {})("privacidade")
+            self.proximo_id += 1
+            self.enviadas.append((f"user:{pessoa}", texto, reply_to))
+            enviada = Msg(self.proximo_id, texto, 999, out=True)
+            self.privado.setdefault(pessoa, []).append(enviada)
+            return enviada
         self.proximo_id += 1
         self.enviadas.append((alvo.identificador, texto, reply_to))
         enviada = Msg(self.proximo_id, texto, 999, out=True)
@@ -575,3 +596,167 @@ def test_painel_ao_vivo_dos_grupos(db, site):
     with TestClient(app) as emissor:  # quem não vê custos não vê o painel
         emissor.post("/login", data={"login": "rafa", "senha": "senha-do-rafa"})
         assert emissor.get("/venda-milhas/painel").status_code == 403
+
+
+# ---------------------------------------------------------------- precificação de cada grupo
+
+
+def test_precificacao_do_grupo(db, site):
+    def grupo(passo=None, arredondar=None, ajuste=None):
+        return GrupoCompradores(identificador="@x", passo_preco=passo, arredondar=arredondar, ajuste_preco=ajuste)
+
+    assert vm.preco_no_grupo(12.20, grupo(0.25)) == 12.25  # de R$ 0,25 em R$ 0,25, para cima (padrão)
+    assert vm.preco_no_grupo(12.20, grupo(0.25, "baixo")) == 12.0
+    assert vm.preco_no_grupo(12.20, grupo(0.25, "proximo")) == 12.25 and vm.preco_no_grupo(12.10, grupo(0.25, "proximo")) == 12.0
+    assert vm.preco_no_grupo(12.25, grupo(0.25)) == 12.25  # já é múltiplo: fica
+    assert vm.preco_no_grupo(19.04, grupo(0.25, ajuste=0.5)) == 19.75 and vm.preco_no_grupo(19.04, grupo()) == 19.04
+    assert vm.descrever_precificacao(grupo(0.25, ajuste=-0.3)) == "de R$ 0,25 em R$ 0,25, para cima · − R$ 0,30"
+
+    _estoque(db)
+    db.add_all([GrupoCompradores(identificador="@quarto"), GrupoCompradores(identificador="@livre")])
+    db.commit()
+    quarto = db.query(GrupoCompradores).filter_by(identificador="@quarto").one()
+    site.post(f"/venda-milhas/grupos/{quarto.id}/precificacao", data={"passo": "0.25", "arredondar": "cima", "ajuste": ""})
+    db.refresh(quarto)
+    assert (quarto.passo_preco, quarto.arredondar, quarto.ajuste_preco) == (0.25, "cima", None)
+    tela = site.get("/venda-milhas").text
+    assert "Preço neste grupo:</span> de R$ 0,25 em R$ 0,25, para cima" in tela and "→ <b>R$ 19,25</b>" in tela
+
+    # o robô responde com o preço do grupo (19,04 vira 19,25 no grupo que só aceita de 0,25 em 0,25)
+    vm.salvar(db, {"ligado": "1", "fora": "Azul Fidelidade", "horarios_tabela": ""})
+    falso = TelegramFalso()
+    falso.grupos = {"@quarto": [Msg(1, "oi", 11)], "@livre": [Msg(1, "oi", 11)]}
+    _rodada(db, falso)
+    falso.grupos["@quarto"].append(Msg(2, "Compro Smiles 100k", 10, autor=Pessoa(10, "Ana")))
+    falso.grupos["@livre"].append(Msg(2, "Compro Smiles 100k", 12, autor=Pessoa(12, "Bia")))
+    _rodada(db, falso)
+    assert sorted(falso.enviadas) == [("@livre", "19,04", 2), ("@quarto", "19,25", 2)]
+
+    # a tabela nos horários também sai com o preço de cada grupo
+    agora = datetime.now()
+    vm.salvar(db, {"horarios_tabela": agora.strftime("%H:%M")})
+    asyncio.run(telegram_vendas.rodada(db, falso, agora=agora + timedelta(seconds=30)))
+    assert ("@quarto", "Smiles: 19,25\nLATAM Pass: 28,00", None) in falso.enviadas
+    assert ("@livre", "Smiles: 19,04\nLATAM Pass: 28,00", None) in falso.enviadas
+
+
+# ---------------------------------------------------------------- conversa com o comprador pelo MVO
+
+
+def test_conversa_com_o_comprador_pelo_mvo(db, site):
+    from app.models_mvo import CompradorMilhas, MensagemCompradorMilhas
+
+    _estoque(db)
+    db.add(GrupoCompradores(identificador="@compradores", nome="Balcão"))
+    db.commit()
+    vm.salvar(db, {"ligado": "1", "fora": "Azul Fidelidade"})
+    falso = TelegramFalso()
+    ana = Pessoa(10, "Ana", "Souza", "anamilhas", access_hash=555)
+    falso.grupos["@compradores"] = [Msg(1, "bom dia", 11)]
+    _rodada(db, falso)
+    falso.grupos["@compradores"].append(Msg(2, "Smiles\n100k\n1 CPF\nR$ 16", 10, autor=ana))
+    _rodada(db, falso)
+
+    # o pedido e o preço do robô abrem o histórico; a conversa só aparece quando ela responde
+    comprador = db.query(CompradorMilhas).one()
+    assert (comprador.autor_id, comprador.nome, comprador.access_hash, comprador.conversa) == (10, "Ana Souza", 555, False)
+    assert [(m.de, m.texto) for m in comprador.mensagens] == [("comprador", "Smiles\n100k\n1 CPF\nR$ 16"), ("robo", "19,04")]
+    assert vm.conversas(db) == [] and vm.conversas(db, todas=True) == [comprador]
+
+    falso.grupos["@compradores"].append(Msg(3, "vamos, me chama", 10, reply_to_msg_id=1001, autor=ana))
+    _rodada(db, falso)
+    db.refresh(comprador)
+    assert comprador.conversa and vm.nao_lidas(db) == {comprador.id: 1} and vm.para_o_menu(db) == 2  # cartão + conversa
+    tela = site.get("/venda-milhas/conversas").text
+    assert "vamos, me chama" in tela and "Robô · no grupo Balcão" in tela and vm.nao_lidas(db) == {}  # abriu: lida
+    assert "Responder pelo MVO" in site.get("/venda-milhas").text
+
+    # escrito no MVO: fica "enviando" e o robô manda no privado dela (pelo endereço guardado)
+    r = site.post("/venda-milhas/conversas/10/enviar", data={"texto": "Pode emitir! Me passa os dados", "onde": "privado"},
+                  headers={"x-requested-with": "fetch"})
+    assert r.status_code == 200 and r.json()["mensagem"]["situacao"] == "pendente" and vm.tem_pendentes(db)
+    _rodada(db, falso)
+    assert falso.enviadas[-1] == ("user:10", "Pode emitir! Me passa os dados", None)
+    enviada = db.query(MensagemCompradorMilhas).filter_by(de="agencia").one()
+    assert (enviada.situacao, enviada.telegram_id, enviada.enviado_por) == ("enviada", 1002, "Administrador")
+
+    # no grupo: vai em resposta à última mensagem dela lá
+    site.post("/venda-milhas/conversas/10/enviar", data={"texto": "Te chamei no privado", "onde": "grupo"},
+              headers={"x-requested-with": "fetch"})
+    _rodada(db, falso)
+    assert falso.enviadas[-1] == ("@compradores", "Te chamei no privado", 3)
+
+    # o privado entra na conversa: o que ela manda e o que a agência responde pelo celular (sem repetir o do MVO)
+    depois = datetime.now(timezone.utc) + timedelta(seconds=5)
+    falso.privado[10] += [Msg(2001, "Ana Souza, CPF 000", 10, date=depois, autor=ana),
+                          Msg(2002, "recebido, emitindo", 999, out=True, date=depois)]
+    falso.dialogos = [Dialogo(ana, depois)]
+    _rodada(db, falso)
+    textos = [(m.de, m.onde, m.texto) for m in db.query(MensagemCompradorMilhas).order_by(MensagemCompradorMilhas.id)]
+    assert textos[-2:] == [("comprador", "privado", "Ana Souza, CPF 000"), ("agencia", "privado", "recebido, emitindo")]
+    assert sum(1 for t in textos if t[2] == "Pode emitir! Me passa os dados") == 1
+    novas = site.get(f"/venda-milhas/conversas/10/novas?depois={enviada.id}&vendo=1").json()
+    assert [m["texto"] for m in novas["mensagens"]][-1] == "recebido, emitindo" and novas["estados"]
+
+    # quem não aceita mensagem no privado: "não enviada", com o motivo, e dá para mandar no grupo
+    falso.recusar.add(10)
+    site.post("/venda-milhas/conversas/10/enviar", data={"texto": "Conseguiu?", "onde": "privado"})
+    _rodada(db, falso)
+    falhou = db.query(MensagemCompradorMilhas).filter_by(texto="Conseguiu?").one()
+    assert falhou.situacao == "falhou" and "responda no grupo" in falhou.erro
+    r = site.post(f"/venda-milhas/conversas/mensagens/{falhou.id}/reenviar", data={"onde": "grupo"})
+    assert r.json()["mensagem"]["onde"] == "grupo"
+    db.expire_all()  # (o site mexeu no banco por outra sessão)
+    _rodada(db, falso)
+    assert falso.enviadas[-1] == ("@compradores", "Conseguiu?", 3)
+
+    # com o robô desligado, a mensagem do MVO ainda sai (só os envios)
+    vm.salvar(db, {"ligado": "0"})
+    falso.recusar.clear()
+    site.post("/venda-milhas/conversas/10/enviar", data={"texto": "Emitido!", "onde": "privado"})
+    asyncio.run(telegram_vendas.rodada(db, falso, so_envios=True))
+    assert falso.enviadas[-1] == ("user:10", "Emitido!", None)
+
+    with TestClient(app) as emissor:  # quem não vê custos não vê as conversas
+        emissor.post("/login", data={"login": "rafa", "senha": "senha-do-rafa"})
+        assert emissor.get("/venda-milhas/conversas").status_code == 403
+        assert emissor.post("/venda-milhas/conversas/10/enviar", data={"texto": "x"}).status_code == 403
+
+
+def test_milhas_a_venda_digitadas(db, site):
+    """Na tabela dá para mudar a quantidade de milhas que o robô vende (vazio: o estoque do sistema)."""
+    _estoque(db)
+    _conta(db, "Gil", "LATAM Pass", 410_000, 9000.0)  # LATAM no sistema: 40K + 410K = 450K
+    db.add(GrupoCompradores(identificador="@compradores"))
+    db.commit()
+
+    def postar(latam):
+        site.post("/venda-milhas/configuracao", data={
+            "ligado": "1", "margem": "12", "vender": ["Smiles", "LATAM Pass"],
+            "programa_margem": ["Smiles", "LATAM Pass", "Azul Fidelidade"], "margem_programa": ["", "", ""],
+            "quantidade_programa": ["", latam, ""]})
+        return {p.programa: p for p in vm.tabela_precos(db)}
+
+    tabela = postar("600k")  # tem mais chegando: o robô pode vender 600K
+    assert (tabela["LATAM Pass"].estoque_sistema, tabela["LATAM Pass"].estoque) == (450_000, 600_000)
+    assert tabela["Smiles"].quantidade_fixa is None and tabela["Smiles"].estoque == 230_000
+    tela = site.get("/venda-milhas").text
+    assert 'value="600.000"' in tela and 'placeholder="450.000"' in tela and "sistema: 450K" in tela
+
+    falso = TelegramFalso()
+    falso.grupos["@compradores"] = [Msg(1, "oi", 11)]
+    _rodada(db, falso)
+    falso.grupos["@compradores"].append(Msg(2, "Compro LATAM\n500K\n2 CPFs\nR$ 25", 10, autor=Pessoa(10, "Ana")))
+    _rodada(db, falso)
+    assert falso.enviadas == [("@compradores", "24,89", 2)]  # 500K cabe nos 600K digitados (custo 22,22 + 12%)
+
+    postar("300.000")  # só quer vender 300K: pedido de 400K fica sem resposta
+    falso.grupos["@compradores"].append(Msg(3, "Compro LATAM\n400K\n1 CPF", 12, autor=Pessoa(12, "Bia")))
+    _rodada(db, falso)
+    assert len(falso.enviadas) == 1
+    pulada = db.query(RespostaVendaMilhas).filter_by(mensagem_id=3).one()
+    assert pulada.motivo == "sem milhas: pediu 400K, LATAM Pass tem 300K"
+
+    postar("")  # apagou: volta o estoque do sistema
+    assert vm.quantidades(vm.configuracao(db)) == {}
+    assert db.query(RegistroAcesso).filter(RegistroAcesso.detalhe.like("%LATAM Pass 300K à venda%")).count() == 1
