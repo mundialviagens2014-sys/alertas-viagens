@@ -717,6 +717,13 @@ def test_porteiro_entrega_a_tela_com_o_script_do_colar():
 
     class Tela(BaseHTTPRequestHandler):
         def do_GET(self):  # noqa: N802
+            if self.path == "/static/computador-colar.js":   # o mesmo servidor faz o papel do MVO
+                corpo = b"// script do colar vindo do MVO"
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(corpo)))
+                self.end_headers()
+                self.wfile.write(corpo)
+                return
             pedidos.append((self.path, self.headers.get("Accept-Encoding")))
             corpo = b"<!doctype html><html><head><title>Selkies</title></head><body>tela</body></html>"
             self.send_response(200)
@@ -731,8 +738,8 @@ def test_porteiro_entrega_a_tela_com_o_script_do_colar():
 
     tela = ThreadingHTTPServer(("127.0.0.1", 0), Tela)
     threading.Thread(target=tela.serve_forever, daemon=True).start()
-    cfg = porteiro.Config(segredo=SEGREDO, mvo_url="https://mvo.exemplo.com.br", origens=["https://mvo.exemplo.com.br"],
-                          tela=f"http://127.0.0.1:{tela.server_address[1]}")
+    local = f"http://127.0.0.1:{tela.server_address[1]}"
+    cfg = porteiro.Config(segredo=SEGREDO, mvo_url=local, origens=["https://mvo.exemplo.com.br"], tela=local)
     servidor = porteiro.Servidor(("127.0.0.1", 0), cfg)
     threading.Thread(target=servidor.serve_forever, daemon=True).start()
 
@@ -753,9 +760,11 @@ def test_porteiro_entrega_a_tela_com_o_script_do_colar():
         assert corpo.decode().count('<script src="/mvo-colar.js"></script></head>') == 1
         assert r.getheader("Content-Security-Policy") == "frame-ancestors 'self' https://mvo.exemplo.com.br"
         assert r.getheader("Cache-Control") == "no-store" and int(r.getheader("Content-Length")) == len(corpo)
-        r, corpo = pedir("/mvo-colar.js")
+        r, corpo = pedir("/mvo-colar.js")   # o script vem do MVO (muda sem rodar o comando do Mac de novo)
         assert r.status == 200 and "javascript" in r.getheader("Content-Type")
-        assert b"dispatchEvent(new Event('focus'))" in corpo and b"'Control'" in corpo
+        assert corpo == b"// script do colar vindo do MVO"
+        servidor.colar.update(js=b"", quando=time.time())   # MVO fora do ar: vale o script que vem no porteiro
+        assert b"dispatchEvent(new Event('focus'))" in pedir("/mvo-colar.js")[1]
     finally:
         for s in (servidor, tela):
             s.shutdown()

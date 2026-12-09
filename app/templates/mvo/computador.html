@@ -236,6 +236,20 @@
     }).catch(() => {});   // navegador sem essa permissão (Firefox, Safari): ele mesmo pergunta ao colar
   };
 
+  // o script do colar, dentro da tela (app/static/computador-colar.js), conta se conseguiu ler o que foi copiado
+  // (nunca o texto): fica no console desta página como [colar], para a equipe do MVO ver o que acontece.
+  addEventListener('message', (e) => {
+    if (quadro && e.source === quadro.contentWindow && e.data && e.data.tipo === 'mvo-colar') {
+      console.info('[colar]', e.data.evento, e.data.detalhe || '');
+    }
+  });
+  // a janela (ou o app instalado) voltou a ficar ativa: a tela busca o que foi copiado fora
+  addEventListener('focus', () => {
+    if (quadro && tela && !tela.hidden && quadro.contentWindow) {
+      quadro.contentWindow.postMessage({ tipo: 'mvo-colar-buscar' }, '*');
+    }
+  });
+
   if (abrir && tela) abrir.addEventListener('click', () => {
     pedirColar();
     tela.hidden = false;

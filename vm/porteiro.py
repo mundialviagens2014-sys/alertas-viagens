@@ -71,6 +71,7 @@ COLAR_JS = b"""(() => {
   document.addEventListener('visibilitychange', () => { if (!document.hidden) buscar(); });
 })();
 """
+COLAR_SEGUNDOS = 60
 SEM_REPASSAR = {"content-length", "content-encoding", "transfer-encoding", "connection", "keep-alive", "cache-control"}
 
 
@@ -374,7 +375,19 @@ class Porteiro(BaseHTTPRequestHandler):
         self._responder(401, b"Sem acesso. Entre pelo MVO.", tipo="text/plain; charset=utf-8")
 
     def _colar_js(self, consulta: dict) -> None:
-        self._responder(200, COLAR_JS, tipo="text/javascript; charset=utf-8")
+        """O script do colar vem do MVO (app/static/computador-colar.js): muda com a publicação do MVO, sem rodar o
+        comando do Mac de novo. Guardado por 1 minuto; sem resposta do MVO, vale o que vem neste arquivo."""
+        guardado = self.server.colar  # type: ignore[attr-defined]
+        if time.time() - guardado["quando"] > COLAR_SEGUNDOS and self.cfg.mvo_url:
+            try:
+                with urllib.request.urlopen(f"{self.cfg.mvo_url}/static/computador-colar.js", timeout=5) as resposta:
+                    corpo = resposta.read(200_000)
+                if resposta.status == 200 and corpo.strip():
+                    guardado["js"] = corpo
+            except (OSError, http.client.HTTPException) as erro:
+                self._anotar(f"não consegui buscar o script do colar no MVO: {erro}")
+            guardado["quando"] = time.time()
+        self._responder(200, guardado["js"] or COLAR_JS, tipo="text/javascript; charset=utf-8")
 
     def _tela(self, consulta: dict) -> None:
         """A página da tela (o Caddy manda "/" para cá, depois de conferir a sessão): busca a do navegador e devolve
@@ -624,6 +637,7 @@ class Servidor(ThreadingHTTPServer):
         self.cfg = cfg
         self.passes = PassesUsados()
         self.prontos: dict[int, float] = {}  # usuário → quando o gerente disse que o computador dele está pronto
+        self.colar = {"js": b"", "quando": 0.0}  # o script do colar buscado no MVO (_colar_js)
 
 
 def main() -> None:
