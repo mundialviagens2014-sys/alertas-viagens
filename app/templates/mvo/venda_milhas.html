@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block titulo %}Venda de milhas{% endblock %}
 {% block conteudo %}
+{% from "_blocos.html" import blocos_organizaveis, botao_organizar with context %}
 {% set pode_mudar = pode(usuario, "configurar") %}
 <div class="topo">
   <div>
@@ -10,6 +11,7 @@
       a agência tem (contas + a receber), o robô não responde. Quem responde ao robô ou chama no privado aparece aqui.</p>
   </div>
   <div class="acoes">
+    {{ botao_organizar("venda_milhas") }}
     <a class="btn{{ ' primario' if conversas_novas }}" href="/venda-milhas/conversas">Conversas{% if conversas_novas %} <span class="contador-chat">{{ conversas_novas }}</span>{% endif %}</a>
     {% if conf.ligado == "1" %}<span class="etiqueta ok">robô ligado</span>{% else %}<span class="etiqueta off">robô desligado</span>{% endif %}
     <span class="pequeno muted">{{ horario }}{% if conf.horarios_tabela %} · tabela às {{ conf.horarios_tabela }}{% endif %}</span>
@@ -23,6 +25,7 @@
 <div class="aviso erro">A leitura automática está desligada (COLETA_AUTOMATICA): o robô só roda com ela ligada.</div>
 {% endif %}
 
+{% set bloco_interessados %}
 <section class="cartao" id="interessados">
   <h2>Querem comprar</h2>
   {% if novos %}
@@ -64,7 +67,9 @@
   </details>
   {% endif %}
 </section>
+{% endset %}
 
+{% set bloco_precos %}
 <form class="cartao" id="precos" method="post" action="/venda-milhas/configuracao" autocomplete="off">
   <h2>Preços de venda</h2>
   <p class="ajuda" style="margin-top:0">Custo médio de cada programa: o que as milhas das contas custaram (Disponibilidade) somado às compras de
@@ -176,50 +181,6 @@
   <div class="vazio"><b>Nenhuma milha em estoque</b>O preço aparece quando houver saldo com custo nas contas ou compras de fornecedores a receber.</div>
   {% endif %}
 
-  <h2 style="margin-top:1.5rem">Robô</h2>
-  <label class="campo-check"><input type="checkbox" name="ligado" value="1" {{ "checked" if conf.ligado == "1" }} {{ "disabled" if not pode_mudar }}>
-    <span><b>Responder os compradores sozinho</b><br>
-    <small class="muted">A cada 30 segundos o robô lê os grupos abaixo e responde, na mesma conversa, quem pede milhas: a resposta sai em menos de 1 minuto. Pedido com mais de 30 minutos fica sem resposta.</small></span></label>
-
-  <span class="rotulo-campo" style="margin-top:1rem">Dias</span>
-  <div class="chips">
-    {% for nome in nomes_dias %}
-    <label class="chip-check"><input type="checkbox" name="dia" value="{{ loop.index0 }}" {{ "checked" if loop.index0 in dias_ligados }} {{ "disabled" if not pode_mudar }}><span>{{ nome }}</span></label>
-    {% endfor %}
-  </div>
-  <div class="grade-campos" style="margin-top:.8rem">
-    <div><label for="hora_inicio">Horário do robô: das</label>
-      <input id="hora_inicio" name="hora_inicio" type="time" value="{{ conf.hora_inicio }}" style="max-width:140px" {{ "disabled" if not pode_mudar }}></div>
-    <div><label for="hora_fim">até as</label>
-      <input id="hora_fim" name="hora_fim" type="time" value="{{ conf.hora_fim }}" style="max-width:140px" {{ "disabled" if not pode_mudar }}></div>
-  </div>
-  <p class="ajuda">Agora: {{ horario }}. Dentro desse horário, o robô responde na hora (em menos de 1 minuto), sempre que alguém
-    pedir. Fora dele, o pedido fica sem resposta (aparece abaixo, com o motivo). Quem responde ao robô ou chama no privado
-    aparece aqui a qualquer hora.</p>
-  <details class="vm-limites" style="margin-top:.8rem" {{ "open" if conf.horarios_tabela }}>
-    <summary class="pequeno">Opcional: postar a tabela de preços em horários fixos</summary>
-    <label for="horarios_tabela" style="margin-top:.6rem">Postar a tabela de preços nos grupos às</label>
-    <input id="horarios_tabela" name="horarios_tabela" value="{{ conf.horarios_tabela }}" placeholder="09:00, 15:00" style="max-width:320px" {{ "disabled" if not pode_mudar }}>
-    <p class="ajuda">Além de responder quem pede: nos dias marcados, em cada horário, o robô posta em todos os grupos a mesma mensagem,
-      com todos os programas à venda. Deixe vazio para só responder quem pede.</p>
-  </details>
-
-  <label for="margem" style="margin-top:1rem">Margem padrão (%): para programa sem margem própria na tabela</label>
-  <input id="margem" name="margem" type="number" step="0.1" min="0" max="300" value="{{ conf.margem }}" style="max-width:120px" {{ "disabled" if not pode_mudar }}>
-  <label for="mensagem" style="margin-top:.8rem">Mensagem da resposta</label>
-  <input id="mensagem" name="mensagem" value="{{ conf.mensagem }}" maxlength="300" style="max-width:520px" {{ "disabled" if not pode_mudar }}>
-  <p class="ajuda"><code>{preco}</code> vira o valor do milheiro (ex.: 19,04), como os vendedores respondem nos grupos;
-    <code>{programa}</code>, o nome do programa. Quando a resposta tem mais de um programa (a tabela, “compro milhas”), cada linha começa pelo nome.</p>
-  {% if exemplo %}<div class="vm-exemplo"><span class="pequeno muted">Exemplo: o robô responde a quem pede {{ exemplo_programa }}</span><pre>{{ exemplo }}</pre></div>{% endif %}
-  <details class="vm-limites" style="margin-top:1rem">
-    <summary class="pequeno">Limites (para a conta não ser tratada como spam)</summary>
-    <div class="grade-campos" style="margin-top:.6rem">
-      <div><label for="minutos_grupo">Minutos entre respostas no mesmo grupo (0: responde todos)</label>
-        <input id="minutos_grupo" name="minutos_grupo" type="number" min="0" max="1440" value="{{ conf.minutos_grupo }}" style="max-width:120px" {{ "disabled" if not pode_mudar }}></div>
-      <div><label for="respostas_hora">Respostas por hora (todos os grupos)</label>
-        <input id="respostas_hora" name="respostas_hora" type="number" min="1" max="200" value="{{ conf.respostas_hora }}" style="max-width:120px" {{ "disabled" if not pode_mudar }}></div>
-    </div>
-  </details>
   {% if pode_mudar %}<div class="acoes" style="margin-top:1rem"><button class="btn primario">Salvar</button></div>{% endif %}
 </form>
 
@@ -233,7 +194,59 @@
   {% endfor %}
 {% endfor %}</div>
 {% endif %}
+{% endset %}
 
+{% set bloco_robo %}
+<section class="cartao" id="robo">
+  <h2>Robô</h2>
+  <label class="campo-check"><input form="precos" type="checkbox" name="ligado" value="1" {{ "checked" if conf.ligado == "1" }} {{ "disabled" if not pode_mudar }}>
+    <span><b>Responder os compradores sozinho</b><br>
+    <small class="muted">A cada 30 segundos o robô lê os grupos abaixo e responde, na mesma conversa, quem pede milhas: a resposta sai em menos de 1 minuto. Pedido com mais de 30 minutos fica sem resposta.</small></span></label>
+
+  <span class="rotulo-campo" style="margin-top:1rem">Dias</span>
+  <div class="chips">
+    {% for nome in nomes_dias %}
+    <label class="chip-check"><input form="precos" type="checkbox" name="dia" value="{{ loop.index0 }}" {{ "checked" if loop.index0 in dias_ligados }} {{ "disabled" if not pode_mudar }}><span>{{ nome }}</span></label>
+    {% endfor %}
+  </div>
+  <div class="grade-campos" style="margin-top:.8rem">
+    <div><label for="hora_inicio">Horário do robô: das</label>
+      <input form="precos" id="hora_inicio" name="hora_inicio" type="time" value="{{ conf.hora_inicio }}" style="max-width:140px" {{ "disabled" if not pode_mudar }}></div>
+    <div><label for="hora_fim">até as</label>
+      <input form="precos" id="hora_fim" name="hora_fim" type="time" value="{{ conf.hora_fim }}" style="max-width:140px" {{ "disabled" if not pode_mudar }}></div>
+  </div>
+  <p class="ajuda">Agora: {{ horario }}. Dentro desse horário, o robô responde na hora (em menos de 1 minuto), sempre que alguém
+    pedir. Fora dele, o pedido fica sem resposta (aparece abaixo, com o motivo). Quem responde ao robô ou chama no privado
+    aparece aqui a qualquer hora.</p>
+  <details class="vm-limites" style="margin-top:.8rem" {{ "open" if conf.horarios_tabela }}>
+    <summary class="pequeno">Opcional: postar a tabela de preços em horários fixos</summary>
+    <label for="horarios_tabela" style="margin-top:.6rem">Postar a tabela de preços nos grupos às</label>
+    <input form="precos" id="horarios_tabela" name="horarios_tabela" value="{{ conf.horarios_tabela }}" placeholder="09:00, 15:00" style="max-width:320px" {{ "disabled" if not pode_mudar }}>
+    <p class="ajuda">Além de responder quem pede: nos dias marcados, em cada horário, o robô posta em todos os grupos a mesma mensagem,
+      com todos os programas à venda. Deixe vazio para só responder quem pede.</p>
+  </details>
+
+  <label for="margem" style="margin-top:1rem">Margem padrão (%): para programa sem margem própria na tabela</label>
+  <input form="precos" id="margem" name="margem" type="number" step="0.1" min="0" max="300" value="{{ conf.margem }}" style="max-width:120px" {{ "disabled" if not pode_mudar }}>
+  <label for="mensagem" style="margin-top:.8rem">Mensagem da resposta</label>
+  <input form="precos" id="mensagem" name="mensagem" value="{{ conf.mensagem }}" maxlength="300" style="max-width:520px" {{ "disabled" if not pode_mudar }}>
+  <p class="ajuda"><code>{preco}</code> vira o valor do milheiro (ex.: 19,04), como os vendedores respondem nos grupos;
+    <code>{programa}</code>, o nome do programa. Quando a resposta tem mais de um programa (a tabela, “compro milhas”), cada linha começa pelo nome.</p>
+  {% if exemplo %}<div class="vm-exemplo"><span class="pequeno muted">Exemplo: o robô responde a quem pede {{ exemplo_programa }}</span><pre>{{ exemplo }}</pre></div>{% endif %}
+  <details class="vm-limites" style="margin-top:1rem">
+    <summary class="pequeno">Limites (para a conta não ser tratada como spam)</summary>
+    <div class="grade-campos" style="margin-top:.6rem">
+      <div><label for="minutos_grupo">Minutos entre respostas no mesmo grupo (0: responde todos)</label>
+        <input form="precos" id="minutos_grupo" name="minutos_grupo" type="number" min="0" max="1440" value="{{ conf.minutos_grupo }}" style="max-width:120px" {{ "disabled" if not pode_mudar }}></div>
+      <div><label for="respostas_hora">Respostas por hora (todos os grupos)</label>
+        <input form="precos" id="respostas_hora" name="respostas_hora" type="number" min="1" max="200" value="{{ conf.respostas_hora }}" style="max-width:120px" {{ "disabled" if not pode_mudar }}></div>
+    </div>
+  </details>
+  {% if pode_mudar %}<div class="acoes" style="margin-top:1rem"><button class="btn primario" form="precos">Salvar</button></div>{% endif %}
+</section>
+{% endset %}
+
+{% set bloco_grupos %}
 <section class="cartao" id="grupos">
   <div class="topo" style="margin-bottom:.5rem">
     <h2 style="margin:0">Grupos de compradores</h2>
@@ -310,7 +323,9 @@
   </form>
   {% endif %}
 </section>
+{% endset %}
 
+{% set bloco_respostas %}
 <section class="cartao" id="respostas">
   <h2>Pedidos que o robô viu</h2>
   {% if respostas %}
@@ -338,6 +353,10 @@
   <div class="vazio"><b>Nenhum pedido ainda</b>Os pedidos de compra que o robô encontrar nos grupos aparecem aqui, com a resposta.</div>
   {% endif %}
 </section>
+{% endset %}
+
+{{ blocos_organizaveis("venda_milhas", {"interessados": bloco_interessados, "precos": bloco_precos, "robo": bloco_robo,
+                                        "grupos": bloco_grupos, "respostas": bloco_respostas}) }}
 <script>
 // "Personalizar" embaixo do nome do programa: abre o submenu com as faixas e as regras dele
 document.querySelectorAll('[data-pers]').forEach((botao) => {

@@ -50,6 +50,7 @@ from .rotas import configuracao as rotas_configuracao
 from .rotas import emissoes as rotas_emissoes
 from .rotas import equipe as rotas_equipe
 from .rotas import importar_manager as rotas_importar
+from .rotas import blocos as rotas_blocos
 from .rotas import menu as rotas_menu
 from .rotas import manager as rotas_manager
 from .rotas import milhas as rotas_milhas
@@ -234,6 +235,7 @@ app.add_middleware(GZipMiddleware, minimum_size=1000, compresslevel=5)
 app.mount("/static", StaticFiles(directory=APP_DIR / "static"), name="static")
 app.include_router(rotas_equipe.rotas)
 app.include_router(rotas_menu.rotas)
+app.include_router(rotas_blocos.rotas)
 app.include_router(rotas_cadastros.rotas)  # antes de milhas: /contas/nova antes de /contas/{conta_id}
 app.include_router(rotas_milhas.rotas)
 app.include_router(rotas_emissoes.rotas)

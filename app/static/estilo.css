@@ -1666,3 +1666,24 @@ details.pc-nuvem[open] > summary { margin-bottom: .6rem; }
   .hotel { grid-template-columns: 1fr; }
   .hotel-foto { min-height: 170px; }
 }
+/* Organizar blocos: os blocos da página viram barras para arrastar, subir/descer e esconder (só para a conta) */
+.blocos { display: grid; gap: var(--espaco-cartoes, 1.1rem); }
+.blocos > .bloco > .cartao, .blocos > .bloco > form.cartao { margin: 0; }
+.blocos-edicao { position: sticky; top: .5rem; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: .5rem 1rem; margin-bottom: .8rem; padding: .7rem .9rem; border-radius: var(--raio-pequeno); background: var(--papel);
+  border: 1px solid var(--azul-texto); box-shadow: var(--sombra-media, 0 6px 20px rgba(13, 30, 60, .12)); }
+.blocos-edicao p { margin: 0; font-size: .9rem; }
+.blocos-edicao [data-erro] { color: var(--erro); font-weight: 600; }
+.blocos.organizando { gap: .4rem; }
+.blocos.organizando > .bloco > :not(.bloco-barra) { display: none; }
+.bloco-barra { display: flex; align-items: center; gap: .7rem; padding: .7rem .85rem; border-radius: var(--raio-pequeno);
+  background: var(--papel); border: 1px solid var(--linha); cursor: grab; }
+.bloco-alca { display: inline-grid; color: var(--tinta-2); }
+.bloco-nome { flex: 1; min-width: 0; color: var(--forte); }
+.bloco-olho { display: inline-flex; align-items: center; gap: .35rem; padding: .25rem .55rem; border: 1px solid var(--linha); border-radius: 99px;
+  background: var(--papel); color: var(--tinta-2); font: inherit; font-size: .78rem; cursor: pointer; }
+.bloco-olho:hover { color: var(--forte); border-color: var(--linha-forte); }
+.bloco-setas { display: inline-flex; gap: 2px; }
+.bloco.bloco-escondido .bloco-barra { background: var(--papel-2); border-style: dashed; }
+.bloco.bloco-escondido .bloco-nome { color: var(--tinta-2); text-decoration: line-through; text-decoration-thickness: 1px; }
+.bloco.arrastando .bloco-barra { opacity: .5; border-style: dashed; }

@@ -211,6 +211,18 @@ def menu_lateral(usuario, modulo: str | None, pagina: str) -> list[dict]:
     return menu.montar(modulo or "", usuario, pagina, pode, contadores, {"api_whatsapp": api_whatsapp_pronta})
 
 
+def blocos_da_pagina(usuario, pagina: str) -> list[dict]:
+    from . import blocos
+
+    return blocos.da_pagina(usuario, pagina)
+
+
+def blocos_personalizada(usuario, pagina: str) -> bool:
+    from . import blocos
+
+    return blocos.personalizada(usuario, pagina)
+
+
 def computador_pronto() -> bool:
     """O computador virtual está configurado (mostra o atalho na conta do programa)."""
     from .mvo import computador
@@ -260,6 +272,8 @@ templates.env.globals.update(
     instagram_prontos=instagram_prontos,
     compradores_milhas=compradores_milhas,
     menu_lateral=menu_lateral,
+    blocos_da_pagina=blocos_da_pagina,
+    blocos_personalizada=blocos_personalizada,
     agencia=settings.agencia_nome,
     tipos_viagem=TIPOS_VIAGEM,
     tipos_lancamento=TIPOS_LANCAMENTO,

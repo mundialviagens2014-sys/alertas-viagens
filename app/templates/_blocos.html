@@ -1,0 +1,20 @@
+{# Organizar blocos: os blocos de uma página na ordem da conta (app/blocos.py), e o botão que abre o modo de organizar
+   (arrastar ou setas, esconder/mostrar). Usar com: {% from "_blocos.html" import blocos_organizaveis, botao_organizar with context %} #}
+
+{% macro botao_organizar(pagina) -%}
+{% set lista = blocos_da_pagina(usuario, pagina) %}
+{% set escondidos = lista|selectattr("oculto")|list|length %}
+<button type="button" class="btn" data-organizar-blocos="{{ pagina }}" title="Mudar a ordem dos blocos desta página ou esconder o que você não usa (só para você)">
+  <svg class="menu-icone" aria-hidden="true"><use href="#i-sliders-horizontal"/></svg>
+  Organizar blocos{% if escondidos %} <span class="muted">· {{ escondidos }} escondido{{ 's' if escondidos != 1 }}</span>{% endif %}</button>
+{%- endmacro %}
+
+{% macro blocos_organizaveis(pagina, conteudo) -%}
+<div class="blocos" data-blocos="{{ pagina }}" data-personalizada="{{ '1' if blocos_personalizada(usuario, pagina) else '' }}">
+  {% for bloco in blocos_da_pagina(usuario, pagina) %}
+  <div class="bloco" data-bloco="{{ bloco.id }}" data-titulo="{{ bloco.titulo }}"{% if bloco.oculto %} data-oculto hidden{% endif %}>
+    {{ conteudo[bloco.id] }}
+  </div>
+  {% endfor %}
+</div>
+{%- endmacro %}

@@ -48,6 +48,8 @@ class Usuario(Base):
     email: Mapped[str | None] = mapped_column(String(160))
     # como a pessoa organizou o menu lateral (ordem e itens escondidos, por sistema; ver app/menu.py)
     menu: Mapped[str | None] = mapped_column(Text)
+    # a ordem dos blocos de cada página e os escondidos (Organizar blocos; ver app/blocos.py)
+    blocos: Mapped[str | None] = mapped_column(Text)
 
 
 class RedefinicaoSenha(Base):
