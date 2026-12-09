@@ -1492,8 +1492,13 @@ details.pc-nuvem[open] > summary { margin-bottom: .6rem; }
 .vm-ao-vivo .vm-ponto:not(.pulsa) { color: #9aa5b8; }
 .vm-erro { color: var(--erro); max-width: 320px; margin-top: .2rem; }
 .vm-pausado { opacity: .55; }
-.vm-hoje { display: flex; flex-wrap: wrap; gap: .4rem; }
-.vm-conta { display: grid; justify-items: center; min-width: 4.6rem; padding: .3rem .5rem; border-radius: var(--raio-pequeno); background: var(--papel-2);
+.vm-grupos td[data-campo="leitura"] { min-width: 9rem; }
+@media (min-width: 901px) {  /* Pausar em cima de Remover: sobra espaço para os números */
+  .vm-grupos td:last-child form.inline { display: flex; justify-content: flex-end; }
+  .vm-grupos td:last-child form.inline + form.inline { margin-top: .25rem; }
+}
+.vm-hoje { display: flex; gap: .4rem; }
+.vm-conta { display: grid; justify-items: center; min-width: 3.8rem; padding: .3rem .45rem; border-radius: var(--raio-pequeno); background: var(--papel-2);
   border: 1px solid var(--linha); line-height: 1.15; }
 .vm-conta b { font-family: var(--titulo); font-size: 1.15rem; font-variant-numeric: tabular-nums; color: var(--forte); border-radius: 4px; padding: 0 .2rem; }
 .vm-conta small { font-size: .68rem; color: var(--tinta-2); white-space: nowrap; }
