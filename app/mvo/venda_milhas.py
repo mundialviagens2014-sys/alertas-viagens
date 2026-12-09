@@ -601,6 +601,37 @@ def descrever_regra(regra: RegraVendaMilhas) -> str:
     return " · ".join(partes) or "qualquer pedido"
 
 
+def eh_faixa(regra: RegraVendaMilhas) -> bool:
+    """Faixa de preço por quantidade: "a partir de X milhas, R$ Y", sem outra condição (editada na tabela de faixas)."""
+    return (regra.acao == "preco" and regra.milhas_min is not None and regra.milhas_max is None and not regra.tem
+            and not regra.nao_tem and regra.cpfs_min is None and regra.cpfs_max is None)
+
+
+def faixas(db: Session) -> dict[str, list[list]]:
+    """As faixas de cada programa (e grupo): {"Smiles|": [[10000, 27.0], [21000, 26.5]], "Smiles|3": [...]}."""
+    saida: dict[str, list[list]] = {}
+    for regra in db.scalars(select(RegraVendaMilhas).where(RegraVendaMilhas.acao == "preco")):
+        if eh_faixa(regra):
+            saida.setdefault(f"{regra.programa}|{regra.grupo_id or ''}", []).append([regra.milhas_min, regra.preco])
+    return {chave: sorted(lista) for chave, lista in saida.items()}
+
+
+def salvar_faixas(db: Session, programa: str, grupo_id: int | None, linhas: list[tuple[int, float]]) -> list:
+    """Troca as faixas do programa (no grupo, ou em todos) pelas novas. Linha: (a partir de quantas milhas, R$)."""
+    for regra in db.scalars(select(RegraVendaMilhas).where(RegraVendaMilhas.programa == programa,
+                                                            RegraVendaMilhas.grupo_id.is_(grupo_id)
+                                                            if grupo_id is None else
+                                                            RegraVendaMilhas.grupo_id == grupo_id)):
+        if eh_faixa(regra):
+            db.delete(regra)
+    novas = sorted({minimo: preco for minimo, preco in linhas}.items())
+    for minimo, preco in novas:
+        db.add(RegraVendaMilhas(programa=programa, grupo_id=grupo_id, milhas_min=minimo, acao="preco",
+                                preco=round(preco, 2)))
+    db.flush()
+    return novas
+
+
 def regras_ativas(db: Session) -> list[RegraVendaMilhas]:
     return list(db.scalars(select(RegraVendaMilhas).where(RegraVendaMilhas.ativa.is_(True))
                            .order_by(RegraVendaMilhas.id)))

@@ -865,7 +865,8 @@ def test_preco_por_quantidade(db, site):
     site.post("/venda-milhas/regras", data={"programa": "Smiles", "milhas_max": "20k", "acao": "preco", "preco": "20.50"})
     site.post("/venda-milhas/regras", data={"programa": "Smiles", "acao": "preco", "preco": ""})  # sem preço: recusa
     assert db.query(RegraVendaMilhas).count() == 3
-    assert "a partir de 100K milhas" in site.get("/venda-milhas").text
+    tela = site.get("/venda-milhas").text
+    assert "100K+ <b>R$ 17,50</b>" in tela and "até 20K milhas" in tela  # faixa no bloco de faixas; "até" nas outras
 
     falso = TelegramFalso()
     falso.grupos["@compradores"] = [Msg(1, "oi", 11)]
@@ -877,3 +878,46 @@ def test_preco_por_quantidade(db, site):
     # até 20K: 20,50 · no meio: o da tabela · a partir de 100K: 17,50 · a partir de 200K: 16,80 (a faixa mais alta)
     # · sem dizer a quantidade: o da tabela (e "Muda o preço" nunca deixa de responder)
     assert {m: t for _, t, m in falso.enviadas} == {10: "20,50", 11: "19,04", 12: "17,50", 13: "16,80", 14: "19,04"}
+
+
+def test_faixas_de_preco_como_na_planilha(db, site):
+    """As faixas da planilha: 10-20K R$ 27 · 21-29K R$ 26,50 · 30-49K R$ 26 · 50-70K R$ 25,50 · 71-99K R$ 25 ·
+    100K ou mais R$ 24,50 (num grupo, ou em todos)."""
+    from app.models_mvo import RegraVendaMilhas
+
+    _estoque(db)
+    _conta(db, "Gil", "LATAM Pass", 900_000, 22_000.0)
+    db.add_all([GrupoCompradores(identificador="@asm", nome="ASM"), GrupoCompradores(identificador="@outro")])
+    db.commit()
+    asm = db.query(GrupoCompradores).filter_by(identificador="@asm").one()
+    vm.salvar(db, {"ligado": "1"})
+    planilha = {"faixa_de": ["10k", "21k", "30k", "50k", "71k", "100.000", ""],
+                "faixa_preco": ["27", "26.50", "26", "25.50", "25", "24.50", ""]}
+    site.post("/venda-milhas/faixas", data={"programa": "LATAM Pass", "grupo_id": str(asm.id), **planilha})
+    assert vm.faixas(db) == {f"LATAM Pass|{asm.id}": [[10_000, 27.0], [21_000, 26.5], [30_000, 26.0], [50_000, 25.5],
+                                                      [71_000, 25.0], [100_000, 24.5]]}
+    tela = site.get("/venda-milhas").text
+    assert "Preço por quantidade (faixas)" in tela and "100K+ <b>R$ 24,50</b>" in tela
+    assert "a partir de 10K milhas" not in tela  # as faixas não aparecem de novo em "Outras personalizações"
+
+    falso = TelegramFalso()
+    falso.grupos = {"@asm": [Msg(1, "oi", 11)], "@outro": [Msg(1, "oi", 11)]}
+    _rodada(db, falso)
+    pedidos = {2: "Compro LATAM\n15k\n1 CPF", 3: "Compro LATAM\n23,68k\n1 CPF", 4: "Compro LATAM\n46k\n1 CPF",
+               5: "Compro LATAM\n93k\n2 CPFs", 6: "Compro LATAM\n699k\n2 CPFs", 7: "Compro LATAM\n5k\n1 CPF"}
+    for i, texto in pedidos.items():
+        falso.grupos["@asm"].append(Msg(i, texto, 100 + i, autor=Pessoa(100 + i, f"P{i}")))
+    falso.grupos["@outro"].append(Msg(2, "Compro LATAM\n93k\n2 CPFs", 200, autor=Pessoa(200, "Fora")))
+    _rodada(db, falso)
+    no_asm = {m: t for g, t, m in falso.enviadas if g == "@asm"}
+    tabela = vm.dinheiro({p.programa: p for p in vm.tabela_precos(db)}["LATAM Pass"].preco)
+    assert no_asm == {2: "27,00", 3: "26,50", 4: "26,00", 5: "25,00", 6: "24,50", 7: tabela}  # 5K: abaixo da 1ª faixa
+    assert [t for g, t, _ in falso.enviadas if g == "@outro"] == [tabela]  # as faixas são só do grupo ASM
+
+    # salvar de novo troca as faixas; sem linhas, tira
+    site.post("/venda-milhas/faixas", data={"programa": "LATAM Pass", "grupo_id": str(asm.id),
+                                             "faixa_de": ["50k"], "faixa_preco": ["25"]})
+    assert vm.faixas(db) == {f"LATAM Pass|{asm.id}": [[50_000, 25.0]]}
+    site.post("/venda-milhas/faixas", data={"programa": "LATAM Pass", "grupo_id": str(asm.id),
+                                             "faixa_de": [""], "faixa_preco": [""]})
+    assert vm.faixas(db) == {} and db.query(RegraVendaMilhas).count() == 0

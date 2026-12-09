@@ -60,7 +60,9 @@ def tela(request: Request, buscar: Inteiro = 0, db: Session = Depends(get_db), u
                   descrever_precificacao=vm.descrever_precificacao, arredondar=vm.ARREDONDAR,
                   com_conversa={c.autor_id for c in vm.conversas(db, todas=True)},
                   conversas_novas=len(vm.nao_lidas(db)),
-                  regras=db.scalars(select(RegraVendaMilhas).order_by(RegraVendaMilhas.programa, RegraVendaMilhas.id)).all(),
+                  regras=[r for r in db.scalars(select(RegraVendaMilhas).order_by(RegraVendaMilhas.programa,
+                                                                                  RegraVendaMilhas.id)) if not vm.eh_faixa(r)],
+                  faixas=vm.faixas(db), nomes_grupos={g.id: g.nome or g.identificador for g in grupos},
                   programas_regra=list(dict.fromkeys([p.programa for p in tabela] + vm.TODOS_OS_PROGRAMAS)),
                   descrever_regra=vm.descrever_regra, acoes_regra=vm.ACOES_REGRA)
 
@@ -234,6 +236,32 @@ async def criar_regra(request: Request, db: Session = Depends(get_db), usuario: 
     db.commit()
     avisar(request, f"Personalização criada: {texto}.")
     return voltar("/venda-milhas#regras")
+
+
+@rotas.post("/venda-milhas/faixas")
+async def salvar_faixas(request: Request, db: Session = Depends(get_db), usuario: Usuario = Depends(pode_mudar)):
+    """Preço por quantidade, como numa planilha: a partir de quantas milhas, qual preço (o pedido fica com a faixa
+    mais alta que ele alcança; abaixo da primeira, o preço da tabela)."""
+    form = await request.form()
+    programa = str(form.get("programa") or "").strip()[:80]
+    grupo = _valor(form.get("grupo_id") or "")
+    grupo_id = int(grupo) if grupo and db.get(GrupoCompradores, int(grupo)) else None
+    if not programa:
+        avisar(request, "Escolha o programa das faixas.", "erro")
+        return voltar("/venda-milhas#faixas")
+    linhas = []
+    for de, preco in zip(form.getlist("faixa_de"), form.getlist("faixa_preco")):
+        minimo, valor = _inteiro(de), _valor(preco or "")
+        if minimo is not None and valor and valor > 0:
+            linhas.append((minimo, valor))
+    novas = vm.salvar_faixas(db, programa, grupo_id, linhas)
+    onde = f" em {db.get(GrupoCompradores, grupo_id).nome or 'um grupo'}" if grupo_id else ""
+    texto = ", ".join(f"{vm.milheiros(m)}+ R$ {vm.dinheiro(p)}" for m, p in novas) or "sem faixas"
+    registrar(db, usuario, "venda_milhas", None, f"Venda de milhas: faixas de preço de {programa}{onde}: {texto}",
+              ip_de(request))
+    db.commit()
+    avisar(request, f"Faixas de {programa}{onde}: {texto}.")
+    return voltar("/venda-milhas#faixas")
 
 
 @rotas.post("/venda-milhas/regras/{regra_id}/alternar")

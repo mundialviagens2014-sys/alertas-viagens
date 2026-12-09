@@ -168,6 +168,43 @@
     <b>Muda o preço</b> não barra nada, só troca o preço de quem bate: bom para preço por quantidade.
     Ex.: Azul · com “azul viagens” · Responde → só responde Azul Viagens. LATAM · até 2 CPFs · Responde.
     Smiles · milhas a partir de 200k · Muda o preço R$ 17,50 (e até 50k, R$ 19,50).</p>
+  <div class="vm-faixas" id="faixas">
+    <h3>Preço por quantidade (faixas)</h3>
+    <p class="ajuda" style="margin-top:0">Como na planilha: a partir de quantas milhas, qual preço. O pedido fica com a faixa mais alta que
+      alcança (ex.: 10K+ R$ 27,00 · 21K+ R$ 26,50 · 100K+ R$ 24,50: 23K paga 26,50); abaixo da primeira, o preço da tabela;
+      sem dizer a quantidade, o preço da tabela. A faixa nunca deixa de responder.</p>
+    {% if faixas %}
+    <ul class="vm-faixas-lista">{% for chave, lista in faixas|dictsort %}{% set prog, gid = chave.split('|') %}
+      <li><b>{{ prog }}</b> <span class="muted">({{ nomes_grupos.get(gid|int, "um grupo") if gid else "todos os grupos" }})</span>:
+        {% for m, pr in lista %}<span class="vm-faixa-item">{{ milheiros(m) }}+ <b>R$ {{ dinheiro(pr) }}</b></span>{% endfor %}
+        {% if pode_mudar %}<button type="button" class="btn mini" data-editar-faixas="{{ chave }}">Editar</button>{% endif %}</li>
+    {% endfor %}</ul>
+    {% endif %}
+    {% if pode_mudar %}
+    <form class="vm-faixas-form" method="post" action="/venda-milhas/faixas" data-faixas='{{ faixas|tojson }}' autocomplete="off">
+      <div class="vm-faixas-topo">
+        <label>Programa
+          <select name="programa" data-faixa-programa>{% for nome in programas_regra %}<option>{{ nome }}</option>{% endfor %}</select></label>
+        <label>Em
+          <select name="grupo_id" data-faixa-grupo><option value="">todos os grupos</option>{% for g in grupos %}<option value="{{ g.id }}">{{ g.nome or g.identificador }}</option>{% endfor %}</select></label>
+      </div>
+      <table class="vm-faixas-tabela">
+        <thead><tr><th>A partir de (milhas)</th><th>Até</th><th>Preço (R$ o milheiro)</th><th></th></tr></thead>
+        <tbody data-faixa-linhas>{% for i in range(6) %}
+          <tr><td><input name="faixa_de" placeholder="{{ ['10k', '21k', '30k', '50k', '71k', '100k'][i] }}" aria-label="Faixa {{ i + 1 }}: a partir de quantas milhas"></td>
+            <td class="pequeno muted" data-ate>—</td>
+            <td><input name="faixa_preco" type="number" step="0.01" min="0" placeholder="{{ ['27,00', '26,50', '26,00', '25,50', '25,00', '24,50'][i] }}" aria-label="Faixa {{ i + 1 }}: preço"></td>
+            <td><button type="button" class="btn mini fantasma" data-limpar-faixa aria-label="Limpar esta faixa">×</button></td></tr>
+        {% endfor %}</tbody>
+      </table>
+      <div class="acoes"><button type="button" class="btn mini" data-mais-faixa>+ faixa</button>
+        <button class="btn mini primario">Salvar faixas</button>
+        <span class="pequeno muted">Apagar todas as linhas e salvar tira as faixas do programa.</span></div>
+    </form>
+    {% endif %}
+  </div>
+
+  <h3 style="margin-top:1.4rem">Outras personalizações</h3>
   {% if regras %}
   <div class="rolagem"><table class="tabela">
     <thead><tr><th>Programa</th><th>Quando o pedido vem</th><th>O robô</th><th>Grupo</th><th></th></tr></thead>
@@ -321,6 +358,55 @@
   {% endif %}
 </section>
 <script>
+// faixas de preço: carrega as do programa escolhido e mostra até onde vai cada faixa (abaixo da próxima)
+document.querySelectorAll('.vm-faixas-form').forEach((form) => {
+  const todas = JSON.parse(form.dataset.faixas || '{}');
+  const corpo = form.querySelector('[data-faixa-linhas]');
+  const programa = form.querySelector('[data-faixa-programa]'), grupo = form.querySelector('[data-faixa-grupo]');
+  const milhas = (t) => {
+    t = String(t || '').trim().toLowerCase().replace(/\s/g, '');
+    if (!t) return null;
+    if (/^\d{1,3}(\.\d{3})+$/.test(t)) return Number(t.replace(/\./g, ''));
+    const m = t.match(/^(\d+(?:[.,]\d+)?)(kk|k|mil|mi|m)?$/);
+    if (!m) return null;
+    const n = Number(m[1].replace(',', '.'));
+    return Math.round(n * ({ k: 1e3, mil: 1e3, kk: 1e6, mi: 1e6, m: 1e6 }[m[2]] || 1));
+  };
+  const k = (n) => (n >= 1e6 ? (n / 1e6).toLocaleString('pt-BR') + ' mi' : (n / 1e3).toLocaleString('pt-BR') + 'K');
+  const ates = () => {
+    const linhas = [...corpo.rows].map((tr) => ({ tr, de: milhas(tr.querySelector('[name="faixa_de"]').value) }));
+    const valores = linhas.map((l) => l.de).filter((v) => v != null).sort((a, b) => a - b);
+    linhas.forEach(({ tr, de }) => {
+      const proxima = valores.find((v) => de != null && v > de);
+      tr.querySelector('[data-ate]').textContent = de == null ? '—' : proxima ? `abaixo de ${k(proxima)}` : 'ou mais';
+    });
+  };
+  const preencher = () => {
+    const lista = todas[`${programa.value}|${grupo.value}`] || [];
+    while (corpo.rows.length < Math.max(6, lista.length + 1)) corpo.append(novaLinha());
+    [...corpo.rows].forEach((tr, i) => {
+      tr.querySelector('[name="faixa_de"]').value = lista[i] ? lista[i][0].toLocaleString('pt-BR') : '';
+      tr.querySelector('[name="faixa_preco"]').value = lista[i] ? Number(lista[i][1]).toFixed(2) : '';
+    });
+    ates();
+  };
+  const novaLinha = () => { const tr = corpo.rows[0].cloneNode(true); tr.querySelectorAll('input').forEach((i) => { i.value = ''; i.placeholder = ''; }); return tr; };
+  form.querySelector('[data-mais-faixa]').addEventListener('click', () => { corpo.append(novaLinha()); ates(); });
+  corpo.addEventListener('click', (e) => {
+    if (!e.target.closest('[data-limpar-faixa]')) return;
+    e.target.closest('tr').querySelectorAll('input').forEach((i) => { i.value = ''; });
+    ates();
+  });
+  corpo.addEventListener('input', ates);
+  programa.addEventListener('change', preencher); grupo.addEventListener('change', preencher);
+  document.querySelectorAll('[data-editar-faixas]').forEach((b) => b.addEventListener('click', () => {
+    const [p, g] = b.dataset.editarFaixas.split('|');
+    programa.value = p; grupo.value = g; preencher();
+    form.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }));
+  preencher();
+});
+
 // personalização "Não responde" não tem preço
 document.querySelectorAll('[data-acao-regra]').forEach((acao) => {
   const preco = acao.form.querySelector('[data-preco-regra]');
