@@ -179,6 +179,10 @@ def especificacao(cfg: Config, usuario: int, rede: str) -> dict:
         "HARDEN_DESKTOP": "true", "HARDEN_OPENBOX": "true",
         "SELKIES_FILE_TRANSFERS": "upload,download", "SELKIES_UI_SIDEBAR_SHOW_FILES": "true",
         "FILE_MANAGER_PATH": "/config/Downloads", "SELKIES_ENABLE_SHARED": "false",
+        # copiar e colar nos dois sentidos, sozinho, e a caixa "Clipboard" no painel (SELKIES_CLIPBOARD_ENABLED: nome antigo)
+        "SELKIES_ENABLE_CLIPBOARD": "true|locked", "SELKIES_CLIPBOARD_ENABLED": "true",
+        "SELKIES_CLIPBOARD_SEAMLESS": "true|locked", "SELKIES_ENABLE_BINARY_CLIPBOARD": "true",
+        "SELKIES_UI_SIDEBAR_SHOW_CLIPBOARD": "true",
         "SELKIES_AUDIO_ENABLED": "false", "NO_GAMEPAD": "true", "SELKIES_FRAMERATE": "30,8-60",
         "SELKIES_FRAME_ANCESTORS": ",".join(["'self'", *([cfg.origens] if cfg.origens else [])]),
     }

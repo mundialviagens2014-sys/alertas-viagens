@@ -23,6 +23,14 @@ services:
       SELKIES_FILE_TRANSFERS: upload,download
       SELKIES_UI_SIDEBAR_SHOW_FILES: "true"
       FILE_MANAGER_PATH: /config/Downloads
+      # copiar e colar entre o computador de quem usa e a tela, nos dois sentidos, sozinho a cada cópia, e a caixa
+      # "Clipboard" no painel lateral; travado ("|locked") para ninguém desligar sem querer. SELKIES_CLIPBOARD_ENABLED é
+      # o nome antigo da mesma opção (versões antigas da imagem).
+      SELKIES_ENABLE_CLIPBOARD: "true|locked"
+      SELKIES_CLIPBOARD_ENABLED: "true"
+      SELKIES_CLIPBOARD_SEAMLESS: "true|locked"
+      SELKIES_ENABLE_BINARY_CLIPBOARD: "true"
+      SELKIES_UI_SIDEBAR_SHOW_CLIPBOARD: "true"
       SELKIES_ENABLE_SHARED: "false"
       SELKIES_AUDIO_ENABLED: "false"
       NO_GAMEPAD: "true"
