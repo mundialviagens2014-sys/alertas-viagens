@@ -222,6 +222,11 @@ class Preco:
     def total(self) -> int:
         return self.pontos + self.pontos_a_receber
 
+    @property
+    def estoque(self) -> int:
+        """As milhas que a agência tem para vender: nas contas (com ou sem custo lançado) e a receber."""
+        return self.pontos + self.pontos_sem_custo + self.pontos_a_receber
+
 
 def tabela_precos(db: Session, conf: dict | None = None) -> list[Preco]:
     """O preço de venda de cada programa: (custo do estoque + valor das compras a receber) ÷ (milhas do estoque +
@@ -264,6 +269,16 @@ def dinheiro(valor: float) -> str:
     return f"{valor:,.2f}".replace(",", "x").replace(".", ",").replace("x", ".")
 
 
+def milheiros(pontos: int) -> str:
+    """258000 → '258K', 1500 → '1,5K', 1500000 → '1,5 mi' (como os compradores escrevem)."""
+    if pontos >= 1_000_000:
+        mi = pontos / 1_000_000
+        return (f"{mi:.1f}" if mi % 1 else f"{mi:.0f}").replace(".", ",") + " mi"
+    k = pontos / 1000
+    texto = f"{k:,.1f}" if k % 1 else f"{k:,.0f}"
+    return texto.replace(",", "x").replace(".", ",").replace("x", ".") + "K"
+
+
 def montar_resposta(precos: list[Preco], conf: dict) -> str:
     """Uma linha por programa, no modelo de Venda de milhas (só {programa} e {preco})."""
     modelo = conf.get("mensagem") or MENSAGEM_PADRAO
@@ -290,6 +305,54 @@ COMPRA = re.compile(r"\b(compro|comprando|compra-se|procuro|procurando|preciso d
                     r"tem alguem vendendo|interessad[oa] em comprar)\b")
 VENDA = re.compile(r"\b(vendo|vende-se|vendendo|vende|a venda|para venda|pra venda|tenho .{0,40}(?:para|pra) vender)\b")
 MILHAS = re.compile(r"\b(milhas?|pontos|milheiros?|\d+\s*(?:k|mil)\b)")
+# quem oferece (no formato sem "vendo"): "Smiles 258K disponíveis", "tenho 300k"
+TENHO = re.compile(r"\b(tenho|temos|disponive(?:l|is)|estoque|pronta entrega)\b")
+QUANTIDADE = re.compile(r"(?<![\d.,$])(\d+(?:[.,]\d+)?)\s*(milhoes|milhao|kk|k|mil|mi|m)(?![a-z])")
+QUANTIDADE_INTEIRA = re.compile(r"(?<![\d.,$])(\d{1,3}(?:\.\d{3})+|\d{4,})(?![\d,])\s*(?:milhas|pontos)?")
+CPFS = re.compile(r"(?<![\d.,])(\d{1,3})\s*cpfs?\b|\bcpfs?\s*:?\s*(\d{1,3})(?![\d.,])")
+OFERTA = re.compile(r"(?:r\$|\bvalor\b|\bpago\b|\bpagamos\b|\bpagando\b|\bpor\b)\s*:?\s*(\d{1,3}(?:[.,]\d{1,2})?)(?![\d.,])"
+                    r"(?!\s*(?:k|kk|mil|mi|m|cpfs?)\b)")
+MULTIPLICADOR = {"k": 1_000, "mil": 1_000, "kk": 1_000_000, "mi": 1_000_000, "m": 1_000_000, "milhao": 1_000_000,
+                 "milhoes": 1_000_000}
+LINHAS_DO_FORMATO = 8  # o pedido sem "compro" é curto: programa, quantidade, CPFs e valor
+
+
+@dataclass
+class Pedido:
+    """Um pedido de compra lido num grupo."""
+    programas: list[str]
+    quantidade: int | None = None  # milhas
+    cpfs: int | None = None
+    oferta: float | None = None  # R$ por milheiro que o comprador disse que paga
+
+
+def _decimal(texto: str) -> float:
+    return float(texto.replace(",", "."))
+
+
+def ler_quantidade(normal: str) -> int | None:
+    """'258k' → 258.000; '1,5kk' → 1.500.000; '100 mil' → 100.000; '258.000' → 258.000."""
+    achou = QUANTIDADE.search(normal)
+    if achou:
+        return int(round(_decimal(achou.group(1)) * MULTIPLICADOR[achou.group(2)]))
+    achou = QUANTIDADE_INTEIRA.search(re.sub(r"r\$\s*[\d.,]+", " ", normal))
+    if achou:
+        valor = int(achou.group(1).replace(".", ""))
+        return valor if valor >= 1000 else None
+    return None
+
+
+def ler_cpfs(normal: str) -> int | None:
+    achou = CPFS.search(normal)
+    return int(achou.group(1) or achou.group(2)) if achou else None
+
+
+def ler_oferta(normal: str) -> float | None:
+    achou = OFERTA.search(normal)
+    if not achou:
+        return None
+    valor = _decimal(achou.group(1))
+    return valor if 0 < valor < 1000 else None
 
 
 def _normal(texto: str) -> str:
@@ -307,25 +370,52 @@ def programas_citados(texto: str, programas: list[str]) -> list[str]:
             if any(re.search(rf"(?<![a-z0-9]){re.escape(a)}(?![a-z0-9])", normal) for a in _apelidos(p))]
 
 
-def ler_pedido(texto: str, programas: list[str]) -> list[str] | None:
-    """Os programas de um pedido de compra ("compro Smiles 100k" → ["Smiles"]); None se não é pedido.
+def ler_pedido_completo(texto: str, programas: list[str]) -> Pedido | None:
+    """Um pedido de compra (programas, quantidade, CPFs e quanto paga); None se a mensagem não é pedido.
 
-    Precisa de uma palavra de compra (compro, procuro, alguém vendendo...) e de um programa ou de "milhas/pontos".
-    Quem também vende ("compro e vendo") é anúncio: fica de fora. "Compro milhas", sem programa, leva todos."""
+    Dois jeitos de pedir:
+    - com uma palavra de compra (compro, procuro, alguém vendendo...) e um programa ou "milhas/pontos". Quem também
+      vende ("compro e vendo") é anúncio: fica de fora. "Compro milhas", sem programa, leva todos;
+    - no formato dos grupos de compradores, sem "compro": o programa, a quantidade e os CPFs ou o valor, numa
+      mensagem curta ("Smiles / 258K / 02 CPFs / R$ 15"). Se a mensagem fala em vender ou ter milhas, é oferta."""
     normal = _normal(texto)
     if not normal or len(normal) > TAMANHO_MAXIMO or not programas:
         return None
-    compra = COMPRA.search(normal)
-    if not compra:
-        return None
-    if VENDA.search(COMPRA.sub(" ", normal)):  # "alguém vendendo" é compra; "compro e vendo" é anúncio
-        return None
+    quantidade, cpfs, oferta = ler_quantidade(normal), ler_cpfs(normal), ler_oferta(normal)
+    if COMPRA.search(normal):
+        if VENDA.search(COMPRA.sub(" ", normal)):  # "alguém vendendo" é compra; "compro e vendo" é anúncio
+            return None
+        generico = True
+    else:
+        curto = len([linha for linha in (texto or "").splitlines() if linha.strip()]) <= LINHAS_DO_FORMATO
+        if not (curto and quantidade and (cpfs or oferta)) or VENDA.search(normal) or TENHO.search(normal):
+            return None
+        generico = False  # sem "compro", só vale com o programa escrito
     citados = programas_citados(normal, programas)
-    if citados:
-        return citados
-    if programas_citados(normal, [p for p in TODOS_OS_PROGRAMAS if p not in programas]):
-        return None  # pediu um programa que o robô não vende (ex.: "compro AA"): não oferece os outros
-    return list(programas) if MILHAS.search(normal) else None
+    if not citados:
+        if not generico or programas_citados(normal, [p for p in TODOS_OS_PROGRAMAS if p not in programas]):
+            return None  # pediu um programa que o robô não vende (ex.: "compro AA"): não oferece os outros
+        if not MILHAS.search(normal):
+            return None
+        citados = list(programas)
+    return Pedido(citados, quantidade, cpfs, oferta)
+
+
+def ler_pedido(texto: str, programas: list[str]) -> list[str] | None:
+    """Só os programas do pedido ("compro Smiles 100k" → ["Smiles"]); None se não é pedido."""
+    pedido = ler_pedido_completo(texto, programas)
+    return pedido.programas if pedido else None
+
+
+def com_estoque(pedido: Pedido, precos: dict[str, Preco]) -> tuple[list[str], str | None]:
+    """Os programas do pedido que têm as milhas pedidas (contas + a receber) e, se nenhum tem, o motivo."""
+    if not pedido.quantidade:
+        return pedido.programas, None
+    tem = [p for p in pedido.programas if precos[p].estoque >= pedido.quantidade]
+    if tem:
+        return tem, None
+    quanto = ", ".join(f"{p} tem {milheiros(precos[p].estoque)}" for p in pedido.programas)
+    return [], f"sem milhas: pediu {milheiros(pedido.quantidade)}, {quanto}"
 
 
 def fala_de_milhas(texto: str, programas: list[str]) -> bool:
@@ -375,7 +465,8 @@ def compradores_recentes(db: Session, dias: int = 7) -> set[int]:
 
 def registrar_interessado(db: Session, origem: str, autor_id: int | None, autor_nome: str | None,
                           autor_usuario: str | None, texto: str, grupo_nome: str | None = None,
-                          programas: list[str] | None = None, link: str | None = None) -> InteressadoMilhas:
+                          programas: list[str] | None = None, link: str | None = None,
+                          grupo_id: int | None = None) -> InteressadoMilhas:
     """Um interessado novo, ou a mensagem nova somada ao interessado da mesma pessoa ainda sem atendimento."""
     texto = (texto or "").strip()
     aberto = None
@@ -394,7 +485,7 @@ def registrar_interessado(db: Session, origem: str, autor_id: int | None, autor_
             aberto.origem = "privado"
         db.commit()
         return aberto
-    interessado = InteressadoMilhas(origem=origem, grupo_nome=grupo_nome, autor_id=autor_id,
+    interessado = InteressadoMilhas(origem=origem, grupo_id=grupo_id, grupo_nome=grupo_nome, autor_id=autor_id,
                                     autor_nome=(autor_nome or "")[:160] or None,
                                     autor_usuario=(autor_usuario or "")[:80] or None, texto=texto[:2000],
                                     programas=", ".join(programas or [])[:300] or None, link=link,
@@ -402,6 +493,88 @@ def registrar_interessado(db: Session, origem: str, autor_id: int | None, autor_
     db.add(interessado)
     db.commit()
     return interessado
+
+
+def tempo_atras(segundos: int | None) -> str:
+    """'há 12 s', 'há 3 min'... (a tela usa a mesma conta para o relógio andar sozinho)."""
+    if segundos is None:
+        return "—"
+    if segundos < 5:
+        return "agora"
+    if segundos < 60:
+        return f"há {segundos} s"
+    if segundos < 3600:
+        return f"há {segundos // 60} min"
+    if segundos < 86400:
+        return f"há {segundos // 3600} h"
+    dias = segundos // 86400
+    return f"há {dias} dia{'s' if dias != 1 else ''}"
+
+
+PARADO_DEPOIS = timedelta(minutes=3)  # sem leitura há mais que isso: o robô parou (site fora do ar, Telegram)
+
+
+def painel(db: Session, agora: datetime | None = None) -> dict:
+    """O que a tela mostra ao vivo: a situação do robô e, para cada grupo, se está lendo, a última leitura e o que
+    achou hoje (pedidos, respostas e quem quer comprar)."""
+    agora = agora or datetime.now()
+    conf = configuracao(db)
+    hoje = agora.replace(hour=0, minute=0, second=0, microsecond=0)
+    ligado_ = ligado(conf)
+    dentro = no_horario(conf, agora)
+
+    def por_grupo(consulta):
+        return dict(db.execute(consulta.group_by(RespostaVendaMilhas.grupo_id)).all())
+
+    base = select(RespostaVendaMilhas.grupo_id, func.count(RespostaVendaMilhas.id)).where(
+        RespostaVendaMilhas.criado_em >= hoje, RespostaVendaMilhas.autor_id.is_not(None))
+    pedidos = por_grupo(base)
+    respondidos = por_grupo(base.where(RespostaVendaMilhas.situacao == "enviada"))
+    interessados = dict(db.execute(select(InteressadoMilhas.grupo_id, func.count(InteressadoMilhas.id)).where(
+        InteressadoMilhas.criado_em >= hoje, InteressadoMilhas.grupo_id.is_not(None))
+        .group_by(InteressadoMilhas.grupo_id)).all())
+    grupos = []
+    for g in db.scalars(select(GrupoCompradores).order_by(GrupoCompradores.ativo.desc(), GrupoCompradores.nome)):
+        if not ligado_:
+            situacao, tom = "robô desligado", "off"
+        elif not g.ativo:
+            situacao, tom = "pausado", "off"
+        elif g.ultimo_erro:
+            situacao, tom = "com erro", "falha"
+        elif not g.ultima_leitura:
+            situacao, tom = "começando a ler", "revisar"
+        elif agora - g.ultima_leitura > PARADO_DEPOIS:
+            situacao, tom = "parado", "revisar"
+        elif dentro:
+            situacao, tom = "lendo", "ok"
+        else:
+            situacao, tom = "lendo · fora do horário", "off"
+        if g.ultimo_erro:
+            achou = "não conseguiu ler"
+        elif not g.ativo:
+            achou = "não está lendo"
+        elif not g.ultima_leitura:
+            achou = "ainda não leu"
+        elif g.pedidos_ultima:
+            achou = f"encontrou {g.pedidos_ultima} pedido{'s' if g.pedidos_ultima != 1 else ''}"
+        elif g.lidas_ultima:
+            achou = f"{g.lidas_ultima} mensage{'ns novas' if g.lidas_ultima != 1 else 'm nova'}, nenhum pedido"
+        else:
+            achou = "nenhuma mensagem nova"
+        grupos.append({
+            "id": g.id, "nome": g.nome or g.identificador, "identificador": g.identificador, "ativo": g.ativo,
+            "situacao": situacao, "tom": tom, "pulsando": tom == "ok", "erro": g.ultimo_erro,
+            "ultima_leitura": g.ultima_leitura.isoformat(timespec="seconds") if g.ultima_leitura else None,
+            # segundos desde a leitura, contados no servidor (a tela só soma o tempo que passa, sem fuso)
+            "ha_segundos": max(0, int((agora - g.ultima_leitura).total_seconds())) if g.ultima_leitura else None,
+            "ha_texto": tempo_atras(max(0, int((agora - g.ultima_leitura).total_seconds())) if g.ultima_leitura else None),
+            "lidas": g.lidas_ultima or 0, "achou": achou,
+            "achou_destaque": bool(g.pedidos_ultima and g.ativo and not g.ultimo_erro), "pedidos_ultima": g.pedidos_ultima or 0,
+            "pedidos_hoje": pedidos.get(g.id, 0), "respondidos_hoje": respondidos.get(g.id, 0),
+            "interessados_hoje": interessados.get(g.id, 0),
+        })
+    return {"ligado": ligado_, "no_horario": dentro, "horario": descrever_horario(conf),
+            "agora": agora.isoformat(timespec="seconds"), "novos": novos_interessados(db), "grupos": grupos}
 
 
 def novos_interessados(db: Session) -> int:

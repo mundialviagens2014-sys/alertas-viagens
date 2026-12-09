@@ -5,8 +5,9 @@
 <div class="topo">
   <div>
     <h1>Venda de milhas</h1>
-    <p class="sub">Nos grupos de compradores do Telegram, quem pede milhas (“compro Smiles 100k”) recebe do robô só o preço:
-      o custo médio das milhas mais a margem de cada programa. Quem responde ao robô ou chama no privado aparece aqui.</p>
+    <p class="sub">Nos grupos de compradores do Telegram, quem pede milhas (“compro Smiles 100k” ou “Smiles / 258K / 02 CPFs / R$ 15”)
+      recebe do robô só o nosso preço: o custo médio das milhas mais a margem de cada programa. Se pedir mais milhas do que
+      a agência tem (contas + a receber), o robô não responde. Quem responde ao robô ou chama no privado aparece aqui.</p>
   </div>
   <div class="acoes">
     {% if conf.ligado == "1" %}<span class="etiqueta ok">robô ligado</span>{% else %}<span class="etiqueta off">robô desligado</span>{% endif %}
@@ -156,21 +157,31 @@
   </table></div>
   {% endif %}
   {% if grupos %}
-  <div class="rolagem"><table class="tabela">
-    <thead><tr><th>Grupo</th><th>Situação</th><th>Última leitura</th><th></th></tr></thead>
-    <tbody>{% for g in grupos %}
-      <tr style="{{ '' if g.ativo else 'opacity:.55' }}">
-        <td>{% if g.nome %}<b>{{ g.nome }}</b><div class="codigo pequeno muted">{{ g.identificador }}</div>{% else %}<span class="codigo">{{ g.identificador }}</span>{% endif %}</td>
-        <td>{% if not g.ativo %}<span class="etiqueta off">pausado</span>
-          {% elif g.ultimo_erro %}<span class="etiqueta revisar">com erro</span><div class="pequeno" style="color:var(--erro);max-width:280px">{{ g.ultimo_erro }}</div>
-          {% elif g.ultima_leitura %}<span class="etiqueta ok">lendo</span>{% else %}<span class="etiqueta">aguardando 1ª leitura</span>{% endif %}</td>
-        <td class="pequeno">{{ g.ultima_leitura|datahora if g.ultima_leitura else "—" }}</td>
+  <p class="vm-ao-vivo pequeno muted" id="vm-ao-vivo"><i class="vm-ponto{{ ' pulsa' if painel.ligado }}"></i>
+    <span><span data-campo="resumo">{% if painel.ligado %}O robô lê os grupos a cada 30 segundos{% if not painel.no_horario %} (fora do horário: lê, mas só responde {{ painel.horario|lower }}){% endif %}{% else %}Robô desligado: os grupos não estão sendo lidos{% endif %}</span>
+    · esta lista se atualiza sozinha</span></p>
+  <div class="rolagem"><table class="tabela vm-grupos">
+    <thead><tr><th>Grupo</th><th>Encontrou hoje</th><th>Última leitura</th><th></th></tr></thead>
+    <tbody>{% for g in grupos %}{% set p = painel.grupos|selectattr("id", "equalto", g.id)|first %}
+      <tr data-grupo="{{ g.id }}"{% if not g.ativo %} class="vm-pausado"{% endif %}>
+        <td>
+          <div class="vm-nome"><b>{{ g.nome or g.identificador }}</b>
+            <span class="vm-situacao {{ p.tom }}" data-campo="situacao"><i class="vm-ponto{{ ' pulsa' if p.pulsando }}"></i><span data-campo="texto">{{ p.situacao }}</span></span></div>
+          {% if g.nome %}<div class="codigo pequeno muted">{{ g.identificador }}</div>{% endif %}
+          <div class="pequeno vm-erro" data-campo="erro"{% if not p.erro %} hidden{% endif %}>{{ p.erro or "" }}</div>
+        </td>
+        <td data-campo="hoje">{% include "mvo/_vm_hoje.html" %}</td>
+        <td class="pequeno" data-campo="leitura">{% include "mvo/_vm_leitura.html" %}</td>
         <td style="white-space:nowrap;text-align:right">{% if pode_mudar %}
           <form class="inline" method="post" action="/venda-milhas/grupos/{{ g.id }}/alternar"><button class="btn mini">{{ "Pausar" if g.ativo else "Reativar" }}</button></form>
           <form class="inline" method="post" action="/venda-milhas/grupos/{{ g.id }}/excluir" onsubmit="return confirm('Tirar este grupo do robô?')"><button class="btn mini fantasma">Remover</button></form>{% endif %}</td>
       </tr>
     {% endfor %}</tbody>
   </table></div>
+  <div class="aviso vm-novidade" id="vm-novidade" hidden role="status">
+    <span data-campo="texto">Chegou gente querendo comprar.</span>
+    <a class="btn mini primario" href="/venda-milhas#interessados" onclick="location.hash='interessados';location.reload();return false">Ver agora</a>
+  </div>
   {% else %}
   <div class="vazio"><b>Nenhum grupo de compradores</b>Adicione os grupos onde a agência vende milhas.</div>
   {% endif %}
@@ -191,7 +202,13 @@
       <tr>
         <td class="pequeno" style="white-space:nowrap">{{ r.criado_em|datahora }}<div class="muted">{{ r.grupo_nome or "" }}</div></td>
         <td class="pequeno"><b>{{ r.autor_nome or "—" }}</b>{% if r.autor_usuario %}<div><a href="https://t.me/{{ r.autor_usuario }}" target="_blank" rel="noopener">@{{ r.autor_usuario }}</a></div>{% endif %}</td>
-        <td class="pequeno">{{ r.texto|truncate(140) }}{% if r.link %} <a href="{{ r.link }}" target="_blank" rel="noopener">ver</a>{% endif %}</td>
+        <td class="pequeno">{{ r.texto|truncate(140) }}{% if r.link %} <a href="{{ r.link }}" target="_blank" rel="noopener">ver</a>{% endif %}
+          {% if r.quantidade or r.cpfs or r.oferta %}<div class="vm-pedido">
+            {% if r.programas %}<span class="etiqueta">{{ r.programas }}</span>{% endif %}
+            {% if r.quantidade %}<span class="etiqueta">{{ milheiros(r.quantidade) }}</span>{% endif %}
+            {% if r.cpfs %}<span class="etiqueta">{{ r.cpfs }} CPF{{ 's' if r.cpfs != 1 }}</span>{% endif %}
+            {% if r.oferta %}<span class="etiqueta futuro" title="Quanto o comprador disse que paga o milheiro">paga R$ {{ dinheiro(r.oferta) }}</span>{% endif %}
+          </div>{% endif %}</td>
         <td class="pequeno">{% if r.situacao == "enviada" %}<span class="etiqueta ok">respondeu</span><pre class="vm-resposta">{{ r.resposta }}</pre>
           {% elif r.situacao == "pulada" %}<span class="etiqueta off">não respondeu</span><div class="muted">{{ r.motivo }}</div>
           {% else %}<span class="etiqueta revisar">falhou</span><div style="color:var(--erro)">{{ r.motivo }}</div>{% endif %}</td>
@@ -202,4 +219,86 @@
   <div class="vazio"><b>Nenhum pedido ainda</b>Os pedidos de compra que o robô encontrar nos grupos aparecem aqui, com a resposta.</div>
   {% endif %}
 </section>
+<script>
+(() => {
+  const linhas = document.querySelectorAll('.vm-grupos tr[data-grupo]');
+  if (!linhas.length) return;
+  const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
+  const tempo = (s) => s == null ? '—' : s < 5 ? 'agora' : s < 60 ? `há ${s} s` : s < 3600 ? `há ${Math.floor(s / 60)} min`
+    : s < 86400 ? `há ${Math.floor(s / 3600)} h` : `há ${Math.floor(s / 86400)} dia${s >= 172800 ? 's' : ''}`;
+  let novosAntes = {{ painel.novos }};
+  let base = Date.now();          // quando o servidor mediu os "há X s"
+  let medidas = {};               // id do grupo → segundos desde a leitura, na hora da medida
+
+  // o relógio "há 12 s" anda sozinho entre uma pergunta e outra ao servidor
+  const tique = () => {
+    const passou = Math.floor((Date.now() - base) / 1000);
+    linhas.forEach((tr) => {
+      const s = medidas[tr.dataset.grupo];
+      const el = tr.querySelector('[data-campo="ha"]');
+      if (el && s != null) el.textContent = tempo(s + passou);
+    });
+  };
+  document.querySelectorAll('[data-ha]').forEach((el) => {
+    const tr = el.closest('tr[data-grupo]');
+    if (tr && el.dataset.ha !== '') medidas[tr.dataset.grupo] = Number(el.dataset.ha);
+  });
+
+  // um número que mudou acende por um instante
+  const trocar = (el, valor) => {
+    if (!el || el.textContent === String(valor)) return;
+    el.textContent = valor;
+    el.classList.remove('acendeu'); void el.offsetWidth; el.classList.add('acendeu');
+  };
+
+  const atualizar = async () => {
+    if (document.hidden) return;
+    let dados;
+    try {
+      const r = await fetch('/venda-milhas/painel', { headers: { Accept: 'application/json' }, cache: 'no-store' });
+      if (!r.ok) return;
+      dados = await r.json();
+    } catch { return; }
+    base = Date.now();
+    medidas = {};
+    const resumo = document.querySelector('#vm-ao-vivo [data-campo="resumo"]');
+    if (resumo) resumo.textContent = dados.ligado
+      ? `O robô lê os grupos a cada 30 segundos${dados.no_horario ? '' : ` (fora do horário: lê, mas só responde ${dados.horario.toLowerCase()})`}`
+      : 'Robô desligado: os grupos não estão sendo lidos';
+    document.querySelector('#vm-ao-vivo .vm-ponto')?.classList.toggle('pulsa', dados.ligado);
+    for (const g of dados.grupos) {
+      const tr = document.querySelector(`.vm-grupos tr[data-grupo="${g.id}"]`);
+      if (!tr) continue;
+      medidas[g.id] = g.ha_segundos;
+      const sit = tr.querySelector('[data-campo="situacao"]');
+      sit.className = `vm-situacao ${g.tom}`;
+      sit.querySelector('.vm-ponto').classList.toggle('pulsa', g.pulsando);
+      sit.querySelector('[data-campo="texto"]').textContent = g.situacao;
+      const erro = tr.querySelector('[data-campo="erro"]');
+      erro.textContent = g.erro || ''; erro.hidden = !g.erro;
+      trocar(tr.querySelector('[data-campo="pedidos_hoje"]'), g.pedidos_hoje);
+      trocar(tr.querySelector('[data-campo="respondidos_hoje"]'), g.respondidos_hoje);
+      trocar(tr.querySelector('[data-campo="interessados_hoje"]'), g.interessados_hoje);
+      tr.querySelector('.vm-hoje')?.classList.toggle('vazio-hoje', !g.pedidos_hoje && !g.interessados_hoje);
+      const achou = tr.querySelector('[data-campo="achou"]');
+      if (achou && achou.textContent !== g.achou) {
+        achou.textContent = g.achou;
+        achou.className = g.achou_destaque ? 'vm-achou acendeu' : 'muted';
+      }
+    }
+    tique();
+    if (dados.novos > novosAntes) {
+      const aviso = document.getElementById('vm-novidade');
+      const chegaram = dados.novos - novosAntes;
+      aviso.querySelector('[data-campo="texto"]').textContent =
+        `${plural(chegaram, 'pessoa nova quer', 'pessoas novas querem')} comprar milhas.`;
+      aviso.hidden = false;
+    }
+  };
+
+  setInterval(tique, 1000);
+  setInterval(atualizar, 10000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) atualizar(); });
+})();
+</script>
 {% endblock %}

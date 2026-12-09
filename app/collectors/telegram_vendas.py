@@ -118,10 +118,12 @@ async def _grupo(db: Session, client, grupo: GrupoCompradores, conf: dict, preco
         return
     mensagens = [m async for m in client.iter_messages(entidade, min_id=ultimo, limit=LIMITE_POR_GRUPO)]
     do_robo = vm.ids_do_robo(db, grupo.id)
+    grupo.lidas_ultima, grupo.pedidos_ultima = 0, 0  # o que esta leitura achou (aparece ao lado do grupo)
     for msg in sorted(mensagens, key=lambda m: m.id):
         resumo["lidas"] += 1
         if getattr(msg, "out", False) or msg.sender_id == eu_id:
             continue
+        grupo.lidas_ultima += 1  # só as mensagens dos outros (as respostas do robô não contam)
         texto = msg.message or ""
         if not texto.strip():
             continue
@@ -130,22 +132,26 @@ async def _grupo(db: Session, client, grupo: GrupoCompradores, conf: dict, preco
         nome, usuario = _nome(autor), getattr(autor, "username", None)
         if getattr(msg, "reply_to_msg_id", None) in do_robo:  # respondeu ao preço: quer comprar
             vm.registrar_interessado(db, "grupo", msg.sender_id, nome, usuario, texto, grupo_nome=grupo.nome,
-                                     programas=vm.programas_citados(texto, list(precos)), link=link)
+                                     programas=vm.programas_citados(texto, list(precos)), link=link, grupo_id=grupo.id)
             resumo["interessados"] += 1
             continue
         if agora - _local(msg.date) > vm.IDADE_MAXIMA:
             continue
-        pedido = vm.ler_pedido(texto, list(precos))
+        pedido = vm.ler_pedido_completo(texto, list(precos))
         if not pedido:
             continue
         resumo["pedidos"] += 1
+        grupo.pedidos_ultima += 1
         registro = RespostaVendaMilhas(grupo_id=grupo.id, grupo_nome=grupo.nome, mensagem_id=msg.id,
                                        autor_id=msg.sender_id, autor_nome=(nome or "")[:160] or None,
                                        autor_usuario=(usuario or "")[:80] or None, texto=texto[:2000],
-                                       programas=", ".join(pedido)[:300], link=link)
-        motivo = None if pode_enviar[0] else "o Telegram pediu para esperar"
+                                       programas=", ".join(pedido.programas)[:300], link=link,
+                                       quantidade=pedido.quantidade, cpfs=pedido.cpfs, oferta=pedido.oferta)
+        programas, motivo = pedido.programas, None if pode_enviar[0] else "o Telegram pediu para esperar"
         if not motivo and not vm.no_horario(conf, agora):
             motivo = f"fora do horário ({vm.descrever_horario(conf)})"
+        if not motivo:  # pediu mais milhas do que a agência tem: não responde
+            programas, motivo = vm.com_estoque(pedido, precos)
         motivo = motivo or vm.motivo_para_pular(db, grupo.id, msg.sender_id, conf, agora)
         if motivo:
             registro.situacao, registro.motivo = "pulada", motivo
@@ -153,7 +159,7 @@ async def _grupo(db: Session, client, grupo: GrupoCompradores, conf: dict, preco
             db.add(registro)
             db.commit()
             continue
-        registro.resposta = vm.montar_resposta([precos[p] for p in pedido], conf)
+        registro.resposta = vm.montar_resposta([precos[p] for p in programas], conf)
         try:
             enviada = await client.send_message(entidade, registro.resposta, reply_to=msg.id)
             registro.resposta_id = getattr(enviada, "id", None)

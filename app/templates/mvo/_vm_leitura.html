@@ -1,0 +1,3 @@
+{# a última leitura de um grupo: há quanto tempo e o que achou nela (p: um item de vm.painel()["grupos"]) #}
+<div data-campo="ha" data-ha="{{ p.ha_segundos if p.ha_segundos is not none else '' }}" title="{{ p.ultima_leitura or '' }}">{{ p.ha_texto }}</div>
+<div data-campo="achou" class="{{ 'vm-achou' if p.achou_destaque else 'muted' }}">{{ p.achou }}</div>

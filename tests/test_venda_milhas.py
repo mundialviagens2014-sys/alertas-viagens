@@ -81,9 +81,57 @@ def test_preco_e_custo_medio_mais_margem(db):
     ("compro passagem para Lisboa", None),  # passagem, não milhas
     ("Compro AA 100k", None),  # programa que o robô não vende: não oferece os outros
     ("Bom dia grupo", None),
+    # o formato dos grupos de compradores, sem "compro"
+    ("Smiles\n258K\n02 CPFs\nR$ 15", ["Smiles"]),
+    ("LATAM 100k 1 cpf", ["LATAM Pass"]),
+    ("Smiles 258.000 milhas\nR$15,50", ["Smiles"]),
+    ("Vendo\nSmiles\n258K\nR$ 15", None),  # quem vende
+    ("Smiles 258K disponíveis\nR$ 17", None),  # quem tem
+    ("Smiles com 20% de bônus até 10/12", None),  # notícia
+    ("Promoção Smiles 100k por R$ 1.500", None),
+    ("AA\n100K\n2 CPFs\nR$ 30", None),  # programa que o robô não vende
+    ("258K 2 CPFs R$ 15", None),  # sem "compro", precisa do programa
 ])
 def test_le_pedidos_de_compra(texto, esperado):
     assert vm.ler_pedido(texto, ["Smiles", "LATAM Pass"]) == esperado
+
+
+@pytest.mark.parametrize("texto, quantidade, cpfs, oferta", [
+    ("Smiles\n258K\n02 CPFs\nR$ 15", 258_000, 2, 15.0),
+    ("LATAM\n100k\n1 CPF\nR$ 25,50", 100_000, 1, 25.5),
+    ("Smiles 1,5kk 4 cpfs", 1_500_000, 4, None),
+    ("Compro Smiles 100 mil pago 16", 100_000, None, 16.0),
+    ("cpf: 3 latam 80k valor 27", 80_000, 3, 27.0),
+    ("Compro Smiles", None, None, None),
+])
+def test_le_quantidade_cpfs_e_oferta(texto, quantidade, cpfs, oferta):
+    pedido = vm.ler_pedido_completo(texto, ["Smiles", "LATAM Pass"])
+    assert (pedido.quantidade, pedido.cpfs, pedido.oferta) == (quantidade, cpfs, oferta)
+    assert (vm.milheiros(258_000), vm.milheiros(1_500), vm.milheiros(1_500_000)) == ("258K", "1,5K", "1,5 mi")
+
+
+def test_formato_dos_compradores_e_estoque(db):
+    _estoque(db)  # Smiles: 150K com custo + 30K sem custo + 50K a receber = 230K
+    db.add(GrupoCompradores(identificador="@compradores"))
+    db.commit()
+    vm.salvar(db, {"ligado": "1", "fora": "Azul Fidelidade", "intervalo_grupo": "0"})
+    falso = TelegramFalso()
+    falso.grupos["@compradores"] = [Msg(1, "bom dia", 11)]
+    _rodada(db, falso)  # 1ª leitura
+    falso.grupos["@compradores"] += [
+        Msg(2, "Smiles\n258K\n02 CPFs\nR$ 15", 10, autor=Pessoa(10, "Ana")),  # mais do que a agência tem
+        Msg(3, "Smiles\n200K\n02 CPFs\nR$ 15", 11, autor=Pessoa(11, "Bruno")),  # paga menos: responde mesmo assim
+    ]
+    _rodada(db, falso)
+    assert falso.enviadas == [("@compradores", "Smiles: R$ 19,04 o milheiro", 3)]
+    sem, com = db.query(RespostaVendaMilhas).order_by(RespostaVendaMilhas.id).all()
+    assert sem.situacao == "pulada" and sem.motivo == "sem milhas: pediu 258K, Smiles tem 230K"
+    assert (com.situacao, com.quantidade, com.cpfs, com.oferta) == ("enviada", 200_000, 2, 15.0)
+
+    # "compro 200k" sem programa: responde só com os programas que têm as milhas (LATAM tem 40K)
+    falso.grupos["@compradores"].append(Msg(4, "Compro 200k", 12, autor=Pessoa(12, "Caio")))
+    _rodada(db, falso)
+    assert falso.enviadas[-1] == ("@compradores", "Smiles: R$ 19,04 o milheiro", 4)
 
 
 # ---------------------------------------------------------------- o robô com um Telegram de mentira
@@ -181,7 +229,7 @@ def test_robo_responde_com_o_preco_e_avisa_quem_quer_comprar(db):
     falso.grupos["@compradores"] += [
         Msg(3, "Compro Smiles 100k", 10, autor=joao),
         Msg(4, "Vendo Smiles 17,50", 12, autor=Pessoa(12, "Vendedor")),
-        Msg(5, "compro LATAM 50k", 13, autor=Pessoa(13, "Maria")),  # mesmo grupo, logo depois: espera o intervalo
+        Msg(5, "compro LATAM 30k", 13, autor=Pessoa(13, "Maria")),  # mesmo grupo, logo depois: espera o intervalo
         Msg(6, "Compro smiles", 14, date=velho, autor=Pessoa(14, "Atrasado")),  # pedido velho: sem resposta
         Msg(7, "Compro Azul 30k", 15, autor=Pessoa(15, "Leo")),  # programa que o robô não vende agora
     ]
@@ -391,3 +439,61 @@ def test_robo_fora_do_horario_e_tabela_nos_grupos(db):
     falso.grupos["@compradores"].append(Msg(1002, "quero a smiles", 21, reply_to_msg_id=1001, autor=Pessoa(21, "Bia")))
     _rodada(db, falso)
     assert db.query(InteressadoMilhas).filter_by(autor_id=21).one().origem == "grupo"
+
+
+# ---------------------------------------------------------------- grupos ao vivo: lendo e quantos achou
+
+def test_painel_ao_vivo_dos_grupos(db, site):
+    _estoque(db)
+    db.add_all([GrupoCompradores(identificador="@compradores"),
+                GrupoCompradores(identificador="@parado", nome="Grupo pausado", ativo=False)])
+    db.commit()
+    vm.salvar(db, {"ligado": "1", "fora": "Azul Fidelidade"})
+    painel = {g["identificador"]: g for g in vm.painel(db)["grupos"]}
+    assert painel["@compradores"]["situacao"] == "começando a ler" and painel["@parado"]["situacao"] == "pausado"
+
+    falso = TelegramFalso()
+    falso.grupos["@compradores"] = [Msg(1, "bom dia", 11)]
+    _rodada(db, falso)  # 1ª leitura: só marca onde parou
+    g = vm.painel(db)["grupos"][0]
+    assert (g["situacao"], g["pulsando"], g["lidas"], g["pedidos_hoje"], g["ha_texto"]) == ("lendo", True, 0, 0, "agora")
+
+    falso.grupos["@compradores"] += [Msg(2, "Compro Smiles 100k", 10, autor=Pessoa(10, "João")),
+                                     Msg(3, "bom dia pessoal", 11), Msg(4, "compro LATAM 50k", 13, autor=Pessoa(13, "Maria"))]
+    _rodada(db, falso)
+    g = vm.painel(db)["grupos"][0]
+    # a última leitura: 3 mensagens novas (a resposta do robô não conta), 2 pedidos; hoje: 2 pedidos, 1 respondido
+    assert (g["lidas"], g["pedidos_ultima"], g["pedidos_hoje"], g["respondidos_hoje"]) == (3, 2, 2, 1)
+
+    falso.grupos["@compradores"].append(Msg(1002, "quero, me chama", 20, reply_to_msg_id=1001, autor=Pessoa(20, "Paula")))
+    _rodada(db, falso)
+    g = vm.painel(db)["grupos"][0]
+    assert (g["lidas"], g["pedidos_ultima"], g["interessados_hoje"]) == (1, 0, 1)
+    assert db.query(InteressadoMilhas).one().grupo_id == g["id"]
+
+    # sem ler há minutos: parado; fora do horário: lê, mas não pulsa; com erro e com o robô desligado
+    grupo = db.query(GrupoCompradores).filter_by(identificador="@compradores").one()
+    assert vm.painel(db, agora=grupo.ultima_leitura + timedelta(minutes=5))["grupos"][0]["situacao"] == "parado"
+    assert vm.painel(db, agora=grupo.ultima_leitura + timedelta(minutes=2))["grupos"][0]["ha_texto"] == "há 2 min"
+    outros_dias = ",".join(str(d) for d in range(7) if d != datetime.now().weekday())
+    vm.salvar(db, {"dias": outros_dias})
+    g = vm.painel(db)["grupos"][0]
+    assert g["situacao"] == "lendo · fora do horário" and not g["pulsando"]
+    grupo.ultimo_erro = "o grupo não existe mais"
+    db.commit()
+    assert vm.painel(db)["grupos"][0]["situacao"] == "com erro"
+    vm.salvar(db, {"ligado": "0"})
+    assert {g["situacao"] for g in vm.painel(db)["grupos"]} == {"robô desligado"}
+
+    # a tela mostra os números e pergunta o painel sozinha
+    vm.salvar(db, {"ligado": "1", "dias": "0,1,2,3,4,5,6"})
+    grupo.ultimo_erro = None
+    db.commit()
+    tela = site.get("/venda-milhas").text
+    assert 'data-campo="pedidos_hoje">2<' in tela and 'data-campo="interessados_hoje">1<' in tela
+    assert "nenhum pedido" in tela and "/venda-milhas/painel" in tela and "lendo" in tela
+    resposta = site.get("/venda-milhas/painel").json()
+    assert resposta["ligado"] and resposta["novos"] == 1 and resposta["grupos"][0]["respondidos_hoje"] == 1
+    with TestClient(app) as emissor:  # quem não vê custos não vê o painel
+        emissor.post("/login", data={"login": "rafa", "senha": "senha-do-rafa"})
+        assert emissor.get("/venda-milhas/painel").status_code == 403

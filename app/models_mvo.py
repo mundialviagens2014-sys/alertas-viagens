@@ -639,6 +639,8 @@ class GrupoCompradores(Base):
     # o endereço do grupo no Telegram (tipo:id:hash), guardado na 1ª leitura: as rodadas de 30 em 30 segundos não
     # precisam carregar a lista inteira de conversas da conta para achar o grupo
     peer: Mapped[str | None] = mapped_column(String(80))
+    lidas_ultima: Mapped[int | None] = mapped_column(Integer)  # mensagens novas na última leitura
+    pedidos_ultima: Mapped[int | None] = mapped_column(Integer)  # pedidos de compra encontrados na última leitura
 
 
 class RespostaVendaMilhas(Base):
@@ -656,6 +658,9 @@ class RespostaVendaMilhas(Base):
     autor_usuario: Mapped[str | None] = mapped_column(String(80))
     texto: Mapped[str | None] = mapped_column(Text)
     programas: Mapped[str | None] = mapped_column(String(300))
+    quantidade: Mapped[int | None] = mapped_column(BigInteger)  # milhas pedidas ("258K" → 258.000)
+    cpfs: Mapped[int | None] = mapped_column(Integer)  # quantos CPFs (passageiros) o comprador vai emitir
+    oferta: Mapped[float | None] = mapped_column(Float)  # quanto o comprador disse que paga o milheiro (R$)
     resposta: Mapped[str | None] = mapped_column(Text)
     resposta_id: Mapped[int | None] = mapped_column(Integer, index=True)  # a mensagem do robô no grupo
     situacao: Mapped[str] = mapped_column(String(12), default="enviada", index=True)  # enviada, pulada, falhou
@@ -673,6 +678,7 @@ class InteressadoMilhas(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     origem: Mapped[str] = mapped_column(String(10), default="grupo")  # grupo, privado
+    grupo_id: Mapped[int | None] = mapped_column(ForeignKey("grupos_compradores.id", ondelete="SET NULL"), index=True)
     grupo_nome: Mapped[str | None] = mapped_column(String(200))
     autor_id: Mapped[int | None] = mapped_column(BigInteger, index=True)
     autor_nome: Mapped[str | None] = mapped_column(String(160))

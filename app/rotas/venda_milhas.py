@@ -45,7 +45,14 @@ def tela(request: Request, buscar: Inteiro = 0, db: Session = Depends(get_db), u
                   rodada=vm.ultima_rodada(db), dinheiro=vm.dinheiro, situacoes=SITUACOES_INTERESSADO,
                   telegram_ok=bool(settings.telegram_api_id and settings.telegram_api_hash),
                   agendador=settings.coleta_automatica, pagina="venda_milhas", nomes_dias=vm.DIAS_SEMANA,
-                  dias_ligados=vm.dias(conf), horario=vm.descrever_horario(conf))
+                  dias_ligados=vm.dias(conf), horario=vm.descrever_horario(conf), painel=vm.painel(db),
+                  milheiros=vm.milheiros)
+
+
+@rotas.get("/venda-milhas/painel")
+def painel(db: Session = Depends(get_db), usuario: Usuario = Depends(pode_ver)):
+    """A situação ao vivo dos grupos (a tela pergunta de 10 em 10 segundos)."""
+    return vm.painel(db)
 
 
 @rotas.post("/venda-milhas/configuracao")

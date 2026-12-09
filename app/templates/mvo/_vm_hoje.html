@@ -1,0 +1,6 @@
+{# o que o robô encontrou hoje num grupo (p: um item de vm.painel()["grupos"]) #}
+<div class="vm-hoje{{ ' vazio-hoje' if not p.pedidos_hoje and not p.interessados_hoje }}">
+  <span class="vm-conta" title="Pedidos de compra que o robô encontrou hoje neste grupo"><b data-campo="pedidos_hoje">{{ p.pedidos_hoje }}</b><small>pedidos</small></span>
+  <span class="vm-conta" title="Pedidos que o robô respondeu com o preço"><b data-campo="respondidos_hoje">{{ p.respondidos_hoje }}</b><small>respondidos</small></span>
+  <span class="vm-conta quer" title="Pessoas deste grupo que querem comprar"><b data-campo="interessados_hoje">{{ p.interessados_hoje }}</b><small>querem comprar</small></span>
+</div>
