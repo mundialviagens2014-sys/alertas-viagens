@@ -779,3 +779,26 @@ class MensagemCompradorMilhas(Base):
     criado_em: Mapped[datetime] = mapped_column(DateTime, default=agora, index=True)
 
     comprador: Mapped[CompradorMilhas] = relationship(back_populates="mensagens")
+
+
+class AparelhoAviso(Base):
+    """Celular ou computador que recebe os avisos de quem quer comprar milhas mesmo com o MVO fechado (Web Push).
+    O endereço e as chaves vêm do navegador do aparelho; quem entrega é o serviço de notificações dele (Google,
+    Apple, Mozilla, Microsoft), sem custo."""
+
+    __tablename__ = "aparelhos_aviso"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    usuario_id: Mapped[int] = mapped_column(ForeignKey("usuarios.id", ondelete="CASCADE"), index=True)
+    chave: Mapped[str] = mapped_column(String(64), unique=True, index=True)  # sha256 do endereço
+    endpoint: Mapped[str] = mapped_column(Text)
+    p256dh: Mapped[str] = mapped_column(String(200))
+    auth: Mapped[str] = mapped_column(String(64))
+    nome: Mapped[str | None] = mapped_column(String(80))  # "Android · app", "Windows · Chrome"
+    ativo: Mapped[bool] = mapped_column(Boolean, default=True)  # avisos desligados neste aparelho
+    pedidos: Mapped[bool] = mapped_column(Boolean, default=False)  # avisar também os pedidos respondidos pelo robô
+    criado_em: Mapped[datetime] = mapped_column(DateTime, default=agora)
+    atualizado_em: Mapped[datetime | None] = mapped_column(DateTime)
+    ultimo_envio: Mapped[datetime | None] = mapped_column(DateTime)
+    ultimo_erro: Mapped[str | None] = mapped_column(String(300))
+    falhas: Mapped[int] = mapped_column(Integer, default=0)

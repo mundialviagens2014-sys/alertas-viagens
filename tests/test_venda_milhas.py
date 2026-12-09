@@ -1020,3 +1020,146 @@ def test_avisos_de_quem_quer_comprar(db, site):
     assert [(e["tipo"], e["detalhe"], e["texto"]) for e in mais] == [("mensagem", "mandou outra mensagem", "50 mil, 1 CPF")]
     # o script dos avisos vai em todas as telas de quem vê a Venda de milhas
     assert "/static/avisos.js" in site.get("/venda-milhas").text and "data-avisos-config" in site.get("/venda-milhas").text
+
+
+def _aparelho_fake():
+    """Um 'navegador' de mentira: as chaves que o aparelho manda na inscrição e o que ele faz ao receber (RFC 8291)."""
+    import base64
+    import os as _os
+
+    from cryptography.hazmat.primitives import hashes, hmac, serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+    privada = ec.generate_private_key(ec.SECP256R1())
+    publica = privada.public_key().public_bytes(serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint)
+    auth = _os.urandom(16)
+    b64 = lambda b: base64.urlsafe_b64encode(b).rstrip(b"=").decode()  # noqa: E731
+
+    def mac(chave, dados):
+        h = hmac.HMAC(chave, hashes.SHA256())
+        h.update(dados)
+        return h.finalize()
+
+    def abrir(corpo: bytes) -> bytes:
+        sal, rs, tamanho = corpo[:16], int.from_bytes(corpo[16:20], "big"), corpo[20]
+        do_servidor = corpo[21:21 + tamanho]
+        assert rs == 4096 and tamanho == 65
+        compartilhado = privada.exchange(ec.ECDH(), ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), do_servidor))
+        ikm = mac(mac(auth, compartilhado), b"WebPush: info\x00" + publica + do_servidor + b"\x01")
+        prk = mac(sal, ikm)
+        texto = AESGCM(mac(prk, b"Content-Encoding: aes128gcm\x00\x01")[:16]).decrypt(
+            mac(prk, b"Content-Encoding: nonce\x00\x01")[:12], corpo[21 + tamanho:], None)
+        assert texto.endswith(b"\x02")
+        return texto[:-1]
+
+    return {"p256dh": b64(publica), "auth": b64(auth)}, abrir
+
+
+def test_aviso_no_aparelho_cifrado_e_assinado(db):
+    """A notificação vai cifrada para o aparelho (só ele lê) e assinada com a chave do MVO (o serviço confere)."""
+    import base64
+    import json
+
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.hazmat.primitives.asymmetric.utils import encode_dss_signature
+
+    from app.mvo import avisos_aparelho as aa
+
+    chaves, abrir = _aparelho_fake()
+    mensagem = {"titulo": "Quer comprar milhas: João", "corpo": "Smiles · “120K, 2 CPFs”"}
+    corpo = aa.cifrar_mensagem(json.dumps(mensagem, ensure_ascii=False).encode(), chaves["p256dh"], chaves["auth"])
+    assert json.loads(abrir(corpo)) == mensagem
+    assert mensagem["corpo"].encode() not in corpo
+
+    # a chave do MVO é gerada uma vez e guardada (cifrada); o cabeçalho VAPID confere com ela
+    publica = aa.chave_publica(db)
+    assert publica == aa.chave_publica(db) and len(base64.urlsafe_b64decode(publica + "=")) == 65
+    cab = aa.cabecalho_vapid(db, "https://fcm.googleapis.com/fcm/send/abc:123")
+    jwt, k = re.match(r"vapid t=([^,]+), k=(\S+)$", cab).groups()
+    assert k == publica
+    de = lambda t: base64.urlsafe_b64decode(t + "=" * (-len(t) % 4))  # noqa: E731
+    cabecalho, dados, assinatura = jwt.split(".")
+    claims = json.loads(de(dados))
+    assert json.loads(de(cabecalho))["alg"] == "ES256" and claims["aud"] == "https://fcm.googleapis.com"
+    assert claims["exp"] > datetime.now().timestamp() and claims["sub"]
+    chave = ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), de(publica))
+    crua = de(assinatura)
+    chave.verify(encode_dss_signature(int.from_bytes(crua[:32], "big"), int.from_bytes(crua[32:], "big")),
+                 f"{cabecalho}.{dados}".encode(), ec.ECDSA(hashes.SHA256()))
+    # só os serviços de notificação dos navegadores (nada de o servidor chamar endereço qualquer)
+    assert aa.endereco_permitido("https://web.push.apple.com/QH5x") and aa.endereco_permitido("https://fcm.googleapis.com/x")
+    assert not aa.endereco_permitido("http://fcm.googleapis.com/x") and not aa.endereco_permitido("https://127.0.0.1/x")
+    assert not aa.endereco_permitido("https://fcm.googleapis.com.exemplo.com/x")
+
+
+def test_aviso_no_aparelho_com_o_mvo_fechado(db, site, monkeypatch):
+    """O celular se inscreve pela tela; quando alguém quer comprar, o servidor manda o aviso uma vez só para cada
+    aparelho (pedidos respondidos só para quem pediu); aparelho que cancelou sai da lista."""
+    import json
+
+    import httpx
+
+    from app.models_mvo import AparelhoAviso
+    from app.mvo import avisos_aparelho as aa
+
+    chaves, abrir = _aparelho_fake()
+    assert len(site.get("/venda-milhas/avisos/chave").json()["chave"]) > 80
+    celular = "https://fcm.googleapis.com/fcm/send/celular-1"
+    r = site.post("/venda-milhas/avisos/aparelho", json={"endpoint": celular, **chaves, "nome": "Android · app do MVO"})
+    assert r.json()["ok"] is True
+    r = site.post("/venda-milhas/avisos/aparelho", json={"endpoint": "https://192.168.0.5/x", **chaves})
+    assert r.status_code == 400 and r.json()["ok"] is False
+    r = site.post("/venda-milhas/avisos/aparelho", json={"endpoint": celular, "p256dh": "abc", "auth": "x"})
+    assert r.status_code == 400
+    computador = "https://updates.push.services.mozilla.com/wpush/v2/pc-1"
+    site.post("/venda-milhas/avisos/aparelho", json={"endpoint": computador, **chaves, "pedidos": True})
+    assert db.query(AparelhoAviso).count() == 2
+
+    recebidos = []
+
+    def servico(pedido: httpx.Request) -> httpx.Response:
+        assert pedido.headers["content-encoding"] == "aes128gcm" and pedido.headers["authorization"].startswith("vapid t=")
+        recebidos.append((str(pedido.url), json.loads(abrir(pedido.content))))
+        return httpx.Response(201)
+
+    cliente = httpx.Client(transport=httpx.MockTransport(servico))
+    assert aa.enviar_novos(db, cliente=cliente) == {"enviados": 0, "falhas": 0}  # primeira vez: daqui para frente
+    vm.registrar_interessado(db, "grupo", 10, "João Silva", "joaosilva", "Pode emitir 120K Smiles", grupo_nome="Compradores BR",
+                             programas=["Smiles"])
+    db.add(RespostaVendaMilhas(grupo_nome="Compradores BR", autor_id=30, autor_nome="Carlos", texto="Smiles 258K",
+                               programas="Smiles", situacao="enviada"))
+    db.commit()
+    assert aa.enviar_novos(db, cliente=cliente)["enviados"] == 3
+    para_o_celular = [m for url, m in recebidos if url == celular]
+    assert [m["titulo"] for m in para_o_celular] == ["Quer comprar milhas: João Silva"]
+    assert para_o_celular[0]["corpo"] == "Smiles · respondeu no grupo Compradores BR\n“Pode emitir 120K Smiles”"
+    assert para_o_celular[0]["link"] == "/venda-milhas#interessados" and para_o_celular[0]["tag"].startswith("mvo-i")
+    assert sorted(m["tipo"] for url, m in recebidos if url == computador) == ["novo", "pedido"]
+    # a mesma coisa não vai duas vezes
+    recebidos.clear()
+    assert aa.enviar_novos(db, cliente=cliente)["enviados"] == 0 and recebidos == []
+
+    # avisos desligados no aparelho: não manda; aparelho que cancelou a inscrição (410) sai da lista
+    site.post("/venda-milhas/avisos/aparelho", json={"endpoint": computador, **chaves, "ativo": False})
+    respostas = iter([httpx.Response(410)])
+    cliente = httpx.Client(transport=httpx.MockTransport(lambda pedido: next(respostas)))
+    vm.registrar_interessado(db, "privado", 40, "Ana", "ana", "quero latam", programas=["LATAM Pass"])
+    db.commit()
+    assert aa.enviar_novos(db, cliente=cliente) == {"enviados": 0, "falhas": 1}
+    assert [a.endpoint for a in db.query(AparelhoAviso)] == [computador]
+
+    # botão "Enviar notificação de teste" e "Desativar"
+    enviados = []
+    monkeypatch.setattr(aa, "enviar", lambda db, aparelho, mensagem, cliente=None: enviados.append(mensagem) or None)
+    assert site.post("/venda-milhas/avisos/aparelho/teste", json={"endpoint": computador}).json() == {"ok": True, "erro": None}
+    assert enviados[0]["teste"] is True
+    assert site.post("/venda-milhas/avisos/aparelho/teste", json={"endpoint": celular}).status_code == 404
+    assert site.post("/venda-milhas/avisos/aparelho/sair", json={"endpoint": computador}).json()["ok"] is True
+    assert db.query(AparelhoAviso).count() == 0
+    # o service worker mostra o aviso e abre a conversa no clique; o painel tem as escolhas novas
+    sw = site.get("/sw.js").text
+    assert 'addEventListener("push"' in sw and 'addEventListener("notificationclick"' in sw
+    tela = site.get("/venda-milhas").text
+    assert 'data-aviso="sumir"' in tela and 'data-aviso="ligado"' in tela and "data-aviso-ativar" in tela

@@ -5,6 +5,7 @@ from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -21,6 +22,7 @@ from ..models_mvo import (
     RegraVendaMilhas,
     RespostaVendaMilhas,
 )
+from ..mvo import avisos_aparelho
 from ..mvo import venda_milhas as vm
 from ..mvo.contas import registrar
 from ..web import Inteiro, avisar, exigir, ip_de, render, voltar
@@ -403,6 +405,57 @@ def avisos(desde: str = "", pedidos: Inteiro = 0, db: Session = Depends(get_db),
         proximo = min(agora, max(inicio, agora - timedelta(seconds=90)))
     return JSONResponse({"desde": proximo.isoformat(), "contador": vm.para_o_menu(db), "eventos": eventos},
                         headers={"Cache-Control": "no-store"})
+
+
+# ---------------------------------------------------------------- avisos no aparelho (mesmo com o MVO fechado)
+
+class InscricaoAparelho(BaseModel):
+    endpoint: str = Field(max_length=2000)
+    p256dh: str = Field(default="", max_length=200)
+    auth: str = Field(default="", max_length=64)
+    nome: str = Field(default="", max_length=200)
+    pedidos: bool = False
+    ativo: bool = True
+
+
+class EnderecoAparelho(BaseModel):
+    endpoint: str = Field(max_length=2000)
+
+
+SEM_CACHE = {"Cache-Control": "no-store"}
+
+
+@rotas.get("/venda-milhas/avisos/chave")
+def avisos_chave(db: Session = Depends(get_db), usuario: Usuario = Depends(pode_ver)):
+    """A chave pública que o navegador usa para inscrever o aparelho."""
+    return JSONResponse({"chave": avisos_aparelho.chave_publica(db)}, headers=SEM_CACHE)
+
+
+@rotas.post("/venda-milhas/avisos/aparelho")
+def avisos_inscrever(dados: InscricaoAparelho, db: Session = Depends(get_db), usuario: Usuario = Depends(pode_ver)):
+    try:
+        aparelho = avisos_aparelho.guardar(db, usuario, dados.endpoint, dados.p256dh, dados.auth, dados.nome,
+                                           pedidos=dados.pedidos, ativo=dados.ativo)
+    except avisos_aparelho.AparelhoInvalido as erro:
+        return JSONResponse({"ok": False, "erro": str(erro)}, status_code=400, headers=SEM_CACHE)
+    return JSONResponse({"ok": True, "id": aparelho.id}, headers=SEM_CACHE)
+
+
+@rotas.post("/venda-milhas/avisos/aparelho/sair")
+def avisos_sair(dados: EnderecoAparelho, db: Session = Depends(get_db), usuario: Usuario = Depends(pode_ver)):
+    return JSONResponse({"ok": avisos_aparelho.remover(db, usuario, dados.endpoint)}, headers=SEM_CACHE)
+
+
+@rotas.post("/venda-milhas/avisos/aparelho/teste")
+def avisos_teste(dados: EnderecoAparelho, db: Session = Depends(get_db), usuario: Usuario = Depends(pode_ver)):
+    """Manda uma notificação de teste para este aparelho (pelo mesmo caminho dos avisos de verdade)."""
+    aparelho = avisos_aparelho.do_usuario(db, usuario, dados.endpoint)
+    if aparelho is None:
+        return JSONResponse({"ok": False, "erro": "este aparelho não está inscrito: ative de novo"}, status_code=404,
+                            headers=SEM_CACHE)
+    erro = avisos_aparelho.enviar(db, aparelho, avisos_aparelho.MENSAGEM_TESTE)
+    db.commit()
+    return JSONResponse({"ok": erro is None, "erro": erro}, headers=SEM_CACHE)
 
 
 @rotas.get("/venda-milhas/conversas")

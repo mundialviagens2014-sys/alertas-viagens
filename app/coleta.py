@@ -163,6 +163,22 @@ def _venda_milhas() -> None:
     if resumo.get("respondidas") or resumo.get("interessados"):
         log.info("Venda de milhas: %s respostas, %s interessados", resumo.get("respondidas"), resumo.get("interessados"))
     ultima_execucao["venda_milhas"] = {**resumo, "em": datetime.now().strftime("%d/%m %H:%M")}
+    if resumo.get("interessados"):  # alguém quer comprar: o celular avisa já, sem esperar a próxima passada
+        _avisos_nos_aparelhos()
+
+
+def _avisos_nos_aparelhos() -> None:
+    """Avisos de quem quer comprar milhas no celular e no computador, mesmo com o MVO fechado (Web Push)."""
+    from .mvo import avisos_aparelho
+
+    with SessionLocal() as db:
+        try:
+            resumo = avisos_aparelho.enviar_novos(db)
+        except Exception:
+            log.exception("Falha ao mandar os avisos de compradores para os aparelhos")
+            return
+    if resumo["enviados"] or resumo["falhas"]:
+        log.info("Avisos nos aparelhos: %s enviados, %s falhas", resumo["enviados"], resumo["falhas"])
 
 
 def _classificar_respostas_whatsapp() -> None:
@@ -225,6 +241,8 @@ def iniciar_agendador():
                           next_run_time=agora, id="telegram", max_instances=1, coalesce=True)
         agendador.add_job(_venda_milhas, "interval", seconds=telegram_vendas_intervalo(), id="venda_milhas",
                           max_instances=1, coalesce=True)
+        agendador.add_job(_avisos_nos_aparelhos, "interval", seconds=20, id="avisos_aparelhos", max_instances=1,
+                          coalesce=True)
     if settings.serpapi_key:
         agendador.add_job(_google_se_for_hora, "interval", minutes=5, id="google_flights", max_instances=1, coalesce=True)
     if settings.site_firebase_projeto:

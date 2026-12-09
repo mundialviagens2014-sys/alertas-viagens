@@ -114,6 +114,45 @@ self.addEventListener("fetch", (e) => {
     })());
   }
 });
+
+// avisos de quem quer comprar milhas, mesmo com o MVO fechado (app/mvo/avisos_aparelho.py)
+const SO_WEBKIT = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
+  (/Safari\//.test(navigator.userAgent) && !/Chrome|Chromium|CriOS|Edg|OPR|Firefox|FxiOS/.test(navigator.userAgent));
+
+self.addEventListener("push", (e) => {
+  let d = {};
+  try { d = e.data ? e.data.json() : {}; } catch (erro) { d = { titulo: "MVO", corpo: e.data ? e.data.text() : "" }; }
+  e.waitUntil((async () => {
+    const janelas = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    const naFrente = janelas.filter((c) => c.visibilityState === "visible" && c.focused);
+    // com o MVO aberto na frente, o cartão com som da própria tela avisa (o iPhone e o Safari exigem a notificação)
+    if (naFrente.length && !d.teste && !SO_WEBKIT) {
+      naFrente.forEach((c) => c.postMessage({ tipo: "mvo-aviso" }));
+      return;
+    }
+    await self.registration.showNotification(d.titulo || "MVO", {
+      body: d.corpo || "", tag: d.tag || "mvo-aviso", data: { link: d.link || "/venda-milhas" },
+      icon: "/static/app/icone-192.png", badge: "/static/app/aviso-badge.png", lang: "pt-BR",
+      vibrate: d.tipo === "pedido" ? [120] : [200, 90, 200, 90, 320], timestamp: Date.now(),
+    });
+  })());
+});
+
+self.addEventListener("notificationclick", (e) => {
+  e.notification.close();
+  const link = new URL((e.notification.data && e.notification.data.link) || "/venda-milhas", self.location.origin).href;
+  e.waitUntil((async () => {
+    const janelas = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    const aberta = janelas.find((c) => new URL(c.url).origin === self.location.origin);
+    if (aberta) {
+      await aberta.focus();
+      if ("navigate" in aberta) { try { await aberta.navigate(link); return; } catch (erro) { /* não controlada */ } }
+      aberta.postMessage({ tipo: "mvo-abrir", link });
+      return;
+    }
+    await self.clients.openWindow(link);
+  })());
+});
 """
 
 

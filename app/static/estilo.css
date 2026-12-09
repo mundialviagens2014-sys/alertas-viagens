@@ -2060,6 +2060,16 @@ details.pc-nuvem[open] > summary { margin-bottom: .6rem; }
 .aviso-liberar { justify-self: start; margin-top: .45rem; padding: .3rem .6rem; border: 1px dashed var(--laranja); border-radius: 8px;
   background: var(--laranja-claro); color: var(--laranja-texto); font: 600 .78rem/1.2 var(--texto); cursor: pointer; }
 .aviso-cartao.saindo { opacity: 0; transform: translateX(16px); transition: opacity .2s, transform .2s; }
+/* o tempo que falta para o cartão sair (30 s): para com o mouse em cima, com o foco dentro e com a aba escondida */
+.aviso-cartao { position: relative; }
+.aviso-tempo { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; overflow: hidden; border-bottom-right-radius: 13px;
+  background: rgba(19, 35, 74, .06); pointer-events: none; }
+.aviso-tempo i { display: block; height: 100%; background: var(--laranja); opacity: .75; transform-origin: left center;
+  animation: aviso-tempo var(--aviso-segundos, 30s) linear forwards; }
+.aviso-cartao.mensagem .aviso-tempo i { background: var(--azul); }
+.aviso-cartao.pedido .aviso-tempo i { background: var(--linha-forte); }
+.aviso-cartao:hover .aviso-tempo i, .aviso-cartao:focus-within .aviso-tempo i, .avisos-pausados .aviso-tempo i { animation-play-state: paused; }
+@keyframes aviso-tempo { from { transform: scaleX(1); } to { transform: scaleX(0); } }
 .contador.pulo { animation: aviso-pulo .5s var(--rapido); }
 @media (prefers-reduced-motion: no-preference) {
   .aviso-cartao { animation: aviso-entrar .32s cubic-bezier(.2, .9, .3, 1.2); }
@@ -2085,4 +2095,23 @@ details.pc-nuvem[open] > summary { margin-bottom: .6rem; }
 .aviso-config-caixa .campo-check { margin: 0; font-size: .86rem; }
 .aviso-volume { display: flex; align-items: center; gap: .6rem; margin: 0 0 0 1.5rem; font-size: .8rem; font-weight: 500; color: var(--tinta-2); }
 .aviso-volume input { flex: 1; max-width: 180px; min-height: 0; padding: 0; border: 0; box-shadow: none; accent-color: var(--azul); }
-@media (max-width: 600px) { .aviso-config-caixa { right: auto; left: 0; } }
+.aviso-config-caixa .campo-check.desligado { color: var(--tinta-2); }
+.aviso-config-caixa .campo-check small { display: block; color: var(--tinta-2); font-size: .76rem; font-weight: 400; }
+.aviso-config-grupo { display: grid; gap: .55rem; }
+.aviso-config-grupo[aria-disabled="true"] { opacity: .5; pointer-events: none; }
+.aviso-aparelho { display: grid; gap: .45rem; padding: .7rem .75rem; border: 1px solid var(--linha); border-radius: 10px; background: var(--papel-2); }
+.aviso-aparelho-topo { display: flex; justify-content: space-between; align-items: baseline; gap: .5rem; }
+.aviso-aparelho-topo b { color: var(--forte); font-size: .86rem; }
+.aviso-aparelho-estado { flex: none; padding: .1rem .5rem; border-radius: 999px; background: var(--neutro); color: var(--tinta-2); font-size: .72rem; font-weight: 600; }
+.aviso-aparelho-estado.ok { background: var(--ok-fundo); color: var(--zap-escuro); }
+.aviso-aparelho-estado.erro { background: var(--erro-fundo); color: var(--erro); }
+.aviso-aparelho p { color: var(--tinta-2); font-size: .78rem; line-height: 1.45; }
+.aviso-aparelho p.erro { color: var(--erro); }
+.aviso-aparelho p.ok { color: var(--zap-escuro); }
+.aviso-aparelho .acoes { display: flex; flex-wrap: wrap; gap: .4rem; margin: 0; }
+.aviso-config-caixa { max-height: min(78vh, 640px); overflow-y: auto; }
+.aviso-config-caixa [hidden] { display: none !important; }
+@media (max-width: 600px) {
+  .aviso-config[open] { flex: 1 1 100%; }
+  .aviso-config-caixa { position: static; width: auto; margin-top: .5rem; max-height: none; box-shadow: var(--sombra-sm); }
+}

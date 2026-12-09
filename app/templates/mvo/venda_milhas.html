@@ -32,14 +32,25 @@
       <summary class="btn mini"><svg class="menu-icone" aria-hidden="true"><use href="#i-bell"/></svg> <span data-avisos-resumo>Avisos</span></summary>
       <div class="aviso-config-caixa">
         <b>Avisos quando alguém quiser comprar</b>
-        <p class="pequeno muted">Em qualquer tela do MVO aparece um cartão com som. Vale para este navegador.</p>
-        <label class="campo-check"><input type="checkbox" data-aviso="som"> Tocar um som</label>
-        <label class="aviso-volume">Volume <input type="range" min="0.1" max="1" step="0.1" data-aviso="volume" aria-label="Volume do aviso"></label>
-        <label class="campo-check"><input type="checkbox" data-aviso="repetir"> Repetir o som a cada minuto até fechar o aviso</label>
-        <label class="campo-check"><input type="checkbox" data-aviso="sistema"> Notificação do computador quando o MVO estiver em outra aba ou minimizado</label>
-        <p class="pequeno" data-aviso-permissao hidden></p>
-        <label class="campo-check"><input type="checkbox" data-aviso="pedidos"> Avisar também cada pedido que o robô responder nos grupos (som curto)</label>
-        <div class="acoes"><button type="button" class="btn mini primario" data-aviso-testar>Testar o aviso</button></div>
+        <label class="campo-check"><input type="checkbox" data-aviso="ligado"> <span>Avisos ligados<small>Cartão com som em qualquer tela do MVO. Vale para este aparelho.</small></span></label>
+        <div class="aviso-config-grupo" data-aviso-grupo>
+          <label class="campo-check"><input type="checkbox" data-aviso="sumir"> <span>Sumir sozinho depois de 30 segundos<small>Para enquanto o mouse está em cima do cartão.</small></span></label>
+          <label class="campo-check"><input type="checkbox" data-aviso="som"> Tocar um som</label>
+          <label class="aviso-volume">Volume <input type="range" min="0.1" max="1" step="0.1" data-aviso="volume" aria-label="Volume do aviso"></label>
+          <label class="campo-check" data-aviso-repetir><input type="checkbox" data-aviso="repetir"> <span>Repetir o som a cada minuto até fechar<small data-aviso-repetir-nota>Só quando o cartão não some sozinho.</small></span></label>
+          <label class="campo-check"><input type="checkbox" data-aviso="pedidos"> Avisar também cada pedido que o robô responder nos grupos</label>
+          <div class="aviso-aparelho" data-aviso-aparelho>
+            <div class="aviso-aparelho-topo"><b>Notificação no celular e no computador</b> <span class="aviso-aparelho-estado" data-aviso-estado>…</span></div>
+            <p data-aviso-explica>Chega mesmo com o MVO fechado ou o celular bloqueado.</p>
+            <div class="acoes">
+              <button type="button" class="btn mini primario" data-aviso-ativar hidden>Ativar neste aparelho</button>
+              <button type="button" class="btn mini" data-aviso-enviar-teste hidden>Enviar notificação de teste</button>
+              <button type="button" class="btn mini fantasma" data-aviso-desativar hidden>Desativar</button>
+            </div>
+            <p data-aviso-resultado hidden role="status"></p>
+          </div>
+        </div>
+        <div class="acoes"><button type="button" class="btn mini" data-aviso-testar>Testar o cartão na tela</button></div>
       </div>
     </details>
   </div>
@@ -378,28 +389,46 @@
 {{ blocos_organizaveis("venda_milhas", {"interessados": bloco_interessados, "precos": bloco_precos, "robo": bloco_robo,
                                         "grupos": bloco_grupos, "respostas": bloco_respostas}) }}
 <script>
-// Avisos de compradores (som e notificação): as escolhas ficam neste navegador (static/avisos.js)
+// Avisos de compradores (cartão com som e notificação no aparelho): as escolhas ficam neste navegador (static/avisos.js)
 (function () {
   const caixa = document.querySelector('[data-avisos-config]');
   if (!caixa) return;
   const pronto = () => window.mvoAvisos;
-  const resumo = caixa.querySelector('[data-avisos-resumo]');
-  const permissao = caixa.querySelector('[data-aviso-permissao]');
-  function mostrarPermissao() {
-    const conf = pronto().config();
-    const estado = pronto().permissao();
-    permissao.hidden = !conf.sistema || estado === 'granted';
-    permissao.innerHTML = '';
-    if (estado === 'denied') {
-      permissao.textContent = 'O navegador bloqueou as notificações do MVO. Libere no cadeado ao lado do endereço (Notificações → Permitir).';
-    } else if (estado === 'indisponivel') {
-      permissao.textContent = 'Este navegador não mostra notificações do computador.';
-    } else if (estado !== 'granted') {
-      const b = document.createElement('button');
-      b.type = 'button'; b.className = 'btn mini'; b.textContent = 'Permitir as notificações';
-      b.addEventListener('click', () => pronto().permitir().then(mostrarPermissao));
-      permissao.append(b);
-    }
+  const $ = (seletor) => caixa.querySelector(seletor);
+  const resumo = $('[data-avisos-resumo]'), estado = $('[data-aviso-estado]'), explica = $('[data-aviso-explica]');
+  const resultado = $('[data-aviso-resultado]');
+  const ativar = $('[data-aviso-ativar]'), enviarTeste = $('[data-aviso-enviar-teste]'), desativar = $('[data-aviso-desativar]');
+  const MOTIVOS = {
+    'iphone-sem-app': 'No iPhone, a notificação só funciona com o MVO na Tela de Início: no Safari, toque em Compartilhar → Adicionar à Tela de Início, abra o MVO pelo ícone e ative aqui.',
+    'sem-suporte': 'Este navegador não recebe notificações. No celular, use o Chrome (Android) ou o MVO na Tela de Início (iPhone).',
+    'bloqueado': 'As notificações do MVO estão bloqueadas neste aparelho. Libere nas configurações do navegador (ou do app) e tente de novo.',
+    'sem-permissao': 'Para ativar, toque em Permitir quando o aparelho perguntar.',
+  };
+  function avisar(texto, tipo) {
+    resultado.hidden = !texto;
+    resultado.className = tipo || '';
+    resultado.textContent = texto || '';
+  }
+  function mostrarAparelho() {
+    pronto().aparelho().then((a) => {
+      const marcar = (texto, classe) => { estado.textContent = texto; estado.className = 'aviso-aparelho-estado ' + (classe || ''); };
+      ativar.hidden = enviarTeste.hidden = desativar.hidden = true;
+      if (a.inscrito) {
+        marcar('Ativa', 'ok');
+        explica.textContent = 'Este aparelho (' + a.nome + ') recebe os avisos mesmo com o MVO fechado.';
+        enviarTeste.hidden = desativar.hidden = false;
+      } else if (!a.suporte) {
+        marcar('Indisponível', 'erro');
+        explica.textContent = MOTIVOS[a.ios && !a.instalado ? 'iphone-sem-app' : 'sem-suporte'];
+      } else if (a.permissao === 'denied') {
+        marcar('Bloqueada', 'erro');
+        explica.textContent = MOTIVOS.bloqueado;
+      } else {
+        marcar('Desligada');
+        explica.textContent = 'Chega mesmo com o MVO fechado ou o celular bloqueado. Ative em cada aparelho que vai receber (' + a.nome + ').';
+        ativar.hidden = false;
+      }
+    });
   }
   function carregar() {
     if (!pronto()) { setTimeout(carregar, 100); return; }
@@ -408,17 +437,46 @@
       if (campo.type === 'checkbox') campo.checked = !!conf[campo.dataset.aviso];
       else campo.value = conf[campo.dataset.aviso];
     });
-    resumo.textContent = conf.som ? 'Avisos com som' : 'Avisos sem som';
-    mostrarPermissao();
+    const grupo = $('[data-aviso-grupo]');
+    grupo.setAttribute('aria-disabled', conf.ligado ? 'false' : 'true');
+    grupo.querySelectorAll('input, button').forEach((x) => { x.disabled = !conf.ligado; });
+    const repetir = $('[data-aviso="repetir"]');
+    repetir.disabled = !conf.ligado || conf.sumir;
+    $('[data-aviso-repetir]').classList.toggle('desligado', conf.sumir);
+    $('[data-aviso-repetir-nota]').hidden = !conf.sumir;
+    resumo.textContent = !conf.ligado ? 'Avisos desligados' : conf.som ? 'Avisos com som' : 'Avisos sem som';
+    mostrarAparelho();
   }
   caixa.addEventListener('change', (e) => {
     const campo = e.target.closest('[data-aviso]');
     if (!campo || !pronto()) return;
     pronto().salvar({ [campo.dataset.aviso]: campo.type === 'checkbox' ? campo.checked : Number(campo.value) });
-    if (campo.dataset.aviso === 'sistema' && campo.checked && pronto().permissao() === 'default') pronto().permitir().then(mostrarPermissao);
     carregar();
   });
-  caixa.querySelector('[data-aviso-testar]').addEventListener('click', () => pronto() && pronto().testar());
+  function ocupado(botao, texto, promessa) {
+    const antes = botao.textContent;
+    botao.disabled = true; botao.textContent = texto;
+    return promessa.finally(() => { botao.disabled = false; botao.textContent = antes; carregar(); });
+  }
+  ativar.addEventListener('click', () => {
+    avisar('');
+    // direto no clique: é assim que o iPhone aceita perguntar a permissão
+    ocupado(ativar, 'Ativando…', pronto().ativarAparelho()
+      .then(() => pronto().testarAparelho())
+      .then(() => avisar('Pronto: mandamos uma notificação de teste. Se ela não aparecer em alguns segundos, confira se as notificações do navegador (ou do app) estão permitidas no aparelho.', 'ok'))
+      .catch((erro) => avisar(MOTIVOS[erro.message] || 'Não deu para ativar: ' + erro.message, 'erro')));
+  });
+  enviarTeste.addEventListener('click', () => {
+    avisar('');
+    ocupado(enviarTeste, 'Enviando…', pronto().testarAparelho()
+      .then(() => avisar('Enviada. Deve aparecer em alguns segundos, mesmo com o MVO fechado.', 'ok'))
+      .catch((erro) => avisar('Não foi: ' + erro.message, 'erro')));
+  });
+  desativar.addEventListener('click', () => {
+    avisar('');
+    ocupado(desativar, 'Desativando…', pronto().desativarAparelho().then(() => avisar('Desativada neste aparelho.')));
+  });
+  $('[data-aviso-testar]').addEventListener('click', () => pronto() && pronto().testar());
   carregar();
 })();
 // "Personalizar" embaixo do nome do programa: abre o submenu com as faixas e as regras dele

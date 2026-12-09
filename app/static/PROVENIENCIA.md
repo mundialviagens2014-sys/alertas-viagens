@@ -9,6 +9,8 @@
   08/12/2026: quatro formas brancas sobre degradê azul, do arquivo "Logo MVO2.pdf" fornecido pela agência. Gerados com
   PyMuPDF + Pillow: os "any", o `logo-mvo.png` e os favicons com cantos arredondados (os pequenos com o desenho mais
   justo), os "maskable" e o do iPhone com fundo inteiro. Não substitui o logo oficial da agência (`logo.png`).
+- `app/aviso-badge.png` — sino branco sobre fundo transparente, desenhado por nós com Pillow (09/12/2026): o ícone
+  pequeno da notificação de quem quer comprar milhas na barra do Android (só a silhueta aparece).
 - `icone.png` — ícone derivado do logo oficial (imagem de compartilhamento da página do cliente).
 - `fontes/` — Barlow e Barlow Condensed (Jeremy Tribby), SIL Open Font License 1.1 (`LICENSE-barlow.txt`),
   subconjunto latino em woff2 obtido do pacote npm `@fontsource/barlow` / `@fontsource/barlow-condensed` 5.3.0.
