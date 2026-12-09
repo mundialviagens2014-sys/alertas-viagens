@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block titulo %}Nova proposta{% endblock %}
+{% block conteudo %}
+<div class="topo">
+  <div>
+    <h1>Nova proposta</h1>
+    <p class="sub">Depois é só colar o print do voo, escolher os hotéis e pôr os valores.</p>
+  </div>
+  <a class="btn" href="/propostas">← Propostas</a>
+</div>
+
+<form class="cartao pr-nova" method="post" action="/propostas/nova">
+  <div class="campo">
+    <label for="cliente">Cliente</label>
+    <input id="cliente" name="cliente" list="lista-clientes" autocomplete="off" placeholder="Digite o nome (do cadastro ou não)"
+           value="{{ cliente.nome ~ ' (#' ~ cliente.id ~ ')' if cliente else '' }}" autofocus>
+    <datalist id="lista-clientes">{% for c in clientes %}<option value="{{ c.nome }} (#{{ c.id }})">{% endfor %}</datalist>
+    <p class="ajuda">Com o cliente do cadastro, as sugestões de hotel seguem os gostos dele (Hotéis → gostos do cliente) e o botão do WhatsApp já vai para o número dele.</p>
+  </div>
+  <div class="pr-linha">
+    <div class="campo">
+      <label for="destinos">Destinos</label>
+      <input id="destinos" name="destinos" maxlength="100" placeholder="Ex.: Hong Kong e Guangzhou" required>
+    </div>
+    <div class="campo">
+      <label for="pessoas">Pessoas</label>
+      <input id="pessoas" name="pessoas" type="number" min="1" max="99" value="2" required>
+    </div>
+  </div>
+  <div class="cr-acoes"><button class="btn primario">Criar a proposta</button></div>
+</form>
+{% endblock %}

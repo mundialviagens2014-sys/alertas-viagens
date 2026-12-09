@@ -1,0 +1,478 @@
+"""Propostas de viagem: lista, nova, editor (com a prévia ao lado), hotéis sugeridos, prints de voo lidos pela IA, PDF,
+Word e a página do cliente (/proposta/<código>, aberta sem login).
+
+Segurança da página do cliente: endereço com código aleatório de 144 bits; mostra só a proposta (sem telefone, e-mail
+ou documento do cliente); sem scripts, sem cache, sem indexação e sem abrir dentro de outro site; link errado repetido
+do mesmo endereço passa a receber "muitas tentativas".
+"""
+from __future__ import annotations
+
+import json
+import logging
+import re
+from datetime import date, datetime
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import HTMLResponse, JSONResponse, Response
+from sqlalchemy import or_, select
+from sqlalchemy.orm import Session
+
+from .. import ia
+from ..config import settings
+from ..database import get_db
+from ..limite import Limitador
+from ..models import Cliente, ImagemProposta, PropostaViagem, Usuario
+from ..propostas import dados as d
+from ..propostas import servico as sv
+from ..servicos import link_whatsapp, whatsapp_agencia
+from ..web import avisar, chave_de_ip, endereco_site, exigir, ler_data, render, templates, voltar
+
+log = logging.getLogger(__name__)
+rotas = APIRouter()
+pode_alertas = exigir("alertas")
+TOKEN_VALIDO = re.compile(r"[A-Za-z0-9_-]{20,64}")
+falhas_link = Limitador(maximo=30, janela=15 * 60)
+CABECALHOS_PAGINA = {
+    "Cache-Control": "no-store",
+    "X-Robots-Tag": "noindex, nofollow, noarchive",
+    "Referrer-Policy": "no-referrer",
+    "X-Frame-Options": "DENY",
+    "X-Content-Type-Options": "nosniff",
+    "Content-Security-Policy": (
+        "default-src 'none'; img-src 'self'; style-src 'self' https://fonts.googleapis.com; "
+        "font-src https://fonts.gstatic.com; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+    ),
+}
+MAX_ARQUIVO = 15 * 1024 * 1024
+
+
+def _proposta(db: Session, proposta_id: int) -> PropostaViagem:
+    p = db.get(PropostaViagem, proposta_id)
+    if p is None:
+        raise HTTPException(404, "Proposta não encontrada")
+    return p
+
+
+def _cliente_id(valor: str | None) -> int | None:
+    """Aceita "12" ou "Maria Souza (#12)" (o que a lista de sugestões põe no campo)."""
+    achado = re.search(r"#?(\d+)\)?\s*$", valor or "")
+    return int(achado.group(1)) if achado else None
+
+
+def _jpeg(dados: bytes, cache: str = "private, max-age=86400") -> Response:
+    return Response(dados, media_type="image/jpeg", headers={"Cache-Control": cache})
+
+
+def _numero_br(valor: float | None) -> str:
+    """Valor para o campo da tela: 11530 → "11.530"; 2815.5 → "2.815,50"."""
+    return d.dinheiro(valor).removeprefix("R$ ") if valor is not None else ""
+
+
+def link_publico(request: Request, p: PropostaViagem) -> str:
+    return f"{endereco_site(request)}/proposta/{p.token}"
+
+
+def _resumo(c: dict) -> dict:
+    """Para o topo da página: período da viagem, noites, quantos hotéis e o valor por pessoa."""
+    datas = [t["data"] for g in c["voos"]["grupos"] for t in g["trechos"] if t["data"]]
+    datas += [x for h in c["hoteis"]["itens"] for x in (h["entrada"], h["saida"]) if x]
+    noites = sum(d.noites(h) or 0 for h in c["hoteis"]["itens"])
+    contas = d.contas(c["valores"]["tabelas"][0]) if c["valores"]["tabelas"] else {"por_pessoa": None}
+    return {"de": d.dia(min(datas)) if datas else "", "ate": d.dia(max(datas)) if datas else "", "noites": noites,
+            "hoteis": len([h for h in c["hoteis"]["itens"] if h["nome"]]),
+            "por_pessoa": d.dinheiro(contas["por_pessoa"])}
+
+
+def _contexto_pagina(db: Session, request: Request, p: PropostaViagem, base_imagem: str, publica: bool) -> dict:
+    c = sv.conteudo(p)
+    numero = whatsapp_agencia(db)
+    mensagem = f"Olá! Vi a proposta \"{c['titulo']}\" e quero conversar."
+    return {"v": d.vista(c), "resumo": _resumo(c), "base_imagem": base_imagem, "publica": publica,
+            "agencia": settings.agencia_nome, "whatsapp": link_whatsapp(numero, mensagem) if numero else "",
+            "pdf": f"/proposta/{p.token}.pdf" if publica else f"/propostas/{p.id}.pdf",
+            "data": p.atualizado_em, "site": endereco_site(request)}
+
+
+# ---------------------------------------------------------------- lista e nova
+
+
+@rotas.get("/propostas", response_class=HTMLResponse)
+def lista(request: Request, q: str = "", status: str = "", db: Session = Depends(get_db),
+          usuario: Usuario = Depends(pode_alertas)):
+    consulta = select(PropostaViagem).order_by(PropostaViagem.atualizado_em.desc()).limit(200)
+    if status in d.STATUS:
+        consulta = consulta.where(PropostaViagem.status == status)
+    termo = q.strip()[:60]
+    if termo:
+        consulta = consulta.outerjoin(Cliente).where(or_(PropostaViagem.titulo.ilike(f"%{termo}%"),
+                                                         Cliente.nome.ilike(f"%{termo}%")))
+    propostas = db.scalars(consulta).all()
+    return render(request, "propostas.html", usuario, propostas=propostas, q=termo, status=status,
+                  nomes_status=d.STATUS, conteudos={p.id: sv.conteudo(p) for p in propostas}, resumo=_resumo)
+
+
+@rotas.get("/propostas/nova", response_class=HTMLResponse)
+def tela_nova(request: Request, cliente: str = "", db: Session = Depends(get_db),
+              usuario: Usuario = Depends(pode_alertas)):
+    cli = db.get(Cliente, _cliente_id(cliente)) if _cliente_id(cliente) else None
+    clientes = db.execute(select(Cliente.id, Cliente.nome).where(Cliente.ativo.is_(True)).order_by(Cliente.nome)).all()
+    return render(request, "proposta_nova.html", usuario, cliente=cli, clientes=clientes, pagina="propostas")
+
+
+@rotas.post("/propostas/nova")
+def criar(request: Request, cliente: str = Form(""), destinos: str = Form(""), pessoas: str = Form("2"),
+          db: Session = Depends(get_db), usuario: Usuario = Depends(pode_alertas)):
+    cli = db.get(Cliente, _cliente_id(cliente)) if _cliente_id(cliente) else None
+    nome = cli.nome if cli else " ".join(re.sub(r"\(#\d+\)\s*$", "", cliente).split())[:120]
+    destinos = " ".join(destinos.split())[:100]
+    try:
+        n = max(1, min(int(pessoas), 99))
+    except ValueError:
+        n = 2
+    c = d.novo(f"Proposta de viagem: {destinos}" if destinos else "Proposta de viagem", nome, n)
+    p = sv.criar(db, c, usuario.nome, cli.id if cli else None)
+    db.commit()
+    return voltar(f"/propostas/{p.id}")
+
+
+# ---------------------------------------------------------------- PDF e Word (antes do editor: "12.pdf" não é uma proposta)
+
+
+def _arquivo(db: Session, p: PropostaViagem, formato: str) -> Response:
+    from ..propostas import pdf, word
+
+    c = sv.conteudo(p)
+    imagens = sv.imagens(db, p)
+    nome = re.sub(r"[^A-Za-z0-9]+", "_", sv.sem_acento(c["titulo"])).strip("_")[:80] or "Proposta"
+    if formato == "pdf":
+        dados, tipo = pdf.gerar(c, imagens, settings.agencia_nome, whatsapp_agencia(db)), "application/pdf"
+    else:
+        dados = word.gerar(c, imagens, settings.agencia_nome, whatsapp_agencia(db))
+        tipo = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    return Response(dados, media_type=tipo, headers={
+        "Content-Disposition": f'attachment; filename="{nome}.{formato}"', "Cache-Control": "no-store"})
+
+
+@rotas.get("/propostas/{proposta_id}.pdf")
+def baixar_pdf(proposta_id: int, db: Session = Depends(get_db), usuario: Usuario = Depends(pode_alertas)):
+    return _arquivo(db, _proposta(db, proposta_id), "pdf")
+
+
+@rotas.get("/propostas/{proposta_id}.docx")
+def baixar_word(proposta_id: int, db: Session = Depends(get_db), usuario: Usuario = Depends(pode_alertas)):
+    return _arquivo(db, _proposta(db, proposta_id), "docx")
+
+
+# ---------------------------------------------------------------- editor
+
+
+@rotas.get("/propostas/{proposta_id}", response_class=HTMLResponse)
+def editor(request: Request, proposta_id: int, db: Session = Depends(get_db), usuario: Usuario = Depends(pode_alertas)):
+    p = _proposta(db, proposta_id)
+    c = sv.conteudo(p)
+    imagens = sv.imagens(db, p)
+    link = link_publico(request, p)
+    telefone = p.cliente.telefone if p.cliente and p.cliente.telefone else ""
+    primeiro = sv.primeiro_nome(c["cliente"])
+    whatsapp = link_whatsapp(telefone, f"Olá{', ' + primeiro if primeiro else ''}! Segue a sua proposta de viagem: {link}") \
+        if telefone else ""
+    hoje = date.today()
+    return render(request, "proposta_editor.html", usuario, p=p, c=c, imagens=imagens, link=link, whatsapp=whatsapp,
+                  busca_hotel=_busca_hotel(c),
+                  nomes_status=d.STATUS, tipos_trecho=d.TIPOS_TRECHO, reembolso=d.REEMBOLSO, br=_numero_br,
+                  total_linha=d.total_linha, contas=d.contas, dinheiro=d.dinheiro, noites=d.noites,
+                  ia_ligada=ia.configurada(), hotel_google=bool(settings.serpapi_key), hoje=hoje,
+                  limites={"grupos": d.MAX_GRUPOS, "trechos": d.MAX_TRECHOS, "hoteis": d.MAX_HOTEIS,
+                           "tabelas": d.MAX_TABELAS, "linhas": d.MAX_LINHAS, "fotos": d.MAX_FOTOS,
+                           "prints": d.MAX_PRINTS},
+                  pagina="propostas")
+
+
+def _busca_hotel(c: dict) -> dict:
+    """O que já vem preenchido na busca de hotéis: a cidade e a entrada seguem o último hotel ou a chegada da ida."""
+    hoteis_ = [h for h in c["hoteis"]["itens"] if h["nome"]]
+    if hoteis_:
+        return {"cidade": hoteis_[-1]["cidade"], "entrada": hoteis_[-1]["saida"], "saida": ""}
+    for g in c["voos"]["grupos"]:
+        for t in g["trechos"]:
+            if t["tipo"] in ("Ida", "Trecho") and (t["destino"] or t["data"]):
+                return {"cidade": t["destino"], "entrada": t["chegada_data"] or t["data"], "saida": ""}
+    return {"cidade": "", "entrada": "", "saida": ""}
+
+
+def _mexer(c: dict, acao: str) -> dict:
+    """As ações de estrutura do editor: adicionar, tirar e mover grupos, trechos, hotéis, tabelas, linhas e imagens."""
+    c = d.copia(c)
+    nome, *nums = acao.split(":")
+    n = [int(x) for x in nums if x.isdigit()]
+    grupos, hoteis_, tabelas = c["voos"]["grupos"], c["hoteis"]["itens"], c["valores"]["tabelas"]
+
+    def ok(lista, i):
+        return 0 <= i < len(lista)
+
+    if nome == "grupo" and len(grupos) < d.MAX_GRUPOS:
+        grupos.append({"titulo": "", "texto": "", "prints": [], "trechos": []})
+    elif nome == "tirar_grupo" and n and ok(grupos, n[0]):
+        grupos.pop(n[0])
+    elif nome == "trecho" and n and ok(grupos, n[0]) and len(grupos[n[0]]["trechos"]) < d.MAX_TRECHOS:
+        ts = grupos[n[0]]["trechos"]
+        anterior = ts[-1] if ts else {}
+        volta = bool(ts) and anterior.get("tipo") == "Ida"
+        ts.append({"tipo": "Volta" if volta else ("Ida" if not ts else "Trecho"),
+                   "origem": anterior.get("destino", "") if volta else "", "origem_codigo": anterior.get("destino_codigo", "") if volta else "",
+                   "destino": anterior.get("origem", "") if volta else "", "destino_codigo": anterior.get("origem_codigo", "") if volta else ""})
+    elif nome == "tirar_trecho" and len(n) == 2 and ok(grupos, n[0]) and ok(grupos[n[0]]["trechos"], n[1]):
+        grupos[n[0]]["trechos"].pop(n[1])
+    elif nome == "tirar_print" and len(n) == 2 and ok(grupos, n[0]) and ok(grupos[n[0]]["prints"], n[1]):
+        grupos[n[0]]["prints"].pop(n[1])
+    elif nome == "hotel" and len(hoteis_) < d.MAX_HOTEIS:
+        anterior = hoteis_[-1] if hoteis_ else {}
+        hoteis_.append({"cidade": anterior.get("cidade", ""), "entrada": anterior.get("saida", ""),
+                        "quarto": anterior.get("quarto", ""), "regime": anterior.get("regime", ""),
+                        "reembolsavel": anterior.get("reembolsavel", "")})
+    elif nome == "tirar_hotel" and n and ok(hoteis_, n[0]):
+        hoteis_.pop(n[0])
+    elif nome in ("subir_hotel", "descer_hotel") and n and ok(hoteis_, n[0]):
+        j = n[0] - 1 if nome == "subir_hotel" else n[0] + 1
+        if ok(hoteis_, j):
+            hoteis_[n[0]], hoteis_[j] = hoteis_[j], hoteis_[n[0]]
+    elif nome == "tirar_foto" and len(n) == 2 and ok(hoteis_, n[0]) and ok(hoteis_[n[0]]["fotos"], n[1]):
+        hoteis_[n[0]]["fotos"].pop(n[1])
+    elif nome == "foto_primeiro" and len(n) == 2 and ok(hoteis_, n[0]) and ok(hoteis_[n[0]]["fotos"], n[1]):
+        fotos = hoteis_[n[0]]["fotos"]
+        fotos.insert(0, fotos.pop(n[1]))
+    elif nome == "tabela" and len(tabelas) < d.MAX_TABELAS:
+        tabelas.append({"titulo": "", "texto": "Valores em reais (R$).", "pessoas": 1, "linhas": [],
+                        "rotulo_total": "Valor total (aéreo + hotel)"})
+    elif nome == "tirar_tabela" and n and ok(tabelas, n[0]) and len(tabelas) > 1:
+        tabelas.pop(n[0])
+    elif nome == "linha" and n and ok(tabelas, n[0]) and len(tabelas[n[0]]["linhas"]) < d.MAX_LINHAS:
+        tabelas[n[0]]["linhas"].append({"descricao": "", "por_pessoa": None, "pessoas": None})
+    elif nome == "tirar_linha" and len(n) == 2 and ok(tabelas, n[0]) and ok(tabelas[n[0]]["linhas"], n[1]):
+        tabelas[n[0]]["linhas"].pop(n[1])
+    elif nome == "montar_valores" and n and ok(tabelas, n[0]):
+        return d.montar_valores(c, n[0])
+    else:
+        raise HTTPException(400, "Ação inválida")
+    return d.normalizar(c)
+
+
+@rotas.post("/propostas/{proposta_id}")
+async def salvar(request: Request, proposta_id: int, db: Session = Depends(get_db),
+                 usuario: Usuario = Depends(pode_alertas)):
+    """O editor manda o conteúdo inteiro (JSON) a cada mudança; com `acao`, faz também a ação (e a tela recarrega)."""
+    p = _proposta(db, proposta_id)
+    try:
+        corpo = await request.json()
+    except ValueError:
+        raise HTTPException(400, "Envio inválido") from None
+    if not isinstance(corpo, dict):
+        raise HTTPException(400, "Envio inválido")
+    c = d.normalizar(corpo["conteudo"]) if isinstance(corpo.get("conteudo"), dict) else sv.conteudo(p)
+    if corpo.get("status") in d.STATUS:
+        p.status = corpo["status"]
+    acao = str(corpo.get("acao") or "")
+    aviso = ""
+    if acao == "ia_textos":
+        try:
+            c = sv.escrever_textos(c)
+            ia.registrar_uso(db)
+            aviso = "Textos escritos pela IA. Confira antes de mandar."
+        except sv.FalhaProposta as e:
+            sv.gravar(p, c)
+            db.commit()
+            return JSONResponse({"erro": str(e)}, status_code=400)
+    elif acao:
+        c = _mexer(c, acao)
+    sv.gravar(p, c)
+    db.commit()
+    if aviso:
+        avisar(request, aviso)
+    return {"ok": True, "recarregar": bool(acao), "atualizado": f"{p.atualizado_em:%H:%M}"}
+
+
+@rotas.post("/propostas/{proposta_id}/excluir")
+def excluir(request: Request, proposta_id: int, db: Session = Depends(get_db), usuario: Usuario = Depends(pode_alertas)):
+    p = _proposta(db, proposta_id)
+    db.query(ImagemProposta).filter(ImagemProposta.proposta_id == p.id).delete()
+    db.delete(p)
+    db.commit()
+    avisar(request, "Proposta excluída.")
+    return voltar("/propostas")
+
+
+@rotas.post("/propostas/{proposta_id}/novo-link")
+def novo_link(request: Request, proposta_id: int, db: Session = Depends(get_db), usuario: Usuario = Depends(pode_alertas)):
+    from ..models import novo_token
+
+    p = _proposta(db, proposta_id)
+    p.token = novo_token()
+    db.commit()
+    avisar(request, "Link trocado: o link antigo parou de funcionar.")
+    return voltar(f"/propostas/{p.id}")
+
+
+# ---------------------------------------------------------------- hotéis
+
+
+@rotas.post("/propostas/{proposta_id}/hoteis/sugerir")
+def sugerir(proposta_id: int, cidade: str = Form(""), entrada: str = Form(""), saida: str = Form(""),
+            pessoas: str = Form("2"), quartos: str = Form("1"), perto: str = Form(""), estrelas: str = Form(""),
+            db: Session = Depends(get_db), usuario: Usuario = Depends(pode_alertas)):
+    p = _proposta(db, proposta_id)
+    try:
+        n_pessoas, n_quartos = max(1, min(int(pessoas or 2), 20)), max(1, min(int(quartos or 1), 10))
+        estrelas_min = int(estrelas) if estrelas.strip() else None
+    except ValueError:
+        return JSONResponse({"erro": "Confira o número de pessoas e de quartos."}, status_code=400)
+    try:
+        resultado = sv.sugerir_hoteis(db, p, cidade, ler_data(entrada), ler_data(saida), n_pessoas,
+                                      perto=" ".join(perto.split())[:80], estrelas_min=estrelas_min, quartos=n_quartos)
+    except sv.FalhaProposta as e:
+        db.rollback()
+        return JSONResponse({"erro": str(e)}, status_code=400)
+    db.commit()
+    return resultado
+
+
+@rotas.post("/propostas/{proposta_id}/hoteis/adicionar")
+def adicionar_hotel(request: Request, proposta_id: int, n: int = Form(...), db: Session = Depends(get_db),
+                    usuario: Usuario = Depends(pode_alertas)):
+    p = _proposta(db, proposta_id)
+    try:
+        c = sv.adicionar_hotel(db, p, sv.conteudo(p), n)
+    except sv.FalhaProposta as e:
+        db.rollback()
+        return JSONResponse({"erro": str(e)}, status_code=400)
+    sv.gravar(p, c)
+    db.commit()
+    guardadas = sv.sugestoes_guardadas(db, p) or {}
+    nome = ((guardadas.get("hoteis") or [{}])[n] if n < len(guardadas.get("hoteis") or []) else {}).get("nome", "")
+    return {"ok": True, "hotel": sv.posicao_do_hotel(c, d._t(nome, 120), guardadas.get("entrada", ""))}
+
+
+# ---------------------------------------------------------------- imagens (fotos de hotel e prints de voo)
+
+
+@rotas.post("/propostas/{proposta_id}/imagem")
+def enviar_imagem(request: Request, proposta_id: int, destino: str = Form(...), arquivo: UploadFile = File(...),
+                  ler: str = Form(""), db: Session = Depends(get_db), usuario: Usuario = Depends(pode_alertas)):
+    """destino "hotel:2" (foto do 3º hotel) ou "print:0" (print do voo do 1º grupo; com ler=1, a IA lê os trechos)."""
+    p = _proposta(db, proposta_id)
+    tipo, _, numero = destino.partition(":")
+    if tipo not in ("hotel", "print") or not numero.isdigit():
+        raise HTTPException(400, "Destino inválido")
+    i = int(numero)
+    c = sv.conteudo(p)
+    lista = c["hoteis"]["itens"] if tipo == "hotel" else c["voos"]["grupos"]
+    if not 0 <= i < len(lista):
+        raise HTTPException(404, "Item não encontrado")
+    dados = arquivo.file.read(MAX_ARQUIVO + 1)
+    if len(dados) > MAX_ARQUIVO:
+        return JSONResponse({"erro": "A imagem passa de 15 MB. Mande uma menor."}, status_code=400)
+    campo, limite = ("fotos", d.MAX_FOTOS) if tipo == "hotel" else ("prints", d.MAX_PRINTS)
+    if len(lista[i][campo]) >= limite:
+        return JSONResponse({"erro": f"Já tem {limite} imagens aqui, o máximo. Tire uma antes."}, status_code=400)
+    try:
+        img = sv.guardar_imagem(db, p, dados, "print" if tipo == "print" else "hotel")
+    except sv.FalhaProposta as e:
+        return JSONResponse({"erro": str(e)}, status_code=400)
+    lista[i][campo].append(img.id)
+    aviso = ""
+    if tipo == "print" and ler:
+        try:
+            lido = sv.ler_print_voo(dados, arquivo.content_type or "image/png")
+            ia.registrar_uso(db)
+            grupo = lista[i]
+            vazios = [t for t in grupo["trechos"] if not (t["origem"] or t["destino"] or t["saida"])]
+            grupo["trechos"] = [t for t in grupo["trechos"] if t not in vazios] + lido["trechos"]
+            grupo["trechos"] = grupo["trechos"][:d.MAX_TRECHOS]
+            if lido["bagagem"] and not c["voos"]["texto"]:
+                c["voos"]["texto"] = f"Bagagem: {lido['bagagem']}"
+            n = len(lido["trechos"])
+            aviso = f"A IA leu {n} trecho{'s' if n != 1 else ''} do print. Confira os horários."
+        except sv.FalhaProposta as e:
+            aviso = f"O print ficou na proposta, mas a leitura não deu certo: {e}"
+    sv.gravar(p, c)
+    db.commit()
+    if aviso:
+        avisar(request, aviso, "ok" if aviso.startswith("A IA leu") else "erro")
+    return {"ok": True, "imagem": img.id}
+
+
+@rotas.get("/propostas/{proposta_id}/imagem/{imagem_id}.jpg")
+def ver_imagem(proposta_id: int, imagem_id: int, db: Session = Depends(get_db), usuario: Usuario = Depends(pode_alertas)):
+    img = sv.imagem(db, _proposta(db, proposta_id), imagem_id)
+    if img is None:
+        raise HTTPException(404)
+    return _jpeg(img.dados)
+
+
+# ---------------------------------------------------------------- prévia, PDF e Word
+
+
+@rotas.get("/propostas/{proposta_id}/previa", response_class=HTMLResponse)
+def previa(request: Request, proposta_id: int, db: Session = Depends(get_db), usuario: Usuario = Depends(pode_alertas)):
+    p = _proposta(db, proposta_id)
+    contexto = _contexto_pagina(db, request, p, f"/propostas/{p.id}/imagem/", publica=False)
+    return templates.TemplateResponse(request, "proposta_pagina.html", contexto,
+                                      headers={"Cache-Control": "no-store"})
+
+
+# ---------------------------------------------------------------- a página do cliente (sem login)
+
+
+def _da_pagina(request: Request, db: Session, token: str) -> PropostaViagem | None:
+    p = db.scalar(select(PropostaViagem).where(PropostaViagem.token == token)) if TOKEN_VALIDO.fullmatch(token) else None
+    if p is None:
+        falhas_link.tentar(chave_de_ip(request))
+    return p
+
+
+def _indisponivel(request: Request, status: int):
+    resposta = templates.TemplateResponse(request, "proposta_pagina.html", {
+        "indisponivel": True, "muitas_tentativas": status == 429, "agencia": settings.agencia_nome}, status_code=status)
+    resposta.headers.update(CABECALHOS_PAGINA)
+    return resposta
+
+
+@rotas.get("/proposta/{token}.pdf")
+def pdf_publico(request: Request, token: str, db: Session = Depends(get_db)):
+    if falhas_link.excedeu(chave_de_ip(request)):
+        raise HTTPException(429)
+    p = _da_pagina(request, db, token)
+    if p is None:
+        raise HTTPException(404)
+    resposta = _arquivo(db, p, "pdf")
+    resposta.headers["X-Robots-Tag"] = "noindex"
+    return resposta
+
+
+@rotas.get("/proposta/{token}", response_class=HTMLResponse)
+def pagina(request: Request, token: str, db: Session = Depends(get_db)):
+    if falhas_link.excedeu(chave_de_ip(request)):
+        return _indisponivel(request, 429)
+    p = _da_pagina(request, db, token)
+    if p is None:
+        return _indisponivel(request, 404)
+    if not request.session.get("usuario_id"):  # a equipe abrindo para conferir não conta
+        p.visualizacoes = (p.visualizacoes or 0) + 1
+        p.vista_em = p.vista_em or datetime.now()
+        db.commit()
+    contexto = _contexto_pagina(db, request, p, f"/proposta/{p.token}/imagem/", publica=True)
+    resposta = templates.TemplateResponse(request, "proposta_pagina.html", contexto)
+    resposta.headers.update(CABECALHOS_PAGINA)
+    return resposta
+
+
+@rotas.get("/proposta/{token}/imagem/{imagem_id}.jpg")
+def imagem_publica(request: Request, token: str, imagem_id: int, db: Session = Depends(get_db)):
+    p = _da_pagina(request, db, token)
+    img = sv.imagem(db, p, imagem_id) if p else None
+    if img is None or imagem_id not in d.imagens_usadas(sv.conteudo(p)):
+        raise HTTPException(404)
+    resposta = _jpeg(img.dados, cache="private, max-age=3600")
+    resposta.headers["X-Robots-Tag"] = "noindex"
+    return resposta
+
+

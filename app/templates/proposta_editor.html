@@ -1,0 +1,461 @@
+{% extends "base.html" %}
+{% block titulo %}{{ p.titulo }}{% endblock %}
+{% macro zona(destino, texto, ler=False) %}
+<div class="pr-colar" tabindex="0" role="button" data-destino="{{ destino }}" {{ 'data-ler=1' if ler }}
+     aria-label="{{ texto }}: clique e cole (Ctrl+V) ou escolha o arquivo">
+  <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/></svg>
+  <span><b>{{ texto }}</b><small>Clique aqui e cole (Ctrl+V), arraste a imagem ou <u data-escolher>escolha o arquivo</u></small></span>
+  <input type="file" accept="image/png,image/jpeg,image/webp" hidden>
+</div>
+{% endmacro %}
+{% macro campo(rotulo, caminho, valor, tipo="text", extra="", dica="") %}
+<label class="pr-campo{{ ' ' ~ extra if extra }}"><span>{{ rotulo }}{% if dica %} <small class="muted">{{ dica }}</small>{% endif %}</span>
+  <input type="{{ tipo }}" data-c="{{ caminho }}" value="{{ valor if valor is not none else '' }}"></label>
+{% endmacro %}
+
+{% block conteudo %}
+<div class="topo pr-topo">
+  <div>
+    <h1>{{ p.titulo.removeprefix("Proposta de viagem: ") }}</h1>
+    <p class="sub">{{ c.cliente or "Sem cliente" }} · <span data-salvo>salva às {{ p.atualizado_em.strftime("%H:%M") }}</span>
+      · {% if p.visualizacoes %}o cliente abriu {{ p.visualizacoes }}x{% else %}o cliente ainda não abriu{% endif %}</p>
+  </div>
+  <div class="ig-acoes">
+    <select data-status aria-label="Situação da proposta">
+      {% for chave, (nome, _) in nomes_status.items() %}<option value="{{ chave }}" {{ "selected" if p.status == chave }}>{{ nome }}</option>{% endfor %}
+    </select>
+    <a class="btn" href="/propostas">← Propostas</a>
+  </div>
+</div>
+
+<div class="cartao pr-entregar">
+  <div class="pr-link">
+    <span class="rotulo-campo">Link para o cliente</span>
+    <input value="{{ link }}" readonly data-link aria-label="Link da proposta">
+  </div>
+  <div class="ig-acoes">
+    <button type="button" class="btn" data-copiar>Copiar o link</button>
+    {% if whatsapp %}<a class="btn zap" href="{{ whatsapp }}" target="_blank" rel="noopener" data-depois-de-salvar>Mandar no WhatsApp</a>{% endif %}
+    <a class="btn" href="{{ link }}" target="_blank" rel="noopener">Abrir como o cliente vê ↗</a>
+    <a class="btn" href="/propostas/{{ p.id }}.pdf" download data-depois-de-salvar>Baixar PDF</a>
+    <a class="btn" href="/propostas/{{ p.id }}.docx" download data-depois-de-salvar>Baixar Word</a>
+  </div>
+</div>
+
+<div class="pr-editor">
+  <div class="pr-campos" data-editor>
+    {# ------------------------------------------------ cliente e apresentação #}
+    <section class="cartao pr-bloco" id="inicio">
+      <h2>Proposta</h2>
+      <div class="pr-grade">
+        {{ campo("Título", "titulo", c.titulo, extra="largo") }}
+        {{ campo("Cliente (como aparece)", "cliente", c.cliente) }}
+        {{ campo("Pessoas", "pessoas", c.pessoas, "number", "curto") }}
+      </div>
+      <label class="pr-campo"><span>Apresentação <small class="muted">(o primeiro texto da proposta)</small></span>
+        <textarea data-c="apresentacao" rows="3" placeholder="Ex.: Olá, Maria! Preparamos a sua viagem para Hong Kong e Guangzhou, de 12 a 30/04…">{{ c.apresentacao }}</textarea></label>
+      {% if ia_ligada %}
+      <div class="ig-acoes pr-ia">
+        <button type="button" class="btn mini" data-acao="ia_textos" data-carregando="Escrevendo…"
+                data-confirmar="A IA escreve a apresentação, a abertura dos voos e da hospedagem (trocando o que estiver nelas) e a descrição dos hotéis que estão sem. Os valores não mudam. Continuar?">Escrever os textos com a IA</button>
+        <small class="muted">Escreve com base nos voos e hotéis da proposta. Use **asteriscos duplos** para negrito.</small>
+      </div>
+      {% endif %}
+    </section>
+
+    {# ------------------------------------------------ voos #}
+    <section class="cartao pr-bloco" id="voos">
+      <h2>Voos</h2>
+      <label class="pr-campo"><span>Texto de abertura</span>
+        <textarea data-c="voos.texto" rows="2" placeholder="Ex.: Ida e volta entre Goiânia (GYN) e Hong Kong (HKG), com conexões. Horários locais. Inclui 1 bagagem de 23 kg.">{{ c.voos.texto }}</textarea></label>
+      {% for g in c.voos.grupos %}{% set gi = loop.index0 %}
+      <div class="pr-grupo" id="grupo-{{ gi }}">
+        <div class="pr-sub-topo">
+          <b>{{ "Passageiros" if c.voos.grupos|length == 1 else "Grupo " ~ (gi + 1) }}</b>
+          {% if c.voos.grupos|length > 1 %}<button type="button" class="btn mini fantasma perigo" data-acao="tirar_grupo:{{ gi }}" data-confirmar="Tirar este grupo e os voos dele?">Tirar o grupo</button>{% endif %}
+        </div>
+        {% if c.voos.grupos|length > 1 or g.titulo %}
+        <div class="pr-grade">
+          {{ campo("Título do grupo", "voos.grupos." ~ gi ~ ".titulo", g.titulo, extra="largo", dica="(ex.: Passageiro que embarca em Los Angeles)") }}
+        </div>
+        <label class="pr-campo"><span>Texto do grupo</span><textarea data-c="voos.grupos.{{ gi }}.texto" rows="2">{{ g.texto }}</textarea></label>
+        {% endif %}
+        {% if g.prints %}
+        <div class="pr-imagens">
+          {% for i in g.prints %}
+          <figure class="pr-imagem print"><img src="/propostas/{{ p.id }}/imagem/{{ i }}.jpg" alt="Print do voo" loading="lazy">
+            <button type="button" class="pr-tirar" data-acao="tirar_print:{{ gi }}:{{ loop.index0 }}" aria-label="Tirar este print">×</button></figure>
+          {% endfor %}
+        </div>
+        {% endif %}
+        {% if g.prints|length < limites.prints %}
+        {{ zona("print:" ~ gi, "Print do voo" ~ (" (a IA lê os horários)" if ia_ligada else ""), ia_ligada) }}
+        {% endif %}
+        {% for t in g.trechos %}{% set ti = loop.index0 %}{% set base = "voos.grupos." ~ gi ~ ".trechos." ~ ti %}
+        <div class="pr-trecho">
+          <div class="pr-sub-topo">
+            <select data-c="{{ base }}.tipo" aria-label="Tipo do trecho">{% for tipo in tipos_trecho %}<option {{ "selected" if t.tipo == tipo }}>{{ tipo }}</option>{% endfor %}</select>
+            <span class="muted pr-rota">{{ t.origem or "?" }} → {{ t.destino or "?" }}</span>
+            <button type="button" class="btn mini fantasma perigo" data-acao="tirar_trecho:{{ gi }}:{{ ti }}" aria-label="Tirar este trecho">Tirar</button>
+          </div>
+          <div class="pr-grade trecho">
+            {{ campo("Saindo de", base ~ ".origem", t.origem) }}
+            {{ campo("Código", base ~ ".origem_codigo", t.origem_codigo, extra="codigo") }}
+            {{ campo("Indo para", base ~ ".destino", t.destino) }}
+            {{ campo("Código", base ~ ".destino_codigo", t.destino_codigo, extra="codigo") }}
+            {{ campo("Data", base ~ ".data", t.data, "date") }}
+            {{ campo("Saída", base ~ ".saida", t.saida, "time") }}
+            {{ campo("Chegada", base ~ ".chegada", t.chegada, "time") }}
+            {{ campo("Data da chegada", base ~ ".chegada_data", t.chegada_data, "date") }}
+            {{ campo("Duração", base ~ ".duracao", t.duracao, extra="curto") }}
+            {{ campo("Conexões", base ~ ".conexoes", t.conexoes, extra="largo") }}
+            {{ campo("Companhia", base ~ ".companhia", t.companhia) }}
+            {{ campo("Voo", base ~ ".voo", t.voo, extra="curto") }}
+            {{ campo("Avião", base ~ ".aeronave", t.aeronave) }}
+            {{ campo("Observação", base ~ ".observacao", t.observacao, extra="largo") }}
+          </div>
+        </div>
+        {% endfor %}
+        {% if g.trechos|length < limites.trechos %}<button type="button" class="btn mini pr-mais" data-acao="trecho:{{ gi }}">+ Trecho</button>{% endif %}
+      </div>
+      {% endfor %}
+      {% if c.voos.grupos|length < limites.grupos %}
+      <button type="button" class="btn mini pr-mais" data-acao="grupo">+ Outro grupo de passageiros <small>(ex.: alguém que sai de outra cidade)</small></button>
+      {% endif %}
+    </section>
+
+    {# ------------------------------------------------ hotéis #}
+    <section class="cartao pr-bloco" id="hoteis">
+      <h2>Hospedagem</h2>
+      <label class="pr-campo"><span>Texto de abertura</span>
+        <textarea data-c="hoteis.texto" rows="2" placeholder="Ex.: Quatro hotéis em sequência, de 14/04 a 29/04. Todas as tarifas incluem café da manhã e **não são reembolsáveis**.">{{ c.hoteis.texto }}</textarea></label>
+
+      <form class="pr-busca" data-busca-hoteis>
+        <b class="pr-busca-titulo">Sugerir hotéis</b>
+        <div class="pr-grade">
+          <label class="pr-campo largo"><span>Cidade</span><input name="cidade" value="{{ busca_hotel.cidade }}" placeholder="Ex.: Guangzhou" required></label>
+          <label class="pr-campo"><span>Entrada</span><input name="entrada" type="date" value="{{ busca_hotel.entrada }}" required></label>
+          <label class="pr-campo"><span>Saída</span><input name="saida" type="date" value="{{ busca_hotel.saida }}" required></label>
+          <label class="pr-campo curto"><span>Pessoas</span><input name="pessoas" type="number" min="1" max="20" value="{{ c.pessoas }}"></label>
+          <label class="pr-campo curto"><span>Quartos</span><input name="quartos" type="number" min="1" max="10" value="{{ ((c.pessoas + 1) // 2) }}"></label>
+          <label class="pr-campo largo"><span>Perto de <small class="muted">(opcional)</small></span><input name="perto" placeholder="Ex.: Feira de Cantão, metrô, praia"></label>
+          <label class="pr-campo"><span>Estrelas</span><select name="estrelas"><option value="">Qualquer</option>{% for n in (3, 4, 5) %}<option value="{{ n }}">{{ n }}+ estrelas</option>{% endfor %}</select></label>
+        </div>
+        <div class="ig-acoes">
+          <button class="btn primario mini">Buscar hotéis</button>
+          <small class="muted">{% if hotel_google %}Pesquisa do Google Hotels (a mesma de Hotéis), na ordem do que combina com o cliente. A mesma busca em 6 horas não gasta de novo.{% else %}Sem a chave da SerpApi: a IA sugere os hotéis, sem preço e sem foto.{% endif %}</small>
+        </div>
+        <div class="pr-sugestoes" data-sugestoes aria-live="polite"></div>
+      </form>
+
+      {% for h in c.hoteis.itens %}{% set hi = loop.index0 %}{% set base = "hoteis.itens." ~ hi %}
+      <div class="pr-hotel" id="hotel-{{ hi }}">
+        <div class="pr-sub-topo">
+          <span class="cr-num">{{ hi + 1 }}</span>
+          <b class="pr-hotel-nome">{{ h.nome or "Hotel" }}{% if noites(h) %} <small class="muted">· {{ noites(h) }} noite{{ "s" if noites(h) != 1 }}</small>{% endif %}</b>
+          <div class="cr-ordem">
+            <button type="button" class="btn mini fantasma" data-acao="subir_hotel:{{ hi }}" {{ "disabled" if hi == 0 }} aria-label="Subir">↑</button>
+            <button type="button" class="btn mini fantasma" data-acao="descer_hotel:{{ hi }}" {{ "disabled" if loop.last }} aria-label="Descer">↓</button>
+            <button type="button" class="btn mini fantasma perigo" data-acao="tirar_hotel:{{ hi }}" data-confirmar="Tirar este hotel da proposta?">Tirar</button>
+          </div>
+        </div>
+        {% if h.fotos %}
+        <div class="pr-imagens">
+          {% for i in h.fotos %}
+          <figure class="pr-imagem {{ 'capa' if loop.first }}"><img src="/propostas/{{ p.id }}/imagem/{{ i }}.jpg" alt="Foto {{ loop.index }} do hotel" loading="lazy">
+            {% if not loop.first %}<button type="button" class="pr-capa" data-acao="foto_primeiro:{{ hi }}:{{ loop.index0 }}" title="Usar como primeira foto">1ª</button>{% endif %}
+            <button type="button" class="pr-tirar" data-acao="tirar_foto:{{ hi }}:{{ loop.index0 }}" aria-label="Tirar esta foto">×</button></figure>
+          {% endfor %}
+        </div>
+        {% endif %}
+        {% if h.fotos|length < limites.fotos %}{{ zona("hotel:" ~ hi, "Foto ou print do hotel") }}{% endif %}
+        <div class="pr-grade">
+          {{ campo("Nome do hotel", base ~ ".nome", h.nome, extra="largo") }}
+          {{ campo("Cidade", base ~ ".cidade", h.cidade) }}
+          {{ campo("Entrada", base ~ ".entrada", h.entrada, "date") }}
+          {{ campo("Saída", base ~ ".saida", h.saida, "date") }}
+          {{ campo("Quarto", base ~ ".quarto", h.quarto, dica="(duplo, single…)") }}
+          {{ campo("Regime", base ~ ".regime", h.regime, dica="(café da manhã…)") }}
+          <label class="pr-campo"><span>Tarifa</span><select data-c="{{ base }}.reembolsavel">
+            {% for chave, nome in reembolso.items() %}<option value="{{ chave }}" {{ "selected" if h.reembolsavel == chave }}>{{ nome or "Não dizer" }}</option>{% endfor %}</select></label>
+          {{ campo("Estrelas", base ~ ".estrelas", h.estrelas, "number", "curto") }}
+          {{ campo("Nota", base ~ ".nota", ("%.1f"|format(h.nota)) if h.nota else "", extra="curto") }}
+        </div>
+        <label class="pr-campo"><span>Destaques <small class="muted">(um por linha: localização, estrutura…)</small></span>
+          <textarea data-c="{{ base }}.destaques" data-tipo="linhas" rows="2">{{ h.destaques|join("\n") }}</textarea></label>
+        <label class="pr-campo"><span>Descrição</span><textarea data-c="{{ base }}.descricao" rows="3">{{ h.descricao }}</textarea></label>
+        {% if h.preco_referencia or h.site or h.mapa %}
+        <p class="pr-ref">{% if h.preco_referencia %}Google: {{ dinheiro(h.preco_referencia) }} a estadia (só referência, confira no fornecedor){% endif %}
+          {% if h.site %} · <a href="{{ h.site }}" target="_blank" rel="noopener">site do hotel ↗</a>{% endif %}
+          {% if h.mapa %} · <a href="{{ h.mapa }}" target="_blank" rel="noopener">mapa ↗</a>{% endif %}</p>
+        {% endif %}
+      </div>
+      {% endfor %}
+      {% if c.hoteis.itens|length < limites.hoteis %}<button type="button" class="btn mini pr-mais" data-acao="hotel">+ Hotel em branco</button>{% endif %}
+    </section>
+
+    {# ------------------------------------------------ valores #}
+    <section class="cartao pr-bloco" id="valores">
+      <h2>Valores</h2>
+      {% for t in c.valores.tabelas %}{% set tbi = loop.index0 %}{% set base = "valores.tabelas." ~ tbi %}
+      <div class="pr-tabela" data-tabela="{{ tbi }}">
+        {% if c.valores.tabelas|length > 1 %}
+        <div class="pr-sub-topo"><b>Tabela {{ tbi + 1 }}</b>
+          <button type="button" class="btn mini fantasma perigo" data-acao="tirar_tabela:{{ tbi }}" data-confirmar="Tirar esta tabela de valores?">Tirar a tabela</button></div>
+        {% endif %}
+        <div class="pr-grade">
+          {{ campo("Título", base ~ ".titulo", t.titulo, extra="largo", dica="(opcional, ex.: Passageiro saindo de Los Angeles)") }}
+          {{ campo("Pessoas", base ~ ".pessoas", t.pessoas, "number", "curto") }}
+          {{ campo("Nome do total", base ~ ".rotulo_total", t.rotulo_total, extra="largo") }}
+        </div>
+        <label class="pr-campo"><span>Texto</span><textarea data-c="{{ base }}.texto" rows="2" placeholder="Ex.: Valores em reais (R$). Cada quarto é duplo, então as 4 pessoas ocupam 2 quartos em cada hotel.">{{ t.texto }}</textarea></label>
+        <div class="pr-linhas">
+          <div class="pr-linha cabeca"><span>Item</span><span>Por pessoa (R$)</span><span>Pessoas</span><span>Total</span><span></span></div>
+          {% for l in t.linhas %}{% set li = loop.index0 %}
+          <div class="pr-linha" data-linha>
+            <input data-c="{{ base }}.linhas.{{ li }}.descricao" value="{{ l.descricao }}" aria-label="Item" placeholder="Ex.: Voo ida e volta, Goiânia – Hong Kong">
+            <input data-c="{{ base }}.linhas.{{ li }}.por_pessoa" value="{{ br(l.por_pessoa) }}" inputmode="decimal" aria-label="Valor por pessoa" data-valor>
+            <input data-c="{{ base }}.linhas.{{ li }}.pessoas" value="{{ l.pessoas or '' }}" inputmode="numeric" aria-label="Pessoas (deixe vazio para usar o da tabela)" placeholder="{{ t.pessoas }}" data-pessoas>
+            <output data-total>{{ dinheiro(total_linha(l, t)) or "—" }}</output>
+            <button type="button" class="btn mini fantasma perigo" data-acao="tirar_linha:{{ tbi }}:{{ li }}" aria-label="Tirar esta linha">×</button>
+          </div>
+          {% endfor %}
+        </div>
+        {% set soma = contas(t) %}
+        <div class="pr-soma"><span>{{ t.rotulo_total }}: <b data-soma-pessoa>{{ dinheiro(soma.por_pessoa) or "—" }}</b></span>
+          <span>Total: <b data-soma-total>{{ dinheiro(soma.total) or "—" }}</b></span></div>
+        <div class="ig-acoes">
+          {% if t.linhas|length < limites.linhas %}<button type="button" class="btn mini" data-acao="linha:{{ tbi }}">+ Linha</button>{% endif %}
+          <button type="button" class="btn mini" data-acao="montar_valores:{{ tbi }}">Puxar os voos e hotéis</button>
+        </div>
+      </div>
+      {% endfor %}
+      {% if c.valores.tabelas|length < limites.tabelas %}<button type="button" class="btn mini pr-mais" data-acao="tabela">+ Outra tabela de valores</button>{% endif %}
+    </section>
+
+    <section class="cartao pr-bloco" id="observacoes">
+      <h2>Observações</h2>
+      <textarea data-c="observacoes" rows="3" aria-label="Observações">{{ c.observacoes }}</textarea>
+      <form method="post" action="/propostas/{{ p.id }}/excluir" class="cr-excluir">
+        <button class="btn mini fantasma perigo" data-confirmar="Excluir esta proposta? O link para de funcionar.">Excluir a proposta</button>
+        <button class="btn mini fantasma" formaction="/propostas/{{ p.id }}/novo-link" data-confirmar="Trocar o link? O link antigo para de funcionar.">Trocar o link</button>
+      </form>
+    </section>
+  </div>
+
+  <aside class="pr-previa" aria-label="Prévia da proposta">
+    <div class="pr-previa-topo"><span>Como o cliente vê no celular</span><a href="/propostas/{{ p.id }}/previa" target="_blank" rel="noopener">abrir ↗</a></div>
+    <iframe src="/propostas/{{ p.id }}/previa" title="Prévia da proposta" data-previa></iframe>
+  </aside>
+</div>
+
+<script type="application/json" id="dados-proposta">{{ c|tojson }}</script>
+<script>
+(function () {
+  var estado = JSON.parse(document.getElementById('dados-proposta').textContent);
+  var endereco = '/propostas/{{ p.id }}';
+  var salvo = document.querySelector('[data-salvo]');
+  var previa = document.querySelector('[data-previa]');
+  var status = document.querySelector('[data-status]');
+  var fila = Promise.resolve(), espera = null, mudou = false;
+  var chaveRolagem = 'proposta-rolagem-{{ p.id }}';
+
+  // volta para onde estava depois de recarregar (ou para o item novo, ex.: o hotel que acabou de entrar)
+  if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+  try {
+    var r = JSON.parse(sessionStorage.getItem(chaveRolagem) || 'null');
+    sessionStorage.removeItem(chaveRolagem);
+    var alvoNovo = r && r.alvo ? document.querySelector(r.alvo) : null;
+    if (alvoNovo) alvoNovo.scrollIntoView({ block: 'start' });
+    else if (r) scrollTo(0, r.y);
+  } catch (e) {}
+  function recarregar(alvo) {
+    try { sessionStorage.setItem(chaveRolagem, JSON.stringify({ y: scrollY, alvo: alvo || '' })); } catch (e) {}
+    location.reload();
+  }
+
+  function situacao(texto, erro) { salvo.textContent = texto; salvo.classList.toggle('pr-erro', !!erro); }
+  function por(caminho, valor) {
+    var partes = caminho.split('.'), alvo = estado;
+    for (var i = 0; i < partes.length - 1; i++) alvo = alvo[/^\d+$/.test(partes[i]) ? +partes[i] : partes[i]];
+    alvo[partes[partes.length - 1]] = valor;
+  }
+  function atualizarPrevia() {
+    if (!previa || !previa.contentWindow) return;
+    var y = 0; try { y = previa.contentWindow.scrollY; } catch (e) {}
+    previa.addEventListener('load', function volta() { previa.removeEventListener('load', volta); try { previa.contentWindow.scrollTo(0, y); } catch (e) {} });
+    previa.contentWindow.location.reload();
+  }
+  function enviar(acao) {
+    clearTimeout(espera);
+    if (!mudou && !acao) return fila;
+    mudou = false;
+    fila = fila.then(function () {
+      situacao(acao ? 'Fazendo…' : 'Salvando…');
+      return fetch(endereco, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+                               body: JSON.stringify({ conteudo: estado, acao: acao || '', status: status.value }) })
+        .then(function (r) { return r.json(); })
+        .then(function (d) {
+          if (d.erro) { situacao(d.erro, true); return d; }
+          if (d.recarregar) { recarregar(); return d; }
+          situacao('salva às ' + d.atualizado); atualizarPrevia(); return d;
+        })
+        .catch(function () { situacao('sem conexão: não salvou', true); mudou = true; });
+    });
+    return fila;
+  }
+  // cada campo guarda no lugar dele (data-c = caminho no conteúdo)
+  document.querySelectorAll('[data-c]').forEach(function (campo) {
+    var evento = campo.tagName === 'SELECT' || campo.type === 'date' ? 'change' : 'input';
+    campo.addEventListener(evento, function () {
+      por(campo.dataset.c, campo.dataset.tipo === 'linhas' ? campo.value.split('\n') : campo.value);
+      mudou = true; situacao('alterações…');
+      clearTimeout(espera); espera = setTimeout(enviar, 700);
+      if (campo.closest('[data-tabela]')) somar(campo.closest('[data-tabela]'));
+    });
+  });
+  status.addEventListener('change', function () { mudou = true; enviar(); });
+  addEventListener('pagehide', function () {
+    if (!mudou) return;
+    navigator.sendBeacon(endereco, new Blob([JSON.stringify({ conteudo: estado })], { type: 'application/json' })); mudou = false;
+  });
+  // ações (adicionar, tirar, mover, IA): salva e recarrega
+  document.querySelectorAll('[data-acao]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      if (b.dataset.carregando) { b.textContent = b.dataset.carregando; b.disabled = true; b.classList.add('carregando'); }
+      mudou = true; enviar(b.dataset.acao);
+    });
+  });
+  // baixar e WhatsApp: primeiro salva o que mudou
+  document.querySelectorAll('[data-depois-de-salvar]').forEach(function (a) {
+    a.addEventListener('click', function (e) {
+      if (!mudou) return;
+      e.preventDefault();
+      enviar().then(function () { if (a.target === '_blank') open(a.href, '_blank', 'noopener'); else location.href = a.href; });
+    });
+  });
+  document.querySelector('[data-copiar]').addEventListener('click', function () {
+    var campo = document.querySelector('[data-link]'), b = this;
+    (navigator.clipboard ? navigator.clipboard.writeText(campo.value) : Promise.reject()).catch(function () { campo.select(); document.execCommand('copy'); })
+      .then(function () { b.textContent = 'Copiado!'; setTimeout(function () { b.textContent = 'Copiar o link'; }, 1800); });
+  });
+
+  // ---------------- contas da tabela de valores, na hora
+  function numero(texto) {
+    texto = String(texto || '').replace(/[^\d,.]/g, '');
+    if (!texto) return null;
+    if (texto.indexOf(',') >= 0) texto = texto.replace(/\./g, '').replace(',', '.');
+    else if ((texto.match(/\./g) || []).length > 1 || /^\d{1,3}\.\d{3}$/.test(texto)) texto = texto.replace(/\./g, '');
+    var n = parseFloat(texto); return isNaN(n) ? null : n;
+  }
+  function reais(n) {
+    if (n === null) return '—';
+    var t = n.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    return 'R$ ' + t.replace(/,00$/, '');
+  }
+  function somar(tabela) {
+    var i = +tabela.dataset.tabela, padrao = parseInt(estado.valores.tabelas[i].pessoas, 10) || 1;
+    var porPessoa = null, total = null;
+    tabela.querySelectorAll('[data-linha]').forEach(function (linha) {
+      var v = numero(linha.querySelector('[data-valor]').value);
+      var n = parseInt(linha.querySelector('[data-pessoas]').value, 10) || padrao;
+      linha.querySelector('[data-pessoas]').placeholder = padrao;
+      var t = v === null ? null : v * n;
+      linha.querySelector('[data-total]').textContent = reais(t);
+      if (v !== null) { porPessoa = (porPessoa || 0) + v; total = (total || 0) + t; }
+    });
+    tabela.querySelector('[data-soma-pessoa]').textContent = reais(porPessoa);
+    tabela.querySelector('[data-soma-total]').textContent = reais(total);
+  }
+
+  // ---------------- imagens: colar (Ctrl+V), arrastar ou escolher
+  var zonaAtiva = null;
+  function mandarImagem(zona, arquivo) {
+    if (!arquivo || !/^image\//.test(arquivo.type)) { situacao('Isso não é uma imagem', true); return; }
+    zona.classList.add('enviando');
+    zona.querySelector('b').textContent = zona.dataset.ler ? 'Lendo o print com a IA…' : 'Enviando…';
+    mudou = true;
+    enviar().then(function () {
+      var dados = new FormData();
+      dados.append('destino', zona.dataset.destino); dados.append('arquivo', arquivo, arquivo.name || 'imagem.png');
+      if (zona.dataset.ler) dados.append('ler', '1');
+      return fetch(endereco + '/imagem', { method: 'POST', body: dados });
+    }).then(function (r) { return r.json(); }).then(function (d) {
+      if (d.erro) { zona.classList.remove('enviando'); situacao(d.erro, true); return; }
+      recarregar();
+    }).catch(function () { zona.classList.remove('enviando'); situacao('Não consegui mandar a imagem', true); });
+  }
+  document.querySelectorAll('.pr-colar').forEach(function (zona) {
+    var arquivo = zona.querySelector('input[type=file]');
+    zona.addEventListener('focus', function () { zonaAtiva = zona; zona.classList.add('ativa'); });
+    zona.addEventListener('blur', function () { zona.classList.remove('ativa'); });
+    zona.addEventListener('click', function (e) { if (e.target.closest('[data-escolher]')) arquivo.click(); else zona.focus(); });
+    zona.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); arquivo.click(); } });
+    arquivo.addEventListener('change', function () { if (arquivo.files.length) mandarImagem(zona, arquivo.files[0]); });
+    zona.addEventListener('dragover', function (e) { e.preventDefault(); zona.classList.add('ativa'); });
+    zona.addEventListener('dragleave', function () { zona.classList.remove('ativa'); });
+    zona.addEventListener('drop', function (e) { e.preventDefault(); zona.classList.remove('ativa'); mandarImagem(zona, e.dataTransfer.files[0]); });
+  });
+  document.addEventListener('paste', function (e) {
+    var zona = document.activeElement && document.activeElement.closest ? document.activeElement.closest('.pr-colar') : null;
+    if (!zona) return;
+    var item = [].slice.call(e.clipboardData.items || []).find(function (i) { return i.type.indexOf('image/') === 0; });
+    if (!item) { situacao('Copie a imagem (print) antes de colar', true); return; }
+    e.preventDefault(); mandarImagem(zona, item.getAsFile());
+  });
+
+  // ---------------- hotéis sugeridos
+  var busca = document.querySelector('[data-busca-hoteis]');
+  var lista = busca.querySelector('[data-sugestoes]');
+  function el(tag, classe, texto) { var x = document.createElement(tag); if (classe) x.className = classe; if (texto) x.textContent = texto; return x; }
+  busca.addEventListener('submit', function (e) {
+    e.preventDefault();
+    var botao = busca.querySelector('button'); botao.disabled = true;
+    lista.innerHTML = ''; lista.append(el('p', 'muted', 'Buscando os hotéis…'));
+    fetch(endereco + '/hoteis/sugerir', { method: 'POST', body: new FormData(busca) })
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        lista.innerHTML = '';
+        if (d.erro) { lista.append(el('p', 'ig-erro', d.erro)); return; }
+        if (d.aviso) lista.append(el('p', 'pr-aviso', d.aviso));
+        if (!d.hoteis.length) { lista.append(el('p', 'muted', 'Nenhum hotel encontrado. Tente sem o "perto de" ou com menos estrelas.')); return; }
+        d.hoteis.forEach(function (h) {
+          var card = el('article', 'pr-sugestao');
+          if (h.imagem) { var img = el('img'); img.src = h.imagem; img.alt = ''; img.loading = 'lazy'; img.referrerPolicy = 'no-referrer'; card.append(img); }
+          else card.append(el('span', 'pr-sem-foto', 'sem foto'));
+          var corpo = el('div', 'pr-sugestao-corpo');
+          corpo.append(el('b', '', h.nome));
+          var info = [h.estrelas ? '★'.repeat(h.estrelas) : '', h.nota ? 'nota ' + String(h.nota).replace('.', ',') + (h.avaliacoes ? ' (' + h.avaliacoes + ')' : '') : ''].filter(Boolean).join(' · ');
+          if (info) corpo.append(el('small', 'muted', info));
+          if (h.preco_total) corpo.append(el('span', 'pr-preco', h.preco_total + ' a estadia' + (h.preco_noite ? ' · ' + h.preco_noite + '/noite' : '')));
+          if (h.promocao) corpo.append(el('small', 'pr-promo', h.promocao));
+          if (h.combina.length || h.falta.length) {
+            var chips = el('span', 'pr-chips');
+            h.combina.forEach(function (x) { chips.append(el('span', 'etiqueta ok', x)); });
+            h.falta.forEach(function (x) { chips.append(el('span', 'etiqueta revisar', 'sem ' + x)); });
+            corpo.append(chips);
+          }
+          if (h.perto.length) corpo.append(el('small', 'muted', 'Perto de ' + h.perto.join(', ')));
+          else if (h.descricao) corpo.append(el('small', 'muted', h.descricao));
+          var botao = el('button', 'btn mini primario', 'Pôr na proposta'); botao.type = 'button';
+          botao.addEventListener('click', function () {
+            botao.disabled = true; botao.textContent = 'Pondo (fotos e texto)…';
+            mudou = true;
+            enviar().then(function () {
+              var dados = new FormData(); dados.append('n', h.n);
+              return fetch(endereco + '/hoteis/adicionar', { method: 'POST', body: dados });
+            }).then(function (r) { return r.json(); }).then(function (d) {
+              if (d.erro) { botao.disabled = false; botao.textContent = 'Pôr na proposta'; situacao(d.erro, true); return; }
+              recarregar('#hotel-' + d.hotel);
+            });
+          });
+          corpo.append(botao);
+          card.append(corpo); lista.append(card);
+        });
+      })
+      .catch(function () { lista.innerHTML = ''; lista.append(el('p', 'ig-erro', 'Não consegui buscar agora. Tente de novo.')); })
+      .finally(function () { botao.disabled = false; });
+  });
+})();
+</script>
+{% endblock %}

@@ -1,0 +1,143 @@
+<!doctype html>
+{# Proposta de viagem: a página que o cliente abre pelo link (sem login) e a prévia do editor. Sem scripts: a
+   política de segurança da página do cliente proíbe. #}
+{% macro texto(pars) %}{% for par in pars %}<p>{% for t, forte in par %}{% if forte %}<strong>{{ t }}</strong>{% else %}{{ t }}{% endif %}{% endfor %}</p>{% endfor %}{% endmacro %}
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow, noarchive">
+  <meta name="referrer" content="no-referrer">
+  {% if indisponivel %}
+  <title>Link indisponível · {{ agencia }}</title>
+  {% else %}
+  <title>{{ v.titulo }} · {{ agencia }}</title>
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="{{ v.titulo }}">
+  <meta property="og:description" content="Proposta de viagem preparada pela {{ agencia }}{% if v.cliente %} para {{ v.cliente.split(' ')[0] }}{% endif %}.">
+  <meta property="og:image" content="{{ site }}/static/icone.png">
+  {% endif %}
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap">
+  <link rel="stylesheet" href="/static/proposta.css?v={{ versao }}">
+  <link rel="icon" type="image/png" href="/static/icone.png">
+  <meta name="theme-color" content="#0b1f4b">
+</head>
+<body class="pp">
+<header class="pp-topo">
+  <img src="/static/logo.png?v={{ versao }}" alt="{{ agencia }}" width="637" height="270">
+</header>
+
+{% if indisponivel %}
+<main class="pp-conteudo">
+  <section class="pp-capa">
+    <h1>{{ "Muitas tentativas" if muitas_tentativas else "Link indisponível" }}</h1>
+    <p>{% if muitas_tentativas %}Aguarde alguns minutos e abra o link de novo.{% else %}Esta proposta não está mais neste link. Peça o link novo para a {{ agencia }} pelo WhatsApp.{% endif %}</p>
+  </section>
+</main>
+{% else %}
+<main class="pp-conteudo">
+  <section class="pp-capa">
+    <span class="pp-selo">Proposta de viagem</span>
+    <h1>{{ v.titulo.removeprefix("Proposta de viagem: ").removeprefix("Proposta de viagem") or v.titulo }}</h1>
+    <p class="pp-para">{% if v.cliente %}Preparada para <b>{{ v.cliente }}</b> · {% endif %}{{ data.strftime("%d/%m/%Y") }}</p>
+    {% if resumo.de or resumo.hoteis or resumo.por_pessoa %}
+    <ul class="pp-resumo">
+      {% if resumo.de %}<li><span>Viagem</span><b>{{ resumo.de }}{% if resumo.ate and resumo.ate != resumo.de %} a {{ resumo.ate }}{% endif %}</b></li>{% endif %}
+      {% if resumo.noites %}<li><span>Hospedagem</span><b>{{ resumo.noites }} noite{{ "s" if resumo.noites != 1 }}{% if resumo.hoteis > 1 %} · {{ resumo.hoteis }} hotéis{% endif %}</b></li>{% endif %}
+      {% if resumo.por_pessoa %}<li><span>Por pessoa</span><b>{{ resumo.por_pessoa }}</b></li>{% endif %}
+    </ul>
+    {% endif %}
+    {% if v.apresentacao %}<div class="pp-texto">{{ texto(v.apresentacao) }}</div>{% endif %}
+  </section>
+
+  {% if v.voos.grupos or v.voos.texto %}
+  <section class="pp-secao">
+    <h2><span class="pp-icone" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M17.8 19.2 16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.5-.2c.4-.3.6-.7.5-1.2z"/></svg></span>Voos</h2>
+    {% if v.voos.texto %}<div class="pp-texto">{{ texto(v.voos.texto) }}</div>{% endif %}
+    {% for g in v.voos.grupos %}
+    <div class="pp-grupo">
+      {% if g.titulo %}<h3 class="pp-grupo-titulo">{{ g.titulo }}</h3>{% endif %}
+      {% if g.texto %}<div class="pp-texto">{{ texto(g.texto) }}</div>{% endif %}
+      {% for i in g.prints %}<img class="pp-print" src="{{ base_imagem }}{{ i }}.jpg" alt="Itinerário do voo" loading="lazy">{% endfor %}
+      {% for t in g.trechos %}
+      <article class="pp-trecho">
+        <h3>{{ t.titulo }}</h3>
+        <ul>{% for item in t.itens %}<li>{{ item }}</li>{% endfor %}</ul>
+      </article>
+      {% endfor %}
+    </div>
+    {% endfor %}
+  </section>
+  {% endif %}
+
+  {% if v.hoteis.itens or v.hoteis.texto %}
+  <section class="pp-secao">
+    <h2><span class="pp-icone" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M2 20v-8a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v8"/><path d="M4 10V6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v4"/><path d="M12 4v6"/><path d="M2 18h20"/></svg></span>Hospedagem</h2>
+    {% if v.hoteis.texto %}<div class="pp-texto">{{ texto(v.hoteis.texto) }}</div>{% endif %}
+    {% for h in v.hoteis.itens %}
+    <article class="pp-hotel">
+      {% if h.fotos %}
+      <div class="pp-fotos fotos-{{ h.fotos|length if h.fotos|length < 3 else 3 }}">
+        {% for i in h.fotos %}<img src="{{ base_imagem }}{{ i }}.jpg" alt="{{ h.nome }}, foto {{ loop.index }}" loading="lazy">{% endfor %}
+      </div>
+      {% endif %}
+      <div class="pp-hotel-corpo">
+        <h3>{{ h.nome }}</h3>
+        <p class="pp-hotel-info">
+          {% if h.estrelas %}<span class="pp-estrelas" aria-label="{{ h.estrelas }} estrelas">{{ "★" * h.estrelas }}</span>{% endif %}
+          {% if h.nota %}<span class="pp-nota" title="{{ h.nota_texto }}">{{ "%.1f"|format(h.nota)|replace(".", ",") }}<small>/{{ 5 if h.nota <= 5 else 10 }}</small></span>{% endif %}
+          {% if h.cidade %}<span>{{ h.cidade }}</span>{% endif %}
+        </p>
+        {% if h.periodo %}<p class="pp-periodo">{{ h.periodo }}</p>{% endif %}
+        {% if h.itens %}<ul>{% for item in h.itens %}<li>{{ item }}</li>{% endfor %}</ul>{% endif %}
+        {% if h.descricao %}<div class="pp-texto pp-hotel-texto">{{ texto(h.descricao) }}</div>{% endif %}
+        {% if h.mapa %}<p class="pp-mapa"><a href="{{ h.mapa }}" target="_blank" rel="noopener noreferrer">Ver no mapa ↗</a></p>{% endif %}
+      </div>
+    </article>
+    {% endfor %}
+  </section>
+  {% endif %}
+
+  {% if v.valores %}
+  <section class="pp-secao">
+    <h2><span class="pp-icone" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 12h.01M18 12h.01"/></svg></span>Valores</h2>
+    {% for t in v.valores %}
+    <div class="pp-tabela">
+      {% if t.titulo %}<h3 class="pp-grupo-titulo">{{ t.titulo }}</h3>{% endif %}
+      {% if t.texto %}<div class="pp-texto">{{ texto(t.texto) }}</div>{% endif %}
+      <table>
+        <thead><tr><th>Item</th><th>Por pessoa</th>{% if t.pessoas > 1 %}<th>{{ t.coluna_total }}</th>{% endif %}</tr></thead>
+        <tbody>
+          {% for l in t.linhas %}
+          <tr><td>{{ l.descricao }}</td><td data-rotulo="Por pessoa">{{ l.por_pessoa or "—" }}</td>{% if t.pessoas > 1 %}<td data-rotulo="{{ t.coluna_total }}">{{ l.total or "—" }}</td>{% endif %}</tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% if t.por_pessoa %}
+      <div class="pp-total">
+        <span>{{ t.rotulo_total }}</span><b>{{ t.por_pessoa }}</b>
+        {% if t.total and t.pessoas > 1 %}<small>{{ t.coluna_total }}: {{ t.total }}</small>{% endif %}
+      </div>
+      {% endif %}
+    </div>
+    {% endfor %}
+  </section>
+  {% endif %}
+
+  {% if v.observacoes %}
+  <section class="pp-secao pp-obs">
+    <h2>Observações</h2>
+    <div class="pp-texto">{{ texto(v.observacoes) }}</div>
+  </section>
+  {% endif %}
+
+  <section class="pp-acoes">
+    {% if whatsapp %}<a class="pp-botao" href="{{ whatsapp }}" target="_blank" rel="noopener noreferrer">Falar com a {{ agencia }} no WhatsApp</a>{% endif %}
+    <a class="pp-botao claro" href="{{ pdf }}">Baixar em PDF</a>
+  </section>
+</main>
+<footer class="pp-rodape">{{ agencia }}</footer>
+{% endif %}
+</body>
+</html>

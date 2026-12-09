@@ -478,6 +478,41 @@ class PostInstagram(Base):
     promocao: Mapped["Promocao | None"] = relationship()
 
 
+class PropostaViagem(Base):
+    """Proposta de viagem para um cliente: voos, hotéis e valores (o conteúdo fica em JSON, ver app.propostas.dados).
+    O cliente abre pelo link /proposta/<token> (sem login) ou recebe o PDF ou o Word."""
+
+    __tablename__ = "propostas_viagem"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    titulo: Mapped[str] = mapped_column(String(160), default="Proposta de viagem")
+    cliente_id: Mapped[int | None] = mapped_column(ForeignKey("clientes.id", ondelete="SET NULL"), index=True)
+    status: Mapped[str] = mapped_column(String(12), default="rascunho", index=True)  # rascunho, enviada, fechada, perdida
+    conteudo: Mapped[str] = mapped_column(Text, default="{}")
+    token: Mapped[str] = mapped_column(String(40), unique=True, default=novo_token)
+    criado_por: Mapped[str] = mapped_column(String(80), default="")
+    criado_em: Mapped[datetime] = mapped_column(DateTime, default=agora, index=True)
+    atualizado_em: Mapped[datetime] = mapped_column(DateTime, default=agora)
+    vista_em: Mapped[datetime | None] = mapped_column(DateTime)  # a primeira vez que o cliente abriu o link
+    visualizacoes: Mapped[int] = mapped_column(Integer, default=0)
+
+    cliente: Mapped["Cliente | None"] = relationship()
+
+
+class ImagemProposta(Base):
+    """Foto de hotel ou print de voo de uma proposta (JPEG de até 1600 px)."""
+
+    __tablename__ = "imagens_proposta"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    proposta_id: Mapped[int] = mapped_column(ForeignKey("propostas_viagem.id", ondelete="CASCADE"), index=True)
+    tipo: Mapped[str] = mapped_column(String(10), default="hotel")  # hotel ou print
+    largura: Mapped[int] = mapped_column(Integer, default=0)
+    altura: Mapped[int] = mapped_column(Integer, default=0)
+    dados: Mapped[bytes] = mapped_column(LargeBinary, deferred=True)
+    criado_em: Mapped[datetime] = mapped_column(DateTime, default=agora)
+
+
 class SlideInstagram(Base):
     """Uma imagem de um carrossel, na ordem. `versao` é o código do conteúdo de quando a imagem foi feita: se o texto
     mudou depois, a imagem é refeita antes de publicar ou baixar."""

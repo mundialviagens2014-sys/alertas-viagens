@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block titulo %}Propostas{% endblock %}
+{% block conteudo %}
+<div class="topo">
+  <div>
+    <h1>Propostas</h1>
+    <p class="sub">Voos, hotéis e valores numa proposta só, para mandar ao cliente por link, PDF ou Word.</p>
+  </div>
+  <a class="btn primario" href="/propostas/nova">Nova proposta</a>
+</div>
+
+<form class="cartao pr-filtros" method="get" action="/propostas">
+  <input name="q" value="{{ q }}" placeholder="Buscar por cliente ou destino" aria-label="Buscar">
+  <select name="status" aria-label="Situação">
+    <option value="">Todas</option>
+    {% for chave, (nome, _) in nomes_status.items() %}<option value="{{ chave }}" {{ "selected" if status == chave }}>{{ nome }}</option>{% endfor %}
+  </select>
+  <button class="btn">Buscar</button>
+</form>
+
+{% if propostas %}
+<div class="pr-lista">
+  {% for p in propostas %}{% set c = conteudos[p.id] %}{% set r = resumo(c) %}
+  <a class="cartao pr-item" href="/propostas/{{ p.id }}">
+    <span class="pr-item-topo">
+      <b>{{ p.titulo.removeprefix("Proposta de viagem: ") }}</b>
+      <span class="etiqueta {{ nomes_status[p.status][1] if p.status in nomes_status else '' }}">{{ nomes_status[p.status][0] if p.status in nomes_status else p.status }}</span>
+    </span>
+    <span class="pr-item-cliente">{{ c.cliente or "Sem cliente" }}</span>
+    <small class="muted">
+      {% if r.de %}{{ r.de }}{% if r.ate != r.de %} a {{ r.ate }}{% endif %} · {% endif %}{% if r.hoteis %}{{ r.hoteis }} hote{{ "is" if r.hoteis != 1 else "l" }} · {% endif %}{% if r.por_pessoa %}{{ r.por_pessoa }} por pessoa · {% endif %}atualizada {{ p.atualizado_em.strftime("%d/%m %H:%M") }}
+    </small>
+    <small class="pr-vista {{ 'vista' if p.visualizacoes }}">{% if p.visualizacoes %}O cliente abriu {{ p.visualizacoes }}x · primeira vez {{ p.vista_em.strftime("%d/%m %H:%M") }}{% else %}O cliente ainda não abriu o link{% endif %}</small>
+  </a>
+  {% endfor %}
+</div>
+{% else %}
+<div class="vazio"><b>{{ "Nada encontrado" if q or status else "Nenhuma proposta ainda" }}</b>
+  {% if not q and not status %}Crie a primeira: escolha o cliente e o destino, cole o print do voo e o MVO sugere os hotéis.{% endif %}</div>
+{% endif %}
+{% endblock %}

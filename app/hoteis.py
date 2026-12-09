@@ -230,6 +230,9 @@ def normalizar(p: dict) -> dict | None:
         "descricao": (p.get("description") or "").strip(),
         "site": p.get("link") or None,
         "imagem": (imagens[0].get("thumbnail") or imagens[0].get("original_image")) if imagens else None,
+        # as fotos maiores, para a proposta de viagem (as primeiras do hotel)
+        "imagens": [x.get("original_image") or x.get("thumbnail") for x in imagens[:6]
+                    if isinstance(x, dict) and (x.get("original_image") or x.get("thumbnail"))],
         "estrelas": int(p["extracted_hotel_class"]) if _numero(p.get("extracted_hotel_class")) else None,
         "nota": _numero(p.get("overall_rating")),
         "avaliacoes": int(p["reviews"]) if _numero(p.get("reviews")) else 0,

@@ -1,0 +1,284 @@
+"""PDF da proposta (A4), com a marca da agência: faixa azul com o logo, título, resumo da viagem, voos, hotéis (com as
+fotos), valores e observações. Fontes livres (OFL) de app/fontes_imagem: Fraunces nos títulos e Montserrat no texto."""
+from __future__ import annotations
+
+import io
+from pathlib import Path
+
+from PIL import Image as PILImage
+from reportlab.lib import colors
+from reportlab.lib.enums import TA_RIGHT
+from reportlab.lib.pagesizes import A4
+from reportlab.lib.styles import ParagraphStyle
+from reportlab.lib.units import cm
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.ttfonts import TTFont
+from reportlab.platypus import (Image, KeepTogether, ListFlowable, ListItem, Paragraph, SimpleDocTemplate, Spacer,
+                                Table, TableStyle)
+from xml.sax.saxutils import escape
+
+from ..models import ImagemProposta
+from . import dados as d
+
+PASTA = Path(__file__).resolve().parent.parent
+FONTES = PASTA / "fontes_imagem"
+LOGO = PASTA / "static" / "logo-claro.png"
+NOITE, AZUL, LARANJA = colors.HexColor("#0b1f4b"), colors.HexColor("#1b468f"), colors.HexColor("#f26b1d")
+TINTA, TINTA_2, LINHA = colors.HexColor("#1a2542"), colors.HexColor("#5a6782"), colors.HexColor("#e3e8f0")
+AZUL_CLARO, FUNDO = colors.HexColor("#eaf0fa"), colors.HexColor("#f6f8fb")
+L, A = A4
+MARGEM = 1.8 * cm
+LARGURA = L - 2 * MARGEM
+_fontes_ok = False
+
+
+def _fontes() -> None:
+    global _fontes_ok
+    if _fontes_ok:
+        return
+    for nome in ("montserrat-400", "montserrat-500", "montserrat-600", "montserrat-700", "fraunces-600"):
+        pdfmetrics.registerFont(TTFont(nome, str(FONTES / f"{nome}.ttf")))
+    pdfmetrics.registerFontFamily("montserrat-400", normal="montserrat-400", bold="montserrat-700",
+                                  italic="montserrat-400", boldItalic="montserrat-700")
+    _fontes_ok = True
+
+
+def _estilos() -> dict:
+    base = dict(fontName="montserrat-400", fontSize=9.6, leading=14.2, textColor=TINTA)
+    return {
+        "titulo": ParagraphStyle("titulo", fontName="fraunces-600", fontSize=24, leading=28, textColor=NOITE, spaceAfter=4),
+        "para": ParagraphStyle("para", fontName="montserrat-500", fontSize=9.5, leading=13, textColor=TINTA_2),
+        "secao": ParagraphStyle("secao", fontName="fraunces-600", fontSize=16.5, leading=20, textColor=NOITE, spaceBefore=16,
+                                spaceAfter=2),
+        "sub": ParagraphStyle("sub", fontName="montserrat-700", fontSize=10.2, leading=14, textColor=NOITE, spaceBefore=8,
+                              spaceAfter=1),
+        "grupo": ParagraphStyle("grupo", fontName="montserrat-700", fontSize=10.5, leading=14, textColor=AZUL, spaceBefore=10),
+        "hotel": ParagraphStyle("hotel", fontName="fraunces-600", fontSize=13.5, leading=17, textColor=NOITE, spaceBefore=6),
+        "info": ParagraphStyle("info", fontName="montserrat-500", fontSize=8.8, leading=12, textColor=TINTA_2),
+        "texto": ParagraphStyle("texto", spaceBefore=4, **base),
+        "cinza": ParagraphStyle("cinza", spaceBefore=4, **{**base, "textColor": TINTA_2}),
+        "item": ParagraphStyle("item", **base),
+        "celula": ParagraphStyle("celula", fontName="montserrat-400", fontSize=9, leading=12, textColor=TINTA),
+        "celula_dir": ParagraphStyle("celula_dir", fontName="montserrat-500", fontSize=9, leading=12, textColor=TINTA,
+                                     alignment=TA_RIGHT),
+        "cabeca": ParagraphStyle("cabeca", fontName="montserrat-700", fontSize=7.6, leading=10, textColor=TINTA_2),
+        "cabeca_dir": ParagraphStyle("cabeca_dir", fontName="montserrat-700", fontSize=7.6, leading=10, textColor=TINTA_2,
+                                     alignment=TA_RIGHT),
+        "resumo_rot": ParagraphStyle("resumo_rot", fontName="montserrat-600", fontSize=7.4, leading=10, textColor=TINTA_2),
+        "resumo_val": ParagraphStyle("resumo_val", fontName="montserrat-700", fontSize=11, leading=14, textColor=NOITE),
+        "total_rot": ParagraphStyle("total_rot", fontName="montserrat-600", fontSize=10.5, leading=14, textColor=colors.white),
+        "total_val": ParagraphStyle("total_val", fontName="montserrat-700", fontSize=15, leading=18, textColor=colors.white,
+                                    alignment=TA_RIGHT),
+        "total_mais": ParagraphStyle("total_mais", fontName="montserrat-500", fontSize=8.6, leading=11,
+                                     textColor=colors.HexColor("#c9d4ea")),
+    }
+
+
+def _p(texto: str, estilo) -> Paragraph:
+    return Paragraph(escape(texto or "").replace("→", "–"), estilo)
+
+
+def _pars(paragrafos: list, estilo) -> list:
+    """Parágrafos com **negrito**."""
+    saida = []
+    for par in paragrafos:
+        html = "".join(f"<b>{escape(t)}</b>" if forte else escape(t) for t, forte in par)
+        saida.append(Paragraph(html, estilo))
+    return saida
+
+
+def _lista(itens: list[str], e: dict) -> ListFlowable:
+    return ListFlowable([ListItem(_p(i, e["item"]), leftIndent=12, value="•") for i in itens], bulletType="bullet",
+                        start="•", bulletColor=LARANJA, bulletFontSize=9, leftIndent=12, spaceBefore=3)
+
+
+def _imagem(dados: bytes, largura_max: float, altura_max: float) -> Image:
+    img = PILImage.open(io.BytesIO(dados))
+    w, h = img.size
+    escala = min(largura_max / w, altura_max / h)
+    return Image(io.BytesIO(dados), width=w * escala, height=h * escala, hAlign="LEFT")
+
+
+def faixa_de_fotos(fotos: list[bytes], largura: int = 1800, altura: int = 760) -> bytes:
+    """Até 3 fotos numa imagem só: a primeira grande à esquerda e as outras empilhadas à direita."""
+    imgs = [PILImage.open(io.BytesIO(f)).convert("RGB") for f in fotos[:3]]
+    from PIL import ImageOps
+
+    tela = PILImage.new("RGB", (largura, altura), (255, 255, 255))
+    vao = 10
+    if len(imgs) == 1:
+        tela.paste(ImageOps.fit(imgs[0], (largura, altura), PILImage.LANCZOS), (0, 0))
+    elif len(imgs) == 2:
+        meia = (largura - vao) // 2
+        for i, img in enumerate(imgs):
+            tela.paste(ImageOps.fit(img, (meia, altura), PILImage.LANCZOS), (i * (meia + vao), 0))
+    else:
+        grande = int(largura * .64)
+        tela.paste(ImageOps.fit(imgs[0], (grande, altura), PILImage.LANCZOS), (0, 0))
+        meia = (altura - vao) // 2
+        for i, img in enumerate(imgs[1:3]):
+            tela.paste(ImageOps.fit(img, (largura - grande - vao, meia), PILImage.LANCZOS), (grande + vao, i * (meia + vao)))
+    saida = io.BytesIO()
+    tela.save(saida, "JPEG", quality=86, optimize=True)
+    return saida.getvalue()
+
+
+def _resumo(c: dict, e: dict) -> Table | None:
+    datas = [t["data"] for g in c["voos"]["grupos"] for t in g["trechos"] if t["data"]]
+    datas += [x for h in c["hoteis"]["itens"] for x in (h["entrada"], h["saida"]) if x]
+    noites = sum(d.noites(h) or 0 for h in c["hoteis"]["itens"])
+    soma = d.contas(c["valores"]["tabelas"][0])["por_pessoa"] if c["valores"]["tabelas"] else None
+    celulas = []
+    if datas:
+        de, ate = d.dia(min(datas)), d.dia(max(datas))
+        celulas.append(("VIAGEM", de + (f" a {ate}" if ate != de else "")))
+    if noites:
+        hoteis = len([h for h in c["hoteis"]["itens"] if h["nome"]])
+        celulas.append(("HOSPEDAGEM", f"{noites} noite{'s' if noites != 1 else ''}" + (f" · {hoteis} hotéis" if hoteis > 1 else "")))
+    if soma is not None:
+        celulas.append(("POR PESSOA", d.dinheiro(soma)))
+    if not celulas:
+        return None
+    t = Table([[[_p(r, e["resumo_rot"]), _p(v, e["resumo_val"])] for r, v in celulas]],
+              colWidths=[LARGURA / len(celulas)] * len(celulas))
+    t.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), FUNDO), ("BOX", (0, 0), (-1, -1), .6, LINHA),
+                           ("LINEAFTER", (0, 0), (-2, -1), .6, LINHA), ("TOPPADDING", (0, 0), (-1, -1), 7),
+                           ("BOTTOMPADDING", (0, 0), (-1, -1), 8), ("LEFTPADDING", (0, 0), (-1, -1), 10)]))
+    return t
+
+
+def _secao(titulo: str, e: dict) -> list:
+    linha = Table([[""]], colWidths=[1.4 * cm], rowHeights=[2.2])
+    linha.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), LARANJA), ("LEFTPADDING", (0, 0), (-1, -1), 0)]))
+    linha.hAlign = "LEFT"
+    return [_p(titulo, e["secao"]), linha, Spacer(1, 4)]
+
+
+def _tabela_valores(t: dict, e: dict) -> list:
+    mostra_total = t["pessoas"] > 1
+    cabeca = [_p("ITEM", e["cabeca"]), _p("POR PESSOA", e["cabeca_dir"])] + \
+        ([_p(t["coluna_total"].upper(), e["cabeca_dir"])] if mostra_total else [])
+    linhas = [cabeca] + [[_p(l["descricao"], e["celula"]), _p(l["por_pessoa"] or "—", e["celula_dir"])]
+                         + ([_p(l["total"] or "—", e["celula_dir"])] if mostra_total else []) for l in t["linhas"]]
+    larguras = [LARGURA * .52, LARGURA * .2, LARGURA * .28] if mostra_total else [LARGURA * .7, LARGURA * .3]
+    tabela = Table(linhas, colWidths=larguras, repeatRows=1)
+    estilo = [("LINEBELOW", (0, 0), (-1, 0), 1.2, LINHA), ("LINEBELOW", (0, 1), (-1, -1), .5, LINHA),
+              ("VALIGN", (0, 0), (-1, -1), "TOP"), ("TOPPADDING", (0, 0), (-1, -1), 6), ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+              ("LEFTPADDING", (0, 0), (-1, -1), 4), ("RIGHTPADDING", (0, 0), (-1, -1), 4)]
+    estilo += [("BACKGROUND", (0, i), (-1, i), FUNDO) for i in range(2, len(linhas), 2)]
+    tabela.setStyle(TableStyle(estilo))
+    saida = [tabela]
+    if t["por_pessoa"]:
+        esquerda = [_p(t["rotulo_total"], e["total_rot"])]
+        if t["total"] and mostra_total:
+            esquerda.append(_p(f"{t['coluna_total']}: {t['total']}", e["total_mais"]))
+        total = Table([[esquerda, _p(t["por_pessoa"], e["total_val"])]], colWidths=[LARGURA * .62, LARGURA * .38])
+        total.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), NOITE), ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                                   ("TOPPADDING", (0, 0), (-1, -1), 9), ("BOTTOMPADDING", (0, 0), (-1, -1), 10),
+                                   ("LEFTPADDING", (0, 0), (-1, -1), 12), ("RIGHTPADDING", (0, 0), (-1, -1), 12)]))
+        saida += [Spacer(1, 8), total]
+    return saida
+
+
+def gerar(c: dict, imagens: dict[int, ImagemProposta], agencia: str = "", whatsapp: str = "") -> bytes:
+    _fontes()
+    e = _estilos()
+    v = d.vista(c)
+    corpo: list = []
+
+    titulo = v["titulo"].removeprefix("Proposta de viagem: ") or v["titulo"]
+    corpo.append(_p("PROPOSTA DE VIAGEM", ParagraphStyle("selo", fontName="montserrat-700", fontSize=8, leading=10,
+                                                         textColor=LARANJA)))
+    corpo.append(Spacer(1, 4))
+    corpo.append(_p(titulo, e["titulo"]))
+    if v["cliente"]:
+        corpo.append(_p(f"Preparada para {v['cliente']}", e["para"]))
+    resumo = _resumo(c, e)
+    if resumo is not None:
+        corpo += [Spacer(1, 10), resumo]
+    corpo += [Spacer(1, 6)] + _pars(v["apresentacao"], e["texto"])
+
+    # título de seção e de grupo vão junto com o primeiro bloco depois deles (não ficam sozinhos no pé da página)
+    pendente: list = []
+
+    def bloco(flowables: list) -> None:
+        corpo.append(KeepTogether(pendente + flowables))
+        pendente.clear()
+
+    if v["voos"]["grupos"] or v["voos"]["texto"]:
+        pendente.extend(_secao("Voos", e) + _pars(v["voos"]["texto"], e["cinza"]))
+        for g in v["voos"]["grupos"]:
+            if g["titulo"]:
+                pendente.append(_p(g["titulo"], e["grupo"]))
+            pendente.extend(_pars(g["texto"], e["texto"]))
+            for i in g["prints"]:
+                if i in imagens:
+                    bloco([Spacer(1, 6), _imagem(imagens[i].dados, LARGURA * .78, 9 * cm)])
+            for t in g["trechos"]:
+                bloco([_p(t["titulo"], e["sub"]), _lista(t["itens"], e)])
+
+    if v["hoteis"]["itens"] or v["hoteis"]["texto"]:
+        pendente.extend(_secao("Hospedagem", e) + _pars(v["hoteis"]["texto"], e["cinza"]))
+        for h in v["hoteis"]["itens"]:
+            partes = [Spacer(1, 8)]
+            fotos = [imagens[i].dados for i in h["fotos"] if i in imagens]
+            if fotos:
+                partes += [Image(io.BytesIO(faixa_de_fotos(fotos)), width=LARGURA, height=LARGURA * 760 / 1800),
+                           Spacer(1, 6)]
+            partes.append(_p(h["titulo"], e["hotel"]))
+            info = [x for x in (f"{h['estrelas']} estrelas" if h["estrelas"] else "",
+                                h["nota_texto"], h["cidade"]) if x]
+            if info:
+                partes.append(_p(" · ".join(info), e["info"]))
+            if h["itens"]:
+                partes.append(_lista(h["itens"], e))
+            partes += _pars(h["descricao"], e["cinza"])
+            bloco(partes)
+
+    if v["valores"]:
+        pendente.extend(_secao("Valores", e))
+        for t in v["valores"]:
+            parte = [_p(t["titulo"], e["grupo"])] if t["titulo"] else []
+            parte += _pars(t["texto"], e["cinza"]) + [Spacer(1, 6)] + _tabela_valores(t, e) + [Spacer(1, 6)]
+            bloco(parte)
+
+    if v["observacoes"]:
+        pendente.extend(_secao("Observações", e))
+        bloco(_pars(v["observacoes"], e["cinza"]))
+    corpo.extend(pendente)
+
+    saida = io.BytesIO()
+    doc = SimpleDocTemplate(saida, pagesize=A4, leftMargin=MARGEM, rightMargin=MARGEM, topMargin=3.1 * cm,
+                            bottomMargin=1.8 * cm, title=v["titulo"], author=agencia, subject="Proposta de viagem")
+    rodape = " · ".join(x for x in (agencia, f"WhatsApp {_telefone(whatsapp)}" if whatsapp else "") if x)
+
+    def pagina(canvas, documento):
+        canvas.saveState()
+        canvas.setFillColor(NOITE)
+        canvas.rect(0, A - 2.2 * cm, L, 2.2 * cm, fill=1, stroke=0)
+        if LOGO.exists():
+            canvas.drawImage(str(LOGO), MARGEM, A - 1.75 * cm, width=3.9 * cm, height=1.29 * cm, mask="auto")
+        canvas.setFillColor(colors.HexColor("#c9d4ea"))
+        canvas.setFont("montserrat-500", 8.5)
+        canvas.drawRightString(L - MARGEM, A - 1.25 * cm, "Proposta de viagem")
+        canvas.setFillColor(TINTA_2)
+        canvas.setFont("montserrat-400", 7.8)
+        canvas.drawString(MARGEM, 1.05 * cm, rodape)
+        canvas.drawRightString(L - MARGEM, 1.05 * cm, f"Página {documento.page}")
+        canvas.setStrokeColor(LINHA)
+        canvas.line(MARGEM, 1.45 * cm, L - MARGEM, 1.45 * cm)
+        canvas.restoreState()
+
+    doc.build(corpo, onFirstPage=pagina, onLaterPages=pagina)
+    return saida.getvalue()
+
+
+def _telefone(numero: str) -> str:
+    digitos = "".join(ch for ch in numero or "" if ch.isdigit())
+    if digitos.startswith("55") and len(digitos) in (12, 13):
+        digitos = digitos[2:]
+    if len(digitos) == 11:
+        return f"({digitos[:2]}) {digitos[2:7]}-{digitos[7:]}"
+    if len(digitos) == 10:
+        return f"({digitos[:2]}) {digitos[2:6]}-{digitos[6:]}"
+    return numero

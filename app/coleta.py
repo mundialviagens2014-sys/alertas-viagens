@@ -73,6 +73,7 @@ def _atualizar_saldos_do_dia() -> int:
     from .servicos import limpar_imagens_antigas
 
     from .instagram.carrosseis import limpar as limpar_carrosseis
+    from .propostas.servico import limpar_imagens as limpar_imagens_propostas
     from .instagram.posts import limpar_imagens
 
     with SessionLocal() as db:
@@ -81,6 +82,7 @@ def _atualizar_saldos_do_dia() -> int:
         apagadas += limpar_imagens(db)
         db.flush()
         apagadas += limpar_carrosseis(db)
+        apagadas += limpar_imagens_propostas(db)
         db.commit()
     if refeitas:
         log.info("Saldos atualizados com lançamentos do dia: %s conta(s)", refeitas)
