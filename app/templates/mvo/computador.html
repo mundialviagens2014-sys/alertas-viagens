@@ -123,8 +123,10 @@
     chega ao computador virtual. Para liberar: clique no cadeado (ou no ícone de ajustes) ao lado do endereço do MVO, lá em cima →
     <i>Área de transferência</i> → <b>Permitir</b>, e clique em “Recarregar”.</p>
   <div class="pc-tela" data-pc-tela hidden>
+    {# "*": a moldura começa no MVO (/computador/abrir) e é levada para o endereço da máquina; sem "*", a permissão de
+       ler o que foi copiado fica só com o endereço do MVO e a tela não consegue colar o que vem de fora #}
     <iframe title="Computador virtual" data-pc-quadro referrerpolicy="no-referrer"
-            allow="clipboard-read; clipboard-write; fullscreen; keyboard-map; local-network-access; local-network"></iframe>
+            allow="clipboard-read *; clipboard-write *; fullscreen *; keyboard-map *; local-network-access; local-network"></iframe>
   </div>
   <ul class="pc-dicas">
     {% if modo == 'agencia' %}
