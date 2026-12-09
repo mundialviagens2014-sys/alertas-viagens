@@ -215,14 +215,18 @@ async def criar_regra(request: Request, db: Session = Depends(get_db), usuario: 
         return voltar("/venda-milhas#regras")
     grupo_id = _valor(form.get("grupo_id") or "")
     preco = _valor(form.get("preco") or "")
+    acao = str(form.get("acao") or "responde")
+    acao = acao if acao in vm.ACOES_REGRA else "responde"
+    if acao == "preco" and not (preco and preco > 0):
+        avisar(request, "Para mudar o preço, informe o preço (R$ o milheiro).", "erro")
+        return voltar("/venda-milhas#regras")
     regra = RegraVendaMilhas(
         programa=programa, grupo_id=int(grupo_id) if grupo_id and db.get(GrupoCompradores, int(grupo_id)) else None,
         tem=", ".join(vm._palavras(str(form.get("tem") or "")))[:300] or None,
         nao_tem=", ".join(vm._palavras(str(form.get("nao_tem") or "")))[:300] or None,
         cpfs_min=_inteiro(form.get("cpfs_min"), 99), cpfs_max=_inteiro(form.get("cpfs_max"), 99),
         milhas_min=_inteiro(form.get("milhas_min")), milhas_max=_inteiro(form.get("milhas_max")),
-        acao="nao_responde" if form.get("acao") == "nao_responde" else "responde",
-        preco=round(preco, 2) if preco and preco > 0 and form.get("acao") != "nao_responde" else None)
+        acao=acao, preco=round(preco, 2) if preco and preco > 0 and acao != "nao_responde" else None)
     db.add(regra)
     texto = f"{programa}: {vm.ACOES_REGRA[regra.acao].lower()} {vm.descrever_regra(regra)}" + (
         f" (R$ {vm.dinheiro(regra.preco)})" if regra.preco else "")

@@ -850,3 +850,30 @@ def test_maximo_de_milhas_por_pedido(db, site):
     assert acima.situacao == "pulada" and acima.motivo == "acima do limite: pediu 30K, Smiles até 20K por pedido"
     registro = db.query(RegistroAcesso).filter(RegistroAcesso.detalhe.like("%Smiles até 20K por pedido%")).count()
     assert registro == 1
+
+
+def test_preco_por_quantidade(db, site):
+    """Em pedidos grandes o preço baixa: acima de tantas milhas o preço fica X, abaixo de tantas fica Y."""
+    from app.models_mvo import RegraVendaMilhas
+
+    _estoque(db)  # Smiles: 19,04 na tabela, 230K no estoque
+    db.add(GrupoCompradores(identificador="@compradores"))
+    db.commit()
+    vm.salvar(db, {"ligado": "1"})
+    site.post("/venda-milhas/regras", data={"programa": "Smiles", "milhas_min": "100k", "acao": "preco", "preco": "17.50"})
+    site.post("/venda-milhas/regras", data={"programa": "Smiles", "milhas_min": "200k", "acao": "preco", "preco": "16.80"})
+    site.post("/venda-milhas/regras", data={"programa": "Smiles", "milhas_max": "20k", "acao": "preco", "preco": "20.50"})
+    site.post("/venda-milhas/regras", data={"programa": "Smiles", "acao": "preco", "preco": ""})  # sem preço: recusa
+    assert db.query(RegraVendaMilhas).count() == 3
+    assert "a partir de 100K milhas" in site.get("/venda-milhas").text
+
+    falso = TelegramFalso()
+    falso.grupos["@compradores"] = [Msg(1, "oi", 11)]
+    _rodada(db, falso)
+    pedidos = ["Compro Smiles\n15k\n1 CPF", "Compro Smiles\n50k\n1 CPF", "Compro Smiles\n120k\n1 CPF",
+               "Compro Smiles\n220k\n2 CPFs", "Compro Smiles"]
+    falso.grupos["@compradores"] += [Msg(10 + i, t, 100 + i, autor=Pessoa(100 + i, f"P{i}")) for i, t in enumerate(pedidos)]
+    _rodada(db, falso)
+    # até 20K: 20,50 · no meio: o da tabela · a partir de 100K: 17,50 · a partir de 200K: 16,80 (a faixa mais alta)
+    # · sem dizer a quantidade: o da tabela (e "Muda o preço" nunca deixa de responder)
+    assert {m: t for _, t, m in falso.enviadas} == {10: "20,50", 11: "19,04", 12: "17,50", 13: "16,80", 14: "19,04"}

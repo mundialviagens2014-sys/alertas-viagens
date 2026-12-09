@@ -165,8 +165,9 @@
   <h2>Personalizações: quando o robô responde</h2>
   <p class="ajuda" style="margin-top:0">Filtre pelo que o pedido diz. Um programa com regra <b>Responde</b> só recebe resposta nos pedidos que
     batem com alguma delas (e a regra pode ter um preço próprio). <b>Não responde</b> vale antes de tudo.
+    <b>Muda o preço</b> não barra nada, só troca o preço de quem bate: bom para preço por quantidade.
     Ex.: Azul · com “azul viagens” · Responde → só responde Azul Viagens. LATAM · até 2 CPFs · Responde.
-    Azul · com “liminar” · Não responde.</p>
+    Smiles · milhas a partir de 200k · Muda o preço R$ 17,50 (e até 50k, R$ 19,50).</p>
   {% if regras %}
   <div class="rolagem"><table class="tabela">
     <thead><tr><th>Programa</th><th>Quando o pedido vem</th><th>O robô</th><th>Grupo</th><th></th></tr></thead>
@@ -175,6 +176,7 @@
         <td><b>{{ r.programa }}</b></td>
         <td>{{ descrever_regra(r) }}</td>
         <td>{% if r.acao == "responde" %}<span class="etiqueta ok">responde</span>{% if r.preco %} <b class="vm-preco">R$ {{ dinheiro(r.preco) }}</b>{% endif %}
+          {% elif r.acao == "preco" %}<span class="etiqueta futuro">preço</span> <b class="vm-preco">R$ {{ dinheiro(r.preco) }}</b>
           {% else %}<span class="etiqueta off">não responde</span>{% endif %}</td>
         <td class="pequeno">{{ (r.grupo.nome or r.grupo.identificador) if r.grupo else "todos" }}</td>
         <td style="white-space:nowrap;text-align:right">{% if pode_mudar %}
@@ -202,8 +204,9 @@
       <div><input name="milhas_min" placeholder="de" aria-label="Milhas: no mínimo">
         <input name="milhas_max" placeholder="até" aria-label="Milhas: no máximo"></div></div>
     <label>O robô
-      <select name="acao" data-acao-regra><option value="responde">Responde</option><option value="nao_responde">Não responde</option></select></label>
-    <label data-preco-regra>Com o preço (opcional)
+      <select name="acao" data-acao-regra><option value="responde">Responde</option><option value="nao_responde">Não responde</option>
+        <option value="preco">Muda o preço</option></select></label>
+    <label data-preco-regra><span data-preco-rotulo>Com o preço (opcional)</span>
       <input name="preco" type="number" step="0.01" min="0" placeholder="o da tabela"></label>
     <label>Em
       <select name="grupo_id"><option value="">todos os grupos</option>{% for g in grupos %}<option value="{{ g.id }}">{{ g.nome or g.identificador }}</option>{% endfor %}</select></label>
@@ -321,7 +324,13 @@
 // personalização "Não responde" não tem preço
 document.querySelectorAll('[data-acao-regra]').forEach((acao) => {
   const preco = acao.form.querySelector('[data-preco-regra]');
-  const mostrar = () => { preco.hidden = acao.value === 'nao_responde'; };
+  const campo = preco.querySelector('input'), rotulo = preco.querySelector('[data-preco-rotulo]');
+  const mostrar = () => {
+    preco.hidden = acao.value === 'nao_responde';
+    campo.required = acao.value === 'preco';
+    rotulo.textContent = acao.value === 'preco' ? 'Preço (R$ o milheiro)' : 'Com o preço (opcional)';
+    campo.placeholder = acao.value === 'preco' ? 'ex.: 17,50' : 'o da tabela';
+  };
   acao.addEventListener('change', mostrar); mostrar();
 });
 // precificação do grupo: o botão abre a linha com o formulário, embaixo do grupo

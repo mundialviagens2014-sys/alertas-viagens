@@ -547,7 +547,7 @@ def ler_pedido(texto: str, programas: list[str]) -> list[str] | None:
 
 # ---------------------------------------------------------------- personalizações: quando o robô responde
 
-ACOES_REGRA = {"responde": "Responde", "nao_responde": "Não responde"}
+ACOES_REGRA = {"responde": "Responde", "nao_responde": "Não responde", "preco": "Muda o preço"}
 
 
 def _palavras(texto: str | None) -> list[str]:
@@ -610,7 +610,8 @@ def aplicar_regras(regras: list[RegraVendaMilhas], texto: str, pedido: Pedido, p
                    grupo: GrupoCompradores | None = None) -> tuple[list[str], dict[str, float], str | None]:
     """Os programas que o robô responde depois das personalizações, o preço próprio de cada um (quando a regra tem)
     e, se não sobrou nenhum, o motivo. Para cada programa: uma regra "não responde" que bate barra; se o programa tem
-    regras "responde", o pedido precisa bater com alguma (a primeira que bate dá o preço)."""
+    regras "responde", o pedido precisa bater com alguma (a primeira que bate dá o preço). "Muda o preço" não barra
+    nada: só troca o preço (ex.: a partir de 200K, R$ 17,50); se várias batem, vale a da faixa mais alta."""
     normal = _normal(texto)
     respondidos, especiais, motivos = [], {}, []
     for programa in programas:
@@ -628,6 +629,11 @@ def aplicar_regras(regras: list[RegraVendaMilhas], texto: str, pedido: Pedido, p
                 continue
             if certa.preco:
                 especiais[programa] = certa.preco
+        if programa not in especiais:  # preço por quantidade (ou por CPFs, palavras): a faixa mais alta que bate
+            faixas = [r for r in do_programa if r.acao == "preco" and r.preco and regra_bate(r, normal, pedido)]
+            if faixas:
+                melhor = max(faixas, key=lambda r: (r.milhas_min or 0, r.cpfs_min or 0, r.id))
+                especiais[programa] = melhor.preco
         respondidos.append(programa)
     motivo = None if respondidos else ("personalização: " + "; ".join(motivos))[:200]
     return respondidos, especiais, motivo
