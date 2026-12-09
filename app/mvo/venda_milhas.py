@@ -640,6 +640,14 @@ def faixas(db: Session) -> dict[str, list[list]]:
     return {chave: sorted(lista, key=lambda f: (f[0] or 0, f[1] or 0)) for chave, lista in saida.items()}
 
 
+def milhas_por_cpf(pedido: Pedido) -> int | None:
+    """A quantidade que decide a faixa de preço: as milhas divididas pelos CPFs (120K para 5 CPFs = 24K, faixa de
+    21 a 29 mil). Sem CPFs no pedido, ou 1 CPF, a quantidade toda. O estoque e o máximo por pedido usam o total."""
+    if not pedido.quantidade or not pedido.cpfs or pedido.cpfs <= 1:
+        return pedido.quantidade
+    return round(pedido.quantidade / pedido.cpfs)
+
+
 def faixa_do_pedido(faixas_programa: list[RegraVendaMilhas], quantidade: int | None) -> RegraVendaMilhas | None:
     """A faixa do pedido: a que contém a quantidade. No vão de até mil milhas entre uma faixa e a próxima (20,5K
     entre 10–20K e 21–29K, como na planilha), vale a de baixo. Fora disso, ou sem quantidade: nenhuma (preço da
@@ -698,6 +706,7 @@ def aplicar_regras(regras: list[RegraVendaMilhas], texto: str, pedido: Pedido, p
     regras "responde", o pedido precisa bater com alguma (a primeira que bate dá o preço). "Muda o preço" não barra
     nada: só troca o preço (ex.: a partir de 200K, R$ 17,50); se várias batem, vale a da faixa mais alta."""
     normal = _normal(texto)
+    para_o_preco = replace(pedido, quantidade=milhas_por_cpf(pedido))  # o preço vai pela quantidade de cada CPF
     respondidos, especiais, motivos = [], {}, []
     for programa in programas:
         do_programa = [r for r in regras if r.programa == programa and r.ativa
@@ -716,11 +725,11 @@ def aplicar_regras(regras: list[RegraVendaMilhas], texto: str, pedido: Pedido, p
                 especiais[programa] = certa.preco
         if programa not in especiais:  # "Muda o preço" por CPFs, palavras...: a mais específica que bate
             outras = [r for r in do_programa if r.acao == "preco" and r.preco and not eh_faixa(r)
-                      and regra_bate(r, normal, pedido)]
+                      and regra_bate(r, normal, para_o_preco)]
             if outras:
                 especiais[programa] = max(outras, key=lambda r: (r.milhas_min or 0, r.cpfs_min or 0, r.id)).preco
         if programa not in especiais:  # senão, a faixa de preço por quantidade
-            faixa = faixa_do_pedido([r for r in do_programa if eh_faixa(r) and r.preco], pedido.quantidade)
+            faixa = faixa_do_pedido([r for r in do_programa if eh_faixa(r) and r.preco], para_o_preco.quantidade)
             if faixa is not None:
                 especiais[programa] = faixa.preco
         respondidos.append(programa)

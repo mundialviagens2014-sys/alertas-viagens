@@ -879,7 +879,8 @@ def test_preco_por_quantidade(db, site):
     _rodada(db, falso)
     # até 20K: 20,50 · no meio: o da tabela · a partir de 100K: 17,50 · a partir de 200K: 16,80 (a faixa mais alta)
     # · sem dizer a quantidade: o da tabela (e "Muda o preço" nunca deixa de responder)
-    assert {m: t for _, t, m in falso.enviadas} == {10: "20,50", 11: "19,04", 12: "17,50", 13: "16,80", 14: "19,04"}
+    # (220K para 2 CPFs = 110K cada: faixa de 100K, 17,50 — os CPFs dividem)
+    assert {m: t for _, t, m in falso.enviadas} == {10: "20,50", 11: "19,04", 12: "17,50", 13: "17,50", 14: "19,04"}
 
 
 def test_faixas_de_preco_como_na_planilha(db, site):
@@ -911,7 +912,8 @@ def test_faixas_de_preco_como_na_planilha(db, site):
     _rodada(db, falso)
     pedidos = {2: "Compro LATAM\n15k\n1 CPF", 3: "Compro LATAM\n23,68k\n1 CPF", 4: "Compro LATAM\n46k\n1 CPF",
                5: "Compro LATAM\n93k\n2 CPFs", 6: "Compro LATAM\n699k\n2 CPFs", 7: "Compro LATAM\n5k\n1 CPF",
-               8: "Compro LATAM\n20,5k\n1 CPF", 9: "Compro LATAM\n99,5k\n1 CPF"}
+               8: "Compro LATAM\n20,5k\n1 CPF", 9: "Compro LATAM\n99,5k\n1 CPF",
+               10: "Latam\n120K\n5 CPFs", 11: "Compro LATAM\n120K", 12: "Compro LATAM\n250K\n3 CPFs"}
     for i, texto in pedidos.items():
         falso.grupos["@asm"].append(Msg(i, texto, 100 + i, autor=Pessoa(100 + i, f"P{i}")))
     falso.grupos["@outro"].append(Msg(2, "Compro LATAM\n93k\n2 CPFs", 200, autor=Pessoa(200, "Fora")))
@@ -919,7 +921,14 @@ def test_faixas_de_preco_como_na_planilha(db, site):
     no_asm = {m: t for g, t, m in falso.enviadas if g == "@asm"}
     tabela = vm.dinheiro({p.programa: p for p in vm.tabela_precos(db)}["LATAM Pass"].preco)
     # 5K: abaixo da 1ª faixa (tabela) · 20,5K e 99,5K: no vão entre duas faixas, vale a de baixo
-    assert no_asm == {2: "27,00", 3: "26,50", 4: "26,00", 5: "25,00", 6: "24,50", 7: tabela, 8: "27,00", 9: "25,00"}
+    # os CPFs dividem: 120K para 5 CPFs = 24K cada → faixa 21–29 (26,50), não a de 100K (24,50); sem CPFs, o total;
+    # 250K para 3 CPFs = 83,3K cada → faixa 71–99 (25,00)
+    # (93K para 2 CPFs = 46,5K cada: faixa 30–49, 26,00; 699K para 2 CPFs = 349,5K cada: 100K ou mais, 24,50)
+    assert no_asm == {2: "27,00", 3: "26,50", 4: "26,00", 5: "26,00", 6: "24,50", 7: tabela, 8: "27,00", 9: "25,00",
+                      10: "26,50", 11: "24,50", 12: "25,00"}
+    por_cpf = vm.ler_pedido_completo("Latam\n120K\n5 CPFs", ["LATAM Pass"])
+    assert (por_cpf.quantidade, vm.milhas_por_cpf(por_cpf)) == (120_000, 24_000)  # o estoque continua contando 120K
+    assert "24K por CPF" in site.get("/venda-milhas").text  # em "Pedidos que o robô viu"
     assert [t for g, t, _ in falso.enviadas if g == "@outro"] == [tabela]  # as faixas são só do grupo ASM
 
     # salvar de novo troca as faixas; sem linhas, tira
