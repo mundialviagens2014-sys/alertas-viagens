@@ -121,15 +121,18 @@ def servico(conf: dict | str) -> tuple[str, str]:
     return "", ""
 
 
-def buscar_fotos(conf: dict | str, busca: str, quantidade: int = 12, cliente_http: httpx.Client | None = None) -> list[dict]:
+def buscar_fotos(conf: dict | str, busca: str, quantidade: int = 12, cliente_http: httpx.Client | None = None,
+                 retrato: bool = True) -> list[dict]:
+    """Fotos do banco configurado. `retrato`: em pé primeiro (as artes); False: deitadas (a foto do carrossel)."""
     nome, chave_api = servico(conf)
     if not nome:
         raise FotoFalhou("Falta a chave do banco de fotos (Pixabay, grátis) em Configurações → Instagram.")
-    lembrar = (nome, hashlib.sha1(chave_api.encode()).hexdigest()[:10], busca.strip().lower(), quantidade)
+    lembrar = (nome, hashlib.sha1(chave_api.encode()).hexdigest()[:10], busca.strip().lower(), quantidade, retrato)
     guardada = _buscas.get(lembrar)
     if guardada and time.time() - guardada[0] < 24 * 3600:
         return guardada[1]
-    achadas = (buscar_pixabay if nome == "pixabay" else buscar_pexels)(chave_api, busca, quantidade, cliente_http)
+    buscar = buscar_pixabay if nome == "pixabay" else buscar_pexels
+    achadas = buscar(chave_api, busca, quantidade, cliente_http, retrato)
     if len(_buscas) > 300:
         _buscas.clear()
     _buscas[lembrar] = (time.time(), achadas)
@@ -176,12 +179,11 @@ def _erro_pixabay(r: httpx.Response) -> str:
 
 
 def buscar_pixabay(chave_api: str, busca: str, quantidade: int = 12, cliente_http: httpx.Client | None = None,
-                   retrato: bool = True) -> list[dict]:
+                   retrato: bool | None = True) -> list[dict]:
     """Fotos do Pixabay para a busca, no mesmo formato das do Pexels."""
     params = {"key": chave_api, "q": busca[:100], "lang": "pt", "image_type": "photo", "safesearch": "true",
               "order": "popular", "per_page": max(3, min(quantidade, 200)), "min_width": 960}
-    if retrato:
-        params["orientation"] = "vertical"
+    params["orientation"] = "all" if retrato is None else ("vertical" if retrato else "horizontal")
     cliente = cliente_http or httpx.Client(timeout=TIMEOUT)
     try:
         r = cliente.get(PIXABAY_BUSCA, params=params)
@@ -203,8 +205,8 @@ def buscar_pixabay(chave_api: str, busca: str, quantidade: int = 12, cliente_htt
             "fotografo": (h.get("user") or "").strip(), "link": h.get("pageURL") or "",
             "largura": h.get("imageWidth") or 0, "altura": h.get("imageHeight") or 0, "alt": h.get("tags") or "",
         })
-    if not fotos and retrato:  # poucas em pé: tenta sem a orientação
-        return buscar_pixabay(chave_api, busca, quantidade, cliente_http, retrato=False)
+    if not fotos and params["orientation"] != "all":  # nenhuma na orientação pedida: tenta em qualquer uma
+        return buscar_pixabay(chave_api, busca, quantidade, cliente_http, retrato=None)
     return fotos[:quantidade]
 
 
@@ -220,13 +222,13 @@ def _erro_pexels(r: httpx.Response) -> str:
 
 
 def buscar_pexels(chave_api: str, busca: str, quantidade: int = 12, cliente_http: httpx.Client | None = None,
-                  retrato: bool = True) -> list[dict]:
+                  retrato: bool | None = True) -> list[dict]:
     """Fotos do Pexels para a busca: [{id, foto (para baixar), miniatura, fotografo, link, largura, altura, alt}]."""
     if not chave_api:
         raise FotoFalhou("Falta a chave do Pexels em Configurações → Instagram.")
     params = {"query": busca, "per_page": quantidade, "locale": "pt-BR", "size": "large"}
-    if retrato:
-        params["orientation"] = "portrait"
+    if retrato is not None:
+        params["orientation"] = "portrait" if retrato else "landscape"
     cliente = cliente_http or httpx.Client(timeout=TIMEOUT)
     try:
         r = cliente.get(PEXELS_BUSCA, params=params, headers={"Authorization": chave_api})
@@ -250,8 +252,8 @@ def buscar_pexels(chave_api: str, busca: str, quantidade: int = 12, cliente_http
             "fotografo": (f.get("photographer") or "").strip(), "link": f.get("url") or "",
             "largura": f.get("width") or 0, "altura": f.get("height") or 0, "alt": f.get("alt") or "",
         })
-    if not fotos and retrato:  # poucos resultados em pé: tenta sem a orientação
-        return buscar_pexels(chave_api, busca, quantidade, cliente_http, retrato=False)
+    if not fotos and retrato is not None:  # nenhuma na orientação pedida: tenta sem a orientação
+        return buscar_pexels(chave_api, busca, quantidade, cliente_http, retrato=None)
     return fotos
 
 

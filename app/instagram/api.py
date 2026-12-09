@@ -10,7 +10,8 @@
 Nos dois, a conta é profissional (Comercial ou Criador de conteúdo), não precisa de página do Facebook e, como o app só
 publica na conta da própria agência, não precisa de análise da Meta (acesso padrão).
 Publicar é em dois passos: criar o contêiner com o endereço PÚBLICO da imagem (JPEG; o Instagram baixa de lá) e
-publicar o contêiner. Story não tem legenda pela API. Limite do Instagram: 100 publicações por dia pela API.
+publicar o contêiner. Story não tem legenda pela API. Carrossel: um contêiner por imagem (de 2 a 10) e um
+contêiner CAROUSEL com todos. Limite do Instagram: 100 publicações por dia pela API.
 """
 from __future__ import annotations
 
@@ -179,37 +180,74 @@ def endereco_da_arte(site: str, post: PostInstagram) -> str:
     return f"{site.rstrip('/')}{CAMINHO_ARTE}{post.token}.jpg"
 
 
+def endereco_do_slide(site: str, post: PostInstagram, n: int) -> str:
+    return f"{site.rstrip('/')}{CAMINHO_ARTE}{post.token}/{n}.jpg"
+
+
+def _criar_conteiner(cliente: httpx.Client, servidor: str, conta: str, token: str, corpo: dict) -> str:
+    r = cliente.post(f"{servidor}/{conta}/media", json=corpo, headers=_cabecalho(token))
+    if r.status_code != 200 or not r.json().get("id"):
+        raise FalhaInstagram(_erro(r))
+    return str(r.json()["id"])
+
+
+def _esperar(cliente: httpx.Client, servidor: str, conteiner: str, token: str, espera: float, tentativas: int) -> None:
+    """A imagem costuma ficar pronta na hora; o Instagram pede para conferir antes de publicar."""
+    for _ in range(tentativas):
+        s = cliente.get(f"{servidor}/{conteiner}", params={"fields": "status_code"}, headers=_cabecalho(token))
+        situacao = s.json().get("status_code") if s.status_code == 200 else None
+        if situacao in (None, "FINISHED"):
+            return
+        if situacao in ("ERROR", "EXPIRED"):
+            raise FalhaInstagram("O Instagram não aceitou a imagem (o contêiner deu erro). Tente criar a arte de novo.")
+        time.sleep(espera)
+
+
+def _conteiner_do_carrossel(db: Session, post: PostInstagram, site: str, cliente: httpx.Client, servidor: str,
+                            conta: str, token: str, espera: float, tentativas: int) -> str:
+    """Carrossel: um contêiner por imagem (is_carousel_item) e o contêiner CAROUSEL com todos, na ordem."""
+    from .carrosseis import garantir_slides
+
+    slides = garantir_slides(db, post)
+    db.commit()  # o Instagram baixa as imagens pelo endereço público: precisam estar gravadas
+    if not 2 <= len(slides) <= 10:
+        raise FalhaInstagram("O carrossel precisa ter de 2 a 10 imagens.")
+    filhos = [_criar_conteiner(cliente, servidor, conta, token,
+                               {"image_url": endereco_do_slide(site, post, s.ordem), "is_carousel_item": True})
+              for s in slides]
+    for filho in filhos:
+        _esperar(cliente, servidor, filho, token, espera, tentativas)
+    corpo = {"media_type": "CAROUSEL", "children": ",".join(filhos)}
+    if post.legenda:
+        corpo["caption"] = post.legenda
+    return _criar_conteiner(cliente, servidor, conta, token, corpo)
+
+
 def publicar(db: Session, post: PostInstagram, site: str, cliente_http: httpx.Client | None = None,
              espera: float = 2.0, tentativas: int = 8) -> PostInstagram:
-    """Publica o post (feed ou story). Em erro, o post fica "falhou" com o motivo e a exceção sobe."""
+    """Publica o post (feed, story ou carrossel). Em erro, o post fica "falhou" com o motivo e a exceção sobe."""
     conf = configuracao(db)
     if not conectada(conf):
         raise FalhaInstagram("Conecte a conta do Instagram em Configurações → Instagram.")
     if not site:
         raise FalhaInstagram("Falta o endereço do MVO na internet (SITE_URL): o Instagram busca a imagem por ele.")
-    if not post.imagem:
+    carrossel = post.modelo == "carrossel"
+    if not carrossel and not post.imagem:
         raise FalhaInstagram("A imagem deste post não está mais guardada. Crie a arte de novo.")
     token, conta, servidor = conf["token"], conf["usuario_id"], _servidor(conf)
-    corpo = {"image_url": endereco_da_arte(site, post)}
-    if post.formato == "story":
-        corpo["media_type"] = "STORIES"
-    elif post.legenda:
-        corpo["caption"] = post.legenda
     post.status, post.erro = "publicando", None
     cliente = _cliente(cliente_http)
     try:
-        r = cliente.post(f"{servidor}/{conta}/media", json=corpo, headers=_cabecalho(token))
-        if r.status_code != 200 or not r.json().get("id"):
-            raise FalhaInstagram(_erro(r))
-        conteiner = r.json()["id"]
-        for _ in range(tentativas):  # imagem costuma ficar pronta na hora; o Instagram pede para conferir
-            s = cliente.get(f"{servidor}/{conteiner}", params={"fields": "status_code"}, headers=_cabecalho(token))
-            situacao = s.json().get("status_code") if s.status_code == 200 else None
-            if situacao in (None, "FINISHED"):
-                break
-            if situacao in ("ERROR", "EXPIRED"):
-                raise FalhaInstagram("O Instagram não aceitou a imagem (o contêiner deu erro). Tente criar a arte de novo.")
-            time.sleep(espera)
+        if carrossel:
+            conteiner = _conteiner_do_carrossel(db, post, site, cliente, servidor, conta, token, espera, tentativas)
+        else:
+            corpo = {"image_url": endereco_da_arte(site, post)}
+            if post.formato == "story":
+                corpo["media_type"] = "STORIES"
+            elif post.legenda:
+                corpo["caption"] = post.legenda
+            conteiner = _criar_conteiner(cliente, servidor, conta, token, corpo)
+        _esperar(cliente, servidor, conteiner, token, espera, tentativas)
         r = cliente.post(f"{servidor}/{conta}/media_publish", json={"creation_id": conteiner}, headers=_cabecalho(token))
         if r.status_code != 200 or not r.json().get("id"):
             raise FalhaInstagram(_erro(r))

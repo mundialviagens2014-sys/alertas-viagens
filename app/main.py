@@ -64,6 +64,7 @@ from .rotas import aplicativo as rotas_aplicativo
 from .rotas import senha as rotas_senha
 from .rotas import bilhetes as rotas_bilhetes
 from .rotas import computador as rotas_computador
+from .rotas import carrossel as rotas_carrossel
 from .rotas import instagram as rotas_instagram
 from .rotas import venda_milhas as rotas_venda_milhas
 from . import email_envio
@@ -252,6 +253,7 @@ app.include_router(rotas_aplicativo.rotas)
 app.include_router(rotas_senha.rotas)
 app.include_router(rotas_bilhetes.rotas)
 app.include_router(rotas_computador.rotas)
+app.include_router(rotas_carrossel.rotas)  # antes do Instagram: /instagram/carrossel/novo
 app.include_router(rotas_instagram.rotas)
 app.include_router(rotas_venda_milhas.rotas)
 app.include_router(rotas_assistente.rotas)

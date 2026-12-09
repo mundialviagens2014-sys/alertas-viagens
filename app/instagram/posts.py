@@ -18,7 +18,7 @@ from . import artes, fotos
 from .conf import configuracao, modelos, origens, regioes, so_reais, tipos
 
 STATUS = {
-    "pronto": ("Pronto para aprovar", "aviso"), "agendado": ("Agendado", "info"),
+    "rascunho": ("Em edição", "neutro"), "pronto": ("Pronto para aprovar", "aviso"), "agendado": ("Agendado", "info"),
     "publicando": ("Publicando", "info"), "publicado": ("Publicado", "ok"), "falhou": ("Falhou", "falha"),
     "descartado": ("Descartado", "neutro"),
 }

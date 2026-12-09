@@ -472,5 +472,20 @@ class PostInstagram(Base):
     automatico: Mapped[bool] = mapped_column(Boolean, default=False)
     criado_por: Mapped[str] = mapped_column(String(80), default="")
     criado_em: Mapped[datetime] = mapped_column(DateTime, default=agora, index=True)
+    # carrossel (modelo "carrossel"): os textos e as fotos de cada slide, em JSON; as imagens ficam em slides_instagram
+    conteudo: Mapped[str | None] = mapped_column(Text)
 
     promocao: Mapped["Promocao | None"] = relationship()
+
+
+class SlideInstagram(Base):
+    """Uma imagem de um carrossel, na ordem. `versao` é o código do conteúdo de quando a imagem foi feita: se o texto
+    mudou depois, a imagem é refeita antes de publicar ou baixar."""
+
+    __tablename__ = "slides_instagram"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    post_id: Mapped[int] = mapped_column(ForeignKey("posts_instagram.id", ondelete="CASCADE"), index=True)
+    ordem: Mapped[int] = mapped_column(Integer, default=0)
+    versao: Mapped[str] = mapped_column(String(20), default="")
+    imagem: Mapped[bytes | None] = mapped_column(LargeBinary, deferred=True)

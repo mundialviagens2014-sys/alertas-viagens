@@ -1,0 +1,389 @@
+{% extends "base.html" %}
+{% block titulo %}Carrossel{% endblock %}
+{% macro campo_foto(n, s) %}
+<div class="cr-foto-linha">
+  <span class="cr-foto-mini {{ 'vazia' if not s.foto }}" data-foto-mini="{{ n }}">
+    {% if s.foto %}<img src="/instagram/foto/{{ s.foto }}.jpg?mini=1" alt="Foto do slide {{ n + 1 }}" loading="lazy">{% endif %}
+  </span>
+  <div class="cr-foto-acoes">
+    <div class="ig-acoes">
+      {% if banco %}<button type="button" class="btn mini" data-buscar-foto="{{ n }}">{{ "Trocar a foto" if s.foto else "Escolher foto" }}</button>{% endif %}
+      <label class="btn mini cr-enviar">Enviar foto<input type="file" accept="image/jpeg,image/png,image/webp" hidden data-enviar-foto="{{ n }}"></label>
+      <button type="button" class="btn mini fantasma" data-tirar-foto="{{ n }}" {{ "hidden" if not s.foto }}>Tirar</button>
+    </div>
+    <label class="cr-foco"><span>Enquadrar</span>
+      <input type="range" name="{{ prefixo(n) }}_foco" min="0" max="100" step="5" value="{{ s.foco }}" aria-label="Parte da foto que aparece (de cima a baixo)">
+    </label>
+  </div>
+  <input type="hidden" data-busca="{{ n }}" value="{{ s.busca }}">
+</div>
+{% endmacro %}
+{% macro prefixo(n) %}{% if n == 0 %}capa{% elif n == slides|length - 1 %}final{% else %}item_{{ n - 1 }}{% endif %}{% endmacro %}
+{% macro destacar(alvo) %}<button type="button" class="cr-destacar" data-destacar="{{ alvo }}" title="Destaca as palavras selecionadas (põe entre asteriscos)">Destacar</button>{% endmacro %}
+
+{% block conteudo %}
+<div class="topo">
+  <div>
+    <h1>Carrossel</h1>
+    <p class="sub">{{ c.destino or "Sem destino" }}{% if c.tema %} · {{ c.tema }}{% endif %} · {{ slides|length }} slides
+      {% if post.status != "rascunho" %}· <span class="etiqueta {{ {'pronto': 'aviso', 'agendado': 'info', 'publicado': 'ok', 'falhou': 'falha'}.get(post.status, '') }}">{{ {'pronto': 'pronto para aprovar', 'agendado': 'agendado', 'publicando': 'publicando', 'publicado': 'publicado', 'falhou': 'não publicou', 'descartado': 'descartado'}.get(post.status, post.status) }}</span>{% endif %}</p>
+  </div>
+  <div class="ig-acoes">
+    {% if editavel %}<span class="cr-salvo" data-salvo aria-live="polite">Tudo salvo</span>{% endif %}
+    <a class="btn" href="/instagram">← Instagram</a>
+  </div>
+</div>
+
+{% if not editavel %}
+<p class="nota">Este carrossel já foi {{ "publicado" if post.status == "publicado" else post.status }}: dá para ver e baixar, mas não mudar.
+  {% if post.permalink %}<a href="{{ post.permalink }}" target="_blank" rel="noopener">Ver no Instagram ↗</a>{% endif %}</p>
+{% elif post.status == "falhou" and post.erro %}
+<p class="cr-erro" role="alert">Não publicou: {{ post.erro }}</p>
+{% endif %}
+
+<div class="cr-editor">
+  <aside class="cr-previa" aria-label="Prévia do carrossel">
+    <div class="cr-palco">
+      <img data-previa src="/instagram/carrossel/{{ post.id }}/slide/0.jpg?v={{ versoes[0] }}" alt="Prévia do slide 1" width="1080" height="1350">
+      <button type="button" class="cr-seta ant" data-passo="-1" aria-label="Slide anterior"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></button>
+      <button type="button" class="cr-seta prox" data-passo="1" aria-label="Próximo slide"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></button>
+    </div>
+    <div class="cr-miniaturas" role="tablist" aria-label="Slides">
+      {% for tipo, s in slides %}
+      <button type="button" role="tab" class="cr-miniatura {{ 'ativa' if loop.first }}" data-ir="{{ loop.index0 }}" aria-selected="{{ 'true' if loop.first else 'false' }}"
+              aria-label="Slide {{ loop.index }}"><img src="/instagram/carrossel/{{ post.id }}/slide/{{ loop.index0 }}.jpg?v={{ versoes[loop.index0] }}" alt="" loading="lazy"></button>
+      {% endfor %}
+    </div>
+    <div class="cr-previa-rodape">
+      <span data-contador>1 de {{ slides|length }}</span>
+      <a href="/instagram/carrossel/{{ post.id }}/slide/0.jpg?baixar=1" download data-baixar-slide data-depois-de-salvar>Baixar este slide</a>
+    </div>
+  </aside>
+
+  <form id="cr-form" class="cr-campos" method="post" action="/instagram/carrossel/{{ post.id }}" data-editor>
+    <fieldset class="cr-tudo" {{ "disabled" if not editavel }}>
+    <section class="cartao cr-estilo">
+      <h2>Estilo</h2>
+      <div class="grade-campos">
+        <div><label for="destino">Destino</label><input id="destino" name="destino" value="{{ c.destino }}" maxlength="60"></div>
+        <div><label for="tema">Tema</label><input id="tema" name="tema" value="{{ c.tema }}" maxlength="80" list="temas"></div>
+        <div><label for="marca">Rodapé à esquerda</label><input id="marca" name="marca" value="{{ c.marca }}" maxlength="40" placeholder="Nome da agência"></div>
+        <div><label for="serie">Rodapé à direita</label><input id="serie" name="serie" value="{{ c.serie }}" maxlength="40" placeholder="Guia de viagem"></div>
+      </div>
+      <datalist id="temas">{% for t in temas %}<option value="{{ t }}">{% endfor %}</datalist>
+      <fieldset class="cr-grupo">
+        <legend>Cor de destaque</legend>
+        <div class="cr-cores">
+          {% for chave, (nome, rgb) in cores.items() %}
+          <label class="cr-cor" title="{{ nome }}"><input type="radio" name="cor" value="{{ chave }}" {{ "checked" if c.cor == chave }}>
+            <span style="--cor: rgb({{ rgb|join(',') }})"></span><b>{{ nome }}</b></label>
+          {% endfor %}
+        </div>
+      </fieldset>
+      {% if ia_ligada or banco %}
+      <div class="ig-acoes cr-ajudantes">
+        {% if ia_ligada %}<button class="btn mini" name="acao" value="ia" data-carregando="Escrevendo…"
+          data-confirmar="A IA reescreve todos os textos e a legenda, e busca fotos novas para os lugares (a capa e o fechamento mantêm a foto). Continuar?">Reescrever os textos com a IA</button>{% endif %}
+        {% if banco %}<button class="btn mini" name="acao" value="fotos" data-carregando="Buscando…">Pôr foto nos slides sem foto</button>{% endif %}
+      </div>
+      {% endif %}
+      <p class="ajuda">Palavras entre *asteriscos* saem na cor de destaque. Selecione as palavras e toque em <b>Destacar</b>.</p>
+    </section>
+
+    {% for tipo, s in slides %}{% set n = loop.index0 %}{% set p = prefixo(n)|trim %}
+    <section class="cartao cr-slide" id="slide-{{ n }}" data-slide="{{ n }}">
+      <header class="cr-slide-topo">
+        <span class="cr-num">{{ n + 1 }}</span>
+        <h2>{{ "Capa" if tipo == "capa" else ("Fechamento" if tipo == "final" else (s.nome or "Lugar " ~ n)) }}</h2>
+        {% if tipo == "item" %}
+        <div class="cr-ordem">
+          <button class="btn mini fantasma" name="acao" value="subir:{{ n - 1 }}" {{ "disabled" if n == 1 }} aria-label="Subir">↑</button>
+          <button class="btn mini fantasma" name="acao" value="descer:{{ n - 1 }}" {{ "disabled" if n == slides|length - 2 }} aria-label="Descer">↓</button>
+          <button class="btn mini fantasma perigo" name="acao" value="remover:{{ n - 1 }}" {{ "disabled" if slides|length - 2 <= minimo }}
+                  data-confirmar="Tirar este lugar do carrossel?" aria-label="Tirar este lugar">Tirar</button>
+        </div>
+        {% endif %}
+      </header>
+      {{ campo_foto(n, s) }}
+      {% if tipo == "capa" %}
+      <div class="cr-rotulo"><label for="capa_titulo">Título</label>{{ destacar("capa_titulo") }}</div>
+      <input id="capa_titulo" name="capa_titulo" value="{{ s.titulo }}" maxlength="90">
+      <div class="cr-rotulo"><label for="capa_subtitulo">Subtítulo</label>{{ destacar("capa_subtitulo") }}</div>
+      <input id="capa_subtitulo" name="capa_subtitulo" value="{{ s.subtitulo }}" maxlength="110">
+      <label for="capa_chamada">Chamada</label>
+      <input id="capa_chamada" name="capa_chamada" value="{{ s.chamada }}" maxlength="40" placeholder="Arraste para o lado">
+      {% elif tipo == "item" %}
+      <label for="{{ p }}_nome">Nome do lugar</label>
+      <input id="{{ p }}_nome" name="{{ p }}_nome" value="{{ s.nome }}" maxlength="50" placeholder="Ex.: Atins">
+      <div class="cr-rotulo"><label for="{{ p }}_texto">Texto</label>{{ destacar(p ~ "_texto") }}</div>
+      <textarea id="{{ p }}_texto" name="{{ p }}_texto" rows="3" maxlength="320" placeholder="O que é e por que vale a pena (1 ou 2 frases)">{{ s.texto }}</textarea>
+      <div class="cr-rotulo"><label for="{{ p }}_dica">Dica <small class="muted">(com a lâmpada, no pé do slide)</small></label>{{ destacar(p ~ "_dica") }}</div>
+      <textarea id="{{ p }}_dica" name="{{ p }}_dica" rows="2" maxlength="200" class="cr-curto" placeholder="Como chegar, melhor horário, o que levar…">{{ s.dica }}</textarea>
+      {% else %}
+      <div class="cr-rotulo"><label for="final_frase">Frase</label>{{ destacar("final_frase") }}</div>
+      <input id="final_frase" name="final_frase" value="{{ s.frase }}" maxlength="140">
+      <label for="final_pergunta">Pergunta</label>
+      <input id="final_pergunta" name="final_pergunta" value="{{ s.pergunta }}" maxlength="140">
+      <div class="grade-campos">
+        <div><label for="final_salvar">Ao lado do marcador</label><input id="final_salvar" name="final_salvar" value="{{ s.salvar }}" maxlength="50"></div>
+        <div><label for="final_contato">Ao lado do balão</label><input id="final_contato" name="final_contato" value="{{ s.contato }}" maxlength="70"></div>
+      </div>
+      {% endif %}
+    </section>
+    {% if tipo == "item" and n == slides|length - 2 and slides|length - 2 < maximo %}
+    <button class="btn cr-adicionar" name="acao" value="adicionar">+ Adicionar um lugar</button>
+    {% endif %}
+    {% endfor %}
+
+    <section class="cartao cr-publicar" id="publicar">
+      <h2>Legenda e publicação</h2>
+      <label for="legenda">Legenda</label>
+      <textarea id="legenda" name="legenda" rows="10" maxlength="2200" placeholder="O texto que vai embaixo do carrossel">{{ post.legenda }}</textarea>
+      <div class="ig-acoes">
+        <button class="btn primario" name="acao" value="publicar" {{ "disabled" if not conectada }} data-carregando="Publicando…"
+                data-confirmar="Publicar este carrossel ({{ slides|length }} imagens) no Instagram agora?">Publicar agora</button>
+        <button class="btn" name="acao" value="salvar">Salvar para aprovar</button>
+        <a class="btn" href="/instagram/carrossel/{{ post.id }}.zip" download data-depois-de-salvar>Baixar as imagens (.zip)</a>
+      </div>
+      {% if conectada %}
+      <div class="ig-agendar">
+        <input type="datetime-local" name="quando" value="{{ agora }}" aria-label="Dia e horário para publicar">
+        <button class="btn" name="acao" value="agendar">Agendar</button>
+      </div>
+      {% else %}
+      <p class="ajuda">Para publicar daqui, conecte a conta em Configurações → Instagram. Até lá, baixe as imagens e poste pelo
+        celular (no app do Instagram, escolha várias fotos na mesma publicação, na ordem dos números).</p>
+      {% endif %}
+      <div class="cr-excluir">
+        <button class="btn mini fantasma perigo" name="acao" value="excluir" formnovalidate
+                data-confirmar="Excluir este carrossel? Os textos e as fotos escolhidas se perdem.">Excluir o carrossel</button>
+      </div>
+    </section>
+    </fieldset>
+  </form>
+</div>
+{% if not editavel %}<p class="ig-acoes"><a class="btn" href="/instagram/carrossel/{{ post.id }}.zip" download>Baixar as imagens (.zip)</a></p>{% endif %}
+
+{% if banco and editavel %}
+<div class="modal" id="modal-fotos" role="dialog" aria-modal="true" aria-labelledby="titulo-fotos">
+  <div class="modal-caixa ig-modal">
+    <div class="modal-topo"><b id="titulo-fotos">Fotos do {{ banco }}</b><button type="button" class="btn mini" data-fechar>Fechar</button></div>
+    <form class="ig-busca" data-busca-fotos>
+      <input name="busca" aria-label="Buscar fotos" placeholder="Ex.: Atins Maranhão">
+      <button class="btn mini primario">Buscar</button>
+    </form>
+    <div class="ig-opcoes cr-opcoes" data-opcoes aria-live="polite"></div>
+    <p class="pequeno muted" style="margin:.75rem 0 0">Fotos do <a href="{{ 'https://pixabay.com/' if servico_fotos == 'pixabay' else 'https://www.pexels.com/' }}" target="_blank" rel="noopener">{{ banco }}</a>,
+      grátis para uso comercial. Se não achar, tente o nome do lugar com a cidade ou a região.</p>
+  </div>
+</div>
+{% endif %}
+
+<script>
+(function () {
+  var form = document.querySelector('[data-editor]');
+  var total = {{ slides|length }};
+  var base = '/instagram/carrossel/{{ post.id }}';
+  var versoes = {{ versoes|tojson }};
+  var previa = document.querySelector('[data-previa]');
+  var miniaturas = [].slice.call(document.querySelectorAll('[data-ir]'));
+  var contador = document.querySelector('[data-contador]');
+  var baixarSlide = document.querySelector('[data-baixar-slide]');
+  var atual = 0;
+
+  // ---------------- prévia: um slide grande, as miniaturas embaixo
+  function src(n) { return base + '/slide/' + n + '.jpg?v=' + versoes[n]; }
+  function mostrar(n) {
+    n = Math.max(0, Math.min(total - 1, n));
+    if (n !== atual || previa.getAttribute('src') !== src(n)) previa.src = src(n);
+    atual = n;
+    previa.alt = 'Prévia do slide ' + (n + 1);
+    contador.textContent = (n + 1) + ' de ' + total;
+    baixarSlide.href = base + '/slide/' + n + '.jpg?baixar=1';
+    miniaturas.forEach(function (m, i) {
+      m.classList.toggle('ativa', i === n); m.setAttribute('aria-selected', i === n ? 'true' : 'false');
+    });
+    var ativa = miniaturas[n]; if (ativa) ativa.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }
+  miniaturas.forEach(function (m) { m.addEventListener('click', function () { mostrar(+m.dataset.ir); }); });
+  document.querySelectorAll('[data-passo]').forEach(function (b) {
+    b.addEventListener('click', function () { mostrar(atual + (+b.dataset.passo)); });
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.target.closest('input, textarea, select') || document.querySelector('.modal.aberto')) return;
+    if (e.key === 'ArrowRight') mostrar(atual + 1);
+    if (e.key === 'ArrowLeft') mostrar(atual - 1);
+  });
+  function atualizar(novas) {
+    if (!novas || novas.length !== total) return;
+    novas.forEach(function (v, n) {
+      if (v === versoes[n]) return;
+      versoes[n] = v;
+      miniaturas[n].querySelector('img').src = src(n);
+      if (n === atual) previa.src = src(n);
+    });
+  }
+  // o slide do campo em que a pessoa está aparece na prévia
+  form.addEventListener('focusin', function (e) {
+    var s = e.target.closest('[data-slide]'); if (s) mostrar(+s.dataset.slide);
+  });
+  if (location.hash.indexOf('#slide-') === 0) mostrar(+location.hash.slice(7));
+
+  var salvo = document.querySelector('[data-salvo]');
+  if (!salvo) return;  // publicado: só ver
+
+  // ---------------- salva sozinho (os pedidos vão em fila: texto e foto não se atropelam)
+  var fila = Promise.resolve(), espera = null, mudou = false;
+  function situacao(texto, erro) { salvo.textContent = texto; salvo.classList.toggle('erro', !!erro); }
+  function enviar() {
+    clearTimeout(espera);
+    if (!mudou) return fila;
+    mudou = false;
+    fila = fila.then(function () {
+      situacao('Salvando…');
+      var dados = new FormData(form); dados.delete('acao');
+      return fetch(form.action, { method: 'POST', body: dados, headers: { 'X-Requested-With': 'fetch' } })
+        .then(function (r) { return r.json(); })
+        .then(function (d) {
+          if (d.erro) { situacao(d.erro, true); return; }
+          atualizar(d.versoes); if (!mudou) situacao('Tudo salvo');
+        })
+        .catch(function () { situacao('Sem conexão: não salvou', true); mudou = true; });
+    });
+    return fila;
+  }
+  form.addEventListener('input', function (e) {
+    if (e.target.type === 'file') return;
+    mudou = true; situacao('Alterações…');
+    clearTimeout(espera); espera = setTimeout(enviar, 650);
+  });
+  form.addEventListener('change', function (e) { if (e.target.type === 'radio' || e.target.type === 'range') enviar(); });
+  // saindo da página com algo por salvar: manda do jeito que o navegador garante mesmo fechando a aba
+  addEventListener('pagehide', function () {
+    if (!mudou) return;
+    var dados = new FormData(form); dados.delete('acao'); navigator.sendBeacon(form.action, dados); mudou = false;
+  });
+  // baixar: primeiro salva o que mudou
+  document.querySelectorAll('[data-depois-de-salvar]').forEach(function (a) {
+    a.addEventListener('click', function (e) {
+      if (!mudou) return;
+      e.preventDefault(); enviar().then(function () { location.href = a.href; });
+    });
+  });
+  // botões que levam tempo (IA, publicar): avisam que estão trabalhando
+  form.addEventListener('submit', function (e) {
+    mudou = false; clearTimeout(espera);
+    var b = e.submitter;
+    if (b && b.dataset.carregando) {
+      var acao = document.createElement('input'); acao.type = 'hidden'; acao.name = 'acao'; acao.value = b.value; form.append(acao);
+      setTimeout(function () { b.disabled = true; b.textContent = b.dataset.carregando; b.classList.add('carregando'); }, 0);
+    }
+  });
+
+  // ---------------- destacar: põe (ou tira) os asteriscos em volta da seleção
+  document.querySelectorAll('[data-destacar]').forEach(function (b) {
+    b.addEventListener('mousedown', function (e) { e.preventDefault(); });  // não tira o foco (nem a seleção) do campo
+    b.addEventListener('click', function () {
+      var campo = document.getElementById(b.dataset.destacar);
+      var i = campo.selectionStart, f = campo.selectionEnd, v = campo.value;
+      if (i === f) { campo.focus(); situacao('Selecione as palavras para destacar'); return; }
+      while (i < f && v[i] === ' ') i++;
+      while (f > i && v[f - 1] === ' ') f--;
+      var trecho = v.slice(i, f);
+      var novo = /^\*.*\*$/.test(trecho) ? trecho.slice(1, -1) : '*' + trecho.replace(/\*/g, '') + '*';
+      campo.setRangeText(novo, i, f, 'select');
+      campo.dispatchEvent(new Event('input', { bubbles: true }));
+      campo.focus();
+    });
+  });
+
+  // ---------------- fotos
+  function fotoFeita(n, d) {
+    if (d.erro) { situacao(d.erro, true); return; }
+    atualizar(d.versoes); mostrar(n); situacao('Tudo salvo');
+    var caixa = document.querySelector('[data-foto-mini="' + n + '"]');
+    caixa.innerHTML = '';
+    caixa.classList.toggle('vazia', !d.foto);
+    if (d.foto) { var img = document.createElement('img'); img.src = '/instagram/foto/' + d.foto + '.jpg?mini=1'; img.alt = 'Foto do slide ' + (n + 1); caixa.append(img); }
+    var tirar = document.querySelector('[data-tirar-foto="' + n + '"]'); if (tirar) tirar.hidden = !d.foto;
+    var foco = document.querySelector('[data-slide="' + n + '"] input[type=range]'); if (foco && d.foto) foco.value = 50;
+  }
+  function mandarFoto(n, dados) {
+    dados.append('slide', n);
+    enviar();
+    fila = fila.then(function () {
+      situacao('Pondo a foto…');
+      return fetch(base + '/foto', { method: 'POST', body: dados })
+        .then(function (r) { return r.json(); })
+        .then(function (d) { fotoFeita(n, d); })
+        .catch(function () { situacao('Não consegui pôr a foto agora', true); });
+    });
+    return fila;
+  }
+  document.querySelectorAll('[data-enviar-foto]').forEach(function (campo) {
+    campo.addEventListener('change', function () {
+      if (!campo.files.length) return;
+      var dados = new FormData(); dados.append('acao', 'enviar'); dados.append('arquivo', campo.files[0]);
+      mandarFoto(+campo.dataset.enviarFoto, dados).then(function () { campo.value = ''; });
+    });
+  });
+  document.querySelectorAll('[data-tirar-foto]').forEach(function (b) {
+    b.addEventListener('click', function () { var d = new FormData(); d.append('acao', 'tirar'); mandarFoto(+b.dataset.tirarFoto, d); });
+  });
+
+  var modal = document.getElementById('modal-fotos');
+  if (!modal) return;
+  var lista = modal.querySelector('[data-opcoes]');
+  var busca = modal.querySelector('[data-busca-fotos]');
+  var slideDaBusca = 0, ultimaBusca = '';
+  function buscar(termo) {
+    ultimaBusca = termo;
+    lista.innerHTML = '<p class="muted">Buscando…</p>';
+    fetch(base.replace(/\/\d+$/, '') + '/fotos/busca?busca=' + encodeURIComponent(termo || ''))
+      .then(function (r) { return r.json(); })
+      .then(function (dados) {
+        lista.innerHTML = '';
+        if (dados.erro) { var e = document.createElement('p'); e.className = 'ig-erro'; e.textContent = dados.erro; lista.append(e); return; }
+        if (!dados.fotos.length) { lista.innerHTML = '<p class="muted">Nada encontrado. Tente o nome do lugar com a cidade ou a região.</p>'; return; }
+        dados.fotos.forEach(function (f) {
+          var b = document.createElement('button');
+          b.type = 'button'; b.className = 'ig-opcao';
+          b.title = (f.alt || '') + (f.fotografo ? ' · ' + f.fotografo : '');
+          var img = document.createElement('img'); img.src = f.miniatura; img.alt = f.alt || ''; img.loading = 'lazy';
+          var nome = document.createElement('span'); nome.textContent = f.fotografo || '';
+          b.append(img, nome);
+          b.addEventListener('click', function () {
+            b.classList.add('escolhendo');
+            var d = new FormData();
+            d.append('acao', 'banco'); d.append('servico', dados.servico || '{{ servico_fotos }}'); d.append('endereco', f.foto);
+            d.append('externo_id', f.id); d.append('fotografo', f.fotografo || ''); d.append('link', f.link || '');
+            mandarFoto(slideDaBusca, d).then(function () { modal.classList.remove('aberto'); });
+          });
+          lista.append(b);
+        });
+      })
+      .catch(function () { lista.innerHTML = '<p class="ig-erro">Não consegui buscar agora. Tente de novo.</p>'; });
+  }
+  function termoDoSlide(n) {
+    var secao = document.querySelector('[data-slide="' + n + '"]');
+    var nome = secao.querySelector('input[name$="_nome"]');
+    var destino = form.destino.value.trim();
+    if (nome && nome.value.trim()) return (nome.value.trim() + ' ' + destino).trim();
+    return document.querySelector('[data-busca="' + n + '"]').value || destino;
+  }
+  document.querySelectorAll('[data-buscar-foto]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      slideDaBusca = +b.dataset.buscarFoto; mostrar(slideDaBusca);
+      var termo = termoDoSlide(slideDaBusca);
+      busca.busca.value = termo; modal.classList.add('aberto');
+      if (termo !== ultimaBusca || !lista.children.length) buscar(termo);
+      busca.busca.focus();
+    });
+  });
+  modal.querySelector('[data-fechar]').addEventListener('click', function () { modal.classList.remove('aberto'); });
+  modal.addEventListener('click', function (e) { if (e.target === modal) modal.classList.remove('aberto'); });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') modal.classList.remove('aberto'); });
+  busca.addEventListener('submit', function (e) { e.preventDefault(); buscar(busca.busca.value); });
+})();
+</script>
+{% endblock %}

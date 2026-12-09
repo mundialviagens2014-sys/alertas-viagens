@@ -6,7 +6,10 @@
     <h1>Instagram</h1>
     <p class="sub">As promoções viram artes com a foto do destino, prontas para o feed e o story da agência.</p>
   </div>
-  {% if pode(usuario, "configurar") %}<a class="btn" href="/configuracoes/instagram">Configurar</a>{% endif %}
+  <div class="ig-acoes">
+    <a class="btn primario" href="/instagram/carrossel/novo">Novo carrossel</a>
+    {% if pode(usuario, "configurar") %}<a class="btn" href="/configuracoes/instagram">Configurar</a>{% endif %}
+  </div>
 </div>
 
 <div class="cartao ig-situacao">
@@ -41,12 +44,20 @@
 <div class="ig-posts">
   {% for post in prontos %}
   <article class="cartao ig-post">
+    {% set car = carrosseis.get(post.id) %}
+    {% if car %}
+    <a class="ig-post-img feed" href="/instagram/carrossel/{{ post.id }}">
+      <img src="{{ car.capa }}" alt="Capa do carrossel: {{ post.titulo }}" loading="lazy">
+      <span class="cr-selo"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="13" height="13" rx="2"/><path d="M4 16V6a2 2 0 0 1 2-2h10"/></svg>{{ car.imagens }}</span>
+    </a>
+    {% else %}
     <a class="ig-post-img {{ post.formato }}" href="/instagram/post/{{ post.id }}.jpg" target="_blank" rel="noopener">
       <img src="/instagram/post/{{ post.id }}.jpg" alt="Arte: {{ post.titulo }}" loading="lazy">
     </a>
+    {% endif %}
     <form class="ig-post-corpo" method="post" action="/instagram/post/{{ post.id }}">
       <b class="ig-post-titulo">{{ post.titulo }}</b>
-      <small class="muted">{{ nomes_modelos.get(post.modelo, post.modelo) }} · {{ nomes_formatos.get(post.formato, post.formato) }} ·
+      <small class="muted">{% if car %}Carrossel · {{ car.imagens }} imagens{% else %}{{ nomes_modelos.get(post.modelo, post.modelo) }} · {{ nomes_formatos.get(post.formato, post.formato) }}{% endif %} ·
         {{ "criado pelo automático" if post.automatico else post.criado_por }} · {{ post.criado_em.strftime("%d/%m %H:%M") }}</small>
       {% if post.formato == "feed" %}
       <details class="ig-legenda">
@@ -59,7 +70,9 @@
       {% endif %}
       <div class="ig-acoes">
         <button class="btn primario mini" name="acao" value="publicar" {{ "disabled" if not conectada }}>Publicar agora</button>
-        <a class="btn mini" href="/instagram/post/{{ post.id }}.jpg?baixar=1">Baixar</a>
+        {% if car %}<a class="btn mini" href="/instagram/carrossel/{{ post.id }}">Editar</a>
+        <a class="btn mini" href="/instagram/carrossel/{{ post.id }}.zip" download>Baixar</a>
+        {% else %}<a class="btn mini" href="/instagram/post/{{ post.id }}.jpg?baixar=1">Baixar</a>{% endif %}
         <button class="btn mini perigo" name="acao" value="descartar">Descartar</button>
       </div>
       {% if conectada %}
@@ -79,7 +92,7 @@
 <div class="cartao ig-linhas">
   {% for post in agendados %}
   <form class="ig-linha" method="post" action="/instagram/post/{{ post.id }}">
-    <img src="/instagram/post/{{ post.id }}.jpg" alt="" loading="lazy" class="ig-mini {{ post.formato }}">
+    <img src="{{ carrosseis[post.id].capa if post.id in carrosseis else '/instagram/post/%d.jpg' % post.id }}" alt="" loading="lazy" class="ig-mini {{ post.formato }}">
     <div>
       <b>{{ post.titulo }}</b>
       <small class="muted">{{ nomes_formatos.get(post.formato, post.formato) }} ·
@@ -101,16 +114,30 @@
 <div class="cartao ig-linhas">
   {% for post in falhas %}
   <form class="ig-linha" method="post" action="/instagram/post/{{ post.id }}">
-    <img src="/instagram/post/{{ post.id }}.jpg" alt="" loading="lazy" class="ig-mini {{ post.formato }}">
+    <img src="{{ carrosseis[post.id].capa if post.id in carrosseis else '/instagram/post/%d.jpg' % post.id }}" alt="" loading="lazy" class="ig-mini {{ post.formato }}">
     <div>
       <b>{{ post.titulo }}</b>
       <small class="ig-erro">{{ post.erro or "Falhou." }}</small>
     </div>
     <div class="ig-acoes">
       <button class="btn mini primario" name="acao" value="publicar" {{ "disabled" if not conectada }}>Tentar de novo</button>
+      {% if post.id in carrosseis %}<a class="btn mini" href="/instagram/carrossel/{{ post.id }}">Editar</a>{% endif %}
       <button class="btn mini perigo" name="acao" value="descartar">Descartar</button>
     </div>
   </form>
+  {% endfor %}
+</div>
+{% endif %}
+
+{% if rascunhos %}
+<h2 class="ig-secao">Carrosséis em montagem</h2>
+<div class="ig-rascunhos">
+  {% for post in rascunhos %}
+  <a class="ig-rascunho" href="/instagram/carrossel/{{ post.id }}">
+    <img src="{{ carrosseis[post.id].capa }}" alt="" loading="lazy">
+    <b>{{ post.titulo.removeprefix("Carrossel · ") }}</b>
+    <small>{{ carrosseis[post.id].imagens }} imagens · {{ post.criado_por }} · {{ post.criado_em.strftime("%d/%m") }}</small>
+  </a>
   {% endfor %}
 </div>
 {% endif %}

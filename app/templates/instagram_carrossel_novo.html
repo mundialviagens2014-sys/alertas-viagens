@@ -1,0 +1,78 @@
+{% extends "base.html" %}
+{% block titulo %}Novo carrossel{% endblock %}
+{% block conteudo %}
+<div class="topo">
+  <div>
+    <h1>Novo carrossel</h1>
+    <p class="sub">Guia de viagem: capa, um slide para cada lugar (com foto, texto e dica) e o fechamento.</p>
+  </div>
+  <a class="btn" href="/instagram">← Instagram</a>
+</div>
+
+<form class="cartao cr-novo" method="post" action="/instagram/carrossel/novo" data-novo-carrossel>
+  {% if erro %}<p class="cr-erro" role="alert">{{ erro }}</p>{% endif %}
+  <div class="campo">
+    <label for="destino">Destino</label>
+    <input id="destino" name="destino" value="{{ valores.destino }}" maxlength="60" required autofocus
+           placeholder="Ex.: Lençóis Maranhenses, Lisboa, Jericoacoara" autocomplete="off">
+  </div>
+
+  <fieldset class="cr-grupo">
+    <legend>Sobre o quê</legend>
+    <div class="cr-temas">
+      {% for t in temas %}
+      <label class="chip-radio"><input type="radio" name="tema" value="{{ t }}" {{ "checked" if valores.tema == t }}><span>{{ t }}</span></label>
+      {% endfor %}
+      <label class="chip-radio"><input type="radio" name="tema" value="outro" {{ "checked" if valores.tema == "outro" }} data-tema-outro><span>Outro…</span></label>
+    </div>
+    <input name="tema_outro" value="{{ valores.tema_outro }}" maxlength="80" placeholder="Escreva o tema (ex.: Roteiro de 3 dias)"
+           aria-label="Outro tema" class="cr-tema-outro" {{ "hidden" if valores.tema != "outro" }}>
+  </fieldset>
+
+  <div class="cr-linha">
+    <div class="campo">
+      <label for="itens">Quantos lugares</label>
+      <select id="itens" name="itens">
+        {% for n in range(3, 9) %}<option value="{{ n }}" {{ "selected" if valores.itens == n }}>{{ n }} lugares · {{ n + 2 }} slides</option>{% endfor %}
+      </select>
+    </div>
+    <fieldset class="cr-grupo">
+      <legend>Cor de destaque</legend>
+      <div class="cr-cores">
+        {% for chave, (nome, rgb) in cores.items() %}
+        <label class="cr-cor" title="{{ nome }}"><input type="radio" name="cor" value="{{ chave }}" {{ "checked" if valores.cor == chave }}>
+          <span style="--cor: rgb({{ rgb|join(',') }})"></span><b>{{ nome }}</b></label>
+        {% endfor %}
+      </div>
+    </fieldset>
+  </div>
+
+  <div class="cr-acoes">
+    {% if ia_ligada %}
+    <button class="btn primario" name="acao" value="ia" data-carregando="Escrevendo e buscando as fotos… leva uns 20 segundos">Criar com a IA</button>
+    {% endif %}
+    <button class="btn" name="acao" value="branco">Começar em branco</button>
+  </div>
+  <p class="ajuda">{% if ia_ligada %}A IA escreve os lugares, os textos, as dicas e a legenda; o banco de fotos põe uma foto em cada slide.
+    Depois é só conferir e ajustar o que quiser.{% else %}Para a IA escrever os textos, falta a chave GEMINI_API_KEY no Render.
+    Dá para montar à mão.{% endif %}</p>
+</form>
+
+<script>
+(function () {
+  var form = document.querySelector('[data-novo-carrossel]');
+  var outro = form.querySelector('.cr-tema-outro');
+  form.addEventListener('change', function (e) {
+    if (e.target.name === 'tema') { outro.hidden = e.target.value !== 'outro'; if (!outro.hidden) outro.focus(); }
+  });
+  form.addEventListener('submit', function (e) {
+    var b = e.submitter;
+    if (!b || !b.dataset.carregando) return;
+    form.querySelectorAll('button').forEach(function (x) { x.disabled = true; });
+    // o botão vai desabilitado: a ação segue num campo escondido
+    var acao = document.createElement('input'); acao.type = 'hidden'; acao.name = 'acao'; acao.value = b.value; form.append(acao);
+    b.classList.add('carregando'); b.textContent = b.dataset.carregando;
+  });
+})();
+</script>
+{% endblock %}

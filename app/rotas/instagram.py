@@ -14,7 +14,8 @@ from sqlalchemy.orm import Session
 from .. import aeroportos
 from ..config import settings
 from ..database import get_db
-from ..instagram import api, artes, fotos, posts
+from ..instagram import api, artes, carrosseis, fotos, posts
+from ..instagram import carrossel as cr
 from ..instagram.conf import (LEGENDA_PADRAO, VARIAVEIS_LEGENDA, apagar_segredos, conectada, configuracao, formatos,
                               horarios, modelos, origens, regioes, salvar, so_reais, tipos)
 from ..models import TIPOS_PROMOCAO, FotoDestino, PostInstagram, Promocao, Usuario
@@ -73,8 +74,17 @@ def tela(request: Request, db: Session = Depends(get_db), usuario: Usuario = Dep
         d = posts.dados_da_promocao(db, p, conf, contato="")
         itens.append({"p": p, "dados": d, "postada": p.id in postadas,
                       "foto_id": foto_por_chave.get(fotos.chave_e_nome(p)[0])})
+    prontos, agendados = lista("pronto"), lista("agendado", "publicando", ordem=PostInstagram.agendado_para)
+    rascunhos = lista("rascunho", ordem=PostInstagram.id.desc(), limite=12)
+    # carrossel: a capa sai da prévia (sempre a versão atual do texto) e o número de imagens vai no selo
+    carrosseis_info = {}
+    for post in [*prontos, *agendados, *falhas, *rascunhos]:
+        if carrosseis.eh_carrossel(post):
+            c = carrosseis.conteudo(post)
+            carrosseis_info[post.id] = {"capa": f"/instagram/carrossel/{post.id}/slide/0.jpg?v={cr.versao(c, 0)}",
+                                        "imagens": len(cr.slides(c))}
     return render(request, "instagram.html", usuario, conf=conf, conectada=conectada(conf),
-                  prontos=lista("pronto"), agendados=lista("agendado", "publicando", ordem=PostInstagram.agendado_para),
+                  prontos=prontos, agendados=agendados, rascunhos=rascunhos, carrosseis=carrosseis_info,
                   falhas=falhas, publicados=lista("publicado", ordem=PostInstagram.publicado_em.desc(), limite=12),
                   itens=itens, status=posts.STATUS, nomes_modelos=artes.MODELOS, nomes_formatos=artes.NOMES_FORMATOS,
                   horarios=horarios(conf.get("horarios", "")), agendador=settings.coleta_automatica,

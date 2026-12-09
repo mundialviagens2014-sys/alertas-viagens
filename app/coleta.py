@@ -72,12 +72,15 @@ def _atualizar_saldos_do_dia() -> int:
     from .mvo.contas import recalcular_vencidos
     from .servicos import limpar_imagens_antigas
 
+    from .instagram.carrosseis import limpar as limpar_carrosseis
     from .instagram.posts import limpar_imagens
 
     with SessionLocal() as db:
         refeitas = recalcular_vencidos(db)
         apagadas = limpar_imagens_antigas(db)
         apagadas += limpar_imagens(db)
+        db.flush()
+        apagadas += limpar_carrosseis(db)
         db.commit()
     if refeitas:
         log.info("Saldos atualizados com lançamentos do dia: %s conta(s)", refeitas)
