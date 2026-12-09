@@ -132,6 +132,18 @@ hr { border: 0; border-top: 1px solid var(--linha); }
 .menu a.ativo { background: rgba(255,255,255,.12); color: #fff; font-weight: 600; }
 /* o ponto laranja: a cidade onde a rota está agora */
 .menu a.ativo::before { content: ""; position: absolute; left: .45rem; top: 50%; width: 6px; height: 6px; margin-top: -3px; border-radius: 50%; background: var(--laranja); box-shadow: 0 0 0 3px rgba(255,145,77,.22); }
+/* ícones do menu (Lucide, em _icones_menu.html): traço da cor do texto */
+.sprite-icones { position: absolute; width: 0; height: 0; overflow: hidden; }
+.menu-icone { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round;
+  stroke-linejoin: round; }
+.menu a { justify-content: flex-start; gap: .65rem; }
+.menu a .menu-icone { opacity: .72; transition: opacity .15s; }
+.menu a:hover .menu-icone, .menu a.ativo .menu-icone { opacity: 1; }
+.menu a.ativo .menu-icone { color: var(--laranja); }
+.menu-texto { flex: 1; min-width: 0; }
+.menu a .contador { margin-left: auto; }
+.menu .menu-organizar { margin-top: .6rem; color: #8fa6cf; font-size: .8rem; }
+.menu .menu-organizar:hover { color: #fff; }
 .menu .contador { background: var(--laranja); color: var(--noite); border-radius: 99px; font-size: .72rem; padding: 0 .5rem; font-weight: 700; font-variant-numeric: tabular-nums; }
 .modulos { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 3px; padding: 3px; background: rgba(0, 0, 0, .28); border-radius: 10px; }
 .modulos a { text-align: center; padding: .48rem .4rem; border-radius: 7px; color: #c2d2ea; font-weight: 600; font-size: .84rem; letter-spacing: .01em; }
@@ -1596,3 +1608,34 @@ details.pc-nuvem[open] > summary { margin-bottom: .6rem; }
 }
 @keyframes vm-pulsar { from { transform: scale(1); opacity: .55; } to { transform: scale(2.6); opacity: 0; } }
 @keyframes vm-acender { from { background: var(--alerta-fundo); } to { background: transparent; } }
+
+/* Organizar menu: a lista com as seções e os itens da conta, para arrastar, subir/descer e esconder */
+.org-sistemas { margin-bottom: 1rem; }
+.org-menu { max-width: 640px; }
+.org-lista { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.org-linha { display: flex; align-items: center; gap: .6rem; padding: .45rem .55rem; border-radius: var(--raio-pequeno);
+  background: var(--papel); border: 1px solid var(--linha); }
+.org-secao { margin-top: .7rem; background: var(--papel-2); border-style: dashed; }
+.org-secao:first-child { margin-top: 0; }
+.org-secao .org-nome { font-size: .74rem; letter-spacing: .1em; text-transform: uppercase; color: var(--tinta-2); }
+.org-item { margin-left: 1.2rem; }
+.org-alca { display: inline-grid; color: var(--tinta-2); cursor: grab; }
+.org-icone { color: var(--azul-texto); }
+.org-nome { flex: 1; min-width: 0; }
+.org-item.escondido .org-nome, .org-item.escondido .org-icone { opacity: .45; text-decoration: line-through; text-decoration-thickness: 1px; }
+.org-olho { display: inline-flex; align-items: center; gap: .3rem; margin: 0; cursor: pointer; font-size: .76rem; color: var(--tinta-2);
+  padding: .2rem .45rem; border-radius: 99px; border: 1px solid transparent; }
+.org-olho:hover { border-color: var(--linha); }
+.org-olho input { position: absolute; opacity: 0; pointer-events: none; }
+.org-olho:has(input:focus-visible) { box-shadow: var(--anel); }
+.org-olho .so-escondido, .org-item.escondido .org-olho .so-visivel { display: none; }
+.org-item.escondido .org-olho .so-escondido { display: inline; }
+.org-olho-texto { min-width: 4.6rem; }
+.org-setas { display: inline-flex; gap: 2px; }
+.org-seta { display: inline-grid; place-items: center; width: 1.9rem; height: 1.9rem; padding: 0; border: 1px solid var(--linha);
+  border-radius: 6px; background: var(--papel); color: var(--tinta-2); cursor: pointer; }
+.org-seta:hover { color: var(--forte); border-color: var(--linha-forte); }
+.org-seta .menu-icone { width: 15px; height: 15px; }
+.org-linha.arrastando { opacity: .5; border-style: dashed; }
+@media (prefers-reduced-motion: no-preference) { .org-linha.mexeu { animation: vm-acender 1s ease-out; } }
+@media (max-width: 560px) { .org-item { margin-left: .5rem; } .org-olho-texto { display: none; } }

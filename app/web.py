@@ -201,6 +201,16 @@ def compradores_milhas() -> int:
         return venda_milhas.para_o_menu(db)
 
 
+def menu_lateral(usuario, modulo: str | None, pagina: str) -> list[dict]:
+    """O menu do sistema atual, como a conta organizou (ver app/menu.py)."""
+    from . import menu
+
+    contadores = {"pedidos_abertos": pedidos_abertos, "compradores_milhas": compradores_milhas,
+                  "contar_pendentes": contar_pendentes, "instagram_prontos": instagram_prontos,
+                  "respostas_whatsapp": respostas_whatsapp}
+    return menu.montar(modulo or "", usuario, pagina, pode, contadores, {"api_whatsapp": api_whatsapp_pronta})
+
+
 def computador_pronto() -> bool:
     """O computador virtual está configurado (mostra o atalho na conta do programa)."""
     from .mvo import computador
@@ -249,6 +259,7 @@ templates.env.globals.update(
     computador_pronto=computador_pronto,
     instagram_prontos=instagram_prontos,
     compradores_milhas=compradores_milhas,
+    menu_lateral=menu_lateral,
     agencia=settings.agencia_nome,
     tipos_viagem=TIPOS_VIAGEM,
     tipos_lancamento=TIPOS_LANCAMENTO,

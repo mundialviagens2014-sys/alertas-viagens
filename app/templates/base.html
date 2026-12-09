@@ -94,6 +94,10 @@
 <body data-pagina="{{ pagina }}" data-modulo="{{ modulo }}">
 {% if usuario %}
 {% include "_app_movel.html" %}
+{% macro item_menu(item) -%}
+<a href="{{ item.href }}" class="{{ 'ativo' if item.ativo }}"><svg class="menu-icone" aria-hidden="true"><use href="#i-{{ item.icone }}"/></svg><span class="menu-texto">{{ item.titulo }}</span>{% if item.contador %} <span class="contador">{{ item.contador }}</span>{% endif %}</a>
+{%- endmacro %}
+{% include "_icones_menu.html" %}
 <div class="app">
   <aside class="lateral">
     <a class="marca" href="/" title="MVO — Mundial Viagens Organização">
@@ -120,76 +124,21 @@
         {% if ve_computador %}<a href="/computador" class="{{ 'ativo' if pagina == 'computador' }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="3.5" width="19" height="13" rx="2"/><path d="M8 20.5h8M12 16.5v4M6.5 7.5h5"/></svg><span>Computador virtual</span></a>{% endif %}
       </div>
       {% endif %}
-      {% if modulo == "crm" %}
-      <span class="secao">CRM</span>
-      <a href="/crm" class="{{ 'ativo' if pagina == 'crm' }}">Funil de vendas</a>
-      <a href="/crm/reengajar" class="{{ 'ativo' if pagina == 'reengajar' }}">Trazer de volta</a>
-      {% if api_whatsapp_pronta() %}{% set resp = respostas_whatsapp() %}
-      <a href="/whatsapp/respostas">Respostas do WhatsApp {% if resp %}<span class="contador">{{ resp }}</span>{% endif %}</a>
-      {% endif %}
-      <a href="/clientes">Clientes</a>
-      {% if pode(usuario, "milhas_ver") %}<a href="/pedidos">Pedidos de emissão</a>{% endif %}
-      {% elif modulo == "manager" %}
-      {% set ve_custo = pode(usuario, "custos") %}
-      {% set abertos = pedidos_abertos() %}
-      <a href="/manager" class="{{ 'ativo' if pagina == 'painel' }}">Início</a>
-      <span class="secao">Movimentação</span>
-      <a href="/pedidos" class="{{ 'ativo' if pagina in ('pedidos', 'pedido_form') }}">Pedidos de emissão {% if abertos %}<span class="contador">{{ abertos }}</span>{% endif %}</a>
-      <a href="/emissoes" class="{{ 'ativo' if pagina in ('emissoes', 'emissao', 'emissao_form') }}">Emissões</a>
-      <a href="/lancamentos" class="{{ 'ativo' if pagina in ('lancamentos', 'lancamento_form', 'transferencia') }}">Lançamentos</a>
-      {% if ve_custo %}{% set compradores = compradores_milhas() %}
-      <a href="/venda-milhas" class="{{ 'ativo' if pagina == 'venda_milhas' }}">Venda de milhas {% if compradores %}<span class="contador">{{ compradores }}</span>{% endif %}</a>{% endif %}
-      <span class="secao">Consulta</span>
-      <a href="/disponibilidade" class="{{ 'ativo' if pagina == 'disponibilidade' }}">Disponibilidade</a>
-      {% if ve_custo %}<a href="/comissoes" class="{{ 'ativo' if pagina == 'comissoes' }}">Comissões</a>{% endif %}
-      <span class="secao">Cadastro</span>
-      <a href="/manager/clientes" class="{{ 'ativo' if pagina in ('clientes_manager', 'cliente_manager', 'cliente_manager_form') }}">Clientes</a>
-      <a href="/colaboradores" class="{{ 'ativo' if pagina in ('colaboradores', 'colaborador', 'colaborador_form') }}">Colaboradores</a>
-      <a href="/contas" class="{{ 'ativo' if pagina in ('contas', 'conta', 'conta_form') }}">Programas</a>
-      <a href="/agencias" class="{{ 'ativo' if pagina in ('agencias', 'agencia', 'agencia_form') }}">Agências</a>
-      <a href="/franquias" class="{{ 'ativo' if pagina == 'franquias' }}">Franquias</a>
-      <a href="/contratos" class="{{ 'ativo' if pagina == 'contratos' }}">Contratos</a>
-      <a href="/compras-externas" class="{{ 'ativo' if pagina in ('compras_externas', 'compra_externa_form') }}">Compras externas</a>
-      <a href="/fornecedores" class="{{ 'ativo' if pagina in ('fornecedores', 'fornecedor') }}">Fornecedores</a>
-      <details class="grupo" {{ 'open' if pagina in grupo_configuracao }}>
-        <summary class="secao">Configuração</summary>
+      {# as seções e os itens vêm de app/menu.py, na ordem que a conta escolheu em Organizar menu #}
+      {% for secao in menu_lateral(usuario, modulo, pagina) %}
+      {% if secao.grupo %}
+      <details class="grupo" {{ 'open' if secao.aberto }}>
+        <summary class="secao">{{ secao.titulo }}</summary>
         <div class="itens">
-          <a href="/programas" class="{{ 'ativo' if pagina in ('programas', 'programa_tipo') }}">Tipos de programa</a>
-          <a href="/precos" class="{{ 'ativo' if pagina == 'precos' }}">Lista de preços</a>
-          <a href="/markups-programa" class="{{ 'ativo' if pagina == 'markups-programa' }}">Markups de programa</a>
-          <a href="/markups-companhia" class="{{ 'ativo' if pagina == 'markups-companhia' }}">Markups de companhia</a>
-          <a href="/grupos-produto" class="{{ 'ativo' if pagina == 'grupos-produto' }}">Grupos de produtos</a>
-          <a href="/classificacoes" class="{{ 'ativo' if pagina == 'classificacoes' }}">Classificações</a>
-          <a href="/consolidadores" class="{{ 'ativo' if pagina == 'consolidadores' }}">Consolidadores</a>
-          {% if pode(usuario, "configurar", "milhas_operar", "custos") %}
-          <a href="/importar-manager" class="{{ 'ativo' if pagina == 'importar_manager' }}">Importar do Manager</a>
-          {% endif %}
+          {% for item in secao.itens %}{{ item_menu(item) }}{% endfor %}
         </div>
       </details>
       {% else %}
-      {% set pend = contar_pendentes() %}
-      <span class="secao">Alertas de promoções</span>
-      <a href="/" class="{{ 'ativo' if pagina == 'fila' }}">Fila de envio {% if pend %}<span class="contador">{{ pend }}</span>{% endif %}</a>
-      <a href="/interesses" class="{{ 'ativo' if pagina == 'interesses' }}">Por interesse</a>
-      <a href="/clientes" class="{{ 'ativo' if pagina in ('clientes', 'cliente', 'cliente_form', 'importar', 'formulario') }}">Clientes</a>
-      <a href="/promocoes" class="{{ 'ativo' if pagina in ('promocoes', 'promocao_nova') }}">Promoções</a>
-      {% set ig = instagram_prontos() %}
-      <a href="/instagram" class="{{ 'ativo' if pagina == 'instagram' }}">Instagram {% if ig %}<span class="contador">{{ ig }}</span>{% endif %}</a>
-      <a href="/telegram" class="{{ 'ativo' if pagina == 'telegram' }}">Grupos do Telegram</a>
-      <a href="/whatsapp" class="{{ 'ativo' if pagina == 'whatsapp' }}">Grupos do WhatsApp</a>
-      {% if api_whatsapp_pronta() %}{% set resp = respostas_whatsapp() %}
-      <a href="/whatsapp/respostas" class="{{ 'ativo' if pagina == 'whatsapp_respostas' }}">Respostas do WhatsApp {% if resp %}<span class="contador">{{ resp }}</span>{% endif %}</a>
+      {% if secao.titulo %}<span class="secao">{{ secao.titulo }}</span>{% endif %}
+      {% for item in secao.itens %}{{ item_menu(item) }}{% endfor %}
       {% endif %}
-      <a href="/historico" class="{{ 'ativo' if pagina == 'historico' }}">Histórico</a>
-      {% endif %}
-      <span class="secao">Ajustes</span>
-      {% if modulo != "manager" and pode(usuario, "milhas_ver") %}
-      <a href="/precos" class="{{ 'ativo' if pagina == 'precos' }}">Lista de preços</a>
-      {% endif %}
-      {% if pode(usuario, "usuarios") %}
-      <a href="/equipe" class="{{ 'ativo' if pagina in ('equipe', 'registro') }}">Equipe e acessos</a>
-      {% endif %}
-      <a href="/configuracoes" class="{{ 'ativo' if pagina == 'configuracoes' }}">Configurações</a>
+      {% endfor %}
+      <a href="/menu?modulo={{ modulo or '' }}" class="menu-organizar{{ ' ativo' if pagina == 'menu_organizar' }}" title="Escolher a ordem e os itens do menu"><svg class="menu-icone" aria-hidden="true"><use href="#i-sliders-horizontal"/></svg><span class="menu-texto">Organizar menu</span></a>
     </nav>
     <script>
       // destaque da página atual com elemento próprio, que desliza até o item novo na troca de página

@@ -46,6 +46,8 @@ class Usuario(Base):
     comissao_base: Mapped[str | None] = mapped_column(String(10), default="lucro")
     # para o "Esqueci minha senha": o link de redefinição vai para este e-mail
     email: Mapped[str | None] = mapped_column(String(160))
+    # como a pessoa organizou o menu lateral (ordem e itens escondidos, por sistema; ver app/menu.py)
+    menu: Mapped[str | None] = mapped_column(Text)
 
 
 class RedefinicaoSenha(Base):
