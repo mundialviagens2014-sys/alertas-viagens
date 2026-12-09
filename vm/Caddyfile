@@ -27,7 +27,7 @@ https:// {
 	}
 
 	# entrada, saída e verificação de saúde: o próprio porteiro responde
-	@porteiro path /mvo-entrar /mvo-conferir /mvo-sair /mvo-saude
+	@porteiro path /mvo-entrar /mvo-conferir /mvo-sair /mvo-saude /mvo-colar.js
 	handle @porteiro {
 		reverse_proxy porteiro:9100
 	}
@@ -41,6 +41,9 @@ https:// {
 				uri /mvo-verificar
 				copy_headers X-Mvo-Usuario X-Mvo-Navegador
 			}
+			# a página da tela passa pelo porteiro, que acrescenta o script do colar (copiar fora, colar na tela)
+			@pagina path / /index.html
+			reverse_proxy @pagina porteiro:9100
 			reverse_proxy {http.request.header.X-Mvo-Navegador}:3000 {
 				flush_interval -1
 			}

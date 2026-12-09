@@ -33,11 +33,13 @@ import html
 import http.client
 import json
 import os
+import re
 import secrets
 import socket
 import sys
 import threading
 import time
+import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
 from http.cookies import CookieError, SimpleCookie
@@ -48,6 +50,41 @@ COOKIE = "mvo_pc"
 SESSAO_SEGUNDOS = 10 * 3600
 AVISO_SEGUNDOS = 5 * 60
 PRONTO_SEGUNDOS = 20  # depois de o gerente dizer "pronto", não pergunta de novo a cada página por este tempo
+TELA = "http://navegador:3000"  # a tela (Selkies) no Mac; na nuvem, o computador de cada pessoa (X-Mvo-Navegador)
+NAVEGADOR_VALIDO = re.compile(r"mvo-pc-u\d{1,9}")
+SCRIPT_COLAR = '<script src="/mvo-colar.js"></script>'
+
+# Colar no computador virtual o que foi copiado fora dele. A tela (Selkies) só busca a área de transferência do
+# computador de quem usa quando a janela dela ganha o foco. Dentro do MVO (e no app instalado) a tela muitas vezes já
+# está com o foco quando a pessoa volta de outra aba: o aviso não vem e o Ctrl+V cola o que era antigo. Este script
+# pede a mesma busca ao clicar na tela, ao apertar Ctrl (antes do V) e ao voltar para a página.
+COLAR_JS = b"""(() => {
+  let ultima = 0;
+  const buscar = () => {
+    const agora = Date.now();
+    if (agora - ultima < 400 || !document.hasFocus()) return;
+    ultima = agora;
+    window.dispatchEvent(new Event('focus'));
+  };
+  addEventListener('pointerdown', buscar, true);
+  addEventListener('keydown', (e) => { if (e.key === 'Control' || e.key === 'Meta') buscar(); }, true);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) buscar(); });
+})();
+"""
+SEM_REPASSAR = {"content-length", "content-encoding", "transfer-encoding", "connection", "keep-alive", "cache-control"}
+
+
+def com_script_colar(pagina: bytes) -> bytes:
+    """A página da tela com o script do colar logo antes de </head> (ou no começo, se não houver)."""
+    texto = pagina.decode("utf-8", errors="replace")
+    if SCRIPT_COLAR in texto:
+        return pagina
+    achado = re.search(r"</head\s*>", texto, flags=re.IGNORECASE)
+    if achado:
+        texto = texto[:achado.start()] + SCRIPT_COLAR + texto[achado.start():]
+    else:
+        texto = SCRIPT_COLAR + texto
+    return texto.encode("utf-8")
 
 
 # ---------------------------------------------------------------- assinatura (a mesma do MVO: app/mvo/computador.py)
@@ -139,6 +176,7 @@ class Config:
     endereco_fora: str = ""  # na agência: o endereço na internet do acesso de fora (muda quando o túnel reinicia)
     tunel: str = ""  # na agência, com o acesso de fora: onde perguntar o endereço ao túnel (http://tunel:2000)
     gerente: str = ""  # na nuvem: um computador por pessoa, ligado pelo gerente (http://gerente:9200)
+    tela: str = TELA  # no Mac: onde está a tela (Selkies), para entregar a página dela com o script do colar
 
     @property
     def endereco(self) -> str:
@@ -162,7 +200,8 @@ class Config:
                    certificado_arquivo=env.get("CERTIFICADO_ARQUIVO", "").strip(),
                    porta_lan=_porta(env.get("PORTA_LAN", "")),
                    endereco_fora=_endereco_fora(env.get("ENDERECO_FORA", "")),
-                   tunel=_tunel(env.get("TUNEL", "")), gerente=_tunel(env.get("GERENTE", "")))
+                   tunel=_tunel(env.get("TUNEL", "")), gerente=_tunel(env.get("GERENTE", "")),
+                   tela=_tunel(env.get("TELA", "")) or TELA)
 
 
 class PassesUsados:
@@ -302,7 +341,8 @@ class Porteiro(BaseHTTPRequestHandler):
         url = urlsplit(self.path)
         consulta = parse_qs(url.query)
         rotas = {"/mvo-verificar": self._verificar, "/mvo-entrar": self._entrar, "/mvo-conferir": self._conferir,
-                 "/mvo-sair": self._sair, "/mvo-saude": self._saude, "/mvo-certificado": self._certificado}
+                 "/mvo-sair": self._sair, "/mvo-saude": self._saude, "/mvo-certificado": self._certificado,
+                 "/mvo-colar.js": self._colar_js, "/": self._tela, "/index.html": self._tela}
         acao = rotas.get(url.path)
         if not acao:
             return self._responder(404, _pagina("Não encontrado", "Este endereço não existe."))
@@ -332,6 +372,46 @@ class Porteiro(BaseHTTPRequestHandler):
         if navegando:  # abriu o endereço direto: volta para o MVO buscar um passe
             return self._ir(self._abrir_no_mvo(), status=302)
         self._responder(401, b"Sem acesso. Entre pelo MVO.", tipo="text/plain; charset=utf-8")
+
+    def _colar_js(self, consulta: dict) -> None:
+        self._responder(200, COLAR_JS, tipo="text/javascript; charset=utf-8")
+
+    def _tela(self, consulta: dict) -> None:
+        """A página da tela (o Caddy manda "/" para cá, depois de conferir a sessão): busca a do navegador e devolve
+        com o script do colar. Os cabeçalhos são os da tela (a regra de quem pode mostrá-la dentro do MVO, etc.)."""
+        if not self._sessao():
+            return self._ir(self._abrir_no_mvo(), status=302)
+        if self.cfg.gerente:
+            nome = self.headers.get("X-Mvo-Navegador", "")
+            if not NAVEGADOR_VALIDO.fullmatch(nome):
+                return self._responder(502, _pagina("Computador indisponível", "Entre de novo pelo MVO."))
+            base = f"http://{nome}:3000"
+        else:
+            base = self.cfg.tela
+        pedido = urllib.request.Request(base + self.path, headers={
+            "Accept": self.headers.get("Accept", "text/html"), "Accept-Encoding": "identity",
+            "User-Agent": self.headers.get("User-Agent", "porteiro-mvo")})
+        try:
+            with urllib.request.urlopen(pedido, timeout=20) as resposta:
+                status, cabecalhos, corpo = resposta.status, resposta.getheaders(), resposta.read(5_000_000)
+        except urllib.error.HTTPError as erro:
+            status, cabecalhos, corpo = erro.code, erro.headers.items(), erro.read(5_000_000)
+        except (OSError, http.client.HTTPException) as erro:
+            self._anotar(f"a tela não respondeu: {erro}")
+            return self._responder(502, _pagina("A tela ainda está ligando", "Tente de novo em instantes.",
+                                                "/", "Tentar de novo", alvo="_self"))
+        tipo = dict((k.lower(), v) for k, v in cabecalhos).get("content-type", "")
+        if status == 200 and "text/html" in tipo:
+            corpo = com_script_colar(corpo)
+        self.send_response(status)
+        for nome, valor in cabecalhos:
+            if nome.lower() not in SEM_REPASSAR:
+                self.send_header(nome, valor)
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(corpo)))
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(corpo)
 
     def _entrar(self, consulta: dict) -> None:
         passe = (consulta.get("passe") or [""])[0]

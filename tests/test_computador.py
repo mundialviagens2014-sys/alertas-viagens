@@ -706,3 +706,68 @@ def test_arquivos_do_mac_ligam_o_tunel_so_com_o_acesso_de_fora():
     assert "request_header X-Mvo-Via lan" in lan.split("}", 1)[0] and "request_header X-Mvo-Via fora" in fora
     instalador = (VM / "mac" / "instalar.sh").read_text()
     assert 'FORA:-}" = "1"' in instalador and "/quicktunnel" in instalador and "rm -sf tunel" in instalador
+
+
+def test_porteiro_entrega_a_tela_com_o_script_do_colar():
+    """A página da tela passa pelo porteiro, que acrescenta o script que faz o colar funcionar (copiar fora do
+    computador virtual e colar nele) e mantém os cabeçalhos da tela; sem sessão, volta para o MVO."""
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    pedidos = []
+
+    class Tela(BaseHTTPRequestHandler):
+        def do_GET(self):  # noqa: N802
+            pedidos.append((self.path, self.headers.get("Accept-Encoding")))
+            corpo = b"<!doctype html><html><head><title>Selkies</title></head><body>tela</body></html>"
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Security-Policy", "frame-ancestors 'self' https://mvo.exemplo.com.br")
+            self.send_header("Content-Length", str(len(corpo)))
+            self.end_headers()
+            self.wfile.write(corpo)
+
+        def log_message(self, *args):
+            pass
+
+    tela = ThreadingHTTPServer(("127.0.0.1", 0), Tela)
+    threading.Thread(target=tela.serve_forever, daemon=True).start()
+    cfg = porteiro.Config(segredo=SEGREDO, mvo_url="https://mvo.exemplo.com.br", origens=["https://mvo.exemplo.com.br"],
+                          tela=f"http://127.0.0.1:{tela.server_address[1]}")
+    servidor = porteiro.Servidor(("127.0.0.1", 0), cfg)
+    threading.Thread(target=servidor.serve_forever, daemon=True).start()
+
+    def pedir(caminho, cabecalhos=None):
+        conexao = http.client.HTTPConnection("127.0.0.1", servidor.server_address[1], timeout=5)
+        conexao.request("GET", caminho, headers=cabecalhos or {})
+        resposta = conexao.getresponse()
+        corpo = resposta.read()
+        conexao.close()
+        return resposta, corpo
+
+    try:
+        r, _ = pedir("/", {"Accept": "text/html"})
+        assert r.status == 302 and pedidos == []   # sem sessão: nem chega à tela
+        sessao = porteiro.assinar(SEGREDO, "sessao", {"u": 3, "n": "Ana", "exp": time.time() + 60})
+        r, corpo = pedir("/?x=1", {"Cookie": f"{porteiro.COOKIE}={sessao}", "Accept": "text/html"})
+        assert r.status == 200 and pedidos == [("/?x=1", "identity")]
+        assert corpo.decode().count('<script src="/mvo-colar.js"></script></head>') == 1
+        assert r.getheader("Content-Security-Policy") == "frame-ancestors 'self' https://mvo.exemplo.com.br"
+        assert r.getheader("Cache-Control") == "no-store" and int(r.getheader("Content-Length")) == len(corpo)
+        r, corpo = pedir("/mvo-colar.js")
+        assert r.status == 200 and "javascript" in r.getheader("Content-Type")
+        assert b"dispatchEvent(new Event('focus'))" in corpo and b"'Control'" in corpo
+    finally:
+        for s in (servidor, tela):
+            s.shutdown()
+            s.server_close()
+    assert porteiro.com_script_colar(b"<p>sem head</p>").startswith(b'<script src="/mvo-colar.js">')
+    feito = porteiro.com_script_colar(b"<HEAD></HEAD>")
+    assert porteiro.com_script_colar(feito) == feito   # não acrescenta duas vezes
+
+
+def test_caddy_manda_a_pagina_da_tela_pelo_porteiro():
+    for arquivo in (VM / "Caddyfile", VM / "mac" / "Caddyfile"):
+        texto = arquivo.read_text(encoding="utf-8")
+        assert "/mvo-saude /mvo-colar.js" in texto
+        pagina = texto.index("reverse_proxy @pagina porteiro:9100")
+        assert texto.index("forward_auth") < pagina < texto.index(":3000 {")   # depois do login, antes da tela
