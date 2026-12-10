@@ -40,6 +40,7 @@
         <p class="pequeno muted">{% if e.status == "ativa" %}Os pontos saíram desta conta.{% else %}Emissão cancelada: os pontos voltaram para a conta.{% endif %}</p>
       {% elif e.fornecedor %}
         <p style="margin:0"><a href="/fornecedores/{{ e.fornecedor.id }}"><b>{{ e.fornecedor.nome }}</b></a> <span class="muted pequeno">fornecedor</span></p>
+        {% if e.compra_externa_id %}<p class="pequeno" style="margin:.3rem 0 0">Custo vinculado à <a href="/compras-externas/{{ e.compra_externa_id }}">compra externa nº {{ e.compra_externa_id }}</a>.</p>{% endif %}
       {% else %}<p class="muted" style="margin:0">{{ formas_emissao.get(e.forma, e.forma) }}</p>{% endif %}
     </div>
     <div class="cartao">

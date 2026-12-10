@@ -56,3 +56,30 @@ def test_observacoes_do_voo_na_parte_3(db):
         assert e.observacao_voo == "remarcado"
     finally:
         adm.__exit__(None, None, None)
+
+
+def test_emissao_vinculada_a_compra_externa(db):
+    from datetime import date
+
+    from app.models_mvo import CompraExterna, Fornecedor
+    forn = Fornecedor(nome="Balcão Zé")
+    db.add(forn)
+    db.flush()
+    compra = CompraExterna(data_compra=date(2026, 12, 1), fornecedor_id=forn.id, programa="Smiles", pontos=100000,
+                           valor=1800.0, status="paga")
+    db.add(compra)
+    db.commit()
+    from tests.test_mvo_comissoes import _site
+    adm = _site("admin", "admin123")
+    try:
+        tela = adm.get("/emissoes/nova").text
+        assert 'name="compra_externa_id"' in tela and "Balcão Zé" in tela
+        adm.post("/emissoes/nova", data={
+            "forma": "fornecedor", "compra_externa_id": compra.id, "pontos": "20.000", "preco_venda": "500",
+            "localizador": "ZZX123", "passageiro_nome": "Maria", "passageiro_cpf": ""})
+        e = db.query(Emissao).one()
+        assert (e.compra_externa_id, e.fornecedor_id, e.programa, e.outros_custos, e.lucro) == (
+            compra.id, forn.id, "Smiles", 360.0, 140.0)
+        assert f"compra externa nº {compra.id}" in adm.get(f"/emissoes/{e.id}").text
+    finally:
+        adm.__exit__(None, None, None)

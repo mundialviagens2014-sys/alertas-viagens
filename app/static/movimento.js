@@ -52,16 +52,36 @@
   // ---------- esperando o servidor: barra no topo e botão com o círculo girando ----------
   let espera = null;
   let seguranca = null;
-  function carregando() {
+  // esqueleto da próxima página: aparece no lugar do conteúdo enquanto o servidor responde
+  function esqueleto(destino) {
+    const main = document.querySelector('main.conteudo');
+    if (!main || document.querySelector('.esqueleto-pagina')) return;
+    const caminho = destino ? destino.pathname : location.pathname;
+    const formulario = /\/(nov[oa]|editar|configuracoes|registrar)\b/.test(caminho);
+    const linha = (n, classe) => Array.from({ length: n }, () => `<i class="${classe}"></i>`).join('');
+    const e = document.createElement('div');
+    e.className = 'esqueleto-pagina'; e.setAttribute('aria-hidden', 'true');
+    e.innerHTML = '<div class="esq-topo"><i class="esq-titulo"></i><i class="esq-sub"></i></div>' + (formulario
+      ? `<div class="esq-cartao"><div class="esq-campos">${linha(8, 'esq-campo')}</div><i class="esq-area"></i><i class="esq-botao"></i></div>`
+      : `<div class="esq-quadros">${linha(4, 'esq-quadro')}</div><div class="esq-cartao"><i class="esq-filtro"></i>${linha(9, 'esq-linha')}</div>`);
+    const r = main.getBoundingClientRect();
+    e.style.top = Math.max(r.top, innerWidth <= 900 ? 56 : 0) + 'px'; e.style.left = r.left + 'px'; e.style.width = r.width + 'px';
+    document.body.append(e);
+  }
+  function carregando(destino, comEsqueleto) {
     clearTimeout(espera);
     clearTimeout(seguranca);
-    espera = setTimeout(() => raiz.classList.add('navegando'), 120); // página rápida nem mostra a barra
+    espera = setTimeout(() => {   // página rápida nem mostra a barra nem o esqueleto
+      raiz.classList.add('navegando');
+      if (comEsqueleto) esqueleto(destino);
+    }, 120);
     seguranca = setTimeout(parou, 60000); // se nada acontecer em 1 minuto, volta tudo ao normal
   }
   function parou() {
     clearTimeout(espera);
     clearTimeout(seguranca);
     raiz.classList.remove('navegando');
+    document.querySelectorAll('.esqueleto-pagina').forEach((e) => e.remove());
     document.querySelectorAll('.btn.carregando').forEach((b) => b.classList.remove('carregando'));
     document.querySelectorAll('form[data-enviando]').forEach((f) => delete f.dataset.enviando);
   }
@@ -75,7 +95,7 @@
     const u = new URL(a.href, location.href);
     if (u.origin !== location.origin || baixaArquivo(u)) return;
     if (u.pathname === location.pathname && u.search === location.search && u.hash) return; // mesma página
-    carregando();
+    carregando(u, !/^\/(sair|login)\b/.test(u.pathname));
   });
 
   document.addEventListener('submit', (e) => {
@@ -87,7 +107,7 @@
     if (baixaArquivo(destino)) return;
     f.dataset.enviando = '1';
     if (b && b.classList.contains('btn')) b.classList.add('carregando');
-    carregando();
+    carregando(destino, (f.method || 'get').toLowerCase() === 'get'); // filtro e busca mostram o esqueleto; salvar, só o botão
   });
 
   // voltar pelo navegador mostra a página guardada: tira a barra e o círculo

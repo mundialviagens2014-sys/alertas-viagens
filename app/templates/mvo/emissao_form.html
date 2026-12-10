@@ -98,6 +98,13 @@
             <select id="fornecedor" name="fornecedor_id" data-escolha><option value="">—</option>
               {% for f in fornecedores %}<option value="{{ f.id }}" {{ 'selected' if v.fornecedor_id|string == f.id|string }}>{{ f.nome }}</option>{% endfor %}
             </select></div>
+          <div><label for="compra_externa">Compra externa (custo)</label>
+            <select id="compra_externa" name="compra_externa_id" data-escolha><option value="">— sem vincular —</option>
+              {% for c in compras %}<option value="{{ c.id }}" data-fornecedor="{{ c.fornecedor_id or '' }}" data-programa="{{ c.programa or '' }}"
+                      {% if ve_custo %}data-valor="{{ c.valor or '' }}" data-pontos="{{ c.pontos or '' }}"{% endif %}
+                      {{ 'selected' if v.compra_externa_id|string == c.id|string }}>nº {{ c.id }} · {{ c.data_compra|data }} · {{ c.fornecedor.nome if c.fornecedor else "sem fornecedor" }}{% if c.programa %} · {{ c.programa }}{% endif %}{% if c.pontos %} · {{ c.pontos|pontos }} pts{% endif %}{% if ve_custo and c.valor %} · {{ c.valor|dinheiro }}{% if c.preco_milheiro %} ({{ c.preco_milheiro|milheiro }}/mil){% endif %}{% endif %}</option>{% endfor %}
+            </select>
+            <div class="ajuda">Escolha a compra feita em <a href="/compras-externas" target="_blank">Compras externas</a>: o custo entra sozinho em “Outros custos” (pontos da emissão × preço do milheiro da compra).</div></div>
         </div>
         <div data-forma="fornecedor pagante" class="campos" style="margin-top:.8rem">
           <div><label for="programa">Programa</label><input id="programa" name="programa" list="lista-programas" data-escolha value="{{ v.programa or '' }}"></div>
@@ -218,6 +225,27 @@
     else b.closest('.linha-passageiro').querySelectorAll('input').forEach(i => i.value = '');
     atualizar();
   });
+
+  // compra externa vinculada: preenche fornecedor, programa e o custo (pontos × milheiro da compra)
+  let custoDaCompra = false;
+  function aplicarCompra(trocou) {
+    const o = $('compra_externa') && $('compra_externa').selectedOptions[0];
+    if (!o || !o.value) return;
+    if (trocou) {
+      if (o.dataset.fornecedor) { $('fornecedor').value = o.dataset.fornecedor; $('fornecedor').dispatchEvent(new Event('change')); }
+      if (o.dataset.programa && !$('programa').value) $('programa').value = o.dataset.programa;
+    }
+    const campo = $('outros_custos'), valor = Number(o.dataset.valor), pontosCompra = Number(o.dataset.pontos);
+    if (!campo || !valor || (campo.value.trim() && !custoDaCompra)) return;   // custo digitado à mão não é trocado
+    const usados = num($('pontos').value) || 0;
+    const custo = usados && pontosCompra ? usados * valor / pontosCompra : valor;
+    campo.value = custo.toFixed(2).replace('.', ','); custoDaCompra = true;
+  }
+  if ($('compra_externa')) {
+    $('compra_externa').addEventListener('change', () => { if ($('outros_custos') && custoDaCompra) $('outros_custos').value = ''; aplicarCompra(true); atualizar(); });
+    $('pontos').addEventListener('input', () => aplicarCompra(false));
+    if ($('outros_custos')) $('outros_custos').addEventListener('input', () => { custoDaCompra = false; });
+  }
 
   function atualizar() {
     const forma = (form.querySelector('[name=forma]:checked') || {}).value || 'programa_proprio';

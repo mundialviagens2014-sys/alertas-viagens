@@ -2345,3 +2345,25 @@ body:has(.assistente) .aviso-pilha { bottom: 5rem; }
 .marcar-varios label:has(input:checked) { border-color: var(--azul, #1d4ed8); background: color-mix(in srgb, var(--azul, #1d4ed8) 10%, transparent); }
 .marcar-varios input { width: auto; margin: 0; }
 .obs-emissao { margin-top: 3px; font-size: .82em; font-style: italic; color: var(--tinta, #334155); white-space: pre-line; }
+
+/* Esqueleto da página: fica no lugar do conteúdo enquanto a próxima página carrega (movimento.js) */
+.esqueleto-pagina { position: fixed; bottom: 0; z-index: 30; overflow: hidden; background: var(--fundo); padding: 1.75rem clamp(1rem, 3vw, 2.5rem); display: flex; flex-direction: column; gap: 1.1rem; animation: esq-entrar .16s ease both; }
+.esqueleto-pagina i { display: block; border-radius: 8px; background: var(--linha); position: relative; overflow: hidden; }
+.esqueleto-pagina i::after { content: ""; position: absolute; inset: 0; transform: translateX(-100%); background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--papel) 70%, transparent), transparent); animation: esq-brilho 1.2s ease-in-out infinite; }
+.esq-topo { display: grid; gap: .6rem; }
+.esq-titulo { height: 30px; width: min(320px, 60%); }
+.esq-sub { height: 14px; width: min(460px, 80%); }
+.esq-quadros { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: .9rem; }
+.esqueleto-pagina .esq-quadro { height: 84px; border-radius: 14px; }
+.esq-cartao { background: var(--papel); border: 1px solid var(--linha); border-radius: 14px; padding: 1.1rem; display: grid; gap: .8rem; }
+.esq-filtro { height: 38px; width: min(520px, 100%); }
+.esq-linha { height: 22px; }
+.esq-linha:nth-child(odd) { width: 92%; }
+.esq-campos { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: .9rem; }
+.esq-campo { height: 46px; }
+.esq-area { height: 90px; }
+.esq-botao { height: 40px; width: 180px; }
+@keyframes esq-brilho { to { transform: translateX(100%); } }
+@keyframes esq-entrar { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .esqueleto-pagina, .esqueleto-pagina i::after { animation: none; } }
+@media (max-width: 900px) { .esqueleto-pagina { z-index: 4; } }

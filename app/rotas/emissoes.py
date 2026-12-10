@@ -18,6 +18,7 @@ from ..models_mvo import (
     METODOS_PAGAMENTO,
     Agencia,
     Colaborador,
+    CompraExterna,
     ContaPrograma,
     Emissao,
     EmissaoPassageiro,
@@ -339,6 +340,9 @@ def _tela_emissao(request: Request, db: Session, usuario: Usuario, v: dict, pass
         grupos.setdefault(conta_escolhida.programa, []).append(
             LinhaDisponibilidade(conta_escolhida, situacao(db, conta_escolhida, cfg), cfg.preco_b2c if cfg else None))
     fornecedores = db.scalars(select(Fornecedor).where(Fornecedor.ativo.is_(True)).order_by(Fornecedor.nome)).all()
+    compras = db.scalars(select(CompraExterna).options(selectinload(CompraExterna.fornecedor))
+                         .where(CompraExterna.status != "cancelada", CompraExterna.valor > 0)
+                         .order_by(CompraExterna.data_compra.desc(), CompraExterna.id.desc()).limit(200)).all()
     clientes = db.scalars(select(Cliente.nome).where(Cliente.ativo.is_(True)).order_by(Cliente.nome)).all()
     programas = sorted(db.scalars(select(ProgramaMilhas.nome)))
     precos = {p.nome: p.preco_b2c for p in db.scalars(select(ProgramaMilhas)) if p.preco_b2c}
@@ -346,7 +350,7 @@ def _tela_emissao(request: Request, db: Session, usuario: Usuario, v: dict, pass
     agencias = db.scalars(select(Agencia).where(Agencia.ativo.is_not(False)).order_by(Agencia.nome)).all()
     pedido = db.get(PedidoEmissao, ler_inteiro(str(v.get("pedido_id") or "")) or 0) if v.get("pedido_id") else None
     resposta = render(request, "mvo/emissao_form.html", usuario, v=v, passageiros=passageiros or [("", "")],
-                      grupos=grupos, fornecedores=fornecedores, clientes=clientes, programas=programas,
+                      grupos=grupos, fornecedores=fornecedores, compras=compras, clientes=clientes, programas=programas,
                       precos=precos, formas=FORMAS_EMISSAO, equipe=equipe, metodos=METODOS_PAGAMENTO,
                       agencias=agencias, pedido=pedido, companhias=opcoes_companhias(db),
                       contas_recebedoras=opcoes_contas_recebedoras(db))
@@ -397,7 +401,7 @@ async def salvar_emissao(request: Request, db: Session = Depends(get_db), usuari
     form = await request.form()
     v = {k: form.get(k) for k in (
         "forma", "conta_id", "fornecedor_id", "programa", "companhia", "localizador", "origem", "destino",
-        "tipo_viagem", "data_ida", "data_volta", "hora_ida", "hora_volta", "observacao_voo", "pontos", "preco_venda", "taxa_embarque",
+        "tipo_viagem", "data_ida", "data_volta", "hora_ida", "hora_volta", "observacao_voo", "compra_externa_id", "pontos", "preco_venda", "taxa_embarque",
         "taxa_bagagem",
         "outros_custos", "cliente_nome", "cliente_id", "promocao_id", "observacao", "data_emissao", "qtd_passageiros",
         "emissor_id", "vendedor_id", "metodo_pagamento", "conta_recebedora", "taxa_cartao", "conexoes", "pedido_id",
@@ -426,6 +430,17 @@ async def salvar_emissao(request: Request, db: Session = Depends(get_db), usuari
     v["vendedor_ids"] = [int(p) for p in (vendeu["vendedor_ids"] or "").split(",") if p]
     agencia_id = ler_inteiro(v["agencia_id"])
     agencia_id = agencia_id if agencia_id and db.get(Agencia, agencia_id) else None
+    # compra externa vinculada (só em "fornecedor"): dá o fornecedor, o programa e o custo, se não vieram preenchidos
+    compra = db.get(CompraExterna, ler_inteiro(v["compra_externa_id"]) or 0) if forma == "fornecedor" else None
+    if compra and compra.status == "cancelada":
+        compra = None
+    if compra:
+        v["fornecedor_id"] = v["fornecedor_id"] or (str(compra.fornecedor_id) if compra.fornecedor_id else None)
+        v["programa"] = _texto(v["programa"]) or compra.programa
+        if ler_numero(v["outros_custos"]) is None:
+            from ..mvo.emissoes import custo_pela_compra
+            custo = custo_pela_compra(compra, ler_inteiro(v["pontos"]))
+            v["outros_custos"] = str(custo).replace(".", ",") if custo is not None else v["outros_custos"]
     try:
         emissao = criar_emissao(
             db, forma=forma, conta=conta,
@@ -434,6 +449,7 @@ async def salvar_emissao(request: Request, db: Session = Depends(get_db), usuari
             origem=(_texto(v["origem"])[:3] or None), destino=(_texto(v["destino"])[:3] or None),
             tipo_viagem=v["tipo_viagem"], data_ida=ler_data(v["data_ida"]), data_volta=ler_data(v["data_volta"]),
             hora_ida=v["hora_ida"], hora_volta=v["hora_volta"], observacao_voo=v["observacao_voo"],
+            compra_externa_id=compra.id if compra else None,
             pontos=ler_inteiro(v["pontos"]), preco_venda=ler_numero(v["preco_venda"]),
             taxa_embarque=ler_numero(v["taxa_embarque"]), taxa_bagagem=ler_numero(v["taxa_bagagem"]),
             outros_custos=ler_numero(v["outros_custos"]), passageiros=passageiros,

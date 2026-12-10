@@ -103,6 +103,7 @@ def criar_emissao(
     promocao_id: int | None = None,
     observacao: str | None = None,
     observacao_voo: str | None = None,
+    compra_externa_id: int | None = None,
     usuario: str | None = None,
     data_emissao: datetime | None = None,
     forcar: bool = False,
@@ -167,7 +168,7 @@ def criar_emissao(
         outros_custos=outros_custos, cliente_id=cliente_id,
         cliente_nome=(cliente_nome or "").strip() or None, promocao_id=promocao_id,
         observacao=(observacao or "").strip() or None, usuario=usuario,
-        observacao_voo=(observacao_voo or "").strip() or None,
+        observacao_voo=(observacao_voo or "").strip() or None, compra_externa_id=compra_externa_id,
         emissor_id=emissor_id, emissor_nome=(emissor_nome or usuario or "").strip() or None,
         vendedor_id=vendedor_id, vendedor_nome=(vendedor_nome or "").strip()[:120] or None,
         vendedor_ids=vendedor_ids or None,
@@ -223,3 +224,13 @@ def cancelar_emissao(db: Session, emissao: Emissao) -> None:
     if emissao.conta and not lancs:
         recalcular_conta(db, emissao.conta)
     db.flush()
+
+
+def custo_pela_compra(compra, pontos: int | None) -> float | None:
+    """Custo da emissão tirado de uma compra externa: os pontos usados pelo preço do milheiro da compra;
+    sem pontos informados (ou compra sem pontos), o valor inteiro da compra."""
+    if not compra or not compra.valor:
+        return None
+    if pontos and compra.pontos:
+        return round(pontos * compra.valor / compra.pontos, 2)
+    return round(compra.valor, 2)
