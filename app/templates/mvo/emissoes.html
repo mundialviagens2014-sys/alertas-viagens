@@ -10,7 +10,7 @@
   </div>
   <div class="acoes">
     {% include "_exportar.html" %}
-    {% if ve_custo %}<a class="btn" href="/comissoes{{ '?mes=' ~ mes if mes }}">Comissões por emissor</a>{% endif %}
+    {% if ve_custo %}<a class="btn" href="/comissoes{{ '?mes=' ~ mes if mes }}">Comissões por vendedor</a>{% endif %}
     <a class="btn btn-bilhete" href="/bilhetes">Gerar bilhete</a>
     {% if pode(usuario, "configurar", "milhas_operar", "custos") %}<a class="btn" href="/importar-manager?tipo=emissoes">Importar planilha</a>{% endif %}
     {% if pode(usuario, "milhas_operar") %}<a class="btn primario" href="/emissoes/nova">+ Registrar emissão</a>{% endif %}
@@ -39,6 +39,11 @@
     {% for valor, nome in emissores %}<option value="{{ valor }}" {{ 'selected' if valor == emissor }}>{{ nome }}</option>{% endfor %}
     <option value="-" {{ 'selected' if emissor == '-' }}>Sem emissor informado</option>
   </select>
+  <select name="vendedor" style="max-width:200px" title="Quem vendeu (a comissão é de quem vendeu)">
+    <option value="">Todos os vendedores</option>
+    {% for valor, nome in emissores %}<option value="{{ valor }}" {{ 'selected' if valor == vendedor }}>{{ nome }}</option>{% endfor %}
+    <option value="-" {{ 'selected' if vendedor == '-' }}>Sem vendedor informado</option>
+  </select>
   <select name="programa" style="max-width:170px"><option value="">Todos os programas</option>
     {% for p in programas %}<option {{ 'selected' if p == programa }}>{{ p }}</option>{% endfor %}</select>
   <select name="forma" style="max-width:190px"><option value="">Todas as formas</option>
@@ -58,24 +63,26 @@
   <span class="pequeno muted" data-periodo>até</span>
   <input type="date" name="ate" value="{{ ate if not mes else '' }}" style="max-width:160px" title="Até" data-periodo>
   <button class="btn">Filtrar</button>
-  {% if mes or emissor or programa or forma or q or agencia_filtro or ver != 'ativas' %}<a href="/emissoes">Limpar</a>{% endif %}
+  {% if mes or emissor or vendedor or programa or forma or q or agencia_filtro or ver != 'ativas' %}<a href="/emissoes">Limpar</a>{% endif %}
 </form>
 
-{% if por_emissor and (por_emissor|length > 1 or emissor) %}
+{% if por_vendedor and (por_vendedor|length > 1 or vendedor or emissor) %}
 <div class="cartao">
   <div class="topo" style="margin-bottom:.6rem">
-    <h2 style="margin:0">Quem emitiu no período</h2>
+    <div><h2 style="margin:0">Quem vendeu no período</h2>
+      <p class="ajuda" style="margin:.2rem 0 0">A comissão é de quem vendeu. Venda de mais de uma pessoa entra dividida em partes iguais; sem vendedor marcado, vale quem emitiu.</p></div>
     {% if ve_custo %}<a class="btn mini" href="/comissoes{{ '?mes=' ~ mes if mes }}">Ver comissões →</a>{% endif %}
   </div>
   <div class="rolagem">
   <table class="tabela">
-    <thead><tr><th>Emissor</th><th class="num">Emissões</th><th class="num">Passageiros</th><th class="num">Vendido</th>{% if ve_custo %}<th class="num">Lucro</th>{% endif %}</tr></thead>
+    <thead><tr><th>Vendedor</th><th class="num">Emissões</th><th class="num">Passageiros</th><th class="num">Vendido</th>{% if ve_custo %}<th class="num">Lucro</th>{% endif %}</tr></thead>
     <tbody>
-    {% for l in por_emissor %}
+    {% for l in por_vendedor %}
       <tr>
-        <td><a href="?mes={{ mes }}&de={{ de if not mes else '' }}&ate={{ ate if not mes else '' }}&emissor={{ l.filtro|urlencode }}"><b>{{ l.nome }}</b></a></td>
-        <td class="num">{{ l.emissoes }}</td>
-        <td class="num">{{ l.passageiros }}</td>
+        <td><a href="?mes={{ mes }}&de={{ de if not mes else '' }}&ate={{ ate if not mes else '' }}&vendedor={{ l.filtro|urlencode }}"><b>{{ l.vendedor_nome }}</b></a>
+          {% if l.divididas %}<div class="pequeno muted">{{ l.divididas }} dividida(s) com outro vendedor</div>{% endif %}</td>
+        <td class="num">{{ l.quantidade }}</td>
+        <td class="num">{{ l.passageiros|numero_curto }}</td>
         <td class="num">{{ l.vendido|dinheiro }}</td>
         {% if ve_custo %}<td class="num"><span class="{{ 'mais' if l.lucro >= 0 else 'menos' }}">{{ l.lucro|dinheiro }}</span></td>{% endif %}
       </tr>
@@ -89,7 +96,7 @@
 {% if emissoes %}
 <div class="rolagem">
 <table class="tabela">
-  <thead><tr><th>Data</th><th>Localizador</th><th>Trecho</th><th>Cliente e passageiros</th><th>Saiu de</th><th>Emissor</th><th class="num">Pontos</th><th class="num">Valor passagem</th>{% if ve_custo %}<th class="num">Lucro</th>{% endif %}</tr></thead>
+  <thead><tr><th>Data</th><th>Localizador</th><th>Trecho</th><th>Cliente e passageiros</th><th>Saiu de</th><th>Emitiu e vendeu</th><th class="num">Pontos</th><th class="num">Valor passagem</th>{% if ve_custo %}<th class="num">Lucro</th>{% endif %}</tr></thead>
   <tbody>
   {% for e in emissoes %}
     <tr class="{{ 'cancelado' if e.status != 'ativa' }}">

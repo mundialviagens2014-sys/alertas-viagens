@@ -190,10 +190,11 @@ class Emissao(Base):
     observacao_voo: Mapped[str | None] = mapped_column(Text)  # observações da ida e volta (parte 3 do registro)
     status: Mapped[str] = mapped_column(String(15), default="ativa", index=True)  # ativa, cancelada
     usuario: Mapped[str | None] = mapped_column(String(120))  # quem registrou no sistema
-    # quem emitiu a passagem (base da comissão); normalmente quem registrou
+    # quem emitiu a passagem; normalmente quem registrou
     emissor_id: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id", ondelete="SET NULL"), index=True)
     emissor_nome: Mapped[str | None] = mapped_column(String(120), index=True)
-    # quem vendeu ao cliente, quando não foi a mesma pessoa que emitiu (vazio = o próprio emissor)
+    # quem vendeu ao cliente (uma ou mais pessoas): é de quem vendeu a comissão, dividida em partes iguais.
+    # Vazio = quem emitiu foi quem vendeu
     vendedor_id: Mapped[int | None] = mapped_column(Integer, index=True)
     vendedor_nome: Mapped[str | None] = mapped_column(String(120))  # um ou mais nomes, separados por vírgula
     vendedor_ids: Mapped[str | None] = mapped_column(String(120))  # ids de todos que venderam ("3,5")

@@ -64,6 +64,13 @@ def _valor_campo(valor) -> str:
     return str(valor)
 
 
+def _numero_curto(valor) -> str:
+    """Quantidade com até duas casas, sem zeros sobrando (2 · 2,5 · 0,33): passageiros de uma venda dividida."""
+    if valor is None:
+        return ""
+    return f"{valor:.2f}".rstrip("0").rstrip(".").replace(".", ",")
+
+
 def _reais_redondo(valor) -> str:
     """R$ sem centavos, para totais (ex.: R$ 2.950; negativo: −R$ 120)."""
     if valor is None:
@@ -79,6 +86,7 @@ def _pontos_com_sinal(n: int | None) -> str:
 
 templates.env.filters.update(
     campo=_valor_campo,
+    numero_curto=_numero_curto,
     sinal=_pontos_com_sinal,
     reais=_reais_redondo,
     preco=formatar_preco,

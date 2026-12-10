@@ -123,7 +123,7 @@
         <div class="marcar-varios">
           {% for u in equipe %}<label><input type="checkbox" name="vendedor_id" value="{{ u.id }}" {{ 'checked' if u.id in e.ids_vendedores }} {{ travado }}> {{ u.nome }}</label>{% endfor %}
         </div>
-        <div class="ajuda">Marque uma ou mais pessoas. Sem marcar ninguém, vale quem emitiu.</div></div>
+        <div class="ajuda">Marque uma ou mais pessoas: a comissão vai para quem vendeu e, com mais de uma, é dividida em partes iguais. Sem marcar ninguém, vale quem emitiu.</div></div>
       <div><label>Pagamento do cliente</label>
         <select name="metodo_pagamento" data-escolha {{ travado }}>
           <option value="">—</option>

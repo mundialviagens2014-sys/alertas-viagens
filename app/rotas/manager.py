@@ -1,4 +1,4 @@
-"""Manager: página inicial (painel), clientes (compradores) e comissões por emissor."""
+"""Manager: página inicial (painel), clientes (compradores) e comissões por vendedor."""
 from datetime import date, datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -17,6 +17,7 @@ from ..mvo.comissoes import (
     OPCOES_BASE,
     descrever_regra,
     comissoes_do_mes,
+    totais as totais_comissoes,
     em_csv,
     intervalo_do_mes,
     ler_mes,
@@ -264,7 +265,7 @@ async def editar_cliente(cliente_id: int, request: Request, db: Session = Depend
     return voltar(f"/manager/clientes/{cliente.id}")
 
 
-# ---------------------------------------------------------------- comissões por emissor
+# ---------------------------------------------------------------- comissões por vendedor
 
 
 @rotas.post("/manager/clientes/{cliente_id}/excluir")
@@ -286,13 +287,7 @@ def tela_comissoes(request: Request, mes: str = "", db: Session = Depends(get_db
                    usuario: Usuario = Depends(pode_custos)):
     ano, m = ler_mes(mes)
     linhas = comissoes_do_mes(db, ano, m)
-    totais = {
-        "emissoes": sum(l.quantidade for l in linhas),
-        "passageiros": sum(l.passageiros for l in linhas),
-        "vendido": round(sum(l.vendido for l in linhas), 2),
-        "lucro": round(sum(l.lucro for l in linhas), 2),
-        "comissao": round(sum(l.comissao or 0 for l in linhas), 2),
-    }
+    totais = totais_comissoes(linhas)   # cada emissão conta uma vez, mesmo dividida entre vendedores
     equipe = db.scalars(select(Usuario).where(Usuario.ativo.is_(True)).order_by(Usuario.nome)).all()
     hoje = date.today()
     return render(request, "mvo/comissoes.html", usuario, linhas=linhas, totais=totais, ano=ano, m=m,
@@ -332,7 +327,7 @@ def baixar_comissoes(mes: str, db: Session = Depends(get_db), usuario: Usuario =
 
 @rotas.get("/comissoes/{mes}.zip")
 def baixar_comissoes_csv(mes: str, db: Session = Depends(get_db), usuario: Usuario = Depends(pode_custos)):
-    """As comissões do mês em CSV: o resumo por emissor e a lista das emissões, num .zip."""
+    """As comissões do mês em CSV: o resumo por vendedor e a lista das emissões, num .zip."""
     ano, m = ler_mes(mes)
     conteudo = em_csv(comissoes_do_mes(db, ano, m))
     return Response(conteudo, media_type=ZIP,

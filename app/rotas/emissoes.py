@@ -4,7 +4,7 @@ from datetime import date, datetime, time, timedelta
 
 from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse
-from sqlalchemy import false, func, or_, select
+from sqlalchemy import and_, false, func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from .. import aeroportos, busca
@@ -25,7 +25,7 @@ from ..models_mvo import (
     Fornecedor,
     PedidoEmissao,
 )
-from ..mvo.comissoes import intervalo_do_mes, ler_mes, mes_vizinho
+from ..mvo.comissoes import intervalo_do_mes, ler_mes, linhas_por_vendedor, mes_vizinho
 from ..mvo.contas import (
     ORDENS_COM_CUSTO,
     ORDENS_DISPONIBILIDADE,
@@ -162,17 +162,24 @@ def tela_disponibilidade(request: Request, programa: str = "", pontos: str = "",
 
 
 def ler_vendedores(db: Session, valores, emissor_id: int | None) -> dict:
-    """Campos de quem vendeu (uma ou mais pessoas). Só o próprio emissor, ou ninguém = vazio."""
+    """Campos de quem vendeu (uma ou mais pessoas). Só o próprio emissor, ou ninguém = vazio.
+
+    A comissão segue os ids (vendedor_ids); os nomes ficam gravados para mostrar e para o caso de o usuário ser
+    apagado depois. Nada é cortado no meio: no máximo 10 pessoas e, se os nomes não couberem, só o primeiro nome."""
     pessoas, vistos = [], set()
     for valor in valores:
         numero = ler_inteiro(valor)
         if numero and numero not in vistos and (u := db.get(Usuario, numero)):
             vistos.add(numero)
             pessoas.append(u)
+    pessoas = pessoas[:10]
     if not pessoas or [u.id for u in pessoas] == [emissor_id]:
         return {"vendedor_id": None, "vendedor_nome": None, "vendedor_ids": None}
-    return {"vendedor_id": pessoas[0].id, "vendedor_nome": ", ".join(u.nome for u in pessoas)[:120],
-            "vendedor_ids": ",".join(str(u.id) for u in pessoas)[:120]}
+    nomes = ", ".join(u.nome.replace(",", " ").strip() for u in pessoas)
+    if len(nomes) > 120:
+        nomes = ", ".join((u.nome.replace(",", " ").split() or ["?"])[0][:10] for u in pessoas)
+    return {"vendedor_id": pessoas[0].id, "vendedor_nome": nomes[:120],
+            "vendedor_ids": ",".join(str(u.id) for u in pessoas)}
 
 
 def opcoes_emissores(db: Session) -> list[tuple[str, str]]:
@@ -196,6 +203,28 @@ def filtrar_emissor(consulta, emissor: str):
         return consulta.where(Emissao.emissor_id.is_(None), Emissao.emissor_nome.is_(None))
     if emissor.startswith("n:"):
         return consulta.where(Emissao.emissor_id.is_(None), Emissao.emissor_nome == emissor[2:])
+    return consulta
+
+
+def filtrar_vendedor(consulta, vendedor: str):
+    """Emissões que a pessoa vendeu, sozinha ou com outras. Sem vendedor marcado, quem emitiu é quem vendeu
+    (a mesma regra da comissão, em app/mvo/comissoes.py)."""
+    if not vendedor:
+        return consulta
+    sem_vendedor = and_(Emissao.vendedor_ids.is_(None), Emissao.vendedor_id.is_(None), Emissao.vendedor_nome.is_(None))
+    if vendedor.isdigit():
+        numero = int(vendedor)
+        ids = Emissao.vendedor_ids   # "3" ou "3,5,12": o número inteiro, em qualquer posição da lista
+        na_lista = or_(ids == str(numero), ids.like(f"{numero},%"), ids.like(f"%,{numero}"), ids.like(f"%,{numero},%"))
+        return consulta.where(or_(na_lista, and_(Emissao.vendedor_ids.is_(None), Emissao.vendedor_id == numero),
+                                  and_(sem_vendedor, Emissao.emissor_id == numero)))
+    if vendedor == "-":
+        return consulta.where(sem_vendedor, Emissao.emissor_id.is_(None), Emissao.emissor_nome.is_(None))
+    if vendedor.startswith("n:"):
+        nome = vendedor[2:]
+        return consulta.where(or_(and_(sem_vendedor, Emissao.emissor_id.is_(None), Emissao.emissor_nome == nome),
+                                  and_(Emissao.vendedor_ids.is_(None), Emissao.vendedor_id.is_(None),
+                                       Emissao.vendedor_nome == nome)))
     return consulta
 
 
@@ -243,7 +272,8 @@ def _emissao_no_lugar(termo: str):
 
 @rotas.get("/emissoes", response_class=HTMLResponse)
 def lista_emissoes(request: Request, de: str = "", ate: str = "", q: str = "", programa: str = "", forma: str = "",
-                   ver: str = "ativas", mes: str = "", emissor: str = "", agencia: Inteiro = 0, formato: str = "",
+                   ver: str = "ativas", mes: str = "", emissor: str = "", vendedor: str = "", agencia: Inteiro = 0,
+                   formato: str = "",
                    db: Session = Depends(get_db), usuario: Usuario = Depends(pode_ver)):
     hoje = date.today()
     if mes:
@@ -278,6 +308,7 @@ def lista_emissoes(request: Request, de: str = "", ate: str = "", q: str = "", p
     if agencia:
         consulta = consulta.where(Emissao.agencia_id == agencia)
     consulta = filtrar_emissor(consulta, emissor)
+    consulta = filtrar_vendedor(consulta, vendedor)
     if quer_planilha(formato):
         checar_exportar(usuario)
         itens = db.scalars(consulta.order_by(Emissao.data_emissao.desc(), Emissao.id.desc())).all()
@@ -293,26 +324,19 @@ def lista_emissoes(request: Request, de: str = "", ate: str = "", q: str = "", p
         "lucro": round(sum(e.lucro or 0 for e in ativas if e.lucro is not None), 2),
         "sem_venda": sum(1 for e in ativas if e.preco_venda is None),
     }
-    # quem emitiu, no período filtrado (para conferir a comissão)
-    por_emissor: dict[str, dict] = {}
-    for e in ativas:
-        nome = e.emissor_nome or "Sem emissor informado"
-        linha = por_emissor.setdefault(nome, {"nome": nome, "emissoes": 0, "passageiros": 0, "vendido": 0.0,
-                                              "lucro": 0.0, "filtro": str(e.emissor_id) if e.emissor_id else
-                                              ("n:" + e.emissor_nome if e.emissor_nome else "-")})
-        linha["emissoes"] += 1
-        linha["passageiros"] += e.qtd_passageiros or 0
-        linha["vendido"] += e.preco_venda or 0
-        linha["lucro"] += e.lucro or 0
+    # quem vendeu, no período filtrado (para conferir a comissão): a venda de mais de uma pessoa entra dividida
+    por_vendedor = linhas_por_vendedor(ativas, {u.id: u for u in db.scalars(select(Usuario))})
+    if vendedor:   # filtrando por uma pessoa, o resumo mostra só ela (e não quem dividiu a venda com ela)
+        por_vendedor = [l for l in por_vendedor if l.filtro == vendedor]
     programas = sorted(set(db.scalars(select(Emissao.programa).where(Emissao.programa.is_not(None)).distinct())))
     meses = [mes_vizinho(hoje.year, hoje.month, -i) for i in range(0, 13)]
     agencias = db.scalars(select(Agencia).where(Agencia.id.in_(
         select(Emissao.agencia_id).where(Emissao.agencia_id.is_not(None)).distinct())).order_by(Agencia.nome)).all()
     return render(request, "mvo/emissoes.html", usuario, emissoes=emissoes, resumo=resumo, programas=programas,
                   de=inicio.isoformat() if inicio else "", ate=fim.isoformat() if fim else "", q=q,
-                  programa=programa, forma=forma, ver=ver, mes=mes, meses=meses, emissor=emissor,
+                  programa=programa, forma=forma, ver=ver, mes=mes, meses=meses, emissor=emissor, vendedor=vendedor,
                   emissores=opcoes_emissores(db), agencias=agencias, agencia_filtro=agencia,
-                  por_emissor=sorted(por_emissor.values(), key=lambda l: -l["vendido"]))
+                  por_vendedor=por_vendedor)
 
 
 # ---------------------------------------------------------------- nova emissão

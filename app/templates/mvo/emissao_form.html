@@ -48,12 +48,12 @@
             <select id="emissor_id" name="emissor_id" data-escolha>
               {% for u in equipe %}<option value="{{ u.id }}" {{ 'selected' if v.emissor_id|string == u.id|string }}>{{ u.nome }}</option>{% endfor %}
             </select>
-            <div class="ajuda">Conta para a comissão do mês.</div></div>
+            <div class="ajuda">Quem fez a emissão. A comissão é de quem vendeu.</div></div>
           <div style="grid-column:1/-1"><label>Quem vendeu</label>
             <div class="marcar-varios">
               {% for u in equipe %}<label><input type="checkbox" name="vendedor_id" value="{{ u.id }}" {{ 'checked' if u.id in (v.vendedor_ids or []) }}> {{ u.nome }}</label>{% endfor %}
             </div>
-            <div class="ajuda">Marque uma ou mais pessoas. Sem marcar ninguém, vale quem emitiu.</div></div>
+            <div class="ajuda">Marque uma ou mais pessoas: a comissão vai para quem vendeu e, com mais de uma, é dividida em partes iguais. Sem marcar ninguém, vale quem emitiu.</div></div>
           <div><label for="metodo_pagamento">Pagamento do cliente</label>
             <select id="metodo_pagamento" name="metodo_pagamento" data-escolha>
               <option value="">—</option>

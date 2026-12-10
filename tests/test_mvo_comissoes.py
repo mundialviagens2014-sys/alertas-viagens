@@ -1,4 +1,4 @@
-"""Emissor de cada emissão, comissões do mês, clientes no Manager e página inicial do Manager."""
+"""Emissor e vendedores de cada emissão, comissões do mês, clientes no Manager e página inicial do Manager."""
 import io
 from datetime import date, datetime
 
@@ -44,7 +44,7 @@ def test_mes_e_vizinhos():
     assert mes_vizinho(2026, 1, -1) == "2025-12" and mes_vizinho(2026, 12, 1) == "2027-01"
 
 
-def test_comissao_do_mes_por_emissor(db):
+def test_comissao_do_mes_sem_vendedor_marcado_vale_quem_emitiu(db):
     rafa = _usuario(db, "Rafael Emissor", comissao_pct=10, comissao_base="lucro")
     julia = _usuario(db, "Julia Vendas", comissao_pct=2, comissao_base="venda")
     conta = _conta(db)
@@ -62,7 +62,7 @@ def test_comissao_do_mes_por_emissor(db):
     emitir(julia, 1_000, 999, quando=datetime(2026, 9, 30, 23, 59))  # outro mês
     db.commit()
 
-    linhas = {l.emissor_nome: l for l in comissoes_do_mes(db, 2026, 10)}
+    linhas = {l.vendedor_nome: l for l in comissoes_do_mes(db, 2026, 10)}
     assert set(linhas) == {"Rafael Emissor", "Julia Vendas"}
     r, j = linhas["Rafael Emissor"], linhas["Julia Vendas"]
     assert (r.quantidade, r.vendido, r.lucro, r.comissao) == (2, 800.0, 490.0, 49.0)  # 10% do lucro
@@ -88,12 +88,15 @@ def test_comissao_do_mes_por_emissor(db):
         pacote = zipfile.ZipFile(io.BytesIO(em_csv.content))
         assert pacote.namelist() == ["comissoes.csv", "emissoes.csv"]
         emissoes = pacote.read("emissoes.csv").decode("utf-8-sig").splitlines()
-        assert len(emissoes) == 4 and emissoes[0].startswith("Data;Emissor;Localizador")
+        assert len(emissoes) == 4 and emissoes[0].startswith("Data;Vendedor;Localizador")
         resumo = pacote.read("comissoes.csv").decode("utf-8-sig")
         assert "120,00" in resumo  # vírgula nos decimais
-        # lista de emissões filtrada pelo mês e pelo emissor
+        # lista de emissões filtrada pelo mês e pelo emissor, e pelo vendedor (sem vendedor marcado = quem emitiu)
         lista = adm.get(f"/emissoes?mes=2026-10&emissor={julia.id}")
         assert "Julia Vendas" in lista.text and lista.text.count('class="codigo"') == 1
+        assert "Comissões por vendedor" in tela.text and f"vendedor={rafa.id}" in tela.text
+        lista = adm.get(f"/emissoes?mes=2026-10&vendedor={rafa.id}")
+        assert lista.text.count('class="codigo"') == 2
     finally:
         adm.__exit__(None, None, None)
 
@@ -116,7 +119,7 @@ def test_comissao_por_passagem_e_sobre_o_valor_total(db):
                       emissor_id=emissor.id, emissor_nome=emissor.nome, usuario="Administrador",
                       passageiros=[(f"Passageiro {i}", None) for i in range(pax)])
     db.commit()
-    linhas = {l.emissor_nome: l for l in comissoes_do_mes(db, 2026, 10)}
+    linhas = {l.vendedor_nome: l for l in comissoes_do_mes(db, 2026, 10)}
     b, c = linhas["Bruno Agencias"], linhas["Carla Final"]
     assert (b.passageiros, b.comissao, b.regra) == (3, 90.0, "R$ 30,00 por passagem")   # 3 passagens × R$ 30
     assert (c.total, c.comissao, c.regra) == (2200.0, 110.0, "5% sobre o valor total")   # 5% de passagem + taxas
@@ -216,9 +219,12 @@ def test_uma_pessoa_emite_e_outra_vende(db):
         assert (e.emissor_nome, e.vendedor_id, e.vendedor_nome, e.vendeu, e.outro_vendedor) == (
             "Caio Emissor", julia.id, "Julia Vendas", "Julia Vendas", True)
         assert "vendeu: Julia Vendas" in adm.get("/emissoes").text
-        # a comissão continua com quem emitiu
+        # a comissão é de quem vendeu, não de quem emitiu
         linhas = comissoes_do_mes(db, e.data_emissao.year, e.data_emissao.month)
-        assert [l.emissor_nome for l in linhas if l.emissoes] == ["Caio Emissor"]
+        assert [l.vendedor_nome for l in linhas] == ["Julia Vendas"]
+        assert adm.get(f"/emissoes?vendedor={julia.id}").text.count('class="codigo"') == 1
+        assert adm.get(f"/emissoes?vendedor={caio.id}").text.count('class="codigo"') == 0
+        assert adm.get(f"/emissoes?emissor={caio.id}").text.count('class="codigo"') == 1
         # vendedor igual ao emissor = campo vazio
         adm.post(f"/emissoes/{e.id}", data={"emissor_id": str(caio.id), "vendedor_id": str(caio.id), "localizador": "ZZV123"})
         db.refresh(e)
@@ -251,3 +257,114 @@ def test_observacoes_no_registro_e_na_lista(db):
         assert "Obs.: Cliente paga a bagagem na volta" in adm.get("/emissoes").text
     finally:
         adm.__exit__(None, None, None)
+
+
+def test_comissao_e_so_de_quem_vendeu_e_dividida_entre_os_vendedores(db):
+    """Quem só emitiu não ganha; a venda de duas pessoas vale metade para cada uma, pela regra de cada uma."""
+    caio = _usuario(db, "Caio Emissor", comissao_pct=10, comissao_base="lucro")
+    julia = _usuario(db, "Julia Vendas", comissao_pct=10, comissao_base="lucro")
+    bia = _usuario(db, "Bia Balcao", comissao_pct=2, comissao_base="venda")
+    duda = _usuario(db, "Duda Passagem", comissao_pct=30, comissao_base="passagem")
+    conta = _conta(db)
+    out = datetime(2026, 10, 10, 12)
+
+    def emitir(pontos, venda, vendedores=(), pax=1):
+        return criar_emissao(
+            db, conta=conta, pontos=pontos, preco_venda=venda, data_emissao=out, forcar=True, usuario="Administrador",
+            emissor_id=caio.id, emissor_nome=caio.nome, passageiros=[(f"Passageiro {i}", None) for i in range(pax)],
+            vendedor_id=vendedores[0].id if vendedores else None,
+            vendedor_nome=", ".join(v.nome for v in vendedores) or None,
+            vendedor_ids=",".join(str(v.id) for v in vendedores) or None)
+
+    emitir(10_000, 500)                               # sem vendedor: Caio emitiu e vendeu. Lucro 300
+    emitir(10_000, 600, [julia])                      # Julia vendeu sozinha. Lucro 400
+    dividida = emitir(20_000, 1000, [julia, bia])     # Julia e Bia: 500 de venda e 300 de lucro para cada
+    emitir(5_000, 900, [duda, caio, julia], pax=3)    # três vendedores: 1 passageiro, 300 de venda e ~266,67 de lucro cada
+    db.commit()
+
+    linhas = {l.vendedor_nome: l for l in comissoes_do_mes(db, 2026, 10)}
+    assert set(linhas) == {"Caio Emissor", "Julia Vendas", "Bia Balcao", "Duda Passagem"}
+    c, j, b, d = (linhas[n] for n in ("Caio Emissor", "Julia Vendas", "Bia Balcao", "Duda Passagem"))
+    # Caio: a emissão sem vendedor (inteira) + 1/3 da última. Nada das que ele só emitiu
+    assert (c.quantidade, c.divididas, c.vendido, c.lucro, c.comissao) == (2, 1, 800.0, 566.67, 56.67)
+    # Julia: 600 inteira + metade de 1000 + 1/3 de 900
+    assert (j.quantidade, j.divididas, j.vendido, j.lucro, j.comissao) == (3, 2, 1400.0, 966.67, 96.67)
+    # Bia: metade da venda de 1000, 2% sobre a venda
+    assert (b.quantidade, b.vendido, b.comissao) == (1, 500.0, 10.0)
+    # Duda: R$ 30 por passagem, 1 dos 3 passageiros
+    assert (d.passageiros, d.comissao) == (1, 30.0)
+    parte = next(p for p in j.partes if p.emissao.id == dividida.id)
+    assert (parte.rotulo, parte.com, parte.venda, parte.lucro, parte.percentual) == ("1/2", ("Bia Balcao",), 500.0, 300.0, 50)
+
+    from app.mvo.comissoes import tabelas, totais
+    t = totais(list(linhas.values()))
+    assert (t["emissoes"], t["passageiros"], t["vendido"], t["divididas"]) == (4, 6, 3000.0, 2)   # cada emissão uma vez
+    assert t["comissao"] == round(56.67 + 96.67 + 10.0 + 30.0, 2)
+    assert [l.vendedor_nome for l in comissoes_do_mes(db, 2026, 10, vendedor_id=bia.id)] == ["Bia Balcao"]
+    _, resumo, cab, emissoes = tabelas(list(linhas.values()))
+    assert cab[-4:] == ["Emitida por", "Parte do vendedor (%)", "Dividiu com", "Venda inteira (R$)"]
+    assert len(emissoes) == 7                         # 1 + 1 + 2 + 3: a emissão dividida aparece para cada vendedor
+    da_bia = next(l for l in emissoes if l[1] == "Bia Balcao")
+    assert (da_bia[9], da_bia[-4], da_bia[-3], da_bia[-2], da_bia[-1]) == (500.0, "Caio Emissor", 50, "Julia Vendas", 1000)
+    assert round(sum(l[9] for l in emissoes), 2) == 3000.0   # as partes somam as vendas do mês
+
+    adm = _site("admin", "admin123")
+    try:
+        tela = adm.get("/comissoes?mes=2026-10").text
+        assert "Comissões por vendedor" in tela and "2 dividida(s) entre vendedores" in tela
+        assert "R$ 96,67" in tela and "com Bia Balcao" in tela and "1/3" in tela
+        # a lista de emissões: filtro por vendedor acha a pessoa em qualquer posição; por emissor, só quem emitiu
+        assert adm.get(f"/emissoes?mes=2026-10&vendedor={julia.id}").text.count('class="codigo"') == 3
+        da_bia = adm.get(f"/emissoes?mes=2026-10&vendedor={bia.id}").text
+        assert da_bia.count('class="codigo"') == 1 and "Quem vendeu no período" in da_bia
+        assert f"vendedor={julia.id}\"" not in da_bia        # o resumo filtrado mostra só a Bia
+        assert adm.get(f"/emissoes?mes=2026-10&vendedor={caio.id}").text.count('class="codigo"') == 2
+        assert adm.get(f"/emissoes?mes=2026-10&emissor={caio.id}").text.count('class="codigo"') == 4
+        lista = adm.get("/emissoes?mes=2026-10").text
+        assert "Quem vendeu no período" in lista and "Todos os vendedores" in lista
+        planilha = adm.get("/comissoes/2026-10.xlsx")
+        wb = load_workbook(io.BytesIO(planilha.content))
+        assert wb["Emissões"].max_row == 8 and wb["Comissões"]["A2"].value == "Vendedor"
+        assert adm.get("/manager").status_code == 200
+    finally:
+        adm.__exit__(None, None, None)
+
+
+def test_vendedor_apagado_ou_so_com_nome_continua_na_comissao(db):
+    from app.mvo.comissoes import vendedores_da_emissao
+    julia = _usuario(db, "Julia Vendas")
+    conta = _conta(db)
+    e = criar_emissao(db, conta=conta, pontos=1000, preco_venda=100, usuario="Administrador", forcar=True,
+                      vendedor_id=julia.id, vendedor_nome="Julia Vendas, Pedro Antigo", vendedor_ids=f"{julia.id},999")
+    db.commit()
+    usuarios = {u.id: u for u in db.query(Usuario)}
+    assert vendedores_da_emissao(e, usuarios) == [(f"u{julia.id}", julia.id, "Julia Vendas"), ("npedro antigo", None, "Pedro Antigo")]
+    e.vendedor_ids = e.vendedor_id = None              # só o nome gravado: acha o usuário pelo nome
+    e.vendedor_nome = "julia vendas"
+    assert vendedores_da_emissao(e, usuarios) == [(f"u{julia.id}", julia.id, "Julia Vendas")]
+    e.vendedor_nome = None                             # nada marcado: quem emitiu (aqui, quem registrou)
+    assert vendedores_da_emissao(e, usuarios)[0][2] == "Administrador"
+
+
+def test_filtro_por_vendedor_nao_confunde_numeros_parecidos(db):
+    """Vendedores "12,5": o filtro do 1 ou do 125 não pode achar a emissão; o do 12 e o do 5, sim."""
+    from sqlalchemy import select
+
+    from app.rotas.emissoes import filtrar_vendedor
+    emissor = _usuario(db, "Edu Emissor")
+    assert emissor.id not in (1, 5, 12)
+    conta = _conta(db)
+    criar_emissao(db, conta=conta, pontos=1000, preco_venda=100, usuario="Administrador", forcar=True,
+                  vendedor_id=12, vendedor_nome="Doze, Cinco", vendedor_ids="12,5")
+    criar_emissao(db, conta=conta, pontos=1000, preco_venda=100, usuario="Administrador", forcar=True,
+                  emissor_id=emissor.id, emissor_nome=emissor.nome)          # sem vendedor: vale quem emitiu
+    criar_emissao(db, conta=conta, pontos=1000, preco_venda=100, usuario="Administrador", forcar=True,
+                  emissor_id=emissor.id, emissor_nome=emissor.nome,
+                  vendedor_id=5, vendedor_nome="Cinco")                      # gravada antes de existir a lista de ids
+    db.commit()
+
+    def achadas(valor):
+        return len(db.scalars(filtrar_vendedor(select(Emissao), valor)).all())
+
+    assert {v: achadas(v) for v in ("1", str(emissor.id), "5", "12", "125", "")} == {
+        "1": 0, str(emissor.id): 1, "5": 2, "12": 1, "125": 0, "": 3}
