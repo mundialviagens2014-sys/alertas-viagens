@@ -246,6 +246,37 @@
       {% if c.hoteis.itens|length < limites.hoteis %}<button type="button" class="btn mini pr-mais" data-acao="hotel">+ Hotel à mão</button>{% endif %}
     </section>
 
+    {# ------------------------------------------------ seguro e outros serviços (fora dos hotéis e das observações) #}
+    <section class="cartao pr-bloco" id="extras">
+      <h2><span class="pr-num">+</span>Seguro e outros serviços</h2>
+      <p class="pequeno muted" style="margin:-.3rem 0 .8rem">Seguro viagem, transfer, passeio… Cada item aparece na proposta numa seção própria, depois da hospedagem, com o texto, a tabela e as imagens.</p>
+      {% for x in c.extras %}{% set xi = loop.index0 %}
+      <div class="pr-extra">
+        <div class="pr-extra-topo">
+          <input data-c="extras.{{ xi }}.titulo" value="{{ x.titulo }}" placeholder="Ex.: Seguro viagem" aria-label="Nome do serviço" maxlength="120">
+          <span class="pr-linha-acoes">
+            <button type="button" class="btn mini fantasma" data-acao="subir_extra:{{ xi }}" {{ "disabled" if loop.first }} aria-label="Subir" title="Subir">↑</button>
+            <button type="button" class="btn mini fantasma" data-acao="descer_extra:{{ xi }}" {{ "disabled" if loop.last }} aria-label="Descer" title="Descer">↓</button>
+            <button type="button" class="btn mini fantasma perigo" data-acao="tirar_extra:{{ xi }}" data-confirmar="Tirar “{{ x.titulo or 'este serviço' }}” da proposta?" aria-label="Tirar este serviço">×</button>
+          </span>
+        </div>
+        <label class="pr-campo"><span>Texto <small class="muted">(tabela: uma linha por linha, colunas separadas por <code>|</code>; colar do Excel já separa)</small></span>
+          <textarea data-c="extras.{{ xi }}.texto" rows="{{ [[x.texto.count('\n') + 2, 3]|max, 14]|min }}" placeholder="Ex.: Despesas médicas | EUR 150.000">{{ x.texto }}</textarea></label>
+        {% if x.imagens %}
+        <div class="pr-imagens">
+          {% for i in x.imagens %}
+          <figure class="pr-imagem print"><a href="/propostas/{{ p.id }}/imagem/{{ i }}.jpg" target="_blank" rel="noopener"><img src="/propostas/{{ p.id }}/imagem/{{ i }}.jpg" alt="Imagem de {{ x.titulo }}" loading="lazy"></a>
+            <button type="button" class="btn mini fantasma perigo" data-acao="tirar_imagem_extra:{{ xi }}:{{ loop.index0 }}" aria-label="Tirar esta imagem">×</button></figure>
+          {% endfor %}
+        </div>
+        {% endif %}
+        {% if x.imagens|length < limites.imagens_extra %}{{ zona("extra:" ~ xi, "Imagem de " ~ (x.titulo or "este serviço"), "Vai inteira, como está (ex.: o print das coberturas).") }}{% endif %}
+        {% if ia_ligada %}{{ zona("extra_tabela:" ~ xi, "Print de uma tabela → tabela de texto", "A IA transcreve a tabela para o texto acima; confira os valores.") }}{% endif %}
+      </div>
+      {% endfor %}
+      {% if c.extras|length < limites.extras %}<button type="button" class="btn mini pr-mais" data-acao="extra">+ {{ "Seguro ou outro serviço" if not c.extras else "Outro serviço" }}</button>{% endif %}
+    </section>
+
     {# ------------------------------------------------ 5. valores #}
     <section class="cartao pr-bloco" id="valores">
       <h2><span class="pr-num">5</span>Valores</h2>

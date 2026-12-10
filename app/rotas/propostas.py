@@ -180,7 +180,8 @@ def editor(request: Request, proposta_id: int, db: Session = Depends(get_db), us
                   ia_ligada=ia.configurada(), hotel_google=bool(settings.serpapi_key), hoje=hoje,
                   limites={"grupos": d.MAX_GRUPOS, "trechos": d.MAX_TRECHOS, "hoteis": d.MAX_HOTEIS,
                            "tabelas": d.MAX_TABELAS, "linhas": d.MAX_LINHAS, "fotos": d.MAX_FOTOS,
-                           "prints": d.MAX_PRINTS, "prints_obs": d.MAX_PRINTS_OBS, "imagens_linha": d.MAX_IMAGENS_LINHA},
+                           "prints": d.MAX_PRINTS, "prints_obs": d.MAX_PRINTS_OBS, "imagens_linha": d.MAX_IMAGENS_LINHA,
+                           "extras": d.MAX_EXTRAS, "imagens_extra": d.MAX_IMAGENS_EXTRA},
                   quadros=[{**q, "proprio": bool(c["resumo"][q["chave"]]["rotulo"] or c["resumo"][q["chave"]]["valor"] or not q["mostrar"])}
                            for q in d.resumo(c)],
                   servicos=d.SERVICOS_ADICIONAIS, pagina="propostas")
@@ -245,6 +246,16 @@ def _mexer(c: dict, acao: str) -> dict:
         linhas = tabelas[n[0]]["linhas"]  # só dentro do mesmo bloco (itens ou serviços adicionais)
         if bool(linhas[n[1]].get("adicional")) == bool(linhas[n[2]].get("adicional")):
             linhas.insert(n[2], linhas.pop(n[1]))
+    elif nome == "extra" and len(c["extras"]) < d.MAX_EXTRAS:
+        c["extras"].append({"titulo": "Seguro viagem" if not c["extras"] else "Serviço", "texto": "", "imagens": []})
+    elif nome == "tirar_extra" and n and ok(c["extras"], n[0]):
+        c["extras"].pop(n[0])
+    elif nome in ("subir_extra", "descer_extra") and n and ok(c["extras"], n[0]):
+        j = n[0] - 1 if nome == "subir_extra" else n[0] + 1
+        if ok(c["extras"], j):
+            c["extras"][n[0]], c["extras"][j] = c["extras"][j], c["extras"][n[0]]
+    elif nome == "tirar_imagem_extra" and len(n) == 2 and ok(c["extras"], n[0]) and ok(c["extras"][n[0]]["imagens"], n[1]):
+        c["extras"][n[0]]["imagens"].pop(n[1])
     elif nome == "tirar_foto" and len(n) == 2 and ok(hoteis_, n[0]) and ok(hoteis_[n[0]]["fotos"], n[1]):
         hoteis_[n[0]]["fotos"].pop(n[1])
     elif nome == "foto_primeiro" and len(n) == 2 and ok(hoteis_, n[0]) and ok(hoteis_[n[0]]["fotos"], n[1]):
@@ -382,7 +393,8 @@ def enviar_imagem(request: Request, proposta_id: int, destino: str = Form("auto"
     ou "hotel:2" (fotos e dados do 3º hotel). Com a IA ligada, lê o print; sem ela, guarda a imagem no destino."""
     p = _proposta(db, proposta_id)
     tipo, _, numero = destino.partition(":")
-    valido = (tipo in ("hotel", "print") and numero.isdigit()) or (tipo == "linha" and re.fullmatch(r"\d+:\d+", numero))
+    valido = (tipo in ("hotel", "print", "extra", "extra_tabela") and numero.isdigit()) \
+        or (tipo == "linha" and re.fullmatch(r"\d+:\d+", numero))
     if destino not in ("auto", "observacoes", "observacoes_tabela") and not valido:
         raise HTTPException(400, "Destino inválido")
     dados = arquivo.file.read(MAX_ARQUIVO + 1)
@@ -400,6 +412,29 @@ def enviar_imagem(request: Request, proposta_id: int, destino: str = Form("auto"
         sv.gravar(p, c)
         db.commit()
         return {"ok": True, "resumo": "Print nas observações"}
+    if tipo in ("extra", "extra_tabela"):  # seguro e outros serviços: a imagem como está, ou a tabela dela em texto
+        if int(numero) >= len(c["extras"]):
+            raise HTTPException(404, "Item não encontrado")
+        extra = c["extras"][int(numero)]
+        if tipo == "extra":
+            if len(extra["imagens"]) >= d.MAX_IMAGENS_EXTRA:
+                return JSONResponse({"erro": f"Cada item leva até {d.MAX_IMAGENS_EXTRA} imagens."}, status_code=400)
+            extra["imagens"].append(sv.guardar_imagem(db, p, dados, "print").id)
+            resumo = f"Imagem em {extra['titulo'] or 'serviço'}"
+        else:
+            if not ia.configurada():
+                return JSONResponse({"erro": "Para ler a tabela falta a chave da IA. Cole como imagem."}, status_code=400)
+            try:
+                linhas = sv.ler_tabela(dados, arquivo.content_type or "image/png")
+                ia.registrar_uso(db)
+            except sv.FalhaProposta as e:
+                return JSONResponse({"erro": str(e)}, status_code=400)
+            texto = "\n".join(" | ".join(l) if len(l) > 1 else l[0] for l in linhas)
+            extra["texto"] = (extra["texto"] + "\n\n" if extra["texto"] else "") + texto
+            resumo = f"Tabela lida: {len(linhas)} linhas em {extra['titulo'] or 'serviço'}. Confira os valores."
+        sv.gravar(p, c)
+        db.commit()
+        return {"ok": True, "resumo": resumo}
     if destino == "observacoes_tabela":  # a IA transcreve a tabela do print para o texto das observações
         if not ia.configurada():
             return JSONResponse({"erro": "Para ler a tabela falta a chave da IA. Cole a imagem em “Print nas observações”."},

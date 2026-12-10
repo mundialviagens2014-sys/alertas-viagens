@@ -108,6 +108,18 @@
   </section>
   {% endif %}
 
+  {% for x in v.extras %}
+  <section class="pp-secao pp-extra">
+    <h2>{{ x.titulo }}</h2>
+    {% if x.blocos %}<div class="pp-texto">
+      {% for b in x.blocos %}{% if b.tipo == "tabela" %}
+      <div class="pp-tabela-obs"><table><tbody>{% for linha in b.linhas %}<tr>{% for celula in linha %}<td>{{ celula }}</td>{% endfor %}</tr>{% endfor %}</tbody></table></div>
+      {% else %}{{ texto([b.texto]) }}{% endif %}{% endfor %}
+    </div>{% endif %}
+    {% for i in x.imagens %}<img class="pp-print" src="{{ base_imagem }}{{ i }}.jpg" alt="{{ x.titulo }}" loading="lazy">{% endfor %}
+  </section>
+  {% endfor %}
+
   {% if v.valores %}
   <section class="pp-secao">
     <h2><span class="pp-icone" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 12h.01M18 12h.01"/></svg></span>Valores</h2>

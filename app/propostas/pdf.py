@@ -111,6 +111,19 @@ def _resumo(c: dict, e: dict) -> Table | None:
     return t
 
 
+def _tabela_texto(b: dict, e: dict) -> Table:
+    """A tabela escrita no texto (colunas separadas por |): primeira coluna mais larga, linhas alternadas."""
+    n = b["colunas"]
+    tabela = Table([[_p(escape(celula), e["celula"]) for celula in linha] for linha in b["linhas"]],
+                   colWidths=[LARGURA * .46] + [LARGURA * .54 / (n - 1)] * (n - 1))
+    tabela.setStyle(TableStyle(
+        [("LINEBELOW", (0, 0), (-1, -1), .5, LINHA), ("VALIGN", (0, 0), (-1, -1), "TOP"),
+         ("TOPPADDING", (0, 0), (-1, -1), 4), ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+         ("LEFTPADDING", (0, 0), (-1, -1), 4), ("RIGHTPADDING", (0, 0), (-1, -1), 4)]
+        + [("BACKGROUND", (0, i), (-1, i), FUNDO) for i in range(1, len(b["linhas"]), 2)]))
+    return tabela
+
+
 def _secao(titulo: str, e: dict) -> list:
     linha = Table([[""]], colWidths=[1.4 * cm], rowHeights=[2.2])
     linha.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), LARANJA), ("LEFTPADDING", (0, 0), (-1, -1), 0)]))
@@ -201,6 +214,19 @@ def gerar(c: dict, imagens: dict[int, ImagemProposta], agencia: str = "", whatsa
                                            height=largura_cartao * alt / w, hAlign="LEFT")]
             partes += _pars(h["descricao"], e["cinza"])
             bloco(partes)
+
+    for x in v.get("extras", []):   # seguro e outros serviços: cada um na sua seção
+        pendente.extend(_secao(x["titulo"], e))
+        for b in x["blocos"]:
+            if b["tipo"] == "tabela":
+                corpo.extend(pendente); pendente.clear()   # pode passar de uma página
+                corpo.extend([Spacer(1, 4), _tabela_texto(b, e), Spacer(1, 6)])
+            else:
+                bloco(_pars([b["texto"]], e["cinza"]))
+        for i in x["imagens"]:
+            if i in imagens:
+                bloco([Spacer(1, 6), _imagem(imagens[i].dados, LARGURA * .92, 20 * cm)])
+        corpo.extend(pendente); pendente.clear()
 
     if v["valores"]:
         pendente.extend(_secao("Valores", e))

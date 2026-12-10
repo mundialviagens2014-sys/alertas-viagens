@@ -2332,3 +2332,9 @@ body:has(.assistente) .aviso-pilha { bottom: 5rem; }
 .pr-linha-foto small { margin-left: .15rem; font-size: .7rem; font-weight: 700; }
 .pr-linha-foto.tem { color: var(--azul-texto); }
 .pr-linha-foto svg { width: 1rem; height: 1rem; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+/* propostas: "Seguro e outros serviços" (10/12) */
+.pr-extra { padding: .9rem 0 1rem; border-top: 1px solid var(--linha); display: grid; gap: .6rem; }
+.pr-extra:first-of-type { border-top: 0; padding-top: 0; }
+.pr-extra-topo { display: flex; gap: .5rem; align-items: center; }
+.pr-extra-topo input { flex: 1; min-width: 0; font-weight: 600; }

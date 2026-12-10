@@ -22,6 +22,7 @@ TIPOS_TRECHO = ("Ida", "Volta", "Trecho")
 REEMBOLSO = {"": "", "nao": "Tarifa não reembolsável", "sim": "Tarifa reembolsável"}
 RESUMO = {"viagem": "Viagem", "hospedagem": "Hospedagem", "por_pessoa": "Por pessoa"}
 MAX_PRINTS_OBS = 6
+MAX_EXTRAS, MAX_IMAGENS_EXTRA = 8, 6  # "Seguro e outros serviços": itens com título, texto (com tabela) e imagens
 MAX_OBSERVACOES = 30000  # na prática sem limite (era 1.500): cabe a tabela inteira de coberturas de um seguro
 MAX_IMAGENS_LINHA = 4  # imagens de uma linha de valores (ex.: a cobertura do seguro)
 SERVICOS_ADICIONAIS = ("Seguro viagem", "Transfer aeroporto – hotel", "Bagagem despachada", "Marcação de assento",
@@ -185,6 +186,10 @@ def normalizar(c: dict | None) -> dict:
         "hoteis": {"texto": _texto_longo(hoteis.get("texto"), 800),
                    "itens": [_hotel(h) for h in _lista(hoteis.get("itens"))][:MAX_HOTEIS]},
         "valores": {"tabelas": tabelas},
+        # seguro viagem, transfer, passeio…: cada item com o título, o texto (linhas com | viram tabela) e as imagens
+        "extras": [{"titulo": _t(x.get("titulo"), 120), "texto": _texto_longo(x.get("texto"), MAX_OBSERVACOES),
+                    "imagens": _ids(x.get("imagens"), MAX_IMAGENS_EXTRA)}
+                   for x in _lista(c.get("extras")) if isinstance(x, dict)][:MAX_EXTRAS],
         "observacoes": _texto_longo(c.get("observacoes"), MAX_OBSERVACOES),
         "observacoes_prints": _ids(c.get("observacoes_prints"), MAX_PRINTS_OBS),  # prints nas observações
         # os quadros do topo (Viagem, Hospedagem, Por pessoa): vazio = o texto que o MVO monta sozinho
@@ -243,6 +248,7 @@ def resumo(c: dict) -> list[dict]:
 def imagens_usadas(c: dict) -> list[int]:
     ids = [i for g in c["voos"]["grupos"] for i in g["prints"]]
     ids += c.get("observacoes_prints", [])
+    ids += [i for x in c.get("extras", []) for i in x["imagens"]]
     ids += [i for h in c["hoteis"]["itens"] for i in h["fotos"]]
     ids += [i for t in c["valores"]["tabelas"] for l in t["linhas"] for i in l.get("imagens", [])]
     return list(dict.fromkeys(ids))
@@ -512,6 +518,8 @@ def vista(c: dict) -> dict:
         "titulo": c["titulo"], "cliente": c["cliente"], "apresentacao": paragrafos(c["apresentacao"]),
         "voos": {"texto": paragrafos(c["voos"]["texto"]), "grupos": grupos},
         "hoteis": {"texto": paragrafos(c["hoteis"]["texto"]), "itens": hoteis},
+        "extras": [{"titulo": x["titulo"] or "Serviço", "blocos": blocos(x["texto"]), "imagens": x["imagens"]}
+                   for x in c.get("extras", []) if x["titulo"] or x["texto"] or x["imagens"]],
         "valores": tabelas, "observacoes": paragrafos(c["observacoes"]),
         "observacoes_prints": c.get("observacoes_prints", []), "observacoes_blocos": blocos(c["observacoes"]),
     }

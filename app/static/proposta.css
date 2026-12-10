@@ -164,3 +164,5 @@ a { color: var(--azul); }
 .pp-tabela-obs td { padding: .5rem .6rem; border-bottom: 1px solid var(--linha); vertical-align: top; text-align: left; }
 .pp-tabela-obs td:first-child { font-weight: 600; width: 46%; }
 .pp-tabela-obs tr:nth-child(even) td { background: rgba(11, 31, 75, .035); }
+
+.pp-extra .pp-print { margin-top: .9rem; width: 100%; }

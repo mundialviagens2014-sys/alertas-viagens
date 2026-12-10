@@ -106,6 +106,24 @@ def gerar(c: dict, imagens: dict[int, ImagemProposta], agencia: str = "", whatsa
             _imagem(doc, cartoes.cartao_hotel(h["dados"], fotos), min(12.5, largura))
             _paragrafos(doc, h["descricao"])
 
+    for x in v.get("extras", []):   # seguro e outros serviços
+        _titulo(doc, x["titulo"], 2)
+        for b in x["blocos"]:
+            if b["tipo"] == "tabela":
+                tabela = doc.add_table(rows=0, cols=b["colunas"])
+                tabela.style = "Table Grid"
+                for linha in b["linhas"]:
+                    for celula, texto in zip(tabela.add_row().cells, linha):
+                        celula.text = texto
+                        for r in celula.paragraphs[0].runs:
+                            r.font.size = Pt(9)
+                doc.add_paragraph()
+            else:
+                _paragrafos(doc, [b["texto"]], CINZA)
+        for i in x["imagens"]:
+            if i in imagens:
+                _imagem(doc, imagens[i].dados, 15)
+
     if v["valores"]:
         _titulo(doc, "Valores", 2)
         for t in v["valores"]:

@@ -645,3 +645,34 @@ def test_tabela_nas_observacoes_e_imagem_inteira_no_item(db, site, monkeypatch):
     assert r.json()["ok"] and len(sv.conteudo(p)["hoteis"]["itens"][0]["fotos"]) == 2 and respostas == []
     editor = site.get(f"/propostas/{p.id}").text
     assert "Imagem inteira, sem ler" in editor and "observacoes_tabela" in editor
+
+
+def test_seguro_e_outros_servicos_em_secao_propria(db, site, monkeypatch):
+    """10/12: "estou tendo que colocar o print do seguro na parte dos hotéis e não queria a tabela nas observações"."""
+    monkeypatch.setattr(settings, "gemini_api_key", "")
+    monkeypatch.setattr(settings, "anthropic_api_key", "")
+    p = sv.criar(db, d.novo("Proposta de viagem: China", "Gessika", 2), "Ana")
+    db.commit()
+    site.post(f"/propostas/{p.id}", json={"conteudo": sv.conteudo(p), "acao": "extra"})
+    db.expire_all()
+    c = sv.conteudo(p)
+    assert c["extras"] == [{"titulo": "Seguro viagem", "texto": "", "imagens": []}]
+    c["extras"][0]["texto"] = "Coberturas:\nDespesas médicas\tEUR 150.000\nTraslado de corpo | EUR 30.000"
+    site.post(f"/propostas/{p.id}", json={"conteudo": c})
+    r = site.post(f"/propostas/{p.id}/imagem", data={"destino": "extra:0"},
+                  files={"arquivo": ("coberturas.png", _jpeg(formato="PNG"), "image/png")})
+    assert r.json()["resumo"] == "Imagem em Seguro viagem"
+    db.expire_all()
+    c = sv.conteudo(p)
+    imagem = c["extras"][0]["imagens"][0]
+    assert imagem in d.imagens_usadas(c) and c["hoteis"]["itens"] == [] and "Despesas" not in c["observacoes"]
+    pagina = site.get(f"/proposta/{p.token}").text
+    assert "<h2>Seguro viagem</h2>" in pagina and "<td>Despesas médicas</td><td>EUR 150.000</td>" in pagina
+    assert f'{imagem}.jpg" alt="Seguro viagem"' in pagina and "<h2>Hospedagem</h2>" not in pagina
+    imagens = {i.id: i for i in db.query(ImagemProposta).filter_by(proposta_id=p.id)}
+    assert pdf.gerar(c, imagens)[:4] == b"%PDF" and word.gerar(c, imagens)[:2] == b"PK"
+    editor = site.get(f"/propostas/{p.id}").text
+    assert 'data-c="extras.0.texto"' in editor and "tirar_imagem_extra:0:0" in editor
+    site.post(f"/propostas/{p.id}", json={"conteudo": c, "acao": "tirar_extra:0"})
+    db.expire_all()
+    assert sv.conteudo(p)["extras"] == []
