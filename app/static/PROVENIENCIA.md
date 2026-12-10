@@ -39,6 +39,6 @@
   `app/icone-maskable-*.png` (fundo branco, marca a 70%), `icone-180.png` (fundo branco), `favicon.png`,
   `favicon-32.png`, `app/aviso-badge.png` (silhueta branca); a versão negativa (losango branco, estrela azul:
   `MVOLOGOASSISTENTE-negativo.pdf`) → `app/logo-mvo-negativo.png`, usada em fundo escuro (barra lateral e login).
-- **Assistente**: o quadrado azul com o avião (`MVOLOGO.pdf`) → `app/assistente.png` (o botão do canto e o cabeçalho da
-  conversa). Vetores em `app/*.svg`. Os recortes (estrela, avião) vão preenchidos de branco nas imagens, como no PDF.
+- **Assistente**: as estrelas laranja desenhadas no próprio código (sem arquivo), num círculo azul-noite. O quadrado azul
+  com o avião (`MVOLOGO.pdf`) não é usado.
 - A logo da agência (Mundial Viagens: `logo.png`, `logo-claro.png`, `icone.png`) não mudou.
