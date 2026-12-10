@@ -699,7 +699,7 @@ def tela_telegram(request: Request, buscar: Inteiro = 0, q: str = "", situacao: 
     return render(request, "telegram.html", usuario, canais=canais, total_canais=len(todos), promos_7d=promos_7d,
                   contas=contas, duas_contas=sum(c["conectada"] for c in contas) > 1,
                   pode_configurar=pode(usuario, "configurar"),
-                  ia_ligada=ia.configurada(), leituras_hoje=ia.leituras_hoje(db), max_leituras=settings.gemini_max_por_dia,
+                  ia_ligada=ia.configurada(), leituras_hoje=ia.leituras_hoje(db), max_leituras=settings.ia_max_por_dia,
                   leituras_pendentes=leitura.pendentes(db),
                   grupos_conta=grupos_conta, erro_conta=erro_conta, buscar=buscar, q=q, situacao=situacao,
                   situacoes=SITUACOES_CANAL, ordem=ordem, ordens=ORDENS_CANAL,
@@ -1915,4 +1915,8 @@ def saude(detalhe: str = ""):
         from .desempenho import resumo
 
         resposta["desempenho"] = resumo()
+        from . import ia  # qual IA está lendo (Claude principal, Gemini de reserva): só contagens, sem chave
+        resposta["ia"] = {"principal": "claude" if settings.anthropic_api_key else "gemini" if settings.gemini_api_key else None,
+                          "reserva": "gemini" if settings.anthropic_api_key and settings.gemini_api_key else None,
+                          "limite_dia": settings.ia_max_por_dia, **ia.uso}
     return resposta

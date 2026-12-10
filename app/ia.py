@@ -114,7 +114,7 @@ INSTRUCOES = (
 
 
 def configurada() -> bool:
-    return bool(settings.gemini_api_key)
+    return bool(settings.gemini_api_key or settings.anthropic_api_key)
 
 
 # ---------------------------------------------------------------- cota do dia
@@ -140,7 +140,7 @@ def _contar_leitura(db: Session) -> None:
 
 
 def cota_disponivel(db: Session) -> bool:
-    return configurada() and leituras_hoje(db) < settings.gemini_max_por_dia
+    return configurada() and leituras_hoje(db) < settings.ia_max_por_dia
 
 
 # ---------------------------------------------------------------- chamada ao Gemini
@@ -214,12 +214,109 @@ def _modelos() -> list[str]:
     return list(dict.fromkeys(m for m in lista if m))
 
 
+# ---------------------------------------------------------------- Claude (API da Anthropic), a IA principal quando há chave
+
+URL_CLAUDE = "https://api.anthropic.com/v1/messages"
+CLAUDE_RESERVA = ("claude-haiku-5-5", "claude-haiku-4-5", "claude-sonnet-5-5")
+TRANSPORTE_CLAUDE = None  # os testes trocam por um transporte simulado
+_claude_que_funciona: str | None = None
+_claude_parado_ate = 0.0  # sem crédito ou chave recusada: fica um tempo só no Gemini, sem insistir a cada leitura
+# para /saude?detalhe=1: qual IA está lendo (sem chave nem conteúdo)
+uso = {"claude": 0, "gemini": 0, "claude_falhas": 0, "claude_ultimo_erro": ""}
+
+
+def _esquema_json(e):
+    """O esquema no formato do Gemini (tipos em maiúsculas, nullable) → JSON Schema, para a ferramenta do Claude."""
+    if isinstance(e, list):
+        return [_esquema_json(x) for x in e]
+    if not isinstance(e, dict):
+        return e
+    saida = {}
+    for chave, valor in e.items():
+        if chave == "type" and isinstance(valor, str):
+            tipo = valor.lower()
+            saida["type"] = [tipo, "null"] if e.get("nullable") else tipo
+        elif chave == "properties" and isinstance(valor, dict):
+            saida["properties"] = {nome: _esquema_json(v) for nome, v in valor.items()}
+        elif chave in ("nullable", "propertyOrdering", "format"):
+            continue
+        else:
+            saida[chave] = _esquema_json(valor)
+    return saida
+
+
+def _partes_claude(partes: list[dict]) -> list[dict]:
+    blocos = []
+    for p in partes:
+        if "inline_data" in p:
+            blocos.append({"type": "image", "source": {"type": "base64", "media_type": p["inline_data"]["mime_type"],
+                                                       "data": p["inline_data"]["data"]}})
+        elif p.get("text"):
+            blocos.append({"type": "text", "text": p["text"]})
+    return blocos
+
+
+class ClaudeIndisponivel(RuntimeError):
+    """O Claude não leu (sem crédito, chave recusada, sobrecarga, resposta estranha): a leitura vai para o Gemini."""
+
+
+def gerar_json_claude(partes: list[dict], esquema: dict, timeout: int = 90):
+    """A mesma leitura pelo Claude: a resposta vem como a entrada de uma ferramenta com o esquema pedido."""
+    global _claude_que_funciona, _claude_parado_ate
+    corpo = {
+        "max_tokens": 4096,
+        "messages": [{"role": "user", "content": _partes_claude(partes)}],
+        "tools": [{"name": "responder", "description": "Devolve a resposta no formato pedido.",
+                   "input_schema": _esquema_json(esquema)}],
+        "tool_choice": {"type": "tool", "name": "responder"},
+    }
+    cabecalhos = {"x-api-key": settings.anthropic_api_key, "anthropic-version": "2023-06-01"}
+    modelos = list(dict.fromkeys(m for m in (_claude_que_funciona, settings.claude_modelo, *CLAUDE_RESERVA) if m))
+    with httpx.Client(timeout=timeout, transport=TRANSPORTE_CLAUDE) as cliente:
+        for modelo in modelos:
+            r = cliente.post(URL_CLAUDE, json={**corpo, "model": modelo}, headers=cabecalhos)
+            if r.status_code == 404:   # modelo aposentado: tenta o próximo
+                log.warning("Claude: modelo %s indisponível (404), tentando o próximo", modelo)
+                continue
+            break
+    if r.status_code >= 400:
+        try:
+            motivo = str((r.json().get("error") or {}).get("message") or "")[:200]
+        except ValueError:
+            motivo = r.text[:200]
+        if r.status_code in (401, 403) or "credit" in motivo.lower() or "billing" in motivo.lower():
+            _claude_parado_ate = time.time() + 30 * 60   # chave recusada ou crédito do mês no fim: meia hora só no Gemini
+        elif r.status_code == 429:
+            _claude_parado_ate = time.time() + 60
+        raise ClaudeIndisponivel(f"{r.status_code} {motivo}".strip())
+    _claude_que_funciona = modelo
+    try:
+        return next(b["input"] for b in r.json()["content"] if b.get("type") == "tool_use")
+    except (KeyError, StopIteration, ValueError, TypeError) as erro:
+        raise ClaudeIndisponivel(f"resposta inesperada: {erro}") from erro
+
+
 def gerar_json(partes: list[dict], esquema: dict, cliente_http: httpx.Client | None = None, timeout: int = 90,
                temperatura: float = 0.1):
-    """Uma chamada ao Gemini que devolve JSON no formato do esquema (None se a resposta vier estranha).
+    """Uma chamada à IA que devolve JSON no formato do esquema (None se a resposta vier estranha). Com
+    ANTHROPIC_API_KEY, lê o Claude; se ele não puder (sem crédito, fora do ar), ou sem a chave, lê o Gemini.
     Levanta CotaExcedida no limite do plano gratuito e httpx.HTTPError nas demais falhas."""
     if not configurada():
-        raise IANaoConfigurada("Preencha GEMINI_API_KEY.")
+        raise IANaoConfigurada("Preencha ANTHROPIC_API_KEY ou GEMINI_API_KEY.")
+    if settings.anthropic_api_key and time.time() >= _claude_parado_ate:
+        try:
+            dados = gerar_json_claude(partes, esquema, timeout)
+            uso["claude"] += 1
+            return dados
+        except (ClaudeIndisponivel, httpx.HTTPError) as erro:
+            uso["claude_falhas"] += 1
+            uso["claude_ultimo_erro"] = f"{time.strftime('%d/%m %H:%M')} {str(erro)[:160]}"
+            log.warning("Claude não leu (%s); indo para o Gemini", erro)
+            if not settings.gemini_api_key:
+                raise CotaExcedida("O Claude não conseguiu ler agora e não há Gemini de reserva.") from erro
+    elif not settings.gemini_api_key:
+        raise CotaExcedida("O Claude está em pausa (sem crédito ou chave recusada) e não há Gemini de reserva.")
+    uso["gemini"] += 1
     corpo = {
         "contents": [{"role": "user", "parts": partes}],
         "generationConfig": {"temperature": temperatura, "response_mime_type": "application/json", "response_schema": esquema},

@@ -29,7 +29,7 @@ TAMANHO_MAX_IMAGEM = 8 * 1024 * 1024
 class Orcamento:
     """Quantas leituras por IA ainda cabem nesta rodada; `parou` quando o Google recusou por cota."""
 
-    restantes: int = field(default_factory=lambda: settings.gemini_max_por_rodada)
+    restantes: int = field(default_factory=lambda: settings.ia_max_por_rodada)
     parou: bool = False
     usadas: int = 0
 

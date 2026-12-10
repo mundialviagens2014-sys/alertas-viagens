@@ -44,7 +44,7 @@ def tela_whatsapp(request: Request, q: str = "", ver: str = "", db: Session = De
     return render(request, "whatsapp.html", usuario, grupos=grupos, total=len(todos), q=q, ver=ver,
                   filtrando=bool(q.strip() or ver), promos_7d=promos_7d, estado=e, situacao=SITUACOES.get(e.status, e.status),
                   ligado=settings.whatsapp_leitura, ia_ligada=ia.configurada(), leituras_hoje=ia.leituras_hoje(db),
-                  max_leituras=settings.gemini_max_por_dia, pendentes=leitura.pendentes(db),
+                  max_leituras=settings.ia_max_por_dia, pendentes=leitura.pendentes(db),
                   sessao_guardada=whatsapp.sessao_guardada(), atualizar=e.status in ("conectando", "aguardando_qr"))
 
 

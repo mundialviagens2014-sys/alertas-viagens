@@ -97,6 +97,12 @@ class Settings:
         self.gemini_modelo = os.getenv("GEMINI_MODELO", "gemini-3.1-flash-lite").strip()
         self.gemini_max_por_dia = int(os.getenv("GEMINI_MAX_POR_DIA", "150"))
         self.gemini_max_por_rodada = int(os.getenv("GEMINI_MAX_POR_RODADA", "40"))
+        # Claude (API da Anthropic) como IA principal quando há chave; o Gemini fica de reserva. Os planos Max, Ultra
+        # e Team trazem crédito mensal de API: sem cartão cadastrado no Console, acabou o crédito, volta ao Gemini.
+        self.anthropic_api_key = os.getenv("ANTHROPIC_API_KEY", "").strip()
+        self.claude_modelo = os.getenv("CLAUDE_MODELO", "claude-haiku-5-5").strip()
+        self.claude_max_por_dia = int(os.getenv("CLAUDE_MAX_POR_DIA", "500"))
+        self.claude_max_por_rodada = int(os.getenv("CLAUDE_MAX_POR_RODADA", "80"))
         self.imagens_dias = int(os.getenv("IMAGENS_DIAS", "30"))  # por quanto tempo a imagem da promoção fica guardada
 
         # Coleta automática dentro do próprio servidor web
@@ -118,6 +124,14 @@ class Settings:
         # Regras de negócio
         self.promo_validade_dias = int(os.getenv("PROMO_VALIDADE_DIAS", "5"))
         self.confianca_minima = float(os.getenv("CONFIANCA_MINIMA", "0.7"))
+
+    @property
+    def ia_max_por_dia(self) -> int:
+        return self.claude_max_por_dia if self.anthropic_api_key else self.gemini_max_por_dia
+
+    @property
+    def ia_max_por_rodada(self) -> int:
+        return self.claude_max_por_rodada if self.anthropic_api_key else self.gemini_max_por_rodada
 
 
 settings = Settings()
