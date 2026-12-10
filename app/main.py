@@ -167,7 +167,8 @@ async def ciclo_de_vida(app: FastAPI):
         agendador.shutdown(wait=False)
 
 
-app = FastAPI(title="MVO — Mundial Viagens Organização", lifespan=ciclo_de_vida, docs_url=None, redoc_url=None)
+app = FastAPI(title="MVO — Mundial Viagens Organização", lifespan=ciclo_de_vida, docs_url=None, redoc_url=None,
+              openapi_url=None)  # sem a lista pública de rotas (ninguém usa; custava 1,3 s a cada reinício)
 
 
 class AceitaHead:
