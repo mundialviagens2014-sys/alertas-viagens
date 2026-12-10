@@ -49,12 +49,11 @@
               {% for u in equipe %}<option value="{{ u.id }}" {{ 'selected' if v.emissor_id|string == u.id|string }}>{{ u.nome }}</option>{% endfor %}
             </select>
             <div class="ajuda">Conta para a comissão do mês.</div></div>
-          <div><label for="vendedor_id">Quem vendeu</label>
-            <select id="vendedor_id" name="vendedor_id" data-escolha>
-              <option value="">A mesma pessoa que emitiu</option>
-              {% for u in equipe %}<option value="{{ u.id }}" {{ 'selected' if v.vendedor_id and v.vendedor_id|string == u.id|string }}>{{ u.nome }}</option>{% endfor %}
-            </select>
-            <div class="ajuda">Mude quando uma pessoa vendeu e outra emitiu.</div></div>
+          <div style="grid-column:1/-1"><label>Quem vendeu</label>
+            <div class="marcar-varios">
+              {% for u in equipe %}<label><input type="checkbox" name="vendedor_id" value="{{ u.id }}" {{ 'checked' if u.id in (v.vendedor_ids or []) }}> {{ u.nome }}</label>{% endfor %}
+            </div>
+            <div class="ajuda">Marque uma ou mais pessoas. Sem marcar ninguém, vale quem emitiu.</div></div>
           <div><label for="metodo_pagamento">Pagamento do cliente</label>
             <select id="metodo_pagamento" name="metodo_pagamento" data-escolha>
               <option value="">—</option>

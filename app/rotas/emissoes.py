@@ -160,6 +160,20 @@ def tela_disponibilidade(request: Request, programa: str = "", pontos: str = "",
 # ---------------------------------------------------------------- lista de emissões
 
 
+def ler_vendedores(db: Session, valores, emissor_id: int | None) -> dict:
+    """Campos de quem vendeu (uma ou mais pessoas). Só o próprio emissor, ou ninguém = vazio."""
+    pessoas, vistos = [], set()
+    for valor in valores:
+        numero = ler_inteiro(valor)
+        if numero and numero not in vistos and (u := db.get(Usuario, numero)):
+            vistos.add(numero)
+            pessoas.append(u)
+    if not pessoas or [u.id for u in pessoas] == [emissor_id]:
+        return {"vendedor_id": None, "vendedor_nome": None, "vendedor_ids": None}
+    return {"vendedor_id": pessoas[0].id, "vendedor_nome": ", ".join(u.nome for u in pessoas)[:120],
+            "vendedor_ids": ",".join(str(u.id) for u in pessoas)[:120]}
+
+
 def opcoes_emissores(db: Session) -> list[tuple[str, str]]:
     """(valor do filtro, nome): usuários da equipe e nomes de emissores antigos sem usuário."""
     usuarios = db.scalars(select(Usuario).order_by(Usuario.ativo.desc(), Usuario.nome)).all()
@@ -405,10 +419,9 @@ async def salvar_emissao(request: Request, db: Session = Depends(get_db), usuari
     emissor = db.get(Usuario, ler_inteiro(v["emissor_id"])) if ler_inteiro(v["emissor_id"]) else None
     emissor = emissor or usuario
     v["emissor_id"] = emissor.id
-    # quem vendeu: só fica gravado quando é outra pessoa (vazio = quem emitiu)
-    vendedor = db.get(Usuario, ler_inteiro(v["vendedor_id"])) if ler_inteiro(v["vendedor_id"]) else None
-    if vendedor and vendedor.id == emissor.id:
-        vendedor = None
+    # quem vendeu: uma ou mais pessoas; só fica gravado quando não é só quem emitiu
+    vendeu = ler_vendedores(db, form.getlist("vendedor_id"), emissor.id)
+    v["vendedor_ids"] = [int(p) for p in (vendeu["vendedor_ids"] or "").split(",") if p]
     agencia_id = ler_inteiro(v["agencia_id"])
     agencia_id = agencia_id if agencia_id and db.get(Agencia, agencia_id) else None
     try:
@@ -427,7 +440,7 @@ async def salvar_emissao(request: Request, db: Session = Depends(get_db), usuari
             observacao=v["observacao"], usuario=usuario.nome,
             data_emissao=datetime.combine(data_emissao, datetime.now().time()) if data_emissao else None,
             forcar=v["forcar"], emissor_id=emissor.id, emissor_nome=emissor.nome,
-            vendedor_id=vendedor.id if vendedor else None, vendedor_nome=vendedor.nome if vendedor else None,
+            **vendeu,
             metodo_pagamento=_texto(v["metodo_pagamento"]) or None,
             conta_recebedora=_texto(v["conta_recebedora"]) or None,
             taxa_cartao=ler_numero(v["taxa_cartao"]) if pode(usuario, "custos") else None,
@@ -597,13 +610,8 @@ async def alterar_emissao(emissao_id: int, request: Request, db: Session = Depen
         emissor = db.get(Usuario, ler_inteiro(form.get("emissor_id"))) if ler_inteiro(form.get("emissor_id")) else None
         if emissor:
             campos.update(emissor_id=emissor.id, emissor_nome=emissor.nome)
-    if "vendedor_id" in form:
-        vendedor = db.get(Usuario, ler_inteiro(form.get("vendedor_id"))) if ler_inteiro(form.get("vendedor_id")) else None
-        quem_emite = campos.get("emissor_id", e.emissor_id)
-        if vendedor and vendedor.id != quem_emite:
-            campos.update(vendedor_id=vendedor.id, vendedor_nome=vendedor.nome)
-        else:
-            campos.update(vendedor_id=None, vendedor_nome=None)
+    if "vendedor_id" in form or "vendedores_form" in form:
+        campos.update(ler_vendedores(db, form.getlist("vendedor_id"), campos.get("emissor_id", e.emissor_id)))
     if "agencia_id" in form:
         agencia_id = ler_inteiro(form.get("agencia_id"))
         campos["agencia_id"] = agencia_id if agencia_id and db.get(Agencia, agencia_id) else None

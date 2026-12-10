@@ -2338,3 +2338,9 @@ body:has(.assistente) .aviso-pilha { bottom: 5rem; }
 .pr-extra:first-of-type { border-top: 0; padding-top: 0; }
 .pr-extra-topo { display: flex; gap: .5rem; align-items: center; }
 .pr-extra-topo input { flex: 1; min-width: 0; font-weight: 600; }
+
+/* Emissões: marcar várias pessoas (quem vendeu) */
+.marcar-varios { display: flex; flex-wrap: wrap; gap: 6px 8px; }
+.marcar-varios label { display: inline-flex; align-items: center; gap: 6px; margin: 0; padding: 6px 10px; border: 1px solid var(--linha, #d5dbe5); border-radius: 999px; font-weight: 500; cursor: pointer; }
+.marcar-varios label:has(input:checked) { border-color: var(--azul, #1d4ed8); background: color-mix(in srgb, var(--azul, #1d4ed8) 10%, transparent); }
+.marcar-varios input { width: auto; margin: 0; }

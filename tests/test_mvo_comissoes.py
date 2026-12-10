@@ -223,5 +223,15 @@ def test_uma_pessoa_emite_e_outra_vende(db):
         adm.post(f"/emissoes/{e.id}", data={"emissor_id": str(caio.id), "vendedor_id": str(caio.id), "localizador": "ZZV123"})
         db.refresh(e)
         assert (e.vendedor_id, e.vendedor_nome, e.vendeu, e.outro_vendedor) == (None, None, "Caio Emissor", False)
+        # mais de uma pessoa vendeu
+        adm.post(f"/emissoes/{e.id}", data={"emissor_id": str(caio.id), "vendedores_form": "1",
+                                            "vendedor_id": [str(julia.id), str(caio.id)], "localizador": "ZZV123"})
+        db.refresh(e)
+        assert (e.vendedor_nome, e.ids_vendedores) == ("Julia Vendas, Caio Emissor", [julia.id, caio.id])
+        assert "vendida por <b>Julia Vendas, Caio Emissor</b>" in adm.get(f"/emissoes/{e.id}").text
+        # desmarcar todos = volta a valer quem emitiu
+        adm.post(f"/emissoes/{e.id}", data={"emissor_id": str(caio.id), "vendedores_form": "1", "localizador": "ZZV123"})
+        db.refresh(e)
+        assert (e.vendedor_nome, e.ids_vendedores) == (None, [])
     finally:
         adm.__exit__(None, None, None)

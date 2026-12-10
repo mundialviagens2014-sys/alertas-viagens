@@ -109,6 +109,7 @@ def criar_emissao(
     emissor_nome: str | None = None,
     vendedor_id: int | None = None,
     vendedor_nome: str | None = None,
+    vendedor_ids: str | None = None,
     metodo_pagamento: str | None = None,
     conta_recebedora: str | None = None,
     taxa_cartao: float | None = None,
@@ -166,7 +167,8 @@ def criar_emissao(
         cliente_nome=(cliente_nome or "").strip() or None, promocao_id=promocao_id,
         observacao=(observacao or "").strip() or None, usuario=usuario,
         emissor_id=emissor_id, emissor_nome=(emissor_nome or usuario or "").strip() or None,
-        vendedor_id=vendedor_id, vendedor_nome=(vendedor_nome or "").strip() or None,
+        vendedor_id=vendedor_id, vendedor_nome=(vendedor_nome or "").strip()[:120] or None,
+        vendedor_ids=vendedor_ids or None,
         metodo_pagamento=(metodo_pagamento or "").strip() or None,
         conta_recebedora=(conta_recebedora or "").strip() or None, taxa_cartao=taxa_cartao,
         conexoes=conexoes, agencia_id=agencia_id, pedido_id=pedido_id,
@@ -192,7 +194,7 @@ def editar_emissao(db: Session, emissao: Emissao, **campos) -> Emissao:
     permitidos = {"localizador", "companhia", "origem", "destino", "tipo_viagem", "data_ida", "data_volta",
                   "hora_ida", "hora_volta",
                   "preco_venda", "taxa_embarque", "taxa_bagagem", "outros_custos", "cliente_id",
-                  "cliente_nome", "observacao", "emissor_id", "emissor_nome", "vendedor_id", "vendedor_nome",
+                  "cliente_nome", "observacao", "emissor_id", "emissor_nome", "vendedor_id", "vendedor_nome", "vendedor_ids",
                   "metodo_pagamento",
                   "conta_recebedora", "taxa_cartao", "conexoes", "agencia_id"}
     for chave, valor in campos.items():

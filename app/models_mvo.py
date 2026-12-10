@@ -193,7 +193,8 @@ class Emissao(Base):
     emissor_nome: Mapped[str | None] = mapped_column(String(120), index=True)
     # quem vendeu ao cliente, quando não foi a mesma pessoa que emitiu (vazio = o próprio emissor)
     vendedor_id: Mapped[int | None] = mapped_column(Integer, index=True)
-    vendedor_nome: Mapped[str | None] = mapped_column(String(120))
+    vendedor_nome: Mapped[str | None] = mapped_column(String(120))  # um ou mais nomes, separados por vírgula
+    vendedor_ids: Mapped[str | None] = mapped_column(String(120))  # ids de todos que venderam ("3,5")
     metodo_pagamento: Mapped[str | None] = mapped_column(String(30))  # PIX, boleto, cartão...
     conta_recebedora: Mapped[str | None] = mapped_column(String(80))
     taxa_cartao: Mapped[float | None] = mapped_column(Float)  # custo da maquininha/parcelamento
@@ -214,6 +215,11 @@ class Emissao(Base):
     def vendeu(self) -> str | None:
         """Nome de quem vendeu: o vendedor informado ou, sem ele, quem emitiu."""
         return self.vendedor_nome or self.emissor_nome
+
+    @property
+    def ids_vendedores(self) -> list[int]:
+        ids = [int(p) for p in (self.vendedor_ids or "").split(",") if p.strip().isdigit()]
+        return ids or ([self.vendedor_id] if self.vendedor_id else [])
 
     @property
     def outro_vendedor(self) -> bool:
