@@ -465,3 +465,41 @@ def test_coluna_de_numero_nunca_vira_programa_e_reimportar_corrige(db):
         assert "o programa “778899” é só número" in r.text
     finally:
         site.__exit__(None, None, None)
+
+
+def test_emissor_do_manager(db):
+    from datetime import datetime
+
+    from app.models_mvo import Emissao
+
+    amanda = Usuario(nome="Amanda Ketlen Barros dos Santos", login="amanda", senha_hash=gerar_hash_senha("x"))
+    db.add(amanda)
+    # já importadas antes, como "Manager"; uma delas com o emissor posto à mão no MVO
+    db.add(Emissao(id_manager=1, localizador="AAA111", data_emissao=datetime(2025, 6, 5, 9, 0), emissor_nome="Manager"))
+    db.add(Emissao(id_manager=2, localizador="BBB222", data_emissao=datetime(2025, 6, 5, 9, 0), emissor_nome="Fulano"))
+    db.commit()
+    linhas = [["ID emissão", "Data emissão", "Localizador", "Origem", "Destino", "Emissor"],
+              [1, "05/06/2025 09:00", "AAA111", "GRU", "FOR", "Amanda Santos"],
+              [2, "05/06/2025 09:00", "BBB222", "GRU", "FOR", "Amanda Santos"],
+              [3, "06/06/2025 10:00", "CCC333", "FOR", "REC", "Janny  Vale"],
+              [4, "06/06/2025 11:00", "DDD444", "FOR", "REC", ""]]
+    titulos, mapa, corpo = imp.ler(_xlsx(linhas), "e.xlsx", "emissoes")
+    assert "emissor" in mapa and "data_emissao" in mapa and "id_manager" in mapa
+    imp.aplicar(db, "emissoes", imp.analisar(db, "emissoes", mapa, corpo), usuario="teste")
+    db.commit()
+    por_loc = {e.localizador: (e.emissor_id, e.emissor_nome) for e in db.query(Emissao)}
+    assert por_loc["AAA111"] == (amanda.id, "Amanda Santos")
+    assert por_loc["BBB222"] == (None, "Fulano")  # o que foi posto no MVO fica
+    assert por_loc["CCC333"] == (None, "Janny Vale")  # sem usuário no MVO: fica o nome
+    assert por_loc["DDD444"] == (None, "Manager")
+
+
+def test_usuario_do_emissor():
+    equipe = [(1, "Ana Vitória"), (2, "Amanda Ketlen Barros dos Santos"), (3, "Felype Allyson"),
+              (4, "Administrador")]
+    assert imp._usuario_do_emissor("Ana Vitória", equipe) == 1
+    assert imp._usuario_do_emissor("Amanda Santos", equipe) == 2
+    assert imp._usuario_do_emissor("Felype Allyson Silva Cavalcante", equipe) == 3
+    assert imp._usuario_do_emissor("Rozalina Vitória", equipe) is None
+    assert imp._usuario_do_emissor("Ana", equipe) == 1
+    assert imp._usuario_do_emissor("Ana Souza", equipe) is None

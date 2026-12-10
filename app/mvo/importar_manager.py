@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session
 
 from ..cripto import cifrar
 from ..importacao import _contem, _data, _texto
-from ..models import Cliente, ProgramaMilhas
+from ..models import Cliente, ProgramaMilhas, Usuario
 from ..models_mvo import (Agencia, Colaborador, CompraExterna, ContaPrograma, Emissao, EmissaoPassageiro, Fornecedor,
                           Franquia, Lancamento)
 from ..parser import _normalizar
@@ -111,6 +111,7 @@ REGRAS: dict[str, list[tuple[str, tuple[str, ...]]]] = {
     ],
     # campos com "_" são reconhecidos só para não serem confundidos com outros (não são gravados)
     "emissoes": [
+        ("emissor", ("emissor", "emitida por", "emitido por", "usuario emissor")),
         ("id_manager", ("id emissao", "id da emissao", "id manager", "codigo da emissao", "codigo emissao")),
         ("_cancelamento", ("cancelamento",)),
         ("_cadastro", ("data cadastro", "data de cadastro", "cadastrada em")),
@@ -168,7 +169,7 @@ NOMES_CAMPOS = {
     "razao_social": "Razão social", "data_fundacao": "Fundação", "site": "Site", "porte": "Porte",
     "consolidadora": "Consolidadora", "token": "Token", "email_programa": "E-mail no programa",
     "codigo_conta": "Código da conta",
-    "id_manager": "ID no Manager", "tipo_viagem": "Ida/volta", "data_volta": "Data da volta",
+    "emissor": "Emissor (quem emitiu)", "id_manager": "ID no Manager", "tipo_viagem": "Ida/volta", "data_volta": "Data da volta",
     "data_ida": "Data do voo", "data_emissao": "Data da emissão", "localizador": "Localizador",
     "cpf_passageiros": "CPF dos passageiros", "qtd_passageiros": "Qtd de passageiros", "passageiros": "Passageiros",
     "documento_agencia": "CPF/CNPJ da agência", "agencia": "Agência", "cpf_cliente": "CPF do cliente",
@@ -747,6 +748,8 @@ def _analisar_emissoes(db: Session, mapa: dict[str, int], corpo: list[tuple[int,
         elif loc and quando:
             ja_localizador.setdefault((loc, quando.date()), id_)
 
+    equipe = list(db.execute(select(Usuario.id, Usuario.nome)))
+
     itens: list[LinhaManager] = []
     vistos: dict[tuple, int] = {}
     for numero, bruta in corpo:
@@ -775,6 +778,9 @@ def _analisar_emissoes(db: Session, mapa: dict[str, int], corpo: list[tuple[int,
         d["companhia"] = _texto(celula(bruta, "companhia"))[:80] or None
         d["metodo_pagamento"] = _metodo(_texto(celula(bruta, "metodo_pagamento")))
         d["observacao"] = _texto(celula(bruta, "observacoes")) or None
+        emissor = " ".join(_texto(celula(bruta, "emissor")).split())[:120]
+        d["emissor_nome"] = emissor or None
+        d["emissor_id"] = _usuario_do_emissor(emissor, equipe) if emissor else None
         nomes = _lista(celula(bruta, "passageiros"))
         cpfs = [so_digitos(c) for c in _lista(celula(bruta, "cpf_passageiros"))]
         d["passageiros"] = [(ajustar_nome(n)[:160], (cpfs[i] if i < len(cpfs) and len(cpfs[i]) == 11 else None))
@@ -840,6 +846,23 @@ def _analisar_emissoes(db: Session, mapa: dict[str, int], corpo: list[tuple[int,
     return itens
 
 
+def _usuario_do_emissor(nome: str, equipe: list) -> int | None:
+    """Quem emitiu no Manager, entre os usuários do MVO: mesmo primeiro nome e os nomes do mais curto contidos no
+    mais longo ("Amanda Santos" = "Amanda Ketlen Barros dos Santos"). Só vale se exatamente um usuário bater."""
+    partes = _chave_nome(nome).split()
+    if not partes:
+        return None
+    achados = []
+    for uid, unome in equipe:
+        outras = _chave_nome(unome).split()
+        if not outras or outras[0] != partes[0]:
+            continue
+        curto, longo = sorted((partes, outras), key=len)
+        if set(curto) <= set(longo):
+            achados.append(uid)
+    return achados[0] if len(achados) == 1 else None
+
+
 def _gravar_emissao(db: Session, item: LinhaManager, usuario: str | None) -> None:
     """Emissão do histórico: não lança pontos (o saldo importado das contas já descontou estas emissões)."""
     d = item.dados
@@ -859,12 +882,16 @@ def _gravar_emissao(db: Session, item: LinhaManager, usuario: str | None) -> Non
         "metodo_pagamento": d["metodo_pagamento"], "conexoes": d["conexoes"], "observacao": observacao,
     }
     if item.acao == "criar":
-        emissao = Emissao(status=d["status"], usuario=usuario, emissor_nome="Manager", **campos)
+        emissao = Emissao(status=d["status"], usuario=usuario, emissor_id=d.get("emissor_id"),
+                          emissor_nome=d.get("emissor_nome") or "Manager", **campos)
         emissao.passageiros = [EmissaoPassageiro(nome=n, cpf=c) for n, c in d["passageiros"]]
         db.add(emissao)
         return
     emissao = db.get(Emissao, item.alvo_id)
     _preencher(emissao, campos, tuple(campos), sobrescrever=False)
+    # quem emitiu: as emissões trazidas antes ficaram como "Manager"; um emissor posto à mão no MVO não muda
+    if d.get("emissor_nome") and emissao.emissor_id is None and emissao.emissor_nome in (None, "", "Manager"):
+        emissao.emissor_id, emissao.emissor_nome = d.get("emissor_id"), d["emissor_nome"]
     if not emissao.passageiros and d["passageiros"]:
         emissao.passageiros = [EmissaoPassageiro(nome=n, cpf=c) for n, c in d["passageiros"]]
 
