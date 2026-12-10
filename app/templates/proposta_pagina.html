@@ -146,7 +146,11 @@
   {% if v.observacoes or v.observacoes_prints %}
   <section class="pp-secao pp-obs">
     <h2>Observações</h2>
-    {% if v.observacoes %}<div class="pp-texto">{{ texto(v.observacoes) }}</div>{% endif %}
+    {% if v.observacoes %}<div class="pp-texto">
+      {% for b in v.observacoes_blocos %}{% if b.tipo == "tabela" %}
+      <div class="pp-tabela-obs"><table><tbody>{% for linha in b.linhas %}<tr>{% for celula in linha %}<td>{{ celula }}</td>{% endfor %}</tr>{% endfor %}</tbody></table></div>
+      {% else %}{{ texto([b.texto]) }}{% endif %}{% endfor %}
+    </div>{% endif %}
     {% for i in v.observacoes_prints %}<img class="pp-print" src="{{ base_imagem }}{{ i }}.jpg" alt="Imagem das observações" loading="lazy">{% endfor %}
   </section>
   {% endif %}

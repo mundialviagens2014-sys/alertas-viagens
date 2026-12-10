@@ -387,6 +387,29 @@ Hotel:
 Fotos (para hotel e foto): em fotos, a caixa box_2d = [ymin, xmin, ymax, xmax], em escala de 0 a 1000, de cada FOTOGRAFIA que aparece na imagem (quarto, fachada, piscina, restaurante, vista). Não inclua logotipos, mapas, ícones, botões, textos nem anúncios. Se a imagem inteira é uma foto, devolva [0, 0, 1000, 1000]. No máximo 6, da maior para a menor."""
 
 
+ESQUEMA_TABELA = {"type": "OBJECT", "properties": {"linhas": {"type": "ARRAY", "items": {
+    "type": "OBJECT", "properties": {"colunas": {"type": "ARRAY", "items": {"type": "STRING"}}}, "required": ["colunas"]}}},
+    "required": ["linhas"]}
+
+
+def ler_tabela(imagem: bytes, mime: str = "image/jpeg", cliente_http: httpx.Client | None = None) -> list[list[str]]:
+    """A tabela de um print (ex.: as coberturas do seguro) como linhas de texto, coluna por coluna, sem inventar."""
+    partes = [{"text": "Transcreva a tabela desta imagem, linha por linha, na ordem em que aparece. Cada linha é uma lista "
+                       "com o texto de cada coluna, exatamente como está escrito (não traduza, não resuma, não invente). "
+                       "Se a imagem tiver texto sem colunas, devolva cada linha com uma coluna só."},
+              {"inline_data": {"mime_type": mime if mime.startswith("image/") else "image/jpeg",
+                               "data": base64.b64encode(imagem).decode()}}]
+    resposta = _gemini(partes, ESQUEMA_TABELA, cliente_http, temperatura=0.0)
+    linhas = []
+    for linha in (resposta or {}).get("linhas") or [] if isinstance(resposta, dict) else []:
+        colunas = [" ".join(str(c).replace("|", "/").split()) for c in (linha.get("colunas") or [])] if isinstance(linha, dict) else []
+        if any(colunas):
+            linhas.append(colunas[:6])
+    if not linhas:
+        raise FalhaProposta("A IA não achou uma tabela nesse print. Cole a imagem em “Print nas observações”.")
+    return linhas[:120]
+
+
 def analisar_print(imagem: bytes, mime: str = "image/jpeg", hoje: date | None = None,
                    cliente_http: httpx.Client | None = None) -> dict:
     """Lê o print: {"tipo": voo|hotel|foto|outro, "trechos": [...], "bagagem": "", "hotel": {...}, "fotos": [caixas]}."""
@@ -524,6 +547,8 @@ def aplicar_print(db: Session, p: PropostaViagem, c: dict, imagem: bytes, analis
         dados_hotel = (analise or {}).get("hotel") or {}
         inteira = tipo == "foto" or analise is None
         fotos = recortar_fotos(imagem, (analise or {}).get("fotos") or [], inteira=inteira) if analise else [imagem]
+        if not fotos and tipo_alvo == "hotel":
+            fotos = [imagem]   # colado neste item e sem foto para recortar (uma tabela, um texto): fica a imagem inteira
         itens = c["hoteis"]["itens"]
         h = None
         if tipo_alvo == "hotel" and indice is not None and 0 <= indice < len(itens):

@@ -22,6 +22,7 @@ TIPOS_TRECHO = ("Ida", "Volta", "Trecho")
 REEMBOLSO = {"": "", "nao": "Tarifa não reembolsável", "sim": "Tarifa reembolsável"}
 RESUMO = {"viagem": "Viagem", "hospedagem": "Hospedagem", "por_pessoa": "Por pessoa"}
 MAX_PRINTS_OBS = 6
+MAX_OBSERVACOES = 30000  # na prática sem limite (era 1.500): cabe a tabela inteira de coberturas de um seguro
 MAX_IMAGENS_LINHA = 4  # imagens de uma linha de valores (ex.: a cobertura do seguro)
 SERVICOS_ADICIONAIS = ("Seguro viagem", "Transfer aeroporto – hotel", "Bagagem despachada", "Marcação de assento",
                        "Passeio", "Aluguel de carro", "Chip de internet", "Taxa de serviço")
@@ -39,7 +40,8 @@ def _t(valor, limite: int) -> str:
 
 def _texto_longo(valor, limite: int) -> str:
     """Texto com parágrafos (mantém as quebras de linha, tira os espaços sobrando)."""
-    linhas = [" ".join(linha.split()) for linha in str(valor or "").replace("\r\n", "\n").split("\n")]
+    # a tabulação (colado do Excel ou do Word) vira " | ", que separa as colunas de uma tabela (ver blocos)
+    linhas = [" ".join(linha.replace("\t", " | ").split()) for linha in str(valor or "").replace("\r\n", "\n").split("\n")]
     return re.sub(r"\n{3,}", "\n\n", "\n".join(linhas)).strip()[:limite]
 
 
@@ -179,7 +181,7 @@ def normalizar(c: dict | None) -> dict:
         "hoteis": {"texto": _texto_longo(hoteis.get("texto"), 800),
                    "itens": [_hotel(h) for h in _lista(hoteis.get("itens"))][:MAX_HOTEIS]},
         "valores": {"tabelas": tabelas},
-        "observacoes": _texto_longo(c.get("observacoes"), 1500),
+        "observacoes": _texto_longo(c.get("observacoes"), MAX_OBSERVACOES),
         "observacoes_prints": _ids(c.get("observacoes_prints"), MAX_PRINTS_OBS),  # prints nas observações
         # os quadros do topo (Viagem, Hospedagem, Por pessoa): vazio = o texto que o MVO monta sozinho
         "resumo": _resumo_proprio(c.get("resumo")),
@@ -425,6 +427,36 @@ def paragrafos(texto: str) -> list[list[tuple[str, bool]]]:
     return [negrito(p) for p in re.split(r"\n\s*\n|\n", texto or "") if p.strip()]
 
 
+def _celulas(linha: str) -> list[str]:
+    return [c.strip() for c in linha.strip().strip("|").split("|")]
+
+
+def blocos(texto: str) -> list[dict]:
+    """O texto em blocos: parágrafos e tabelas. Duas ou mais linhas seguidas com " | " viram uma tabela (uma linha do
+    texto por linha da tabela; as colunas separadas por |). Linha só de traços (|---|---|) é ignorada."""
+    saida, tabela = [], []
+
+    def fechar():
+        nonlocal tabela
+        if len(tabela) >= 2:
+            colunas = max(len(l) for l in tabela)
+            saida.append({"tipo": "tabela", "linhas": [l + [""] * (colunas - len(l)) for l in tabela], "colunas": colunas})
+        else:
+            saida.extend({"tipo": "p", "texto": negrito(" | ".join(l))} for l in tabela)
+        tabela = []
+
+    for linha in (texto or "").split("\n"):
+        if "|" in linha and len(_celulas(linha)) >= 2:
+            if not re.fullmatch(r"[\s|:-]+", linha):
+                tabela.append(_celulas(linha))
+            continue
+        fechar()
+        if linha.strip():
+            saida.append({"tipo": "p", "texto": negrito(linha)})
+    fechar()
+    return saida
+
+
 def _linhas_da_vista(linhas: list[dict], t: dict, pessoas: int) -> list[dict]:
     """As linhas escritas; antes do primeiro serviço adicional entra a linha de título "Serviços adicionais"."""
     saida, abriu = [], False
@@ -475,7 +507,7 @@ def vista(c: dict) -> dict:
         "voos": {"texto": paragrafos(c["voos"]["texto"]), "grupos": grupos},
         "hoteis": {"texto": paragrafos(c["hoteis"]["texto"]), "itens": hoteis},
         "valores": tabelas, "observacoes": paragrafos(c["observacoes"]),
-        "observacoes_prints": c.get("observacoes_prints", []),
+        "observacoes_prints": c.get("observacoes_prints", []), "observacoes_blocos": blocos(c["observacoes"]),
     }
 
 

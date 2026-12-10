@@ -157,3 +157,10 @@ a { color: var(--azul); }
 .pp-anexo { margin-top: 1.5rem; }
 .pp-anexo .pp-grupo-titulo { margin-bottom: .2rem; }
 .pp-anexo .pp-print { width: auto; max-width: 100%; max-height: 85vh; margin-inline: auto; }
+
+/* tabela escrita nas observações (colunas separadas por |): ex. as coberturas do seguro */
+.pp-tabela-obs { margin: .8rem 0; overflow-x: auto; }
+.pp-tabela-obs table { width: 100%; border-collapse: collapse; font-size: .86rem; }
+.pp-tabela-obs td { padding: .5rem .6rem; border-bottom: 1px solid var(--linha); vertical-align: top; text-align: left; }
+.pp-tabela-obs td:first-child { font-weight: 600; width: 46%; }
+.pp-tabela-obs tr:nth-child(even) td { background: rgba(11, 31, 75, .035); }

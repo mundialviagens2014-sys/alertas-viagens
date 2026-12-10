@@ -218,7 +218,23 @@ def gerar(c: dict, imagens: dict[int, ImagemProposta], agencia: str = "", whatsa
     prints_obs = [imagens[i].dados for i in v.get("observacoes_prints", []) if i in imagens]
     if v["observacoes"] or prints_obs:
         pendente.extend(_secao("Observações", e))
-        bloco(_pars(v["observacoes"], e["cinza"]) or [Spacer(1, 2)])
+        for b in v.get("observacoes_blocos", []):
+            if b["tipo"] == "tabela":
+                n = b["colunas"]
+                larguras = [LARGURA * .46] + [LARGURA * .54 / (n - 1)] * (n - 1)
+                tabela = Table([[_p(escape(celula), e["celula"]) for celula in linha] for linha in b["linhas"]],
+                               colWidths=larguras)
+                tabela.setStyle(TableStyle(
+                    [("LINEBELOW", (0, 0), (-1, -1), .5, LINHA), ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                     ("TOPPADDING", (0, 0), (-1, -1), 4), ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+                     ("LEFTPADDING", (0, 0), (-1, -1), 4), ("RIGHTPADDING", (0, 0), (-1, -1), 4)]
+                    + [("BACKGROUND", (0, i), (-1, i), FUNDO) for i in range(1, len(b["linhas"]), 2)]))
+                corpo.extend(pendente); pendente.clear()   # a tabela pode passar de uma página: não vai num bloco inteiro
+                corpo.extend([Spacer(1, 4), tabela, Spacer(1, 6)])
+            else:
+                bloco(_pars([b["texto"]], e["cinza"]))
+        if not v.get("observacoes_blocos"):
+            bloco([Spacer(1, 2)])
         for dados_print in prints_obs:
             bloco([Spacer(1, 6), _imagem(dados_print, LARGURA * .78, 11 * cm)])
     corpo.extend(pendente)

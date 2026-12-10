@@ -383,7 +383,7 @@ def enviar_imagem(request: Request, proposta_id: int, destino: str = Form("auto"
     p = _proposta(db, proposta_id)
     tipo, _, numero = destino.partition(":")
     valido = (tipo in ("hotel", "print") and numero.isdigit()) or (tipo == "linha" and re.fullmatch(r"\d+:\d+", numero))
-    if destino != "auto" and destino != "observacoes" and not valido:
+    if destino not in ("auto", "observacoes", "observacoes_tabela") and not valido:
         raise HTTPException(400, "Destino inválido")
     dados = arquivo.file.read(MAX_ARQUIVO + 1)
     if len(dados) > MAX_ARQUIVO:
@@ -400,6 +400,20 @@ def enviar_imagem(request: Request, proposta_id: int, destino: str = Form("auto"
         sv.gravar(p, c)
         db.commit()
         return {"ok": True, "resumo": "Print nas observações"}
+    if destino == "observacoes_tabela":  # a IA transcreve a tabela do print para o texto das observações
+        if not ia.configurada():
+            return JSONResponse({"erro": "Para ler a tabela falta a chave da IA. Cole a imagem em “Print nas observações”."},
+                                status_code=400)
+        try:
+            linhas = sv.ler_tabela(dados, arquivo.content_type or "image/png")
+            ia.registrar_uso(db)
+        except sv.FalhaProposta as e:
+            return JSONResponse({"erro": str(e)}, status_code=400)
+        texto = "\n".join(" | ".join(l) if len(l) > 1 else l[0] for l in linhas)
+        c["observacoes"] = (c["observacoes"] + "\n\n" if c["observacoes"] else "") + texto
+        sv.gravar(p, c)
+        db.commit()
+        return {"ok": True, "resumo": f"Tabela lida: {len(linhas)} linhas nas observações. Confira os valores."}
     if tipo == "linha":  # imagem de uma linha de valores (ex.: a cobertura do seguro): vai como está, embaixo da tabela
         t, _, li = numero.partition(":")
         tabelas = c["valores"]["tabelas"]

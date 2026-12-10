@@ -160,7 +160,18 @@ def gerar(c: dict, imagens: dict[int, ImagemProposta], agencia: str = "", whatsa
     prints_obs = [imagens[i].dados for i in v.get("observacoes_prints", []) if i in imagens]
     if v["observacoes"] or prints_obs:
         _titulo(doc, "Observações", 2)
-        _paragrafos(doc, v["observacoes"], CINZA)
+        for b in v.get("observacoes_blocos", []):
+            if b["tipo"] == "tabela":
+                tabela = doc.add_table(rows=0, cols=b["colunas"])
+                tabela.style = "Table Grid"
+                for linha in b["linhas"]:
+                    for celula, texto in zip(tabela.add_row().cells, linha):
+                        celula.text = texto
+                        for r in celula.paragraphs[0].runs:
+                            r.font.size = Pt(9)
+                doc.add_paragraph()
+            else:
+                _paragrafos(doc, [b["texto"]], CINZA)
         for dados_print in prints_obs:
             _imagem(doc, dados_print, 14)
 

@@ -211,7 +211,8 @@
               {% endfor %}
             </div>
             {% endif %}
-            {% if h.fotos|length < limites.fotos %}{{ zona("hotel:" ~ hi, "Foto ou print da página deste hotel", "As fotos são recortadas do print." if ia_ligada else "", ia_ligada) }}{% endif %}
+            {% if h.fotos|length < limites.fotos %}{{ zona("hotel:" ~ hi, "Foto ou print da página deste hotel", "As fotos são recortadas do print." if ia_ligada else "", ia_ligada) }}
+            {% if ia_ligada %}{{ zona("hotel:" ~ hi, "Imagem inteira, sem ler", "Para uma tabela, um folheto ou qualquer imagem que deve aparecer como está, sem recorte.") }}{% endif %}{% endif %}
           </div>
           <div class="pr-grade">
             {{ campo("Nome do hotel", base ~ ".nome", h.nome, extra="largo") }}
@@ -315,7 +316,9 @@
     <section class="cartao pr-bloco" id="enviar">
       <h2><span class="pr-num">6</span>Enviar ao cliente</h2>
       <label class="pr-campo"><span>Observações <small class="muted">(no fim da proposta)</small></span>
-        <textarea data-c="observacoes" rows="2">{{ c.observacoes }}</textarea></label>
+        <textarea data-c="observacoes" rows="{{ [[c.observacoes.count('\n') + 2, 3]|max, 16]|min }}">{{ c.observacoes }}</textarea></label>
+      <p class="pequeno muted" style="margin:.3rem 0 .6rem">Sem limite de tamanho. <b>Tabela:</b> uma linha do texto por linha da tabela, com as colunas separadas por
+        <code>|</code> (ex.: <code>Despesas médicas | EUR 150.000</code>). Colar do Excel ou do Word já separa as colunas.</p>
       {% if c.observacoes_prints %}
       <div class="pr-imagens">
         {% for i in c.observacoes_prints %}
@@ -324,6 +327,7 @@
         {% endfor %}
       </div>
       {% endif %}
+      {% if ia_ligada %}{{ zona("observacoes_tabela", "Print de uma tabela → tabela de texto", "A IA transcreve a tabela do print para as observações (dá para corrigir depois). Fica como tabela na proposta, no PDF e no Word.") }}{% endif %}
       {% if c.observacoes_prints|length < limites.prints_obs %}{{ zona("observacoes", "Print nas observações", "Cole (Ctrl+V), arraste ou escolha uma imagem: regras da tarifa, bagagem, condições… Ela aparece no fim da proposta, no PDF e no Word.") }}{% endif %}
       <datalist id="lista-servicos">{% for s in servicos %}<option value="{{ s }}">{% endfor %}</datalist>
       <div class="pr-link">

@@ -573,3 +573,62 @@ def test_imagem_numa_linha_de_valores(db, site):
     site.post(f"/propostas/{p.id}", json={"conteudo": c, "acao": f"tirar_imagem_linha:0:{li}:0"})
     db.expire_all()
     assert sv.conteudo(p)["valores"]["tabelas"][0]["linhas"][li]["imagens"] == []
+
+
+def test_tabela_nas_observacoes_e_imagem_inteira_no_item(db, site, monkeypatch):
+    """10/12: observações sem o limite de 1.500, com tabela (colunas por |, ou lida de um print); no hotel/item, o
+    print sem foto para recortar (uma tabela) fica como imagem inteira."""
+    monkeypatch.setattr(settings, "gemini_api_key", "teste")
+    monkeypatch.setattr(settings, "anthropic_api_key", "")
+    respostas = []
+    original = httpx.Client.__init__
+
+    def cliente_simulado(self, *args, **kwargs):
+        kwargs["transport"] = httpx.MockTransport(lambda pedido: httpx.Response(200, json={
+            "candidates": [{"content": {"parts": [{"text": json.dumps(respostas.pop(0))}]}}]}))
+        original(self, *args, **kwargs)
+
+    monkeypatch.setattr(httpx.Client, "__init__", cliente_simulado)
+
+    # blocos: parágrafo, tabela (colado do Excel vem com tabulação) e parágrafo
+    texto = d._texto_longo("Coberturas do seguro:\nDespesas médicas\tEUR 150.000\nBagagem | EUR 1.200\n|---|---|\nValores por pessoa.", 30000)
+    b = d.blocos(texto)
+    assert [x["tipo"] for x in b] == ["p", "tabela", "p"]
+    assert b[1]["linhas"] == [["Despesas médicas", "EUR 150.000"], ["Bagagem", "EUR 1.200"]]
+    assert [x["tipo"] for x in d.blocos("Ida | volta no mesmo dia")] == ["p"]  # uma linha só com | não é tabela
+
+    c = d.novo("Proposta de viagem: China", "Gessika", 2)
+    c["observacoes"] = texto + "\n" + "x" * 5000   # passava de 1.500 e era cortado
+    c["hoteis"]["itens"] = [{"nome": "Seguro Viagem", "cidade": "China"}]
+    p = sv.criar(db, c, "Ana")
+    db.commit()
+    c = sv.conteudo(p)
+    assert len(c["observacoes"]) > 5000
+    pagina = site.get(f"/proposta/{p.token}").text
+    assert "<td>Despesas médicas</td><td>EUR 150.000</td>" in pagina and "pp-tabela-obs" in pagina
+    imagens = {}
+    assert pdf.gerar(c, imagens)[:4] == b"%PDF" and word.gerar(c, imagens)[:2] == b"PK"
+
+    # print de tabela lido para as observações
+    respostas.append({"linhas": [{"colunas": ["TRASLADO DE CORPO", "EUROPA EUR 30.000/ RESTO DO MUNDO USD 30.000"]},
+                                 {"colunas": ["VALIDADE TERRITORIAL:", "INTERNACIONAL"]}]})
+    r = site.post(f"/propostas/{p.id}/imagem", data={"destino": "observacoes_tabela"},
+                  files={"arquivo": ("tabela.png", _jpeg(formato="PNG"), "image/png")})
+    assert r.json()["resumo"].startswith("Tabela lida: 2 linhas")
+    db.expire_all()
+    assert sv.conteudo(p)["observacoes"].endswith("TRASLADO DE CORPO | EUROPA EUR 30.000/ RESTO DO MUNDO USD 30.000\nVALIDADE TERRITORIAL: | INTERNACIONAL")
+
+    # print colado no item (lido pela IA, sem foto para recortar): fica a imagem inteira
+    respostas.append({"tipo": "outro", "fotos": []})
+    r = site.post(f"/propostas/{p.id}/imagem", data={"destino": "hotel:0", "ler": "1"},
+                  files={"arquivo": ("tabela.png", _jpeg(formato="PNG"), "image/png")})
+    assert r.json()["ok"]
+    db.expire_all()
+    assert len(sv.conteudo(p)["hoteis"]["itens"][0]["fotos"]) == 1
+    # e a área "Imagem inteira, sem ler" guarda sem gastar a IA
+    r = site.post(f"/propostas/{p.id}/imagem", data={"destino": "hotel:0"},
+                  files={"arquivo": ("tabela2.png", _jpeg(cor=(200, 40, 40), formato="PNG"), "image/png")})
+    db.expire_all()
+    assert r.json()["ok"] and len(sv.conteudo(p)["hoteis"]["itens"][0]["fotos"]) == 2 and respostas == []
+    editor = site.get(f"/propostas/{p.id}").text
+    assert "Imagem inteira, sem ler" in editor and "observacoes_tabela" in editor
