@@ -522,3 +522,27 @@ def test_filtro_de_email_de_reserva():
     assert not bilhetes_email.parece_reserva("Sua reserva está quase pronta")  # sem número de voo
     assert bilhetes_email.tentar_de_novo("A cota gratuita de leituras por IA acabou por hoje. Tente amanhã.")
     assert not bilhetes_email.tentar_de_novo("Não achei o localizador")
+
+
+def test_trechos_e_voos_repetidos_saem_do_bilhete():
+    """10/12: "na parte dos bilhetes está duplicando os trechos" (o mesmo voo lido de dois prints)."""
+    from app.mvo import bilhetes
+
+    def voo(o, d, partida, numero="LA3456"):
+        return {"numero": numero, "origem": o, "destino": d, "partida": partida, "chegada": partida}
+
+    ida = {"tipo": "ida", "voos": [voo("FOR", "GRU", "2027-04-12T08:00"), voo("GRU", "LIS", "2027-04-12T15:00", "LA8070")]}
+    volta = {"tipo": "volta", "voos": [voo("LIS", "FOR", "2027-04-30T10:00", "LA8071")]}
+    resumo_da_ida = {"tipo": "ida", "paradas": 1, "voos": [voo("FOR", "LIS", "2027-04-12T08:00", "")]}
+    limpo = bilhetes.limpar_reserva({
+        "trechos": [resumo_da_ida, ida, volta, dict(ida), {"tipo": "volta", "voos": [voo("LIS", "FOR", "2027-04-30T10:00", "")]},
+                    {"tipo": "ida", "voos": [voo("FOR", "GRU", "2027-04-12T08:00"), voo("FOR", "GRU", "2027-04-12T08:00")]}],
+        "passageiros": [{"nome": "Maria Lima"}, {"nome": "MARIA  LIMA"}, {"nome": "João Lima"}]})
+    assert [(t["tipo"], [(v["origem"], v["destino"]) for v in t["voos"]]) for t in limpo["trechos"]] == [
+        ("ida", [("FOR", "GRU"), ("GRU", "LIS")]), ("volta", [("LIS", "FOR")])]
+    assert [p["nome"] for p in limpo["passageiros"]] == ["MARIA LIMA", "JOÃO LIMA"]
+    # reserva normal (ida e volta diferentes, mesma rota em dias diferentes) fica como está
+    normal = bilhetes.limpar_reserva({"trechos": [
+        {"tipo": "ida", "voos": [voo("FOR", "GRU", "2027-04-12T08:00")]}, {"tipo": "volta", "voos": [voo("GRU", "FOR", "2027-04-20T08:00")]},
+        {"tipo": "ida", "voos": [voo("FOR", "GRU", "2027-05-01T08:00")]}]})
+    assert len(normal["trechos"]) == 3

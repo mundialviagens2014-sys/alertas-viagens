@@ -323,10 +323,41 @@ def _inteiro(v) -> int | None:
         return None
 
 
+def sem_trechos_repetidos(trechos: list[dict]) -> list[dict]:
+    """Tira os trechos e voos repetidos (o mesmo voo lido de dois prints, ou a ida mostrada duas vezes: uma como
+    "1 parada" resumida e outra com as conexões). Um voo é o mesmo quando sai do mesmo aeroporto, para o mesmo
+    destino, na mesma hora. Fica a versão mais completa (a que mostra as conexões)."""
+    def chave(v):
+        return v["origem"], v["destino"], (v["partida"] or "")[:16]
+
+    def ponta(t):   # de onde sai, para onde vai e quando: o trecho inteiro
+        return t["voos"][0]["origem"], t["voos"][-1]["destino"], (t["voos"][0]["partida"] or "")[:16]
+
+    # as versões com mais voos primeiro (as conexões valem mais que o resumo), sem perder a ordem de chegada
+    ordem = sorted(range(len(trechos)), key=lambda i: (-len(trechos[i]["voos"]), i))
+    vistos, pontas, fica = set(), set(), {}
+    for i in ordem:
+        t = trechos[i]
+        if ponta(t) in pontas:
+            continue   # o mesmo trecho de novo (resumido ou igual)
+        voos = [v for n, v in enumerate(t["voos"]) if chave(v) not in vistos and chave(v) not in {chave(x) for x in t["voos"][:n]}]
+        if not voos:
+            continue
+        vistos.update(chave(v) for v in voos)
+        pontas.add(ponta(t))
+        pontas.add((voos[0]["origem"], voos[-1]["destino"], (voos[0]["partida"] or "")[:16]))
+        fica[i] = {**t, "voos": voos}
+    saida = [fica[i] for i in sorted(fica)][:6]
+    for n, t in enumerate(saida):   # depois de tirar os repetidos: um trecho só é ida; o segundo de volta continua volta
+        if len(saida) == 1:
+            t["tipo"] = "ida"
+    return saida
+
+
 def limpar_reserva(bruto: dict) -> dict:
     """Confere e limpa o que o robô mandou: só os campos esperados, tamanhos limitados, datas e códigos válidos."""
     trechos = []
-    for t in (bruto.get("trechos") or [])[:6]:
+    for t in (bruto.get("trechos") or [])[:12]:
         voos = []
         for v in (t.get("voos") or [])[:6]:
             voo = {"numero": _texto(v.get("numero"), 10), "origem": _iata(v.get("origem")),
@@ -344,10 +375,14 @@ def limpar_reserva(bruto: dict) -> dict:
             if _texto(t.get("duracao"), 12):
                 trecho["duracao"] = _texto(t.get("duracao"), 12)
             trechos.append(trecho)
-    passageiros = []
-    for p in (bruto.get("passageiros") or [])[:9]:
+    trechos = sem_trechos_repetidos(trechos)
+    passageiros, nomes = [], set()
+    for p in (bruto.get("passageiros") or [])[:18]:
         nome = _texto(p.get("nome"), 120)
-        if nome:
+        if nome and " ".join(nome.upper().split()) in nomes:
+            continue   # o mesmo passageiro em dois prints
+        if nome and len(passageiros) < 9:
+            nomes.add(" ".join(nome.upper().split()))
             passageiros.append({"nome": nome.upper(), "bilhete": _texto(p.get("bilhete"), 20),
                                 "item_pessoal": _inteiro(p.get("item_pessoal")),
                                 "bagagem_mao": _inteiro(p.get("bagagem_mao")),
@@ -358,9 +393,15 @@ def limpar_reserva(bruto: dict) -> dict:
 
 def reserva(c: ConsultaReserva) -> dict | None:
     try:
-        return json.loads(c.dados) if c.dados else None
+        dados = json.loads(c.dados) if c.dados else None
     except ValueError:
         return None
+    try:   # bilhetes gravados antes de 10/12 podem ter o mesmo trecho duas vezes: saem na leitura
+        if isinstance(dados, dict) and dados.get("trechos"):
+            dados["trechos"] = sem_trechos_repetidos(dados["trechos"])
+    except (KeyError, TypeError, IndexError):
+        pass
+    return dados
 
 
 def nome_companhia(codigo: str) -> str:
