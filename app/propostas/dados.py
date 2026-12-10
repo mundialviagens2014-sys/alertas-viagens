@@ -35,15 +35,16 @@ STATUS = {"rascunho": ("Em montagem", "off"), "enviada": ("Enviada", "info"), "f
 # ---------------------------------------------------------------- limpeza dos campos
 
 
-def _t(valor, limite: int) -> str:
-    return " ".join(str(valor or "").split())[:limite]
+def _t(valor, limite: int | None = None) -> str:
+    """Texto de uma linha (sem espaços sobrando). Sem limite de tamanho: o `limite` ficou só por compatibilidade."""
+    return " ".join(str(valor or "").split())
 
 
-def _texto_longo(valor, limite: int) -> str:
+def _texto_longo(valor, limite: int | None = None) -> str:
     """Texto com parágrafos (mantém as quebras de linha, tira os espaços sobrando)."""
     # a tabulação (colado do Excel ou do Word) vira " | ", que separa as colunas de uma tabela (ver blocos)
     linhas = [" ".join(linha.replace("\t", " | ").split()) for linha in str(valor or "").replace("\r\n", "\n").split("\n")]
-    return re.sub(r"\n{3,}", "\n\n", "\n".join(linhas)).strip()[:limite]
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(linhas)).strip()  # sem limite de tamanho
 
 
 def numero_br(valor) -> float | None:

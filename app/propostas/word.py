@@ -198,8 +198,8 @@ def gerar(c: dict, imagens: dict[int, ImagemProposta], agencia: str = "", whatsa
     rodape.alignment = WD_ALIGN_PARAGRAPH.CENTER
     for r in rodape.runs:
         r.font.size, r.font.color.rgb = Pt(8.5), CINZA
-    doc.core_properties.title = v["titulo"]
-    doc.core_properties.author = agencia
+    doc.core_properties.title = v["titulo"][:255]  # propriedade do arquivo (o Word aceita até 255); no texto vai inteiro
+    doc.core_properties.author = agencia[:255]
     saida = io.BytesIO()
     doc.save(saida)
     return saida.getvalue()

@@ -119,7 +119,7 @@ def criar(request: Request, cliente: str = Form(""), destinos: str = Form(""), p
           db: Session = Depends(get_db), usuario: Usuario = Depends(pode_alertas)):
     cli = db.get(Cliente, _cliente_id(cliente)) if _cliente_id(cliente) else None
     nome = cli.nome if cli else " ".join(re.sub(r"\(#\d+\)\s*$", "", cliente).split())[:120]
-    destinos = " ".join(destinos.split())[:100]
+    destinos = " ".join(destinos.split())
     try:
         n = max(1, min(int(pessoas), 99))
     except ValueError:

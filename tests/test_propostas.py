@@ -676,3 +676,30 @@ def test_seguro_e_outros_servicos_em_secao_propria(db, site, monkeypatch):
     site.post(f"/propostas/{p.id}", json={"conteudo": c, "acao": "tirar_extra:0"})
     db.expire_all()
     assert sv.conteudo(p)["extras"] == []
+
+def test_textos_sem_limite_de_tamanho(db):
+    """Nada é cortado: títulos, textos, nomes, descrições, linhas de valores e quadros do topo."""
+    longo = "Texto comprido " * 400  # 6 mil caracteres
+    c = _conteudo()
+    c.update(titulo="T" * 500, apresentacao=longo, observacoes=longo, cliente="C" * 300)
+    c["voos"]["texto"] = longo
+    c["voos"]["grupos"][0]["titulo"] = "G" * 400
+    c["hoteis"]["itens"][0].update(nome="H" * 400, descricao=longo, destaques=["D" * 500])
+    c["valores"]["tabelas"][0]["linhas"][0]["descricao"] = "L" * 600
+    c["valores"]["tabelas"][0]["texto"] = longo
+    c["resumo"] = {"viagem": {"rotulo": "R" * 100, "valor": "V" * 300}}
+    n = d.normalizar(c)
+    assert n["titulo"] == "T" * 500 and n["cliente"] == "C" * 300 and n["apresentacao"] == longo.strip()
+    assert n["observacoes"] == longo.strip() and n["voos"]["texto"] == longo.strip()
+    assert n["voos"]["grupos"][0]["titulo"] == "G" * 400
+    assert n["hoteis"]["itens"][0]["nome"] == "H" * 400 and n["hoteis"]["itens"][0]["destaques"] == ["D" * 500]
+    assert n["hoteis"]["itens"][0]["descricao"] == longo.strip()
+    assert n["valores"]["tabelas"][0]["linhas"][0]["descricao"] == "L" * 600
+    assert (n["resumo"]["viagem"]["rotulo"], n["resumo"]["viagem"]["valor"]) == ("R" * 100, "V" * 300)
+    # guarda (o título da lista fica com 160, o da proposta inteiro) e gera o PDF e o Word
+    p = sv.criar(db, n, "Ana")
+    assert len(p.titulo) <= 160 and sv.conteudo(p)["titulo"] == "T" * 500
+    imagens = sv.imagens(db, p)
+    assert pdf.gerar(sv.conteudo(p), imagens, "Mundial Viagens", "").startswith(b"%PDF")
+    assert "L" * 600 in zipfile.ZipFile(io.BytesIO(word.gerar(sv.conteudo(p), imagens, "Mundial Viagens", ""))).read(
+        "word/document.xml").decode()
