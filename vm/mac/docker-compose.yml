@@ -66,6 +66,20 @@ services:
       - ./raiz/raiz.crt:/raiz/raiz.crt:ro
     restart: unless-stopped
 
+  # o reiniciador: atende o botão "Reiniciar" do MVO (pergunta ao MVO a cada 15 s; veja reiniciador.py). É o único com
+  # acesso ao Docker, e não recebe conexão de ninguém.
+  reiniciador:
+    image: python:3.12-alpine
+    command: ["python", "-u", "/reiniciador/reiniciador.py"]
+    environment:
+      SEGREDO: ${SEGREDO}
+      MVO_URL: ${MVO_URL}
+      PROJETO: mvo-pc
+    volumes:
+      - ./reiniciador.py:/reiniciador/reiniciador.py:ro
+      - /var/run/docker.sock:/var/run/docker.sock
+    restart: unless-stopped
+
   # o Caddy: HTTPS na rede da agência, com o certificado raiz desta instalação (pasta raiz/)
   caddy:
     image: caddy:2

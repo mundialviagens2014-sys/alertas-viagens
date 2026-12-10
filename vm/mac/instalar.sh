@@ -108,6 +108,7 @@ done
 baixar vm/mac/docker-compose.yml docker-compose.yml
 baixar vm/mac/Caddyfile Caddyfile
 baixar vm/mac/atualizar-ip.sh atualizar-ip.sh
+baixar vm/mac/reiniciador.py reiniciador.py
 baixar vm/mac/raiz.cnf raiz/raiz.cnf
 baixar vm/mac/Dockerfile.robo robo/Dockerfile
 for arquivo in robo_reservas.py companhias.py leitura.py; do

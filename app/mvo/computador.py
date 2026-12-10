@@ -45,7 +45,9 @@ CHAVE_ENDERECO_AUTO = "computador:endereco_auto"  # o último endereço que a m�
 CHAVE_INSTALACAO = "computador:instalacao"  # o último aviso do instalador (o aviso de 5 em 5 minutos não apaga)
 CHAVE_ENDERECO_FORA = "computador:endereco_fora"  # no Mac: o endereço na internet (túnel da Cloudflare), se ligado
 CHAVE_IPS_AGENCIA = "computador:ips_agencia"  # IPs da internet da agência (de onde o Mac avisa), para saber quem está lá
+CHAVE_REINICIAR = "computador:reiniciar"  # o pedido do botão "Reiniciar" e a resposta do reiniciador (vm/mac/reiniciador.py)
 IPS_AGENCIA_MAX = 6
+REINICIADOR_ONLINE = timedelta(minutes=2)  # o reiniciador pergunta a cada 15 segundos
 IPS_AGENCIA_VALIDADE = timedelta(days=15)
 AVISO_ONLINE = timedelta(minutes=12)  # o porteiro avisa a cada 5 minutos
 PASSE_SEGUNDOS = 120
@@ -222,7 +224,7 @@ def salvar_endereco(db: Session, texto: str | None) -> str | None:
 
 def apagar(db: Session) -> None:
     for chave in (CHAVE_ENDERECO, CHAVE_SEGREDO, CHAVE_RELATO, CHAVE_MODO, CHAVE_CERTIFICADO, CHAVE_ENDERECO_AUTO,
-                  CHAVE_INSTALACAO, CHAVE_ENDERECO_FORA, CHAVE_IPS_AGENCIA):
+                  CHAVE_INSTALACAO, CHAVE_ENDERECO_FORA, CHAVE_IPS_AGENCIA, CHAVE_REINICIAR):
         gravar_estado(db, chave, "")
 
 
@@ -470,6 +472,78 @@ def registrar_relato(db: Session, corpo: bytes, assinatura_recebida: str | None,
             except ValueError:
                 pass
     return relato
+
+
+# ---------------------------------------------------------------- reiniciar (botão em Configurações)
+# O MVO não alcança o Mac (ele fica na rede da agência): é o reiniciador do Mac que pergunta ao MVO, a cada 15 segundos,
+# se alguém pediu para reiniciar. O pedido e a resposta vão assinados com o segredo da máquina (tipo "pedido").
+
+
+def _reinicio(db: Session) -> dict:
+    try:
+        dados = json.loads(ler_estado(db, CHAVE_REINICIAR) or "{}")
+    except ValueError:
+        dados = {}
+    return dados if isinstance(dados, dict) else {}
+
+
+def pedir_reinicio(db: Session, quem: str) -> int:
+    dados = _reinicio(db)
+    numero = int(time.time())
+    dados.update(id=numero, por=quem[:120], pedido_em=datetime.now().isoformat(timespec="seconds"), feito_em="",
+                 erro="")
+    gravar_estado(db, CHAVE_REINICIAR, json.dumps(dados, ensure_ascii=False))
+    return numero
+
+
+def situacao_reinicio(db: Session) -> dict:
+    """Para a tela: o último pedido (quem, quando, se o Mac já reiniciou) e se o reiniciador do Mac está ligado."""
+    dados = _reinicio(db)
+
+    def hora(chave):
+        try:
+            return datetime.fromisoformat(dados.get(chave) or "")
+        except ValueError:
+            return None
+
+    visto = hora("visto_em")
+    return {"id": dados.get("id") or 0, "por": dados.get("por") or "", "pedido_em": hora("pedido_em"),
+            "feito_em": hora("feito_em"), "erro": dados.get("erro") or "", "visto_em": visto,
+            "ligado": bool(visto and datetime.now() - visto < REINICIADOR_ONLINE),
+            "pendente": bool(dados.get("id") and not dados.get("feito_em") and not dados.get("erro"))}
+
+
+def atender_reiniciador(db: Session, corpo: bytes, assinatura_recebida: str | None) -> dict:
+    """O reiniciador do Mac pergunta (e conta o que já fez). Devolve {"reiniciar": número do pedido pendente ou 0}."""
+    seg = segredo(db)
+    if not seg or not assinatura_recebida or len(corpo) > 2000:
+        raise ValueError("pedido recusado")
+    if not hmac.compare_digest(assinatura_recebida.encode(), assinatura(seg, "pedido", corpo).encode()):
+        raise ValueError("assinatura não confere")
+    try:
+        recebido = json.loads(corpo)
+    except ValueError as erro:
+        raise ValueError("pedido ilegível") from erro
+    if not isinstance(recebido, dict) or abs(time.time() - float(recebido.get("ts") or 0)) > RELATO_TOLERANCIA:
+        raise ValueError("pedido vencido")
+    dados, agora = _reinicio(db), datetime.now()
+    mudou = False
+    pendente = dados.get("id") if dados.get("id") and not dados.get("feito_em") and not dados.get("erro") else 0
+    feito = recebido.get("feito")
+    if pendente and feito == pendente:
+        if recebido.get("erro"):
+            dados["erro"] = str(recebido["erro"])[:300]
+        else:
+            dados["feito_em"] = agora.isoformat(timespec="seconds")
+        pendente, mudou = 0, True
+    try:
+        visto = datetime.fromisoformat(dados.get("visto_em") or "")
+    except ValueError:
+        visto = None
+    if mudou or not visto or agora - visto > timedelta(seconds=50):  # não grava no banco a cada 15 segundos
+        dados["visto_em"] = agora.isoformat(timespec="seconds")
+        gravar_estado(db, CHAVE_REINICIAR, json.dumps(dados, ensure_ascii=False))
+    return {"reiniciar": pendente or 0}
 
 
 def ler_relato(db: Session, chave: str = CHAVE_RELATO) -> dict | None:

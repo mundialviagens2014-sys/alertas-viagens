@@ -1340,6 +1340,10 @@ form.filtros > .segmentos + span { order: -1; }
 .pc-relato-cabeca { display: flex; align-items: center; justify-content: space-between; gap: .6rem; flex-wrap: wrap; }
 .pc-relato-cabeca h2 { margin: 0; }
 .pc-relato p { margin: .5rem 0 0; }
+.pc-reiniciar .btn.grande { padding: .85rem 1.5rem; font-size: 1.02rem; }
+.pc-reiniciar .aviso-inline { background: var(--alerta-fundo); color: var(--alerta); border-radius: 7px; padding: .55rem .75rem; }
+.pc-instalacao > summary { cursor: pointer; margin: 1.4rem 0 .8rem; color: var(--tinta-2); }
+.pc-instalacao > summary h2 { font-size: 1.05rem; }
 .pc-script { display: grid; gap: .6rem; margin: .6rem 0 .2rem; }
 .pc-script textarea { font-family: var(--mono); font-size: .74rem; line-height: 1.5; white-space: pre; overflow: auto; resize: vertical; background: var(--papel-2); }
 .pc-lista { margin: .4rem 0 .2rem; padding-left: 1.1rem; display: grid; gap: .3rem; font-size: .86rem; line-height: 1.6; color: var(--tinta-2); }

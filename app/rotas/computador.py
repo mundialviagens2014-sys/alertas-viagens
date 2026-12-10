@@ -83,7 +83,8 @@ def configurar(request: Request, db: Session = Depends(get_db), usuario: Usuario
                   problema=computador.problema_na_instalacao(db),
                   digital=computador.impressao_digital(pem),
                   dentro=computador.mesmo_site(endereco, str(request.base_url)) if endereco else None,
-                  base=computador.dominio_base(request.url.hostname))
+                  base=computador.dominio_base(request.url.hostname),
+                  reinicio=computador.situacao_reinicio(db))
 
 
 @rotas.post("/configuracoes/computador")
@@ -104,6 +105,18 @@ def salvar(request: Request, acao: str = Form(...), endereco: str = Form(""), ro
                           com_fora=com_fora)
         resposta.headers["Cache-Control"] = "no-store"
         return resposta
+    if acao == "reiniciar":
+        if not computador.pronto(db):
+            avisar(request, "O computador virtual ainda não foi configurado.", "erro")
+            return voltar("/configuracoes/computador")
+        computador.pedir_reinicio(db, usuario.nome)
+        registrar(db, usuario, "computador_configurado", "computador", "pediu para reiniciar", ip_de(request))
+        db.commit()
+        if computador.situacao_reinicio(db)["ligado"]:
+            avisar(request, "Pedido enviado. Em até 1 minuto o computador virtual reinicia: depois, abra a tela de novo.")
+        else:
+            avisar(request, "Pedido guardado, mas o Mac ainda não tem o reiniciador. Veja o aviso abaixo.", "erro")
+        return voltar("/configuracoes/computador")
     if acao == "gerar":
         if computador.segredo(db):
             avisar(request, "O script já foi gerado. Para começar do zero, use “Apagar configuração”.", "erro")
@@ -142,6 +155,21 @@ def baixar_script(request: Request, db: Session = Depends(get_db), usuario: Usua
 
 
 # ---------------------------------------------------------------- aviso da máquina (sem login: vale a assinatura)
+
+
+@rotas.post("/api/computador/pedido")
+async def pedido(request: Request, db: Session = Depends(get_db)):
+    """O reiniciador do Mac pergunta se alguém pediu para reiniciar (sem login: vale a assinatura)."""
+    tamanho = request.headers.get("content-length", "")
+    if not tamanho.isdigit() or int(tamanho) > 2000:
+        return JSONResponse({"erro": "pedido recusado"}, status_code=413)
+    corpo = await request.body()
+    try:
+        resposta = computador.atender_reiniciador(db, corpo, request.headers.get("x-assinatura"))
+    except ValueError:
+        return JSONResponse({"erro": "pedido recusado"}, status_code=403)
+    db.commit()
+    return JSONResponse(resposta, headers=SEM_CACHE)
 
 
 @rotas.post("/api/computador/relato")

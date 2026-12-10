@@ -11,6 +11,30 @@
   {% if endereco %}<div class="acoes"><span class="etiqueta off" data-pc-estado>conferindo…</span></div>{% endif %}
 </div>
 
+{% if endereco %}
+<form class="cartao pc-reiniciar" method="post" action="/configuracoes/computador">
+  <h2>Tela preta ou travada?</h2>
+  <p class="ajuda">Reinicia o navegador do computador virtual. Os logins salvos continuam. Leva cerca de 1 minuto; depois, quem estava
+    usando abre a tela de novo.</p>
+  <button class="btn primario grande" name="acao" value="reiniciar" {{ 'disabled' if reinicio.pendente and reinicio.ligado }}>
+    {{ 'Reiniciando…' if reinicio.pendente and reinicio.ligado else 'Reiniciar o computador virtual' }}</button>
+  {% if reinicio.id %}
+  <p class="muted pequeno" style="margin:.7rem 0 0">
+    {% if reinicio.erro %}O último pedido falhou no Mac: {{ reinicio.erro }}
+    {% elif reinicio.feito_em %}Reiniciado às {{ reinicio.feito_em.strftime('%H:%M') }} de {{ reinicio.feito_em.strftime('%d/%m') }}{% if reinicio.por %}, a pedido de {{ reinicio.por }}{% endif %}.
+    {% elif reinicio.pendente %}Pedido por {{ reinicio.por }} às {{ reinicio.pedido_em.strftime('%H:%M') if reinicio.pedido_em }}: aguardando o Mac.{% endif %}
+  </p>
+  {% endif %}
+  {% if not reinicio.ligado and modo == 'agencia' %}
+  <p class="aviso-inline pequeno" style="margin:.7rem 0 0">O Mac ainda não está atendendo este botão. Para ligar (uma vez só): abra
+    <b>Instalação e configuração</b> abaixo, clique em <b>Gerar o comando do Mac</b> e cole o comando no Terminal do Mac.</p>
+  {% endif %}
+</form>
+{% endif %}
+
+<details class="pc-instalacao" {{ 'open' if not endereco }}>
+<summary><h2 style="display:inline">Instalação e configuração</h2></summary>
+
 {% if relato %}
 <div class="cartao pc-relato">
   <div class="pc-relato-cabeca">
@@ -156,6 +180,7 @@
   <button class="btn perigo" name="acao" value="apagar" data-confirmar="Apagar a configuração do computador virtual? A máquina atual para de aceitar entradas.">Apagar configuração</button>
 </form>
 {% endif %}
+</details>
 
 <script>
 (() => {
