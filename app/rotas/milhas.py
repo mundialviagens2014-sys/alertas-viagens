@@ -41,6 +41,7 @@ from ..mvo.contas import (
 )
 from ..mvo.exclusoes import excluir_colaborador, excluir_conta, excluir_fornecedor
 from ..permissoes import pode
+from ..programas import parece_programa
 from ..servicos import formatar_telefone, normalizar_telefone
 from ..web import (
     Inteiro,
@@ -292,6 +293,8 @@ def criar_conta_do_formulario(request: Request, db: Session, usuario: Usuario, c
     programa = (form.get("programa") or "").strip()
     if not programa:
         return "Escolha o programa."
+    if not parece_programa(programa):
+        return "O programa precisa ser o nome (ex.: Smiles), não um número."
     if any(c.programa == programa for c in col.contas):
         return f"{col.nome} já tem conta {programa}."
     if not db.scalar(select(ProgramaMilhas).where(ProgramaMilhas.nome == programa)):

@@ -27,7 +27,8 @@ from ..models_mvo import (
 from ..mvo.contas import registrar, so_digitos
 from ..mvo.precos import sincronizar_programa
 from ..permissoes import pode
-from ..servicos import limpar_cache_programas, normalizar_telefone, recalcular_matches
+from ..programas import parece_programa
+from ..servicos import contas_com_numero_no_programa, limpar_cache_programas, normalizar_telefone, recalcular_matches
 from ..web import avisar, checar_exportar, exigir, ip_de, ler_data, ler_inteiro, ler_numero, render, voltar
 
 rotas = APIRouter()
@@ -261,14 +262,17 @@ def _contexto(db: Session, cad: Cadastro, q: str = "", ver: str = "", programa: 
     if cad.ordem:
         consulta = consulta.order_by(*cad.ordem)
     agencias = db.scalars(select(Agencia).order_by(Agencia.nome)).all()
-    sem_preco = []
+    sem_preco, contas_numero = [], 0
     if cad.chave == "precos":
-        sem_preco = db.scalars(select(ProgramaMilhas.nome).where(
-            ProgramaMilhas.ativo.is_not(False), ProgramaMilhas.preco_b2c.is_(None)).order_by(ProgramaMilhas.nome)).all()
+        # só programa de verdade: número no lugar do nome é sobra de importação (ver contas_numero)
+        sem_preco = [n for n in db.scalars(select(ProgramaMilhas.nome).where(
+            ProgramaMilhas.ativo.is_not(False), ProgramaMilhas.preco_b2c.is_(None)).order_by(ProgramaMilhas.nome))
+            if parece_programa(n)]
+        contas_numero = contas_com_numero_no_programa(db)
     return {
         "cad": cad, "itens": db.scalars(consulta).all(),
         "programas": sorted(db.scalars(select(ProgramaMilhas.nome)), key=str.lower),
-        "agencias": agencias, "agencias_por_id": {a.id: a for a in agencias}, "cores": CORES, "sem_preco": sem_preco,
+        "agencias": agencias, "agencias_por_id": {a.id: a for a in agencias}, "cores": CORES, "sem_preco": sem_preco, "contas_numero": contas_numero,
         "q": q, "ver": ver, "programa": programa, "filtrando": bool(q.strip() or ver or programa),
         "tem_ativo": hasattr(cad.modelo, "ativo"), "tem_programa": any(c.tipo == "programa" for c in cad.campos),
     }
@@ -490,6 +494,9 @@ async def criar_tipo(request: Request, db: Session = Depends(get_db), usuario: U
     nome = " ".join((form.get("nome") or "").split())
     if not nome:
         avisar(request, "Informe o nome do programa.", "erro")
+        return voltar("/programas/novo")
+    if not parece_programa(nome):
+        avisar(request, "O nome do programa precisa ter letras (ex.: Smiles), não só número.", "erro")
         return voltar("/programas/novo")
     if db.scalar(select(ProgramaMilhas).where(func.lower(ProgramaMilhas.nome) == nome.lower())):
         avisar(request, f"O programa {nome} já existe.", "erro")

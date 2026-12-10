@@ -190,6 +190,7 @@ hr { border: 0; border-top: 1px solid var(--linha); }
 /* ---------- avisos ---------- */
 .aviso { padding: .75rem 1rem; border-radius: 10px; margin-bottom: 1rem; background: var(--ok-fundo); border: 1px solid #bfe3cb; color: #134d2a; font-size: .9rem; box-shadow: var(--sombra-xs); }
 .aviso.erro { background: var(--erro-fundo); border-color: #f3c0b8; color: var(--erro); }
+.aviso.alerta { background: var(--alerta-fundo); border-color: #ecd28f; color: var(--alerta); }
 
 /* ---------- botões e formulários ---------- */
 .btn {
@@ -1141,6 +1142,7 @@ form.filtros > .segmentos + span { order: -1; }
 
 [data-tema="escuro"] .aviso { border-color: #24553a; color: #9fe0b8; }
 [data-tema="escuro"] .aviso.erro { border-color: #6b2b25; color: var(--erro); }
+[data-tema="escuro"] .aviso.alerta { border-color: #5a4718; color: var(--alerta); }
 [data-tema="escuro"] .btn.laranja { border-color: #6b3c1f; }
 [data-tema="escuro"] .btn.laranja:hover { background: #4a2c18; }
 [data-tema="escuro"] .btn.zap:hover { background: #23ad60; border-color: #23ad60; }

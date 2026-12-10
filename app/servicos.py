@@ -289,6 +289,7 @@ def preparar_banco(db: Session) -> None:
     for nome in list(PROGRAMAS_PADRAO) + list(PROGRAMAS_PONTOS):
         if nome not in existentes:
             db.add(ProgramaMilhas(nome=nome))
+    limpar_programas_numero(db)
     # preço de venda: o valor por milha (versão de alertas) e o milheiro B2C (MVO) andam juntos
     for prog in db.scalars(select(ProgramaMilhas)):
         if prog.preco_b2c is None and prog.valor_milha:
@@ -311,6 +312,45 @@ def preparar_banco(db: Session) -> None:
     from .mvo.migracoes import preparar_mvo
 
     preparar_mvo(db)
+
+
+def programas_em_uso(db: Session) -> set[str]:
+    """Nomes de programa que alguma conta, emissão, pedido, compra, contrato, preço, regra ou promoção usa."""
+    from .models_mvo import (CompraExterna, ContaPrograma, Contrato, Emissao, PedidoEmissao, PrecoPrograma,
+                             RegraVendaMilhas)
+
+    usados: set[str] = set()
+    for modelo in (ContaPrograma, Emissao, PedidoEmissao, CompraExterna, Contrato, PrecoPrograma, RegraVendaMilhas,
+                   Promocao):
+        usados.update(n for n in db.scalars(select(modelo.programa).distinct()) if n)
+    return usados
+
+
+def limpar_programas_numero(db: Session) -> int:
+    """Tira de Programas e preços os "programas" que são só número (sobra de uma importação de contas que pegou a
+    coluna do número da conta) e que nada mais usa. Os que ainda têm conta ficam até a conta ser corrigida."""
+    from .programas import parece_programa
+
+    suspeitos = [p for p in db.scalars(select(ProgramaMilhas)) if not parece_programa(p.nome)]
+    if not suspeitos:
+        return 0
+    em_uso = programas_em_uso(db)
+    apagados = [p for p in suspeitos if p.nome not in em_uso]
+    for prog in apagados:
+        db.delete(prog)
+    if apagados:
+        db.flush()
+        limpar_cache_programas()
+    return len(apagados)
+
+
+def contas_com_numero_no_programa(db: Session) -> int:
+    """Quantas contas estão com um número no lugar do programa (importação antiga)."""
+    from .models_mvo import ContaPrograma
+    from .programas import parece_programa
+
+    return sum(n for programa, n in db.execute(select(ContaPrograma.programa, func.count(ContaPrograma.id))
+                                                .group_by(ContaPrograma.programa)) if not parece_programa(programa))
 
 
 def programas_personalizados(db: Session) -> list[str]:

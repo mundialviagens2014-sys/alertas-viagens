@@ -56,9 +56,20 @@
   <div class="acoes">{% include "_exportar.html" %}</div>
 </div>
 {% if cad.dica %}<p class="ajuda" style="margin:-.75rem 0 1rem">{{ cad.dica }}</p>{% endif %}
+{% if contas_numero %}
+<div class="aviso alerta">
+  <b>{{ contas_numero }} conta{{ 's' if contas_numero != 1 }} com um número no lugar do programa</b> (ex.: 1002151): uma
+  importação de contas pegou a coluna do número da conta como se fosse o programa.
+  {% if pode(usuario, "configurar", "milhas_operar", "custos") %}Para corrigir, importe a mesma planilha de novo em
+  <a href="/importar-manager?tipo=contas">Importar do Manager</a>: o MVO acerta o programa dessas contas, sem criar outras
+  nem somar o saldo de novo.{% endif %}
+</div>
+{% endif %}
 {% if sem_preco %}
 <div class="aviso" style="background:var(--laranja-claro); border-color:var(--laranja)">
-  <b>Sem preço B2C geral:</b> {{ sem_preco|join(", ") }}. As promoções em milhas desses programas aparecem sem o valor em reais.
+  <b>Sem preço B2C geral:</b> {{ sem_preco[:12]|join(", ") }}{% if sem_preco|length > 12 %} e mais
+  <a href="/programas?ver=sem_preco">{{ sem_preco|length - 12 }}</a>{% endif %}. As promoções em milhas desses
+  programas aparecem sem o valor em reais.
 </div>
 {% endif %}
 

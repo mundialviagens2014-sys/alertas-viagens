@@ -22,11 +22,11 @@ from sqlalchemy.orm import Session
 from ..cripto import cifrar
 from ..importacao import _contem, _data, _texto
 from ..models import Cliente, ProgramaMilhas
-from ..models_mvo import (Agencia, Colaborador, ContaPrograma, Emissao, EmissaoPassageiro, Fornecedor, Franquia,
-                          Lancamento)
+from ..models_mvo import (Agencia, Colaborador, CompraExterna, ContaPrograma, Emissao, EmissaoPassageiro, Fornecedor,
+                          Franquia, Lancamento)
 from ..parser import _normalizar
-from ..programas import nome_programa
-from ..servicos import ajustar_nome, normalizar_telefone
+from ..programas import nome_programa, parece_programa
+from ..servicos import ajustar_nome, limpar_programas_numero, normalizar_telefone
 from .contas import formatar_pontos, lancar, so_digitos
 
 TIPOS = {
@@ -302,7 +302,35 @@ def ler(conteudo: bytes, nome_arquivo: str, tipo: str) -> tuple[list[str], dict[
             if melhor_aba is None or len(mapa) > len(melhor_mapa):
                 melhor_aba, melhor, melhor_mapa = linhas, i, mapa
     titulos = [_texto(c) for c in melhor_aba[melhor][1]]
-    return titulos, melhor_mapa, melhor_aba[melhor + 1:]
+    corpo = melhor_aba[melhor + 1:]
+    _coluna_do_programa(titulos, melhor_mapa, corpo, tipo)
+    return titulos, melhor_mapa, corpo
+
+
+def _coluna_do_programa(titulos: list[str], mapa: dict[str, int], corpo: list[tuple[int, list]], tipo: str) -> None:
+    """Mais de uma coluna pode ter título de programa ("Fidelidade" com o número da conta e "Programa" com o nome).
+    Vale a que tem nomes: uma coluna só de números nunca é a do programa (se o título fala em fidelidade, é o número
+    da conta)."""
+    chaves = dict(REGRAS.get(tipo, [])).get("programa")
+    if not chaves or "programa" not in mapa:
+        return
+
+    def com_letras(indice: int) -> float:
+        valores = [_texto(linha[indice]) for _, linha in corpo[:300] if indice < len(linha) and _texto(linha[indice])]
+        return sum(parece_programa(v) for v in valores) / len(valores) if valores else 0.0
+
+    atual = mapa["programa"]
+    if com_letras(atual) >= 0.5:
+        return
+    ocupadas = {i for campo, i in mapa.items() if campo != "programa"}
+    candidatas = [i for i, cab in enumerate(titulos) if i != atual and i not in ocupadas
+                  and any(_contem(_normalizar(cab or ""), ch) for ch in chaves)]
+    melhor = max(candidatas, key=com_letras, default=None)
+    if melhor is None or com_letras(melhor) < 0.5:
+        return
+    mapa["programa"] = melhor
+    if "numero" not in mapa and "fidel" in _normalizar(titulos[atual] or "") and "numero" in dict(REGRAS[tipo]):
+        mapa["numero"] = atual
 
 
 def detectar_tipo(titulos: list[str], corpo: list[tuple[int, list]]) -> str | None:
@@ -508,9 +536,11 @@ def analisar(db: Session, tipo: str, mapa: dict[str, int], corpo: list[tuple[int
             d["codigo_conta"] = _texto(celula(bruta, "codigo_conta"))[:60] or None
             d["token"] = _texto(celula(bruta, "token")) or None
             item.destino = "conta"
+            bruto_programa = _texto(celula(bruta, "programa")).strip()
             if not d["programa"]:
                 item.acao = "erro"
-                item.mensagens.append("sem programa")
+                item.mensagens.append(f"o programa “{bruto_programa}” é só número: confira se a coluna Programa é a do nome"
+                                      if bruto_programa else "sem programa")
             if not (d["nome"] or d["cpf"]):
                 item.acao = "erro"
                 item.mensagens.append("sem nome nem CPF do colaborador")
@@ -532,6 +562,18 @@ def analisar(db: Session, tipo: str, mapa: dict[str, int], corpo: list[tuple[int
             if col and d["programa"]:
                 existente = db.scalar(select(ContaPrograma).where(ContaPrograma.colaborador_id == col.id,
                                                                   ContaPrograma.programa == d["programa"]))
+                if existente is None:
+                    # uma importação antiga gravou um número (de outra coluna desta linha) no lugar do programa:
+                    # importar a mesma planilha de novo acerta o programa dessa conta, sem criar outra
+                    numeros = {v for v in (_texto(c).strip() for c in bruta) if v and not parece_programa(v)}
+                    errada = db.scalar(select(ContaPrograma).where(ContaPrograma.colaborador_id == col.id,
+                                                                   ContaPrograma.programa.in_(numeros))
+                                       .limit(1)) if numeros else None
+                    if errada is not None:
+                        existente = errada
+                        d["programa_antigo"] = errada.programa
+                        item.mensagens.append(f"conta com “{errada.programa}” no lugar do programa: passa a ser "
+                                              f"{d['programa']}")
             if existente:
                 tem_movimento = db.scalar(select(Lancamento.id).where(Lancamento.conta_id == existente.id,
                                                                       Lancamento.status == "ativo").limit(1))
@@ -927,6 +969,8 @@ def aplicar(db: Session, tipo: str, itens: list[LinhaManager], usuario: str | No
                 conta = ContaPrograma(colaborador_id=col.id, programa=d["programa"])
                 db.add(conta)
                 db.flush()
+            if d.get("programa_antigo") and conta.programa == d["programa_antigo"]:
+                corrigir_programa_da_conta(db, conta, d["programa"])
             _preencher(conta, d, ("numero", "observacoes", "email_programa", "codigo_conta"), sobrescrever=novo)
             if com_senhas and d.get("token"):
                 conta.token_cripto = cifrar(d["token"])
@@ -946,7 +990,20 @@ def aplicar(db: Session, tipo: str, itens: list[LinhaManager], usuario: str | No
             resumo["contas"] += 1
         resumo["criados" if novo else "atualizados"] += 1
     db.flush()
+    if tipo == "contas":
+        limpar_programas_numero(db)
     return resumo
+
+
+def corrigir_programa_da_conta(db: Session, conta: ContaPrograma, programa: str) -> None:
+    """A conta estava com um número no lugar do programa: passa para o programa certo, e as emissões e compras
+    que usaram a conta acompanham."""
+    antigo = conta.programa
+    conta.programa = programa
+    for modelo in (Emissao, CompraExterna):
+        for registro in db.scalars(select(modelo).where(modelo.conta_id == conta.id, modelo.programa == antigo)):
+            registro.programa = programa
+
 
 
 def planilha_modelo(tipo: str) -> bytes:

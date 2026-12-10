@@ -88,9 +88,16 @@ def detectar_programa(texto: str | None, companhia: str | None = None,
     return _achar(norm, nomes) or PROGRAMA_DA_COMPANHIA.get(companhia or "")
 
 
+def parece_programa(nome: str | None) -> bool:
+    """Nome de programa tem letra. Só número (1002151, 14.354) é o número da conta ou um código que caiu na coluna
+    errada numa importação: nunca vira programa."""
+    return bool(nome and re.search(r"[^\W\d_]", nome))
+
+
 def nome_programa(texto: str | None, conhecidos: list[str] | None = None) -> str | None:
-    """Nome oficial do programa a partir de como foi escrito (ex.: "TUDO_AZUL", "latam pass", "Smiles")."""
-    if not texto or not texto.strip():
+    """Nome oficial do programa a partir de como foi escrito (ex.: "TUDO_AZUL", "latam pass", "Smiles").
+    Texto sem nenhuma letra não é programa: devolve None."""
+    if not texto or not texto.strip() or not parece_programa(texto):
         return None
     bruto = texto.strip()
     chave = re.sub(r"[^A-Z0-9]+", "_", sem_acento(bruto).upper()).strip("_")

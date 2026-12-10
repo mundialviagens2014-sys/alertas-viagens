@@ -410,3 +410,58 @@ def test_emissao_ja_registrada_no_mvo_e_completada(db):
     db.commit()
     e = db.query(Emissao).one()
     assert (e.id_manager, e.origem, e.preco_venda) == (555, "GRU", 900.0)  # completa sem apagar o que já tinha
+
+
+def test_coluna_de_numero_nunca_vira_programa_e_reimportar_corrige(db):
+    """Planilha com "Fidelidade" (o número da conta) antes de "Programa": o programa é a coluna com nomes. Contas que
+    uma importação antiga gravou com o número no lugar do programa são corrigidas importando a mesma planilha."""
+    from app.mvo.contas import lancar
+    from app.servicos import contas_com_numero_no_programa, limpar_programas_numero
+
+    csv = ("Fidelizado;CPF;Fidelidade;Programa;Saldo\n"
+           "Ana Paula Souza;529.982.247-25;1002151;SMILES;45.000\n"
+           "Ana Paula Souza;529.982.247-25;1002152;LATAM_PASS;12000\n"
+           "Bruno Lima;111.444.777-35;14354;TUDO_AZUL;8000\n").encode("utf-8")
+    titulos, mapa, corpo = imp.ler(csv, "contas.csv", "contas")
+    assert titulos[mapa["programa"]] == "Programa" and titulos[mapa["numero"]] == "Fidelidade"
+
+    # o que uma versão anterior deixou: contas com o número como programa (e o "programa" 1002151 etc.)
+    ana = Colaborador(nome="Ana Paula Souza", cpf="52998224725")
+    db.add(ana)
+    db.flush()
+    errada = ContaPrograma(colaborador_id=ana.id, programa="1002151")
+    db.add_all([errada, ProgramaMilhas(nome="1002151", personalizado=True),
+                ProgramaMilhas(nome="99999", personalizado=True)])  # este nada usa
+    db.flush()
+    lancar(db, errada, "saldo_inicial", 45_000, valor=0.0, observacao="Saldo importado do Manager")
+    db.commit()
+    assert contas_com_numero_no_programa(db) == 1
+    assert limpar_programas_numero(db) == 1  # só o que não tem conta sai
+    db.commit()
+    assert {p.nome for p in db.query(ProgramaMilhas).filter(ProgramaMilhas.nome.in_(["1002151", "99999"]))} == {"1002151"}
+
+    site = _site()
+    try:
+        r = site.get("/precos")
+        assert "1 conta com um número no lugar do programa" in r.text
+        assert "1002151" not in r.text.split("Sem preço B2C geral")[-1].split("</div>")[0]
+
+        r = site.post("/importar-manager", data={"tipo": "contas"}, files={"arquivo": ("contas.csv", csv, "text/csv")})
+        assert "conta com “1002151” no lugar do programa: passa a ser Smiles" in r.text
+        token = r.text.split('name="token" value="')[1].split('"')[0]
+        site.post("/importar-manager/confirmar", data={"token": token, "tipo": "contas"})
+        db.expire_all()
+        conta = db.get(ContaPrograma, errada.id)
+        assert (conta.programa, conta.numero, conta.saldo) == ("Smiles", "1002151", 45_000)  # a mesma conta, sem somar
+        programas = {c.programa for c in db.query(ContaPrograma)}
+        assert programas == {"Smiles", "LATAM Pass", "Azul Fidelidade"}
+        assert db.query(ProgramaMilhas).filter(ProgramaMilhas.nome == "1002151").count() == 0
+        assert contas_com_numero_no_programa(db) == 0
+        assert "com um número no lugar do programa" not in site.get("/precos").text
+
+        # número sozinho na coluna do programa: a linha não entra
+        so_numero = "Fidelizado;CPF;Programa;Saldo\nBruno Lima;111.444.777-35;778899;1000\n".encode("utf-8")
+        r = site.post("/importar-manager", data={"tipo": "contas"}, files={"arquivo": ("c.csv", so_numero, "text/csv")})
+        assert "o programa “778899” é só número" in r.text
+    finally:
+        site.__exit__(None, None, None)
