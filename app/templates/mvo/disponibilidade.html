@@ -28,23 +28,46 @@
 </div>
 {% endif %}
 
-<form class="filtros" method="get" action="/disponibilidade">
-  <select name="programa" style="max-width:190px"><option value="">Todos os programas</option>
+{# filtros de maior e menor (de … até), como no Manager antigo; o título das colunas também ordena #}
+{% macro faixa(rotulo, nome, dica_de="de", dica_ate="até", modo="numeric") -%}
+<div class="faixa-filtro" role="group" aria-labelledby="faixa-{{ nome }}">
+  <span class="faixa-rotulo" id="faixa-{{ nome }}">{{ rotulo }}</span>
+  <input type="text" name="{{ nome }}" value="{{ valores[nome] }}" inputmode="{{ modo }}" placeholder="{{ dica_de }}" aria-label="{{ rotulo }}: a partir de" autocomplete="off">
+  <span class="faixa-sep" aria-hidden="true">–</span>
+  <input type="text" name="{{ nome }}_ate" value="{{ valores[nome ~ '_ate'] }}" inputmode="{{ modo }}" placeholder="{{ dica_ate }}" aria-label="{{ rotulo }}: até" autocomplete="off">
+</div>
+{%- endmacro %}
+<form class="filtros filtros-disponibilidade" method="get" action="/disponibilidade">
+  <select name="programa" aria-label="Programa"><option value="">Todos os programas</option>
     {% for p in programas %}<option {{ 'selected' if p == programa }}>{{ p }}</option>{% endfor %}</select>
-  <input type="text" name="pontos" value="{{ pontos }}" inputmode="numeric" placeholder="Pontos necessários" style="max-width:170px">
-  <input type="number" name="passageiros" value="{{ passageiros or '' }}" min="0" placeholder="Passageiros" style="max-width:130px">
-  <input type="search" name="q" value="{{ q }}" placeholder="Colaborador ou CPF" style="max-width:200px">
-  <label class="campo-check" style="margin:0"><input type="checkbox" name="zeradas" value="1" {{ 'checked' if zeradas }}> sem saldo</label>
-  <label class="campo-check" style="margin:0"><input type="checkbox" name="pessoal" value="1" {{ 'checked' if pessoal }}> uso pessoal</label>
+  <input type="search" name="q" value="{{ q }}" placeholder="Colaborador, CPF ou número da conta" aria-label="Buscar">
+  <select name="ordem" aria-label="Ordenar">
+    {% for chave, nome in ordens.items() %}<option value="{{ chave }}" {{ 'selected' if chave == ordem }}>{{ nome }}</option>{% endfor %}</select>
+  <span class="quebra-filtros" aria-hidden="true"></span>
+  {{ faixa("Disponível", "pontos") }}
+  {{ faixa("CPFs livres", "cpfs") }}
+  {{ faixa("Emissões", "emissoes") }}
+  {% if ve_custo %}{{ faixa("Custo / mil", "custo", modo="decimal") }}
+  {{ faixa("Margem / mil", "margem", modo="decimal") }}{% endif %}
+  <label class="campo-check"><input type="checkbox" name="zeradas" value="1" {{ 'checked' if zeradas }}> sem saldo</label>
+  <label class="campo-check"><input type="checkbox" name="pessoal" value="1" {{ 'checked' if pessoal }}> uso pessoal</label>
+  {% if filtrando %}<a href="/disponibilidade">Limpar</a>{% endif %}
   <button class="btn">Buscar</button>
-  {% if programa or pontos or passageiros or q or pessoal or zeradas %}<a href="/disponibilidade">Limpar</a>{% endif %}
 </form>
+{% if linhas %}<p class="contagem-lista pequeno muted"><b>{{ linhas|length }}</b> conta{{ 's' if linhas|length != 1 }} · <b>{{ total_pontos|pontos }}</b> pontos disponíveis{% if ordem %} · {{ ordens[ordem]|lower }}{% endif %}</p>{% endif %}
 
 {% if linhas %}
 <div class="rolagem">
 <table class="tabela">
-  <thead><tr><th>Colaborador</th><th>Programa</th><th class="num">Disponível</th><th class="num">CPFs livres</th><th class="num">Emissões no período</th>
-    {% if ve_custo %}<th class="num">Custo / mil</th>{% endif %}<th class="num">Venda B2C / mil</th>{% if ve_custo %}<th class="num">Margem / mil</th>{% endif %}<th></th></tr></thead>
+  {# clicar no título ordena pela coluna: a primeira vez do maior para o menor (o nome, de A a Z), a segunda ao contrário #}
+  {% macro titulo(rotulo, campo, num=true, primeiro="desc") -%}
+  {%- set atual = "desc" if ordem == campo ~ "_desc" else ("asc" if ordem == campo or (campo == "custo" and ordem == "") else "") -%}
+  {%- set proxima = (campo if atual == "desc" else campo ~ "_desc") if primeiro == "desc" else (campo ~ "_desc" if atual == "asc" else campo) -%}
+  {%- if campo == "custo" and atual == "desc" %}{% set proxima = "" %}{% endif -%}
+  <th class="{{ 'num ' if num }}ordenavel"{% if atual %} aria-sort="{{ 'descending' if atual == 'desc' else 'ascending' }}"{% endif %}><a href="{{ url_filtro(request, ordem=proxima) }}" data-direcao="{{ atual }}" title="Ordenar por {{ rotulo|lower }}">{{ rotulo }}</a></th>
+  {%- endmacro %}
+  <thead><tr>{{ titulo("Colaborador", "colaborador", false, "asc") }}<th>Programa</th>{{ titulo("Disponível", "disponivel") }}{{ titulo("CPFs livres", "cpfs") }}{{ titulo("Emissões no período", "emissoes") }}
+    {% if ve_custo %}{{ titulo("Custo / mil", "custo") }}{% endif %}<th class="num">Venda B2C / mil</th>{% if ve_custo %}{{ titulo("Margem / mil", "margem") }}{% endif %}<th></th></tr></thead>
   <tbody>
   {% for l in linhas %}
     {% set c = l.conta %}
@@ -71,9 +94,11 @@
 </table>
 </div>
 <p class="ajuda">CPFs livres: quantos passageiros novos a conta ainda pode emitir no período do programa (ano civil ou últimos 12 meses, em
-  <a href="/programas">Tipos de programa</a>). Passageiro já emitido pela conta no período não ocupa outro CPF.</p>
+  <a href="/programas">Tipos de programa</a>). Passageiro já emitido pela conta no período não ocupa outro CPF.
+  Filtros de maior e menor: preencha só o “de” (a partir de), só o “até” ou os dois; pontos aceitam 10k, 500 mil ou 1,5kk.
+  Clique no título de uma coluna para ordenar do maior para o menor; de novo, do menor para o maior.</p>
 {% else %}
 <div class="vazio"><b>Nenhuma conta atende a essa busca</b>
-  {% if minimo or passageiros %}Tente com menos pontos ou passageiros.{% else %}<a href="/colaboradores">Cadastre os colaboradores e as contas</a>{% endif %}</div>
+  {% if filtrando %}Tente afrouxar os filtros de maior e menor ou <a href="/disponibilidade">limpe a busca</a>.{% else %}<a href="/colaboradores">Cadastre os colaboradores e as contas</a>{% endif %}</div>
 {% endif %}
 {% endblock %}

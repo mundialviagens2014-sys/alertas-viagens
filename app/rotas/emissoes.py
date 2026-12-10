@@ -25,7 +25,18 @@ from ..models_mvo import (
     PedidoEmissao,
 )
 from ..mvo.comissoes import intervalo_do_mes, ler_mes, mes_vizinho
-from ..mvo.contas import ErroMVO, disponibilidade, formatar_pontos, registrar, resumo_por_programa
+from ..mvo.contas import (
+    ORDENS_COM_CUSTO,
+    ORDENS_DISPONIBILIDADE,
+    ErroMVO,
+    Faixa,
+    disponibilidade,
+    filtrar_disponibilidade,
+    formatar_pontos,
+    ordenar_disponibilidade,
+    registrar,
+    resumo_por_programa,
+)
 from ..mvo.bilhetes import link_da_emissao
 from ..mvo.emissoes import FaltaInformacao, cancelar_emissao, criar_emissao, editar_emissao
 from ..mvo.exclusoes import excluir_emissao
@@ -55,18 +66,45 @@ def _credencial(cifrado: str | None) -> str | None:
         return "ilegível: digite de novo na conta"
 
 
+def ler_pontos(texto: str) -> int | None:
+    """'10k', '10 mil', '1,5kk', '10.000' ou '10000' → pontos; vazio ou inválido → None."""
+    from ..mvo.venda_milhas import ler_milhas
+
+    texto = (texto or "").strip()
+    if not texto:
+        return None
+    lidos = ler_milhas(texto)
+    return lidos if lidos is not None else ler_inteiro(texto)
+
+
+def _faixa(de: str, ate: str, ler=ler_numero) -> Faixa:
+    minimo, maximo = ler(de), ler(ate)
+    return Faixa(None if minimo is None else max(minimo, 0), None if maximo is None else max(maximo, 0))
+
+
 @rotas.get("/disponibilidade", response_class=HTMLResponse)
-def tela_disponibilidade(request: Request, programa: str = "", pontos: str = "", passageiros: Inteiro = 0,
-                         q: str = "", pessoal: Inteiro = 0, zeradas: Inteiro = 0, formato: str = "",
-                         db: Session = Depends(get_db), usuario: Usuario = Depends(pode_ver)):
-    minimo = ler_inteiro(pontos) or 0
+def tela_disponibilidade(request: Request, programa: str = "", pontos: str = "", pontos_ate: str = "",
+                         passageiros: Inteiro = 0, cpfs: str = "", cpfs_ate: str = "", emissoes: str = "",
+                         emissoes_ate: str = "", custo: str = "", custo_ate: str = "", margem: str = "",
+                         margem_ate: str = "", ordem: str = "", q: str = "", pessoal: Inteiro = 0, zeradas: Inteiro = 0,
+                         formato: str = "", db: Session = Depends(get_db), usuario: Usuario = Depends(pode_ver)):
+    ve_custo = pode(usuario, "custos")
+    if not cpfs.strip() and passageiros > 0:  # endereço antigo: "Passageiros" virou "CPFs livres a partir de"
+        cpfs = str(passageiros)
+    faixas = {"disponivel": _faixa(pontos, pontos_ate, ler_pontos), "cpfs": _faixa(cpfs, cpfs_ate),
+              "emissoes": _faixa(emissoes, emissoes_ate)}
+    if ve_custo:  # quem não vê custos não filtra por eles (o filtro mostraria o custo de cada conta)
+        faixas.update(custo=_faixa(custo, custo_ate), margem=_faixa(margem, margem_ate))
+    if ordem not in ORDENS_DISPONIBILIDADE or (ordem in ORDENS_COM_CUSTO and not ve_custo):
+        ordem = ""
+    minimo = int(faixas["disponivel"].minimo or 0)
     linhas = disponibilidade(db, programa=programa or None, busca=q, pontos_min=minimo,
-                             passageiros=max(passageiros, 0), incluir_pessoal=bool(pessoal),
-                             incluir_zeradas=bool(zeradas))
+                             incluir_pessoal=bool(pessoal), incluir_zeradas=bool(zeradas))
+    linhas = ordenar_disponibilidade(filtrar_disponibilidade(linhas, **faixas), ordem)
     precos = {p.nome: p for p in db.scalars(select(ProgramaMilhas))}
     if quer_planilha(formato):
         checar_exportar(usuario)
-        ve_custo, com_senhas = pode(usuario, "custos"), pode(usuario, "senhas")
+        com_senhas = pode(usuario, "senhas")
 
         def preco(campo):
             return lambda l: getattr(precos[l.conta.programa], campo) if l.conta.programa in precos else None
@@ -99,9 +137,15 @@ def tela_disponibilidade(request: Request, programa: str = "", pontos: str = "",
                         nota="com logins e senhas" if com_senhas else "")
     resumo = resumo_por_programa(db)
     programas = [r["programa"] for r in resumo]
+    valores = {"pontos": pontos, "pontos_ate": pontos_ate, "cpfs": cpfs, "cpfs_ate": cpfs_ate, "emissoes": emissoes,
+               "emissoes_ate": emissoes_ate, "custo": custo, "custo_ate": custo_ate, "margem": margem,
+               "margem_ate": margem_ate}
+    ordens = {k: v for k, v in ORDENS_DISPONIBILIDADE.items() if ve_custo or k not in ORDENS_COM_CUSTO}
+    filtrando = bool(programa or q or pessoal or zeradas or ordem or any(not f.vazia for f in faixas.values()))
     return render(request, "mvo/disponibilidade.html", usuario, linhas=linhas, resumo=resumo, programas=programas,
-                  programa=programa, pontos=pontos, minimo=minimo, passageiros=passageiros, q=q, pessoal=pessoal,
-                  zeradas=zeradas, precos=precos)
+                  programa=programa, minimo=minimo, valores=valores, ordem=ordem, ordens=ordens, q=q, pessoal=pessoal,
+                  zeradas=zeradas, precos=precos, filtrando=filtrando,
+                  total_pontos=sum(max(l.conta.disponivel, 0) for l in linhas))
 
 
 # ---------------------------------------------------------------- lista de emissões

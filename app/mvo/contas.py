@@ -398,6 +398,85 @@ def disponibilidade(
     return sorted(linhas, key=ordem)
 
 
+@dataclass
+class Faixa:
+    """Um filtro "de … até" (maior ou igual / menor ou igual). Vazio deixa passar tudo; com o mínimo maior que o
+    máximo, os dois trocam de lugar (quem digitou ao contrário)."""
+    minimo: float | None = None
+    maximo: float | None = None
+
+    def __post_init__(self):
+        if self.minimo is not None and self.maximo is not None and self.minimo > self.maximo:
+            self.minimo, self.maximo = self.maximo, self.minimo
+
+    @property
+    def vazia(self) -> bool:
+        return self.minimo is None and self.maximo is None
+
+    def aceita(self, valor: float | None) -> bool:
+        if self.vazia:
+            return True
+        if valor is None:  # sem o número (ex.: conta sem custo lançado): não entra quando há filtro
+            return False
+        return (self.minimo is None or valor >= self.minimo) and (self.maximo is None or valor <= self.maximo)
+
+
+SEM_LIMITE = float("inf")  # conta sem limite de CPFs: passa em "CPFs livres a partir de" e fica fora de "até"
+
+# a ordem da lista na Disponibilidade (também ao clicar no título da coluna); "" é a de sempre
+ORDENS_DISPONIBILIDADE = {
+    "": "Menor custo primeiro",
+    "disponivel_desc": "Maior saldo disponível",
+    "disponivel": "Menor saldo disponível",
+    "cpfs_desc": "Mais CPFs livres",
+    "cpfs": "Menos CPFs livres",
+    "emissoes_desc": "Mais emissões no período",
+    "emissoes": "Menos emissões no período",
+    "custo_desc": "Maior custo primeiro",
+    "margem_desc": "Maior margem primeiro",
+    "margem": "Menor margem primeiro",
+    "colaborador": "Colaborador (A a Z)",
+    "colaborador_desc": "Colaborador (Z a A)",
+}
+ORDENS_COM_CUSTO = {"custo_desc", "margem_desc", "margem"}  # só para quem vê custos
+
+
+def _cpfs_livres(l: LinhaDisponibilidade) -> float:
+    livres = l.situacao.cpfs_livres
+    return SEM_LIMITE if livres is None else livres
+
+
+def _margem(l: LinhaDisponibilidade) -> float | None:
+    return round(l.preco_b2c - l.custo_medio, 2) if l.preco_b2c and l.custo_medio else None
+
+
+def filtrar_disponibilidade(linhas: list[LinhaDisponibilidade], *, disponivel: Faixa | None = None,
+                            cpfs: Faixa | None = None, emissoes: Faixa | None = None, custo: Faixa | None = None,
+                            margem: Faixa | None = None) -> list[LinhaDisponibilidade]:
+    """Os filtros de maior e menor da Disponibilidade: pontos disponíveis, CPFs livres, emissões no período, custo e
+    margem por milheiro (cada um de … até)."""
+    faixas = [(f, valor) for f, valor in [
+        (disponivel, lambda l: l.conta.disponivel), (cpfs, _cpfs_livres),
+        (emissoes, lambda l: l.situacao.emissoes_periodo), (custo, lambda l: l.custo_medio), (margem, _margem),
+    ] if f is not None and not f.vazia]
+    return [l for l in linhas if all(f.aceita(valor(l)) for f, valor in faixas)]
+
+
+def ordenar_disponibilidade(linhas: list[LinhaDisponibilidade], ordem: str) -> list[LinhaDisponibilidade]:
+    """A lista na ordem escolhida. Sem o número (conta sem custo, sem margem) fica no fim, nas duas direções;
+    o empate vai pelo menor custo e pelo nome."""
+    if ordem not in ORDENS_DISPONIBILIDADE or ordem in ("", "custo"):
+        return linhas  # a de sempre: disponibilidade() já devolve pelo menor custo
+    campo, decrescente = ordem.removesuffix("_desc"), ordem.endswith("_desc")
+    if campo == "colaborador":
+        return sorted(linhas, key=lambda l: (l.conta.colaborador.nome or "").lower(), reverse=decrescente)
+    valor = {"disponivel": lambda l: l.conta.disponivel, "cpfs": _cpfs_livres, "custo": lambda l: l.custo_medio,
+             "emissoes": lambda l: l.situacao.emissoes_periodo, "margem": _margem}[campo]
+    com = [l for l in linhas if valor(l) is not None]
+    sem = [l for l in linhas if valor(l) is None]
+    return sorted(com, key=valor, reverse=decrescente) + sem  # sorted é estável: o empate fica pelo menor custo
+
+
 def quem_pode_emitir(db: Session, promos, limite: int = 3) -> dict[int, dict]:
     """Para cada promoção em milhas: as contas com pontos e CPF livre para emitir, a de menor custo primeiro."""
     em_milhas = [p for p in promos if p.milhas and p.programa and not p.preco]

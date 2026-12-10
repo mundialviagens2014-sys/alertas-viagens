@@ -195,3 +195,54 @@ def test_fila_mostra_quem_pode_emitir_e_leva_para_a_emissao(db, equipe):
     m = db.query(Match).one()
     tela = equipe["emissor"].get(f"/emissoes/nova?match={m.id}").text
     assert 'value="NAT"' in tela and 'value="REC"' in tela and 'value="Maria Oliveira"' in tela and 'value="10.000"' in tela
+
+
+def test_disponibilidade_filtros_de_maior_e_menor(db, equipe):
+    """10/12: "na disponibilidade quero mais filtros de maior e menor, como é no Manager"."""
+    import re as _re
+
+    smiles = db.query(ProgramaMilhas).filter_by(nome="Smiles").one()
+    smiles.limite_cpfs, smiles.preco_b2c = 25, 20.0
+    db.commit()
+    _conta(db, "Ana Alta", saldo=300_000, custo=18)
+    _conta(db, "Bia Baixa", saldo=40_000, custo=12)
+    _conta(db, "Caio Médio", saldo=120_000, custo=15)
+    _conta(db, "Dani Sem Custo", saldo=80_000)
+    adm, emissor = equipe["admin"], equipe["emissor"]
+
+    def nomes(resposta):
+        return _re.findall(r'<a href="/contas/\d+"><b>([^<]+)</b>', resposta.text)
+
+    tela = adm.get("/disponibilidade")
+    assert nomes(tela) == ["Bia Baixa", "Caio Médio", "Ana Alta", "Dani Sem Custo"]  # de sempre: menor custo
+    assert 'name="pontos_ate"' in tela.text and 'name="custo_ate"' in tela.text and "4</b> contas" in tela.text
+
+    # disponível de 50k a 200k ("k" e "mil" valem)
+    assert nomes(adm.get("/disponibilidade?pontos=50k&pontos_ate=200 mil")) == ["Caio Médio", "Dani Sem Custo"]
+    # digitado ao contrário (de 200k a 50k): troca sozinho
+    assert nomes(adm.get("/disponibilidade?pontos=200000&pontos_ate=50000")) == ["Caio Médio", "Dani Sem Custo"]
+    # custo de R$ 13 a R$ 16 (conta sem custo fica de fora quando há filtro de custo)
+    assert nomes(adm.get("/disponibilidade?custo=13&custo_ate=16,00")) == ["Caio Médio"]
+    # margem (B2C R$ 20 − custo) a partir de R$ 4
+    assert nomes(adm.get("/disponibilidade?margem=4")) == ["Bia Baixa", "Caio Médio"]
+    # CPFs livres até 25 (todas têm 25 livres) e a partir de 26 (nenhuma)
+    assert len(nomes(adm.get("/disponibilidade?cpfs_ate=25"))) == 4
+    vazia = adm.get("/disponibilidade?cpfs=26")
+    assert nomes(vazia) == [] and "afrouxar os filtros" in vazia.text
+    assert len(nomes(adm.get("/disponibilidade?passageiros=2"))) == 4  # endereço antigo continua valendo
+
+    # ordem: maior e menor saldo, maior custo, colaborador
+    assert nomes(adm.get("/disponibilidade?ordem=disponivel_desc")) == ["Ana Alta", "Caio Médio", "Dani Sem Custo", "Bia Baixa"]
+    assert nomes(adm.get("/disponibilidade?ordem=disponivel")) == ["Bia Baixa", "Dani Sem Custo", "Caio Médio", "Ana Alta"]
+    assert nomes(adm.get("/disponibilidade?ordem=custo_desc")) == ["Ana Alta", "Caio Médio", "Bia Baixa", "Dani Sem Custo"]
+    assert nomes(adm.get("/disponibilidade?ordem=colaborador_desc"))[0] == "Dani Sem Custo"
+    tela = adm.get("/disponibilidade?ordem=disponivel_desc").text
+    assert 'aria-sort="descending"' in tela and "?ordem=disponivel" in tela  # clicar de novo: do menor para o maior
+    # a planilha sai com os mesmos filtros e a mesma ordem
+    planilha = adm.get("/disponibilidade?pontos=50k&ordem=disponivel_desc&formato=csv").text
+    assert planilha.index("Ana Alta") < planilha.index("Caio Médio") and "Bia Baixa" not in planilha
+
+    # quem não vê custos: sem os filtros e a ordem por custo/margem (o filtro mostraria o custo da conta)
+    tela = emissor.get("/disponibilidade?custo=13&custo_ate=16&ordem=custo_desc")
+    assert 'name="custo"' not in tela.text and "Maior custo" not in tela.text
+    assert len(nomes(tela)) == 4 and nomes(tela)[0] == "Bia Baixa"
