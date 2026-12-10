@@ -1220,3 +1220,49 @@ def test_aviso_no_aparelho_com_o_mvo_fechado(db, site, monkeypatch):
     assert 'addEventListener("push"' in sw and 'addEventListener("notificationclick"' in sw
     tela = site.get("/venda-milhas").text
     assert 'data-aviso="sumir"' in tela and 'data-aviso="ligado"' in tela and "data-aviso-ativar" in tela
+
+
+def test_nunca_responde_abaixo_do_valor_do_comprador(db, site):
+    """10/12: "se o comprador oferecer a 28, não podemos abaixar o preço mesmo que o nosso seja menor"."""
+    _estoque(db)  # Smiles R$ 19,04; LATAM R$ 28,00
+    db.add_all([GrupoCompradores(identificador="@compradores"),
+                GrupoCompradores(identificador="@quartos", passo_preco=0.25, arredondar="cima"),
+                GrupoCompradores(identificador="@caro", ajuste_preco=2.5)])
+    db.commit()
+    vm.salvar(db, {"ligado": "1", "fora": "Azul Fidelidade"})
+    assert vm.configuracao(db)["nao_baixar_oferta"] == "1"  # vem ligado
+    falso = TelegramFalso()
+    for g in ("@compradores", "@quartos", "@caro"):
+        falso.grupos[g] = [Msg(1, "bom dia", 9)]
+    _rodada(db, falso)  # 1ª leitura: só marca onde parou
+    falso.grupos["@compradores"] += [
+        Msg(2, "Smiles\n100K\n1 CPF\nR$ 21", 10, autor=Pessoa(10, "Ana")),  # paga mais que o nosso: vai o dele
+        Msg(3, "Smiles\n100K\n1 CPF\nR$ 15", 11, autor=Pessoa(11, "Bia")),  # paga menos: vai o nosso
+        Msg(4, "compro smiles\n100k\n1 cpf\n19,04", 12, autor=Pessoa(12, "Caio")),  # igual: o nosso
+        Msg(5, "Smiles\n100K\n1 CPF\nR$ 250", 13, autor=Pessoa(13, "Dudu")),  # 250: leitura errada, o nosso
+        Msg(6, "Compro milhas 30k pago 29", 14, autor=Pessoa(14, "Edu")),  # vários programas: cada um no seu
+    ]
+    falso.grupos["@quartos"].append(Msg(7, "Smiles\n100K\n1 CPF\nR$ 20,10", 15, autor=Pessoa(15, "Fê")))
+    falso.grupos["@caro"].append(Msg(8, "Smiles\n100K\n1 CPF\nR$ 21", 16, autor=Pessoa(16, "Gil")))
+    _rodada(db, falso)
+    respostas = {msg: texto for _, texto, msg in falso.enviadas}
+    assert respostas[2] == "21,00" and respostas[3] == "19,04" and respostas[4] == "19,04"
+    assert respostas[5] == "19,04"
+    # "compro milhas ... pago 29": LATAM (28,00) sobe para 29; para Smiles (19,04), 29 passa de 1,5× (28,56): o nosso
+    assert respostas[6] == "Smiles: 19,04\nLATAM Pass: 29,00"
+    assert respostas[7] == "20,10"  # o grupo arredonda o nosso para 19,25; o comprador paga 20,10: vai o dele
+    assert respostas[8] == "21,54"  # o grupo soma R$ 2,50: o nosso (21,54) já é mais que os 21 dele
+    notas = {r.mensagem_id: r.motivo for r in db.query(RespostaVendaMilhas)}
+    assert notas[2] == "Smiles: pelo valor do comprador (o nosso era R$ 19,04)" and notas[3] is None
+    assert "muito acima do nosso preço" in notas[5] and notas[8] is None
+
+    # desligado na tela: volta a responder sempre com o nosso preço
+    tela = site.get("/venda-milhas").text
+    assert 'name="nao_baixar_oferta" value="1" checked' in tela and "pelo valor do comprador" in tela
+    site.post("/venda-milhas/configuracao", data={"ligado": "1", "margem": "12", "vender": ["Smiles", "LATAM Pass"],
+                                                    "programa_margem": ["Smiles", "LATAM Pass"],
+                                                    "margem_programa": ["", ""]})
+    assert vm.configuracao(db)["nao_baixar_oferta"] == "0"
+    falso.grupos["@compradores"].append(Msg(9, "Smiles\n100K\n1 CPF\nR$ 21", 17, autor=Pessoa(17, "Hugo")))
+    _rodada(db, falso)
+    assert falso.enviadas[-1] == ("@compradores", "19,04", 9)

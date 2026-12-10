@@ -156,6 +156,7 @@ async def salvar_configuracao(request: Request, db: Session = Depends(get_db), u
                    "precos_fixos": fixos, "quantidades": milhas, "maximos": limites,
                    "mensagem": form.get("mensagem") or "", "minutos_grupo": form.get("minutos_grupo") or "0",
                    "respostas_hora": form.get("respostas_hora") or "60",
+                   "nao_baixar_oferta": "1" if form.get("nao_baixar_oferta") else "0",
                    "fora": "|".join(fora), **_horarios_do_form(form),
                    "horarios_tabela": form.get("horarios_tabela") or ""})
     depois = vm.configuracao(db)

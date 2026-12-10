@@ -260,6 +260,10 @@
   <p class="ajuda"><code>{preco}</code> vira o valor do milheiro (ex.: 19,04), como os vendedores respondem nos grupos;
     <code>{programa}</code>, o nome do programa. Quando a resposta tem mais de um programa (a tabela, “compro milhas”), cada linha começa pelo nome.</p>
   {% if exemplo %}<div class="vm-exemplo"><span class="pequeno muted">Exemplo: o robô responde a quem pede {{ exemplo_programa }}</span><pre>{{ exemplo }}</pre></div>{% endif %}
+  <label class="campo-check" style="margin-top:1rem"><input form="precos" type="checkbox" name="nao_baixar_oferta" value="1" {{ "checked" if conf.nao_baixar_oferta != "0" }} {{ "disabled" if not pode_mudar }}>
+    <span><b>Nunca responder abaixo do valor que o comprador oferece</b><br>
+    <small class="muted">Se o comprador escreve quanto paga (ex.: “R$ 28”) e é mais que o nosso preço (ex.: 26,50), o robô responde com o valor dele: 28,00.
+      Se ele oferece menos, responde com o nosso preço. Valor acima de 1,5 vez o nosso preço é ignorado (costuma ser leitura errada, como o valor total).</small></span></label>
   <details class="vm-limites" style="margin-top:1rem">
     <summary class="pequeno">Limites (para a conta não ser tratada como spam)</summary>
     <div class="grade-campos" style="margin-top:.6rem">
@@ -374,7 +378,7 @@
             {% if r.cpfs and r.cpfs > 1 and r.quantidade %}<span class="etiqueta" title="A faixa de preço vai por esta quantidade">{{ milheiros((r.quantidade / r.cpfs)|round|int) }} por CPF</span>{% endif %}
             {% if r.oferta %}<span class="etiqueta futuro" title="Quanto o comprador disse que paga o milheiro">paga R$ {{ dinheiro(r.oferta) }}</span>{% endif %}
           </div>{% endif %}</td>
-        <td class="pequeno">{% if r.situacao == "enviada" %}<span class="etiqueta ok">respondeu</span><pre class="vm-resposta">{{ r.resposta }}</pre>
+        <td class="pequeno">{% if r.situacao == "enviada" %}<span class="etiqueta ok">respondeu</span><pre class="vm-resposta">{{ r.resposta }}</pre>{% if r.motivo %}<div class="muted">{{ r.motivo }}</div>{% endif %}
           {% elif r.situacao == "pulada" %}<span class="etiqueta off">não respondeu</span><div class="muted">{{ r.motivo }}</div>
           {% else %}<span class="etiqueta revisar">falhou</span><div style="color:var(--erro)">{{ r.motivo }}</div>{% endif %}</td>
       </tr>

@@ -242,8 +242,10 @@ async def _grupo(db: Session, client, grupo: GrupoCompradores, conf: dict, preco
             db.add(registro)
             db.commit()
             continue
-        registro.resposta = vm.montar_resposta([vm.com_preco_da_regra(precos[p], especiais) for p in programas],
-                                               conf, grupo)
+        escolhidos = [vm.com_preco_da_regra(precos[p], especiais) for p in programas]
+        # o comprador disse quanto paga e é mais que o nosso preço: responde com o valor dele (nunca abaixo)
+        registro.resposta = vm.montar_resposta(escolhidos, conf, grupo, pedido.oferta)
+        registro.motivo = vm.notas_da_resposta(escolhidos, conf, grupo, pedido.oferta)
         try:
             enviada = await client.send_message(entidade, registro.resposta, reply_to=msg.id)
             registro.resposta_id = getattr(enviada, "id", None)

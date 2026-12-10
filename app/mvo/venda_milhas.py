@@ -52,6 +52,8 @@ PADROES = {
     "hora_inicio": "00:00",  # responde os pedidos deste horário...
     "hora_fim": "23:59",  # ...até este (se o fim é antes do início, passa da meia-noite)
     "horarios_tabela": "",  # horários em que posta a tabela de preços nos grupos (vazio: só responde)
+    # o comprador disse quanto paga e é mais que o nosso preço: responde com o valor dele, nunca abaixo (10/12)
+    "nao_baixar_oferta": "1",
 }
 DIAS_SEMANA = ["seg", "ter", "qua", "qui", "sex", "sáb", "dom"]
 CHAVE_TABELA = PREFIXO + "ultima_tabela"  # o último horário em que a tabela foi postada (AAAA-MM-DD HH:MM)
@@ -167,6 +169,10 @@ def ligado(conf: dict) -> bool:
     return conf.get("ligado") == "1"
 
 
+def nao_baixar_oferta(conf: dict) -> bool:
+    return conf.get("nao_baixar_oferta", "1") != "0"
+
+
 def programas_fora(conf: dict) -> set[str]:
     return {p for p in (conf.get("fora") or "").split("|") if p}
 
@@ -174,6 +180,8 @@ def programas_fora(conf: dict) -> set[str]:
 def salvar(db: Session, valores: dict) -> None:
     """Grava a configuração (só os campos conhecidos, já conferidos). Ligar o robô marca o começo do privado."""
     atual = configuracao(db)
+    if "nao_baixar_oferta" in valores:
+        valores["nao_baixar_oferta"] = "1" if valores["nao_baixar_oferta"] in ("1", True) else "0"
     if "ligado" in valores:
         valores["ligado"] = "1" if valores["ligado"] in ("1", True) else "0"
         if valores["ligado"] == "1" and not ligado(atual):
@@ -468,15 +476,44 @@ def descrever_precificacao(grupo: GrupoCompradores) -> str:
     return " · ".join(partes)
 
 
-def montar_resposta(precos: list[Preco], conf: dict, grupo: GrupoCompradores | None = None) -> str:
+OFERTA_MAXIMA = 1.5  # oferta acima de 1,5× o nosso preço costuma ser leitura errada (o valor total, uma data)
+
+
+def valor_da_resposta(p: Preco, conf: dict, grupo: GrupoCompradores | None = None,
+                      oferta: float | None = None) -> tuple[float, str | None]:
+    """O valor do milheiro que vai na resposta e, quando o valor do comprador entrou na conta, uma nota para
+    "Pedidos que o robô viu". O nosso preço segue a precificação do grupo. Com "Nunca responder abaixo do valor do
+    comprador" ligado: o comprador disse quanto paga (ex.: R$ 28) e é mais que o nosso preço (R$ 26,50)? Responde com
+    o valor dele, exatamente como ele escreveu. Oferta acima de 1,5× o nosso preço não vale (costuma ser leitura
+    errada): responde com o nosso e anota."""
+    nosso = preco_no_grupo(p.preco, grupo)
+    if not oferta or not nao_baixar_oferta(conf) or oferta <= nosso:
+        return nosso, None
+    if oferta > nosso * OFERTA_MAXIMA:
+        return nosso, (f"{p.programa}: o comprador escreveu R$ {dinheiro(oferta)}, muito acima do nosso preço "
+                       f"(R$ {dinheiro(nosso)}): pode ser leitura errada, respondeu com o nosso")
+    return round(oferta, 2), f"{p.programa}: pelo valor do comprador (o nosso era R$ {dinheiro(nosso)})"
+
+
+def notas_da_resposta(precos: list[Preco], conf: dict, grupo: GrupoCompradores | None = None,
+                      oferta: float | None = None) -> str | None:
+    """As notas de valor_da_resposta dos programas respondidos, juntas (None: respondeu com o nosso preço)."""
+    notas = [nota for p in precos if p.preco for _, nota in [valor_da_resposta(p, conf, grupo, oferta)] if nota]
+    return "; ".join(notas)[:200] or None
+
+
+def montar_resposta(precos: list[Preco], conf: dict, grupo: GrupoCompradores | None = None,
+                    oferta: float | None = None) -> str:
     """Uma linha por programa, no modelo de Venda de milhas ({programa} e {preco}). Com mais de um programa (a tabela,
     "compro milhas") e um modelo sem {programa}, cada linha começa pelo nome: "Smiles: 19,04". Com o grupo, o preço
-    segue a precificação dele (ajuste e múltiplo aceito)."""
+    segue a precificação dele (ajuste e múltiplo aceito); com a oferta do comprador, nunca fica abaixo dela
+    (valor_da_resposta)."""
     modelo = conf.get("mensagem") or MENSAGEM_PADRAO
     com_preco = [p for p in precos if p.preco]
     linhas = []
     for p in com_preco:
-        linha = modelo.replace("{programa}", p.programa).replace("{preco}", dinheiro(preco_no_grupo(p.preco, grupo)))
+        valor, _ = valor_da_resposta(p, conf, grupo, oferta)
+        linha = modelo.replace("{programa}", p.programa).replace("{preco}", dinheiro(valor))
         if len(com_preco) > 1 and "{programa}" not in modelo:
             linha = f"{p.programa}: {linha}"
         linhas.append(linha)
@@ -555,7 +592,8 @@ def ler_cpfs(normal: str) -> int | None:
 
 def ler_oferta(normal: str, linhas: list[str] | None = None) -> float | None:
     """Quanto o comprador paga o milheiro: 'R$ 15', 'valor 27', 'pago 16', ou o número sozinho numa linha ('16,5')
-    ou no fim da mensagem. Só informa (o robô responde com o nosso preço)."""
+    ou no fim da mensagem. Abaixo do nosso preço só informa; acima, a resposta sai com o valor dele
+    (valor_da_resposta)."""
     achou = OFERTA.search(normal)
     if not achou:
         achou = next((m for m in (LINHA_VALOR.match(linha) for linha in reversed(linhas or [])) if m), None)
