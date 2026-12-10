@@ -186,8 +186,9 @@
       </details>
 
       {% for h in c.hoteis.itens %}{% set hi = loop.index0 %}{% set base = "hoteis.itens." ~ hi %}
-      <details class="pr-item pr-hotel" id="hotel-{{ hi }}" {{ "open" if not h.nome }}>
+      <details class="pr-item pr-hotel" id="hotel-{{ hi }}" {{ "open" if not h.nome }} data-item="hotel" data-pos="{{ hi }}">
         <summary>
+          {% if c.hoteis.itens|length > 1 %}<button type="button" class="pr-alca" data-alca="mover_hotel" aria-label="Arraste para mudar a ordem (ou use as setas do teclado)" title="Arraste para mudar a ordem">⠿</button>{% endif %}
           <span class="pr-hotel-linha">
             {% if h.fotos %}<img class="pr-hotel-mini" src="/propostas/{{ p.id }}/imagem/{{ h.fotos[0] }}.jpg" alt="" loading="lazy">{% else %}<span class="pr-hotel-mini vazia" aria-hidden="true"></span>{% endif %}
             <span class="pr-hotel-texto">
@@ -197,16 +198,14 @@
           </span>
           <span class="pr-item-acoes"><span class="pr-editar">Editar</span>
             {% if h.nome %}<a href="/propostas/{{ p.id }}/hotel/{{ hi }}.jpg?baixar=1" download data-depois-de-salvar>Baixar imagem</a>{% endif %}
-            <button type="button" class="btn mini fantasma" data-acao="subir_hotel:{{ hi }}" {{ "disabled" if hi == 0 }} aria-label="Subir">↑</button>
-            <button type="button" class="btn mini fantasma" data-acao="descer_hotel:{{ hi }}" {{ "disabled" if loop.last }} aria-label="Descer">↓</button>
             <button type="button" class="btn mini fantasma perigo" data-acao="tirar_hotel:{{ hi }}" data-confirmar="Tirar este hotel da proposta?">Tirar</button></span>
         </summary>
         <div class="pr-hotel-corpo">
           <div class="pr-hotel-fotos">
             {% if h.fotos %}
-            <div class="pr-imagens">
+            <div class="pr-imagens" data-eixo="x" data-prefixo="{{ hi }}">
               {% for i in h.fotos %}
-              <figure class="pr-imagem {{ 'capa' if loop.first }}"><img src="/propostas/{{ p.id }}/imagem/{{ i }}.jpg" alt="Foto {{ loop.index }} do hotel" loading="lazy">
+              <figure class="pr-imagem {{ 'capa' if loop.first }}" data-item="foto" data-pos="{{ loop.index0 }}">{% if h.fotos|length > 1 %}<button type="button" class="pr-alca pr-alca-foto" data-alca="mover_foto" aria-label="Arraste para mudar a ordem das fotos" title="Arraste para mudar a ordem">⠿</button>{% endif %}<img src="/propostas/{{ p.id }}/imagem/{{ i }}.jpg" alt="Foto {{ loop.index }} do hotel" loading="lazy">
                 {% if not loop.first %}<button type="button" class="pr-capa" data-acao="foto_primeiro:{{ hi }}:{{ loop.index0 }}" title="Usar como primeira foto">1ª</button>{% endif %}
                 <button type="button" class="pr-tirar" data-acao="tirar_foto:{{ hi }}:{{ loop.index0 }}" aria-label="Tirar esta foto">×</button></figure>
               {% endfor %}
@@ -260,18 +259,17 @@
           <button type="button" class="btn mini" data-acao="servico:{{ tbi }}">+ Serviço adicional</button>
         </div>
         {% endif %}
-        <div class="pr-linhas">
+        <div class="pr-linhas" data-prefixo="{{ tbi }}">
           {% if t.linhas %}<div class="pr-linha cabeca"><span>Item</span><span>Por pessoa (R$)</span><span>Pessoas</span><span>Total</span><span></span></div>{% endif %}
           {% for l in t.linhas %}{% set li = loop.index0 %}
           {% if l.adicional and (loop.first or not t.linhas[li - 1].adicional) %}<div class="pr-linha-titulo">Serviços adicionais</div>{% endif %}
-          <div class="pr-linha{{ ' adicional' if l.adicional }}" data-linha>
+          <div class="pr-linha{{ ' adicional' if l.adicional }}" data-linha data-item="linha" data-pos="{{ li }}" data-grupo="{{ 'adicional' if l.adicional else 'item' }}">
             <input data-c="{{ base }}.linhas.{{ li }}.descricao" value="{{ l.descricao }}" aria-label="{{ 'Serviço adicional' if l.adicional else 'Item' }}" {% if l.adicional %}list="lista-servicos" placeholder="Ex.: Seguro viagem, transfer, bagagem"{% else %}placeholder="Ex.: Voo ida e volta, Goiânia – Hong Kong"{% endif %}>
             <input data-c="{{ base }}.linhas.{{ li }}.por_pessoa" value="{{ br(l.por_pessoa) }}" inputmode="decimal" aria-label="Valor por pessoa" placeholder="0" data-valor>
             <input data-c="{{ base }}.linhas.{{ li }}.pessoas" value="{{ l.pessoas or '' }}" inputmode="numeric" aria-label="Pessoas (vazio = o número da tabela)" placeholder="{{ t.pessoas }}" data-pessoas>
             <output data-total>{{ dinheiro(total_linha(l, t)) or "—" }}</output>
             <span class="pr-linha-acoes">
-              <button type="button" class="btn mini fantasma" data-acao="subir_linha:{{ tbi }}:{{ li }}" {{ "disabled" if li == 0 or t.linhas[li - 1].adicional != l.adicional }} aria-label="Subir esta linha" title="Subir">↑</button>
-              <button type="button" class="btn mini fantasma" data-acao="descer_linha:{{ tbi }}:{{ li }}" {{ "disabled" if loop.last or t.linhas[li + 1].adicional != l.adicional }} aria-label="Descer esta linha" title="Descer">↓</button>
+              {% if t.linhas|length > 1 %}<button type="button" class="pr-alca" data-alca="mover_linha" aria-label="Arraste para mudar a ordem desta linha (ou use as setas do teclado)" title="Arraste para mudar a ordem">⠿</button>{% endif %}
               <button type="button" class="btn mini fantasma perigo" data-acao="tirar_linha:{{ tbi }}:{{ li }}" aria-label="Tirar esta linha">×</button>
             </span>
           </div>
@@ -427,6 +425,68 @@
       e.preventDefault(); e.stopPropagation();  // dentro do resumo do item, não abre nem fecha o item
       if (b.dataset.carregando) { b.textContent = b.dataset.carregando; b.disabled = true; b.classList.add('carregando'); }
       mudou = true; enviar(b.dataset.acao);
+    });
+  });
+  // ---------------- arrastar para mudar a ordem (hotéis, linhas de valores, fotos): pela alça ⠿, com mouse ou dedo.
+  // Solta: salva com "mover_<o quê>:<prefixo>:<de>:<para>" e recarrega. No teclado: setas na alça.
+  function irmaos(item) {
+    var grupo = item.dataset.grupo || '';
+    return [].slice.call(item.parentNode.children).filter(function (x) {
+      return x.dataset.item === item.dataset.item && (x.dataset.grupo || '') === grupo;
+    });
+  }
+  function mover(alca, item, para) {
+    var lista = item.parentNode, de = +item.dataset.pos;
+    if (para === de || isNaN(para)) return;
+    var prefixo = lista.dataset.prefixo !== undefined ? lista.dataset.prefixo + ':' : '';
+    mudou = true; enviar(alca.dataset.alca + ':' + prefixo + de + ':' + para);
+  }
+  document.querySelectorAll('[data-alca]').forEach(function (alca) {
+    var item = alca.closest('[data-item]');
+    alca.addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); });  // não abre o hotel
+    alca.addEventListener('keydown', function (e) {
+      var horizontal = item.parentNode.dataset.eixo === 'x';
+      var passo = { ArrowUp: -1, ArrowDown: 1, ArrowLeft: horizontal ? -1 : 0, ArrowRight: horizontal ? 1 : 0 }[e.key];
+      if (!passo) return;
+      e.preventDefault();
+      var lista = irmaos(item), vizinho = lista[lista.indexOf(item) + passo];
+      if (vizinho) mover(alca, item, +vizinho.dataset.pos);
+    });
+    alca.addEventListener('pointerdown', function (e) {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      var horizontal = item.parentNode.dataset.eixo === 'x', rolar = 0, ultimo = e;
+      item.classList.add('arrastando'); document.body.classList.add('pr-arrastando');
+      function posicionar(ev) {
+        ultimo = ev;
+        irmaos(item).some(function (outro) {
+          if (outro === item) return false;
+          var r = outro.getBoundingClientRect();
+          if (ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom) return false;
+          var antes = horizontal ? ev.clientX < r.left + r.width / 2 : ev.clientY < r.top + r.height / 2;
+          outro.parentNode.insertBefore(item, antes ? outro : outro.nextSibling);
+          return true;
+        });
+        // perto da borda da janela, a página rola sozinha
+        rolar = ev.clientY < 70 ? -12 : ev.clientY > innerHeight - 70 ? 12 : 0;
+      }
+      var rolagem = setInterval(function () { if (rolar) { scrollBy(0, rolar); posicionar(ultimo); } }, 30);
+      function soltar() {
+        clearInterval(rolagem);
+        removeEventListener('pointermove', posicionar);
+        removeEventListener('pointerup', soltar);
+        removeEventListener('pointercancel', soltar);
+        item.classList.remove('arrastando'); document.body.classList.remove('pr-arrastando');
+        // a nova posição é a do vizinho que ficou no lugar (os números são os de antes de arrastar)
+        var lista = irmaos(item), i = lista.indexOf(item), de = +item.dataset.pos;
+        var posicoes = lista.map(function (x) { return +x.dataset.pos; }).filter(function (p) { return p !== de; })
+          .concat([de]).sort(function (a, b) { return a - b; });
+        mover(alca, item, posicoes[i]);
+      }
+      // na janela, não na alça: ao mudar de lugar na página, a alça perde o "segurar" do navegador
+      addEventListener('pointermove', posicionar);
+      addEventListener('pointerup', soltar);
+      addEventListener('pointercancel', soltar);
     });
   });
   // baixar e WhatsApp: primeiro salva o que mudou

@@ -234,6 +234,17 @@ def _mexer(c: dict, acao: str) -> dict:
         j = n[0] - 1 if nome == "subir_hotel" else n[0] + 1
         if ok(hoteis_, j):
             hoteis_[n[0]], hoteis_[j] = hoteis_[j], hoteis_[n[0]]
+    elif nome == "mover_hotel" and len(n) == 2 and ok(hoteis_, n[0]) and ok(hoteis_, n[1]):
+        hoteis_.insert(n[1], hoteis_.pop(n[0]))  # arrastar no editor: de uma posição para outra
+    elif nome == "mover_foto" and len(n) == 3 and ok(hoteis_, n[0]) and ok(hoteis_[n[0]]["fotos"], n[1]) \
+            and ok(hoteis_[n[0]]["fotos"], n[2]):
+        fotos = hoteis_[n[0]]["fotos"]
+        fotos.insert(n[2], fotos.pop(n[1]))
+    elif nome == "mover_linha" and len(n) == 3 and ok(tabelas, n[0]) and ok(tabelas[n[0]]["linhas"], n[1]) \
+            and ok(tabelas[n[0]]["linhas"], n[2]):
+        linhas = tabelas[n[0]]["linhas"]  # só dentro do mesmo bloco (itens ou serviços adicionais)
+        if bool(linhas[n[1]].get("adicional")) == bool(linhas[n[2]].get("adicional")):
+            linhas.insert(n[2], linhas.pop(n[1]))
     elif nome == "tirar_foto" and len(n) == 2 and ok(hoteis_, n[0]) and ok(hoteis_[n[0]]["fotos"], n[1]):
         hoteis_[n[0]]["fotos"].pop(n[1])
     elif nome == "foto_primeiro" and len(n) == 2 and ok(hoteis_, n[0]) and ok(hoteis_[n[0]]["fotos"], n[1]):

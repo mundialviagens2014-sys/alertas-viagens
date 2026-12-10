@@ -1886,12 +1886,12 @@ details.pc-nuvem[open] > summary { margin-bottom: .6rem; }
 .pr-imagem { position: relative; margin: 0; width: 120px; aspect-ratio: 4 / 3; overflow: hidden; border: 1px solid var(--linha); border-radius: 8px; background: var(--neutro); }
 .pr-imagem.print { width: 200px; aspect-ratio: auto; max-height: 150px; }
 .pr-imagem.capa { outline: 2px solid var(--laranja); outline-offset: 1px; }
-.pr-imagem img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.pr-imagem img { display: block; width: 100%; height: 100%; object-fit: contain; }  /* inteira, como vai na proposta */
 .pr-imagem.print img { object-fit: contain; background: #fff; }
 .pr-tirar, .pr-capa { position: absolute; top: .3rem; display: grid; place-items: center; min-width: 1.5rem; height: 1.5rem; padding: 0 .3rem; border: 0;
   border-radius: 99px; background: rgba(11, 31, 75, .78); color: #fff; font: 700 .78rem/1 var(--texto); cursor: pointer; }
 .pr-tirar { right: .3rem; }
-.pr-capa { left: .3rem; opacity: 0; transition: opacity .15s; }
+.pr-capa { left: .3rem; top: auto; bottom: .3rem; opacity: 0; transition: opacity .15s; }
 .pr-imagem:hover .pr-capa, .pr-capa:focus-visible { opacity: 1; }
 .pr-busca { display: grid; gap: .7rem; margin: 0; padding: .9rem; border: 1px solid var(--azul-medio); border-radius: var(--raio); background: var(--azul-claro); }
 .pr-busca-titulo { color: var(--forte); }
@@ -2015,7 +2015,7 @@ details.pc-nuvem[open] > summary { margin-bottom: .6rem; }
 .pr-hotel { padding: 0; background: var(--papel); display: block; }
 .pr-hotel > summary { grid-template-columns: minmax(0, 1fr); }
 .pr-hotel-linha { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: .8rem; align-items: center; }
-.pr-hotel-mini { display: block; width: 96px; height: 68px; object-fit: cover; border-radius: 8px; background: var(--neutro); }
+.pr-hotel-mini { display: block; width: 96px; height: 68px; object-fit: contain; border-radius: 8px; background: var(--neutro); }
 .pr-hotel-mini.vazia { background: repeating-linear-gradient(135deg, var(--neutro) 0 7px, var(--papel-2) 7px 14px); }
 .pr-hotel-texto { display: grid; gap: .2rem; min-width: 0; }
 .pr-hotel-texto b { color: var(--forte); font-family: var(--titulo); font-size: 1rem; line-height: 1.25; }
@@ -2306,3 +2306,16 @@ body:has(.assistente) .aviso-pilha { bottom: 5rem; }
 @media (prefers-reduced-motion: reduce) { .assistente-painel, .assistente-msg.esperando p { animation: none; } .assistente-botao { transition: none; } }
 @media print { .assistente { display: none; } }
 .assistente .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+
+/* propostas: arrastar para mudar a ordem (alça ⠿ dos hotéis, linhas de valores e fotos) */
+.pr-alca { flex: none; display: inline-grid; place-items: center; width: 1.7rem; min-height: 1.9rem; padding: 0; border: 0; border-radius: 6px;
+  background: transparent; color: var(--tinta-2); font-size: 1.05rem; line-height: 1; cursor: grab; touch-action: none; user-select: none; }
+.pr-alca:hover { background: var(--azul-claro); color: var(--azul-escuro); }
+.pr-alca:focus-visible { outline: 2px solid var(--azul); outline-offset: 1px; }
+.pr-hotel > summary:has(> .pr-alca) { grid-template-columns: auto minmax(0, 1fr); }
+.pr-hotel > summary > .pr-alca { grid-row: span 2; align-self: center; }
+.pr-hotel > summary:has(> .pr-alca) > .pr-item-acoes { grid-column: 2; }
+.pr-alca-foto { position: absolute; left: 4px; top: 4px; z-index: 2; width: 1.6rem; min-height: 1.6rem; background: rgba(255,255,255,.88); box-shadow: 0 1px 3px rgba(11,31,75,.25); }
+.pr-arrastando, .pr-arrastando * { cursor: grabbing !important; user-select: none; }
+[data-item].arrastando { position: relative; z-index: 3; opacity: .92; box-shadow: 0 10px 28px rgba(11,31,75,.22), 0 0 0 2px var(--azul); border-radius: 10px; background: var(--papel); }
+.pr-imagem.arrastando { transform: scale(1.04); }

@@ -7,6 +7,7 @@ from datetime import date
 
 import httpx
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from PIL import Image
 
@@ -14,7 +15,8 @@ from app.config import settings
 from app.main import app
 from app.models import Cliente, ImagemProposta, PropostaViagem
 from app.propostas import dados as d
-from app.propostas import pdf, word
+from app.propostas import cartoes, pdf, word
+from app.rotas.propostas import _mexer
 from app.propostas import servico as sv
 
 
@@ -453,7 +455,19 @@ def test_quadros_servicos_adicionais_e_prints_nas_observacoes(db, site):
     db.expire_all()
     c = sv.conteudo(p)
     assert [l["descricao"] for l in c["valores"]["tabelas"][0]["linhas"]] == ["Hotel", "Voo ida e volta", "Seguro viagem"]
-    assert "subir_linha:0:1" in site.get(f"/propostas/{p.id}").text
+    assert 'data-alca="mover_linha"' in site.get(f"/propostas/{p.id}").text  # a ordem muda arrastando
+
+    # arrastar: a linha vai de uma posição para outra, mas nunca para o bloco dos serviços adicionais
+    c["valores"]["tabelas"][0]["linhas"].insert(0, {"descricao": "Transfer", "por_pessoa": "80"})
+    site.post(f"/propostas/{p.id}", json={"conteudo": c, "acao": "mover_linha:0:0:2"})
+    db.expire_all()
+    assert [l["descricao"] for l in sv.conteudo(p)["valores"]["tabelas"][0]["linhas"]] == [
+        "Hotel", "Voo ida e volta", "Transfer", "Seguro viagem"]
+    site.post(f"/propostas/{p.id}", json={"conteudo": sv.conteudo(p), "acao": "mover_linha:0:0:3"})
+    db.expire_all()
+    c = sv.conteudo(p)
+    assert [l["descricao"] for l in c["valores"]["tabelas"][0]["linhas"]][-1] == "Seguro viagem"
+    del c["valores"]["tabelas"][0]["linhas"][2]
 
     # quadros do topo: texto e nome por cima do automático; vazio volta ao automático
     automatico = {q["chave"]: q["valor"] for q in d.resumo(c)}
@@ -482,3 +496,36 @@ def test_quadros_servicos_adicionais_e_prints_nas_observacoes(db, site):
     site.post(f"/propostas/{p.id}", json={"conteudo": c, "acao": "tirar_print_obs:0"})
     db.expire_all()
     assert sv.conteudo(p)["observacoes_prints"] == []
+
+
+def test_arrastar_hoteis_e_fotos(db, site):
+    site.post("/propostas/nova", data={"destinos": "Belém", "pessoas": "2"}, follow_redirects=False)
+    p = db.query(PropostaViagem).one()
+    c = _conteudo()
+    c["hoteis"]["itens"] = [{"nome": n, "cidade": "Belém", "fotos": []} for n in ("A", "B", "C")]
+    site.post(f"/propostas/{p.id}", json={"conteudo": c, "acao": "mover_hotel:0:2"})
+    db.expire_all()
+    c = sv.conteudo(p)
+    assert [h["nome"] for h in c["hoteis"]["itens"]] == ["B", "C", "A"]
+    site.post(f"/propostas/{p.id}", json={"conteudo": c, "acao": "mover_hotel:2:0"})
+    db.expire_all()
+    c = sv.conteudo(p)
+    assert [h["nome"] for h in c["hoteis"]["itens"]] == ["A", "B", "C"]
+    pagina = site.get(f"/propostas/{p.id}").text
+    assert 'data-alca="mover_hotel"' in pagina and "subir_hotel" not in pagina
+
+    c["hoteis"]["itens"][0]["fotos"] = [11, 12, 13]
+    assert _mexer(c, "mover_foto:0:2:0")["hoteis"]["itens"][0]["fotos"] == [13, 11, 12]
+    with pytest.raises(HTTPException):  # posição que não existe: recusa, nada muda
+        _mexer(c, "mover_hotel:0:9")
+
+
+def test_fotos_do_hotel_inteiras_no_cartao():
+    from PIL import Image
+    alta = Image.new("RGB", (300, 900), (200, 30, 30))
+    quadro = cartoes._encaixar(alta, (600, 300))
+    assert quadro.size == (600, 300)
+    # a foto inteira fica no meio (100 x 300), sem corte; os lados são o fundo desfocado e mais escuro
+    meio, lado = quadro.getpixel((300, 150)), quadro.getpixel((20, 150))
+    assert meio == (200, 30, 30) and lado != meio and sum(lado) < sum(meio)
+    assert quadro.getpixel((300, 2))[0] > 190 and quadro.getpixel((300, 297))[0] > 190  # topo e pé da foto aparecem

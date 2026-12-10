@@ -88,7 +88,7 @@
     <article class="pp-hotel">
       {% if h.fotos %}
       <div class="pp-fotos fotos-{{ h.fotos|length if h.fotos|length < 3 else 3 }}">
-        {% for i in h.fotos %}<img src="{{ base_imagem }}{{ i }}.jpg" alt="{{ h.nome }}, foto {{ loop.index }}" loading="lazy">{% endfor %}
+        {% for i in h.fotos %}<span class="pp-foto"><img class="pp-foto-fundo" src="{{ base_imagem }}{{ i }}.jpg" alt="" aria-hidden="true" loading="lazy"><img src="{{ base_imagem }}{{ i }}.jpg" alt="{{ h.nome }}, foto {{ loop.index }}" loading="lazy"></span>{% endfor %}
       </div>
       {% endif %}
       <div class="pp-hotel-corpo">

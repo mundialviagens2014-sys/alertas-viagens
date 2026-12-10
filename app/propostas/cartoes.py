@@ -11,7 +11,7 @@ import io
 import math
 from collections import OrderedDict
 
-from PIL import Image, ImageDraw, ImageFont, ImageOps
+from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont, ImageOps
 
 from ..instagram.artes import fonte
 from ..instagram.carrossel import aviao
@@ -196,22 +196,33 @@ def _estrela(dr: ImageDraw.ImageDraw, cx: float, cy: float, r: float, cor) -> No
     dr.polygon(pontos, fill=cor)
 
 
+def _encaixar(foto: Image.Image, tamanho: tuple[int, int]) -> Image.Image:
+    """A foto inteira dentro do espaço, sem cortar nada. A sobra (foto mais alta ou mais larga que o espaço) é preenchida
+    com a própria foto ampliada, desfocada e um pouco escurecida, em vez de faixas brancas."""
+    w, h = tamanho
+    fundo = ImageOps.fit(foto, (max(1, w // 8), max(1, h // 8)), Image.BILINEAR)
+    fundo = ImageEnhance.Brightness(fundo.filter(ImageFilter.GaussianBlur(3))).enhance(.72).resize((w, h), Image.BILINEAR)
+    frente = ImageOps.contain(foto, (w, h), Image.LANCZOS)
+    fundo.paste(frente, ((w - frente.width) // 2, (h - frente.height) // 2))
+    return fundo
+
+
 def _mosaico(fotos: list[Image.Image], w: int, h: int) -> Image.Image:
     tela = Image.new("RGB", (w, h), LINHA)
     vao = _x(6)
     fotos = [ImageOps.exif_transpose(f).convert("RGB") for f in fotos[:3]]
     if len(fotos) == 1:
-        tela.paste(ImageOps.fit(fotos[0], (w, h), Image.LANCZOS), (0, 0))
+        tela.paste(_encaixar(fotos[0], (w, h)), (0, 0))
     elif len(fotos) == 2:
         meia = (w - vao) // 2
         for i, f in enumerate(fotos):
-            tela.paste(ImageOps.fit(f, (meia, h), Image.LANCZOS), (i * (meia + vao), 0))
+            tela.paste(_encaixar(f, (meia, h)), (i * (meia + vao), 0))
     elif fotos:
         grande = int(w * .64)
-        tela.paste(ImageOps.fit(fotos[0], (grande, h), Image.LANCZOS), (0, 0))
+        tela.paste(_encaixar(fotos[0], (grande, h)), (0, 0))
         meia = (h - vao) // 2
         for i, f in enumerate(fotos[1:3]):
-            tela.paste(ImageOps.fit(f, (w - grande - vao, meia), Image.LANCZOS), (grande + vao, i * (meia + vao)))
+            tela.paste(_encaixar(f, (w - grande - vao, meia)), (grande + vao, i * (meia + vao)))
     return tela
 
 
