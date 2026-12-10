@@ -27,6 +27,7 @@ from sqlalchemy.orm import Session, selectinload
 from starlette.middleware.sessions import SessionMiddleware
 
 from . import aeroportos, busca, coleta, formulario, importacao, leitura
+from .desempenho import Medidor
 from . import colunas as col_
 from .exportar import Coluna, exportar, quer_planilha, sim_nao
 from .limite import Limitador
@@ -234,6 +235,7 @@ app.add_middleware(AceitaHead)
 app.add_middleware(CabecalhosSeguranca)
 # páginas e arquivos de texto vão compactados (listas grandes chegam bem mais rápido no celular)
 app.add_middleware(GZipMiddleware, minimum_size=1000, compresslevel=5)
+app.add_middleware(Medidor)  # por fora de tudo: mede o tempo inteiro de cada página
 app.mount("/static", StaticFiles(directory=APP_DIR / "static"), name="static")
 app.include_router(rotas_equipe.rotas)
 app.include_router(rotas_menu.rotas)
@@ -1902,6 +1904,11 @@ def imagem_promocao(promo_id: int, db: Session = Depends(get_db), usuario: Usuar
 
 
 @app.get("/saude")
-def saude():
+def saude(detalhe: str = ""):
     # versão publicada (o Render informa o commit), para conferir se a atualização já entrou no ar
-    return {"ok": True, "versao": os.getenv("RENDER_GIT_COMMIT", "")[:7] or None}
+    resposta = {"ok": True, "versao": os.getenv("RENDER_GIT_COMMIT", "")[:7] or None}
+    if detalhe not in ("", "0"):  # tempos das páginas e das tarefas de fundo, processador e memória (nenhum dado de cliente)
+        from .desempenho import resumo
+
+        resposta["desempenho"] = resumo()
+    return resposta

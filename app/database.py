@@ -22,6 +22,15 @@ if settings.database_url.startswith("sqlite"):
 SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
 
 
+def _ligar_medidor() -> None:
+    from .desempenho import contar_consulta  # quantas consultas cada página faz (/saude?detalhe=1)
+
+    event.listen(engine, "before_cursor_execute", contar_consulta)
+
+
+_ligar_medidor()
+
+
 class Base(DeclarativeBase):
     pass
 

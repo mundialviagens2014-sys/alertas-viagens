@@ -249,6 +249,11 @@ def _enviar_novos(db: Session, agora: datetime, cliente: httpx.Client | None) ->
     except (KeyError, TypeError, ValueError):
         desde = None
     vistos = list(estado.get("vistos") or [])
+    if not db.scalar(select(AparelhoAviso.id).where(AparelhoAviso.ativo.is_(True)).limit(1)):
+        # nenhum aparelho inscrito: uma consulta só; o marco anda de 5 em 5 minutos (sem gravar a cada 20 s)
+        if desde is None or agora - desde > timedelta(minutes=5):
+            gravar_estado(db, CHAVE_ENVIOS, json.dumps({"desde": agora.isoformat(), "vistos": vistos[-300:]}))
+        return resumo
     if desde is not None:
         desde = max(desde, agora - timedelta(minutes=30))
         aparelhos = [a for a, u in db.execute(select(AparelhoAviso, Usuario)

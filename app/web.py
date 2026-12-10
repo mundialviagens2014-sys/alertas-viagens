@@ -99,6 +99,37 @@ templates.env.filters.update(
 )
 
 
+# ---------------------------------------------------------------- números do menu, guardados por 30 segundos
+# Cada página monta o menu com os contadores (fila, respostas, pedidos…): sem isto, toda troca de página abria uma
+# ligação nova ao banco para cada número. Qualquer gravação (POST) apaga a memória, então o número da própria
+# pessoa muda na hora; o que chega sozinho (promoção nova, robô) aparece em até 30 segundos.
+_lembrados: dict[str, tuple[float, object]] = {}
+SEGUNDOS_CONTADORES = 30
+
+
+def esquecer_contadores() -> None:
+    _lembrados.clear()
+
+
+def _por_30s(funcao):
+    import functools
+    import time as _tempo
+
+    @functools.wraps(funcao)
+    def lembrado():
+        agora = _tempo.monotonic()
+        guardado = _lembrados.get(funcao.__name__)
+        if guardado and agora - guardado[0] < SEGUNDOS_CONTADORES:
+            return guardado[1]
+        valor = funcao()
+        _lembrados[funcao.__name__] = (agora, valor)
+        return valor
+
+    lembrado.sem_memoria = funcao
+    return lembrado
+
+
+@_por_30s
 def contar_pendentes() -> int:
     """Mensagens aguardando envio: promoções e confirmações de cadastro (aparece no menu)."""
     limite = datetime.now() - timedelta(days=settings.promo_validade_dias)
@@ -115,6 +146,7 @@ def contar_pendentes() -> int:
         return promocoes + confirmacoes
 
 
+@_por_30s
 def api_whatsapp_pronta() -> bool:
     """Se a API oficial do WhatsApp (envio automático) está configurada: mostra os botões "pela API" e as respostas."""
     from . import whatsapp_api
@@ -123,6 +155,7 @@ def api_whatsapp_pronta() -> bool:
         return whatsapp_api.configurada(db)
 
 
+@_por_30s
 def confirmacao_pela_api() -> bool:
     """Só mostra "Pela API" na confirmação de cadastro quando há modelo de confirmação em Configurações."""
     from .models import EstadoColetor
@@ -132,6 +165,7 @@ def confirmacao_pela_api() -> bool:
         return bool(db.scalar(select(EstadoColetor.valor).where(EstadoColetor.chave == PREFIXO + "modelo_confirmacao")))
 
 
+@_por_30s
 def respostas_whatsapp() -> int:
     """Respostas de clientes pela API ainda não lidas (aparece no menu)."""
     from . import whatsapp_api
@@ -140,6 +174,7 @@ def respostas_whatsapp() -> int:
         return whatsapp_api.respostas_nao_lidas(db)
 
 
+@_por_30s
 def pedidos_abertos() -> int:
     """Pedidos de emissão aguardando (aparece no menu do Manager)."""
     from .models_mvo import PedidoEmissao
@@ -183,6 +218,7 @@ def nomes_programas() -> list[str]:
     return sorted(tabela_programas())
 
 
+@_por_30s
 def instagram_prontos() -> int:
     """Artes do Instagram esperando aprovação (aparece no menu)."""
     from sqlalchemy import func, select
@@ -193,6 +229,7 @@ def instagram_prontos() -> int:
         return db.scalar(select(func.count(PostInstagram.id)).where(PostInstagram.status == "pronto")) or 0
 
 
+@_por_30s
 def compradores_milhas() -> int:
     """Interessados em comprar milhas que ninguém atendeu ainda (robô do Telegram; aparece no menu)."""
     from .mvo import venda_milhas

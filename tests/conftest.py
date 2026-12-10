@@ -14,12 +14,17 @@ from app import models_mvo  # noqa: E402,F401  (tabelas do MVO)
 from app.database import Base, SessionLocal, engine, init_db  # noqa: E402
 from app.limite import zerar_todos  # noqa: E402
 from app.servicos import limpar_cache_programas, preparar_banco  # noqa: E402
+from app import web  # noqa: E402
+from app.web import esquecer_contadores  # noqa: E402
+
+web.SEGUNDOS_CONTADORES = 0  # nos testes, o número do menu é sempre o do banco (test_desempenho liga a memória)
 
 
 @pytest.fixture()
 def db():
     zerar_todos()  # tentativas de login e de link errado contadas por outros testes
     limpar_cache_programas()
+    esquecer_contadores()  # números do menu guardados por 30 s (web.py)
     Base.metadata.drop_all(engine)
     init_db()
     sessao = SessionLocal()

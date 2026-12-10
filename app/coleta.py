@@ -235,6 +235,9 @@ def iniciar_agendador():
     from apscheduler.schedulers.background import BackgroundScheduler
 
     agendador = BackgroundScheduler(timezone="America/Sao_Paulo")
+    from .desempenho import ligar_no_agendador
+
+    ligar_no_agendador(agendador)  # quanto dura cada tarefa (/saude?detalhe=1)
     agora = datetime.now(timezone.utc)  # com fuso: "agora" sem fuso era lido como horário de Brasília (3h depois)
     if settings.telegram_api_id:
         agendador.add_job(executar, "interval", args=["telegram"], minutes=settings.intervalo_telegram_min,
