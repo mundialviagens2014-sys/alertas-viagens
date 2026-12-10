@@ -1,5 +1,6 @@
 {#
-  App MVO no celular: barra do topo de vidro, barra de abas flutuante (Liquid Glass), painel "Criar" e painel "Mais".
+  App MVO no celular: barra do topo e barra de abas em azul-noite (como a barra lateral do computador), painel "Criar"
+  e painel "Mais" (a barra lateral no bolso).
   Só aparece em telas de até 900px (ver static/app-movel.css). No computador nada disto é mostrado e o menu lateral
   continua igual. As telas são as mesmas do sistema: o app só troca a moldura e a forma de navegar.
 #}
@@ -15,7 +16,7 @@
 
 <header class="am-topo" data-am-topo>
   {% if raiz %}
-  <a class="am-marca" href="/" aria-label="MVO, início"><img src="/static/app/logo-mvo.png?v={{ versao }}" alt="" width="36" height="36"></a>
+  <a class="am-marca" href="/" aria-label="MVO, início"><img src="/static/logo-claro.png?v={{ versao }}" alt="" width="91" height="30"></a>
   {% else %}
   <button type="button" class="am-voltar" data-am-voltar aria-label="Voltar">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>

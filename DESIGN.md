@@ -534,3 +534,27 @@ SVG do servidor (`app/graficos.py`), sem script nem biblioteca, em `.grafico` (1
   sozinho e rola até ele. No celular (até 700 px) a situação desce para baixo da frase.
 - Macros `bloco(id, icone, titulo, resumo, estado)` (com `{% call %}`) e `atalho(id, href, …)` em `configuracoes.html`;
   ícones Lucide no `_icones_menu.html`.
+
+## App no celular (10/12/2026)
+
+- Tudo em `app/static/app-movel.css` (carregado só até 900 px) e `_app_movel.html`; o computador não muda. O conteúdo
+  de cada tela continua vindo do `estilo.css` (cartões, tabelas que viram cartões, números que deslizam): o celular
+  fica com a **mesma cara do computador**, e a moldura do app imita a barra lateral.
+- **Barra de cima e barra de baixo em azul-noite** (`--noite`) com os arcos laranja tênues da lateral (`--am-arcos`).
+  Em cima: logo claro (`logo-claro.png`, 30 px) ou o botão voltar; o título da tela aparece ao rolar; botões de 38 px
+  com véu branco a 8% (falar com o MVO, avatar com as iniciais). Embaixo: Alertas · CRM · **Criar** (círculo laranja de
+  46 px) · Manager · Mais. A aba ativa ganha o véu branco a 12% e o **ponto laranja** em cima, como no menu do
+  computador; contadores na pílula laranja com texto azul-noite.
+- **Mais** é a barra lateral inteira numa folha azul-noite: pessoa, pílula de módulos (Alertas · Manager · CRM, ativo
+  em papel com o traço laranja), os destaques (Gerar bilhete, Computador virtual), as seções com ícones e o rodapé
+  (tema, instalar, sair). **Criar** é uma folha em papel com cartões brancos e ícone num quadrado azul-claro.
+- Folhas que sobem de baixo: papel, cantos de 16 px em cima, alça cinza. Toque: botões com no mínimo 44 px de altura;
+  campos com fonte de 16 px (o iPhone não dá zoom) e 44 px.
+- **Nada passa da largura da tela**: filtros em uma coluna (`minmax(0, 1fr)`), filhos com `min-width: 0`, abas de
+  segmento deslizam por dentro. Conferir com o roteiro de largura em 390 px a cada mudança.
+- **Fila:** só a primeira promoção abre; as outras mostram rota, preço, os três primeiros detalhes, a fonte e o
+  primeiro cliente (+N); a seta redonda embaixo abre e fecha. Na cabeça do bilhete o **arco encolhe** quando o preço é
+  comprido ("62.000 milhas") e, se ainda faltar espaço (telas de 320–360 px), o valor quebra em duas linhas, nunca
+  por cima do código do destino. Deslizar o cliente para a direita envia no WhatsApp; para a esquerda, pula.
+- **CRM:** etapas em fichas brancas com borda (a ativa em azul), uma coluna por tela.
+- Tema escuro: as barras continuam azul-noite; o resto segue os tokens do tema escuro.
