@@ -247,6 +247,7 @@
 {% else %}
   {% block publico %}{% endblock %}
 {% endif %}
+{% if usuario and (pode(usuario, "alertas") or pode(usuario, "milhas_ver")) %}{% include "_assistente.html" %}{% endif %}
 {% if usuario %}<script src="/static/cartao.js?v={{ versao }}"></script>
 <script src="/static/blocos.js?v={{ versao }}" defer></script>
 {% if pode(usuario, "custos") %}<script src="/static/avisos.js?v={{ versao }}" defer></script>{% endif %}{% endif %}

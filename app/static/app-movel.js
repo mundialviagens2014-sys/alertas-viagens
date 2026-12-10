@@ -425,6 +425,7 @@
         }
         if (j.link) { const a = document.createElement('a'); a.href = j.link; a.textContent = 'Abrir no MVO →'; caixa.append(a); }
         caixa.hidden = false; estado.textContent = ''; vibrar(12);
+        if (j.ir) { setTimeout(() => { location.href = j.ir; }, 500); orbe.classList.remove('pensando'); return; }   // leva sozinho para a página
         falar(j.texto + (j.detalhes && j.detalhes.length && j.detalhes.length <= 3 && j.link !== '/crm' ? '. ' + j.detalhes.join('. ') : ''));
       } catch (e) {
         estado.textContent = 'Não consegui consultar agora. Confira a internet e tente de novo.';

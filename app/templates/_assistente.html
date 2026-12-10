@@ -1,0 +1,30 @@
+{# Assistente do MVO: botão no canto inferior direito (computador). Pergunta dados e leva para as páginas.
+   Só consulta: não envia, não apaga e não muda nada (app/assistente.py, static/assistente.js). #}
+<div class="assistente" data-assistente>
+  <section class="assistente-painel" id="assistente-painel" role="dialog" aria-label="Assistente do MVO" hidden>
+    <header>
+      <span class="assistente-marca" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg></span>
+      <div><b>Assistente do MVO</b><small>Pergunte um dado ou peça para abrir uma página</small></div>
+      <button type="button" class="assistente-limpar" data-limpar title="Apagar a conversa" aria-label="Apagar a conversa"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg></button>
+      <button type="button" class="assistente-fechar" data-fechar aria-label="Fechar o assistente"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    </header>
+    <div class="assistente-conversa" data-conversa aria-live="polite"></div>
+    <div class="assistente-sugestoes" data-sugestoes>
+      {% for s in ["Quantas promoções para enviar?", "Vendas deste mês", "Quantas milhas Smiles temos?", "Abrir disponibilidade",
+                   "Registrar emissão", "Quem quer comprar milhas?", "Clientes em conversa", "Nova proposta"] %}
+      <button type="button">{{ s }}</button>
+      {% endfor %}
+    </div>
+    <form data-form>
+      <label class="sr-only" for="assistente-pergunta">Pergunta para o assistente</label>
+      <input id="assistente-pergunta" type="text" maxlength="400" autocomplete="off" placeholder="Ex.: abrir lista de preços">
+      <button class="btn primario" aria-label="Perguntar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
+    </form>
+    <p class="assistente-nota">Só consulta e navega: não envia, não apaga e não muda nada. Atalho: Ctrl + K.</p>
+  </section>
+  <button type="button" class="assistente-botao" data-abrir aria-expanded="false" aria-controls="assistente-painel" title="Assistente do MVO (Ctrl + K)">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg>
+    <span class="sr-only">Abrir o assistente do MVO</span>
+  </button>
+</div>
+<script src="/static/assistente.js?v={{ versao }}" defer></script>

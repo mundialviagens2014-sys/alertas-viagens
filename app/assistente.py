@@ -41,13 +41,128 @@ CONSULTAS = {
     "pedidos": "quantos pedidos de emissão estão aguardando",
     "vendas": "quantas emissões (vendas) no período, valor vendido e lucro",
     "cliente": "os dados de um cliente pelo nome: telefone, trechos de interesse e etapa no funil",
+    "estoque": "quantas milhas ou pontos a agência tem nas contas (pode filtrar por programa: Smiles, LATAM Pass…)",
+    "compradores": "quem quer comprar milhas pelo robô do Telegram e ainda espera atendimento",
+    "ir": "abrir uma página do MVO (a pessoa pede para ir, abrir, mostrar ou pergunta onde fica algo)",
 }
 PERIODOS = {"hoje": "hoje", "7": "nos últimos 7 dias", "mes": "este mês", "mes_anterior": "no mês passado",
             "30": "nos últimos 30 dias", "90": "nos últimos 90 dias", "ano": "este ano", "tudo": "desde o início"}
-PERMISSAO = {"pedidos": "milhas_ver", "vendas": "milhas_ver"}   # o resto é dos Alertas/CRM
+PERMISSAO = {"pedidos": "milhas_ver", "vendas": "milhas_ver", "estoque": "milhas_ver", "compradores": "custos",
+             "ir": None}   # o resto é dos Alertas/CRM
 
 SUGESTOES = ["Quantos clientes estão em conversa?", "Quantas promoções para enviar?", "Vendas deste mês",
-             "Promoção mais barata para Lisboa", "Quem respondeu no WhatsApp?", "Pedidos aguardando emissão"]
+             "Promoção mais barata para Lisboa", "Quem respondeu no WhatsApp?", "Pedidos aguardando emissão",
+             "Quantas milhas Smiles temos?", "Abrir disponibilidade", "Registrar emissão"]
+
+# ---------------------------------------------------------------- páginas para onde o assistente leva
+
+# atalhos que não estão no menu: (id, título, endereço, permissões, outros jeitos de pedir)
+ATALHOS = [
+    ("nova_emissao", "Registrar emissão", "/emissoes/nova", ("milhas_operar",), ("nova emissao", "registrar emissao", "emitir")),
+    ("novo_pedido", "Novo pedido de emissão", "/pedidos/novo", ("milhas_ver",), ("novo pedido", "pedir emissao")),
+    ("nova_proposta", "Nova proposta", "/propostas/nova", (), ("nova proposta", "fazer proposta", "criar proposta")),
+    ("novo_cliente", "Novo cliente", "/clientes/novo", (), ("novo cliente", "cadastrar cliente")),
+    ("nova_promocao", "Colar promoção", "/promocoes/nova", (), ("nova promocao", "colar promocao", "cadastrar promocao")),
+    ("novo_lancamento", "Novo lançamento", "/lancamentos/novo", ("milhas_operar",), ("novo lancamento", "lancar pontos")),
+    ("transferencia", "Nova transferência", "/transferencias/nova", ("milhas_operar",), ("transferencia", "transferir pontos")),
+    ("bilhetes", "Gerar bilhete", "/bilhetes", ("milhas_ver",), ("bilhete", "bilhetes", "gerar bilhete")),
+    ("computador", "Computador virtual", "/computador", ("milhas_ver",), ("computador virtual", "computador")),
+    ("conversas_milhas", "Conversas com compradores", "/venda-milhas/conversas", ("custos",), ("conversas", "compradores")),
+    ("relatorios", "Relatórios", "/relatorios", ("usuarios",), ("relatorio", "relatorios")),
+    ("senha", "Minha senha", "/configuracoes#senha", (), ("senha", "trocar senha", "mudar senha")),
+    ("organizar_menu", "Organizar menu", "/menu", (), ("organizar menu",)),
+]
+# outros nomes para os itens do menu
+APELIDOS = {
+    "fila": ("fila", "envios", "alertas"), "funil": ("crm", "funil"), "inicio": ("manager", "inicio do manager"),
+    "disponibilidade": ("estoque", "milhas disponiveis", "saldo de milhas"), "venda_milhas": ("robo de milhas", "robo", "venda de milhas"),
+    "contas": ("contas", "programas"), "emissoes": ("emissoes", "vendas"), "telegram": ("telegram",), "whatsapp": ("whatsapp",),
+    "whatsapp_respostas": ("respostas",), "reengajar": ("reengajar", "trazer de volta"), "equipe": ("equipe", "usuarios", "acessos"),
+    "configuracoes": ("configuracao", "configuracoes", "ajustes"), "precos": ("precos", "lista de precos", "milheiro"),
+    "importar_manager": ("importar",), "compras_externas": ("compras",), "historico": ("historico",),
+}
+VERBO_IR = (r"^(?:por favor\s+)?(?:(?:me\s+)?(?:abr\w+|lev\w+|mostr\w+|mand\w+)|ir|va|vai|vamos|quero (?:ir|ver|abrir)|ver|"
+            r"entr\w+|acess\w+|onde (?:fica|esta|ficam|estao|eu vejo|vejo|acho)|pagina|tela|naveg\w+)\b\s*")
+SEM_PESO = {"de", "do", "da", "dos", "das", "e", "o", "a", "os", "as", "para", "pra", "no", "na", "em", "ao", "meu", "minha",
+            "pagina", "tela", "aba", "menu", "parte", "area", "la", "ai", "mvo"}
+
+
+def paginas(usuario) -> list[dict]:
+    """Tudo o que esta conta pode abrir: os itens dos três menus (Alertas, Manager, CRM) e os atalhos."""
+    from . import menu, web
+
+    condicoes = {"api_whatsapp": web.api_whatsapp_pronta}
+    vistas, saida = set(), []
+    for modulo in ("manager", "alertas", "crm"):
+        if modulo == "manager" and not pode(usuario, "milhas_ver"):
+            continue
+        if modulo in ("alertas", "crm") and not pode(usuario, "alertas"):
+            continue
+        for secao in menu.MENUS[modulo]:
+            for item in secao.itens:
+                if item.href in vistas or not menu._pode_ver(item, usuario, pode, condicoes):
+                    continue
+                vistas.add(item.href)
+                nomes = [_limpo(item.titulo), *APELIDOS.get(item.id, ())]
+                saida.append({"id": item.id, "titulo": item.titulo, "href": item.href, "nomes": nomes})
+    for pid, titulo, href, requer, nomes in ATALHOS:
+        if all(pode(usuario, r) for r in requer):
+            saida.append({"id": pid, "titulo": titulo, "href": href, "nomes": [_limpo(titulo), *nomes]})
+    return saida
+
+
+def _palavras(texto: str) -> list[str]:
+    return [re.sub(r"(oes|aes)$", "ao", p) if p.endswith(("oes", "aes")) else p.rstrip("s") if len(p) > 3 else p
+            for p in texto.split() if p not in SEM_PESO]
+
+
+def achar_pagina(texto: str, usuario) -> dict | None:
+    """A página que o texto nomeia ("disponibilidade", "lista de precos", "robo de milhas"): todas as palavras de um
+    dos nomes dela aparecem no texto. Entre várias, vale o nome mais comprido."""
+    pedido = set(_palavras(_limpo(texto)))
+    if not pedido:
+        return None
+    melhor, tamanho = None, 0
+    for pagina in paginas(usuario):
+        for nome in pagina["nomes"]:
+            do_nome = _palavras(nome)
+            if do_nome and set(do_nome) <= pedido and len(do_nome) * 100 + len(nome) > tamanho:
+                melhor, tamanho = pagina, len(do_nome) * 100 + len(nome)
+    return melhor
+
+
+def entender_navegacao(pergunta: str, usuario) -> "Pedido | None":
+    """"abrir disponibilidade", "me leva para o funil", "onde fica a lista de preços?" ou só o nome da página."""
+    t = _limpo(pergunta)
+    pediu = re.match(VERBO_IR, t)
+    resto = t[pediu.end():] if pediu else t
+    pagina = achar_pagina(resto, usuario)
+    if pagina is None:
+        return None
+    sobra = set(_palavras(resto)) - {p for nome in pagina["nomes"] for p in _palavras(nome)}
+    programa = _programa_citado(resto)
+    if programa:
+        sobra -= set(_palavras(_limpo(programa)))
+    if not pediu and (sobra or re.search(r"quant|qual|quem|como|quando", t)):
+        return None   # sem "abrir/ir" e com mais palavras, é uma pergunta sobre dados
+    return Pedido("ir", pagina=pagina["id"], programa=programa)
+
+
+def _programa_citado(texto: str) -> str | None:
+    """O programa de milhas citado no texto ("smiles", "latam", "tudo azul", "livelo"), pelo nome conhecido."""
+    from .programas import PROGRAMA_DA_COMPANHIA, PROGRAMAS_PADRAO, PROGRAMAS_PONTOS
+
+    t = f" {_limpo(texto)} "
+    for nome, apelidos in PROGRAMAS_PADRAO.items():
+        if any(f" {_limpo(a)} " in t for a in (nome, *apelidos)):
+            return nome
+    for nome in PROGRAMAS_PONTOS:
+        if f" {_limpo(nome)} " in t:
+            return nome
+    for companhia, programa in PROGRAMA_DA_COMPANHIA.items():   # "latam", "gol", "azul" → o programa da companhia
+        if f" {_limpo(companhia)} " in t:
+            return programa
+    return None
 
 
 @dataclass
@@ -58,6 +173,8 @@ class Pedido:
     origem: str | None = None
     destino: str | None = None
     nome: str | None = None
+    pagina: str | None = None
+    programa: str | None = None
 
 
 @dataclass
@@ -66,9 +183,10 @@ class Resposta:
     detalhes: list[str] = field(default_factory=list)
     link: str | None = None
     como: str = "regras"
+    ir: str | None = None   # a tela vai sozinha para este endereço
 
     def json(self) -> dict:
-        return {"texto": self.texto, "detalhes": self.detalhes, "link": self.link, "como": self.como}
+        return {"texto": self.texto, "detalhes": self.detalhes, "link": self.link, "como": self.como, "ir": self.ir}
 
 
 # ---------------------------------------------------------------- entender a pergunta (regras)
@@ -125,6 +243,11 @@ def entender_por_regras(pergunta: str) -> Pedido | None:
     periodo = _periodo(t)
     destino = _lugar(t, "para|pra|pro|a|em|destino")
     origem = _lugar(t, "saindo de|de|partindo de|origem")
+    if re.search(r"(quant|quem|algu).*(quer\w* comprar|comprador)|comprador\w* (esperando|novo|aguard)", t):
+        return Pedido("compradores")
+    if re.search(r"\b(milhas?|pontos?|saldo|estoque)\b", t) and re.search(r"quant|temos|tem\b|saldo|estoque|disponiv", t) \
+            and not re.search(r"promo|cliente", t):
+        return Pedido("estoque", programa=_programa_citado(t))
     if re.search(r"pedido", t) and re.search(r"aguard|abert|pendent|emitir|falta", t):
         return Pedido("pedidos")
     if re.search(r"\b(vend|fatur|lucr|emiss|emitid)", t) and not re.search(r"cliente.*(etapa|funil)", t):
@@ -164,6 +287,8 @@ ESQUEMA = {
         "origem": {"type": "STRING", "description": "cidade de saída citada, se houver"},
         "destino": {"type": "STRING", "description": "cidade de destino citada, se houver"},
         "nome": {"type": "STRING", "description": "nome do cliente citado, se a pergunta for sobre um cliente"},
+        "pagina": {"type": "STRING", "description": "com a consulta ir: o id da página pedida, da lista de páginas"},
+        "programa": {"type": "STRING", "description": "programa de milhas citado (Smiles, LATAM Pass…), se houver"},
     },
     "required": ["consulta"],
 }
@@ -179,11 +304,14 @@ def _instrucoes() -> str:
             "mes_anterior, 30, 90, ano, tudo.\nPergunta:\n")
 
 
-def entender_pela_ia(pergunta: str, db: Session) -> Pedido | None:
+def entender_pela_ia(pergunta: str, db: Session, usuario=None) -> Pedido | None:
     if not ia.cota_disponivel(db):
         return None
+    lista = paginas(usuario) if usuario is not None else []
+    onde = "Páginas (para a consulta ir):\n" + "\n".join(f"- {p['id']}: {p['titulo']}" for p in lista) + "\n" if lista else ""
     try:
-        dados = ia.gerar_json([{"text": _instrucoes() + pergunta.strip()[:400]}], ESQUEMA, timeout=20, temperatura=0.0)
+        dados = ia.gerar_json([{"text": _instrucoes().replace("Pergunta:\n", onde + "Pergunta:\n") + pergunta.strip()[:400]}],
+                              ESQUEMA, timeout=20, temperatura=0.0)
         ia.registrar_uso(db)
     except Exception as erro:   # sem internet, cota, chave: a resposta diz que não entendeu
         log.warning("Assistente: Gemini não interpretou a pergunta: %s", erro)
@@ -194,7 +322,8 @@ def entender_pela_ia(pergunta: str, db: Session) -> Pedido | None:
     return Pedido(dados["consulta"], etapa=vazio(dados.get("etapa")), periodo=vazio(dados.get("periodo")),
                   origem=aeroportos.resolver(dados.get("origem") or "") if dados.get("origem") else None,
                   destino=aeroportos.resolver(dados.get("destino") or "") if dados.get("destino") else None,
-                  nome=vazio(dados.get("nome")))
+                  nome=vazio(dados.get("nome")), programa=_programa_citado(dados.get("programa") or "") or None,
+                  pagina=dados.get("pagina") if dados.get("pagina") in {p["id"] for p in lista} else None)
 
 
 # ---------------------------------------------------------------- responder (só leitura)
@@ -221,8 +350,52 @@ def _nomes(cartoes) -> list[str]:
 
 
 def executar(p: Pedido, db: Session, usuario) -> Resposta:
-    if not pode(usuario, PERMISSAO.get(p.consulta, "alertas")):
+    permissao = PERMISSAO.get(p.consulta, "alertas")
+    if permissao and not pode(usuario, permissao):
         return Resposta("Você não tem acesso a essa informação no MVO.")
+
+    if p.consulta == "ir":
+        pagina = next((x for x in paginas(usuario) if x["id"] == p.pagina), None)
+        if pagina is None:
+            return Resposta("Não achei essa página (ou a sua conta não tem acesso a ela).")
+        href = pagina["href"]
+        if p.programa and pagina["id"] in ("disponibilidade", "contas"):
+            from urllib.parse import quote
+
+            href += f"?programa={quote(p.programa)}"
+        return Resposta(f"Abrindo {pagina['titulo']}{' de ' + p.programa if p.programa and '?' in href else ''}…", ir=href, link=href)
+
+    if p.consulta == "estoque":
+        from .mvo.contas import formatar_pontos, resumo_por_programa
+
+        grupos = [g for g in resumo_por_programa(db) if g["pontos"] > 0]
+        if p.programa:
+            g = next((x for x in grupos if x["programa"] == p.programa), None)
+            if g is None:
+                return Resposta(f"Não há saldo de {p.programa} nas contas.", link="/disponibilidade")
+            from urllib.parse import quote
+
+            detalhes = [f"{formatar_pontos(g['disponivel'])} disponíveis (sem o reservado)", f"{g['com_saldo']} contas com saldo"]
+            if g["futuro"]:
+                detalhes.append(f"{formatar_pontos(g['futuro'])} a creditar")
+            if pode(usuario, "custos") and g["custo_medio"]:
+                detalhes.append(f"custo médio de {_reais(g['custo_medio'])} por mil")
+            return Resposta(f"{p.programa}: {formatar_pontos(g['pontos'])} pontos nas contas.", detalhes,
+                            link=f"/disponibilidade?programa={quote(p.programa)}")
+        total = sum(g["pontos"] for g in grupos)
+        return Resposta(f"São {formatar_pontos(total)} pontos em {_n(len(grupos), 'programa', 'programas')}.",
+                        [f"{g['programa']}: {formatar_pontos(g['pontos'])}" for g in grupos[:8]], link="/disponibilidade")
+
+    if p.consulta == "compradores":
+        from .models_mvo import InteressadoMilhas
+
+        novos = db.scalars(select(InteressadoMilhas).where(InteressadoMilhas.situacao == "novo")
+                           .order_by(InteressadoMilhas.id.desc())).all()
+        if not novos:
+            return Resposta("Ninguém esperando: nenhum comprador novo no robô de milhas.", link="/venda-milhas")
+        return Resposta(f"{_n(len(novos), 'pessoa quer', 'pessoas querem')} comprar milhas e ainda {'espera' if len(novos) == 1 else 'esperam'} atendimento.",
+                        [" · ".join(x for x in (i.autor_nome or "Alguém", i.programas, i.grupo_nome) if x) for i in novos[:6]],
+                        link="/venda-milhas#interessados")
 
     if p.consulta in ("funil_etapa", "funil_resumo"):
         cartoes = crm.cartoes(db, dias=90)
@@ -350,9 +523,11 @@ def perguntar(pergunta: str, db: Session, usuario) -> Resposta:
     pergunta = (pergunta or "").strip()
     if not pergunta:
         return Resposta("Faça uma pergunta sobre o MVO.", SUGESTOES[:3])
-    pedido, como = entender_por_regras(pergunta), "regras"
+    pedido, como = entender_navegacao(pergunta, usuario), "regras"
+    if pedido is None:
+        pedido = entender_por_regras(pergunta)
     if pedido is None and ia.configurada():
-        pedido, como = entender_pela_ia(pergunta, db), "ia"
+        pedido, como = entender_pela_ia(pergunta, db, usuario), "ia"
     if pedido is None:
         return Resposta("Não entendi. Tente perguntar de outro jeito, por exemplo:", SUGESTOES[:4])
     resposta = executar(pedido, db, usuario)

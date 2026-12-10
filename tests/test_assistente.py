@@ -60,3 +60,36 @@ def test_assistente_exige_login(db):
     with TestClient(app) as anonimo:
         r = anonimo.post("/assistente/perguntar", data={"pergunta": "vendas"}, follow_redirects=False)
         assert r.status_code in (303, 401, 403)
+
+
+def test_assistente_leva_para_as_paginas_e_responde_milhas(site, db):
+    """10/12: botão do assistente no canto: pergunta dados e leva sozinho para as páginas."""
+    from app.models_mvo import Colaborador, ContaPrograma
+
+    def ir(pergunta):
+        return site.post("/assistente/perguntar", data={"pergunta": pergunta}).json()
+
+    assert ir("abrir disponibilidade")["ir"] == "/disponibilidade"
+    assert ir("me leva para o funil")["ir"] == "/crm"
+    assert ir("onde fica a lista de preços?")["ir"] == "/precos"
+    assert ir("disponibilidade da latam")["ir"] == "/disponibilidade?programa=LATAM%20Pass"
+    assert ir("Registrar emissão")["ir"] == "/emissoes/nova" and ir("trocar senha")["ir"] == "/configuracoes#senha"
+    assert ir("abrir robô de milhas")["texto"] == "Abrindo Venda de milhas…"
+    # pergunta de dado com o nome de uma página continua sendo dado, sem navegar
+    assert ir("quantas promoções para enviar")["ir"] is None and ir("quantos clientes ativos")["ir"] is None
+
+    dono = Colaborador(nome="Ana Milhas")
+    db.add(dono)
+    db.flush()
+    db.add_all([ContaPrograma(colaborador_id=dono.id, programa="Smiles", saldo=120_000, custo_total=1800.0),
+                ContaPrograma(colaborador_id=dono.id, programa="LATAM Pass", saldo=30_000)])
+    db.commit()
+    r = ir("quantas milhas smiles temos?")
+    assert r["texto"] == "Smiles: 120.000 pontos nas contas." and r["link"] == "/disponibilidade?programa=Smiles"
+    assert any("custo médio" in d for d in r["detalhes"])
+    r = ir("quantos pontos temos em estoque")
+    assert r["texto"].startswith("São 150.000 pontos em 2 programas") and r["detalhes"][0] == "Smiles: 120.000"
+    assert "Ninguém esperando" in ir("quem quer comprar milhas?")["texto"]
+    # o botão do canto está nas páginas
+    tela = site.get("/clientes").text
+    assert "data-assistente" in tela and "/static/assistente.js" in tela
