@@ -250,6 +250,11 @@ def _mexer(c: dict, acao: str) -> dict:
         tabelas[n[0]]["linhas"].append({"descricao": "", "por_pessoa": None, "pessoas": None, "adicional": True})
     elif nome == "tirar_print_obs" and n and ok(c["observacoes_prints"], n[0]):
         c["observacoes_prints"].pop(n[0])
+    elif nome in ("subir_linha", "descer_linha") and len(n) == 2 and ok(tabelas, n[0]) and ok(tabelas[n[0]]["linhas"], n[1]):
+        linhas = tabelas[n[0]]["linhas"]   # troca com a vizinha do mesmo bloco (itens ou serviços adicionais)
+        j = n[1] - 1 if nome == "subir_linha" else n[1] + 1
+        if ok(linhas, j) and bool(linhas[j].get("adicional")) == bool(linhas[n[1]].get("adicional")):
+            linhas[n[1]], linhas[j] = linhas[j], linhas[n[1]]
     elif nome == "tirar_linha" and len(n) == 2 and ok(tabelas, n[0]) and ok(tabelas[n[0]]["linhas"], n[1]):
         tabelas[n[0]]["linhas"].pop(n[1])
     elif nome == "montar_valores" and n and ok(tabelas, n[0]):

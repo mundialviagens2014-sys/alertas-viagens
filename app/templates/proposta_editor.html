@@ -269,7 +269,11 @@
             <input data-c="{{ base }}.linhas.{{ li }}.por_pessoa" value="{{ br(l.por_pessoa) }}" inputmode="decimal" aria-label="Valor por pessoa" placeholder="0" data-valor>
             <input data-c="{{ base }}.linhas.{{ li }}.pessoas" value="{{ l.pessoas or '' }}" inputmode="numeric" aria-label="Pessoas (vazio = o número da tabela)" placeholder="{{ t.pessoas }}" data-pessoas>
             <output data-total>{{ dinheiro(total_linha(l, t)) or "—" }}</output>
-            <button type="button" class="btn mini fantasma perigo" data-acao="tirar_linha:{{ tbi }}:{{ li }}" aria-label="Tirar esta linha">×</button>
+            <span class="pr-linha-acoes">
+              <button type="button" class="btn mini fantasma" data-acao="subir_linha:{{ tbi }}:{{ li }}" {{ "disabled" if li == 0 or t.linhas[li - 1].adicional != l.adicional }} aria-label="Subir esta linha" title="Subir">↑</button>
+              <button type="button" class="btn mini fantasma" data-acao="descer_linha:{{ tbi }}:{{ li }}" {{ "disabled" if loop.last or t.linhas[li + 1].adicional != l.adicional }} aria-label="Descer esta linha" title="Descer">↓</button>
+              <button type="button" class="btn mini fantasma perigo" data-acao="tirar_linha:{{ tbi }}:{{ li }}" aria-label="Tirar esta linha">×</button>
+            </span>
           </div>
           {% endfor %}
         </div>

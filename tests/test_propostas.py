@@ -444,6 +444,17 @@ def test_quadros_servicos_adicionais_e_prints_nas_observacoes(db, site):
     linhas = d.vista(c)["valores"][0]["linhas"]
     assert [l["descricao"] for l in linhas][-2:] == ["Serviços adicionais", "Seguro viagem"] and linhas[-2]["titulo"]
 
+    # reorganizar: a linha sobe e desce dentro do bloco dela (itens ou serviços adicionais)
+    c["valores"]["tabelas"][0]["linhas"].insert(1, {"descricao": "Hotel", "por_pessoa": "500"})
+    site.post(f"/propostas/{p.id}", json={"conteudo": c, "acao": "subir_linha:0:1"})
+    db.expire_all()
+    assert [l["descricao"] for l in sv.conteudo(p)["valores"]["tabelas"][0]["linhas"]] == ["Hotel", "Voo ida e volta", "Seguro viagem"]
+    site.post(f"/propostas/{p.id}", json={"conteudo": sv.conteudo(p), "acao": "descer_linha:0:1"})  # não entra nos adicionais
+    db.expire_all()
+    c = sv.conteudo(p)
+    assert [l["descricao"] for l in c["valores"]["tabelas"][0]["linhas"]] == ["Hotel", "Voo ida e volta", "Seguro viagem"]
+    assert "subir_linha:0:1" in site.get(f"/propostas/{p.id}").text
+
     # quadros do topo: texto e nome por cima do automático; vazio volta ao automático
     automatico = {q["chave"]: q["valor"] for q in d.resumo(c)}
     c["resumo"] = {"viagem": {"rotulo": "Quando", "valor": "Semana Santa de 2027"}, "hospedagem": {"valor": ""}}
