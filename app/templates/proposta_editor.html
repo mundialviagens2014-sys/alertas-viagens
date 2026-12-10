@@ -253,7 +253,7 @@
       {% for x in c.extras %}{% set xi = loop.index0 %}
       <div class="pr-extra">
         <div class="pr-extra-topo">
-          <input data-c="extras.{{ xi }}.titulo" value="{{ x.titulo }}" placeholder="Ex.: Seguro viagem" aria-label="Nome do serviço" maxlength="120">
+          <input data-c="extras.{{ xi }}.titulo" value="{{ x.titulo }}" placeholder="Ex.: Seguro viagem" aria-label="Nome do serviço">
           <span class="pr-linha-acoes">
             <button type="button" class="btn mini fantasma" data-acao="subir_extra:{{ xi }}" {{ "disabled" if loop.first }} aria-label="Subir" title="Subir">↑</button>
             <button type="button" class="btn mini fantasma" data-acao="descer_extra:{{ xi }}" {{ "disabled" if loop.last }} aria-label="Descer" title="Descer">↓</button>
