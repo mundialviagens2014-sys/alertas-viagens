@@ -197,3 +197,31 @@ def test_clientes_no_manager_e_inicio(db):
         assert 'href="/manager/clientes"' in inicio.text  # menu do Manager com a área de clientes
     finally:
         adm.__exit__(None, None, None)
+
+
+def test_uma_pessoa_emite_e_outra_vende(db):
+    julia, caio = _usuario(db, "Julia Vendas"), _usuario(db, "Caio Emissor")
+    conta = _conta(db)
+    adm = _site("admin", "admin123")
+    try:
+        assert 'name="vendedor_id"' in adm.get(f"/emissoes/nova?conta={conta.id}").text
+        r = adm.post("/emissoes/nova", data={
+            "forma": "programa_proprio", "conta_id": conta.id, "pontos": "10.000", "preco_venda": "500",
+            "localizador": "ZZV123", "emissor_id": caio.id, "vendedor_id": julia.id,
+            "passageiro_nome": "Maria", "passageiro_cpf": "",
+        })
+        assert "emitida por <b>Caio Emissor</b>" in r.text and "vendida por <b>Julia Vendas</b>" in r.text
+        e = db.query(Emissao).one()
+        db.refresh(e)
+        assert (e.emissor_nome, e.vendedor_id, e.vendedor_nome, e.vendeu, e.outro_vendedor) == (
+            "Caio Emissor", julia.id, "Julia Vendas", "Julia Vendas", True)
+        assert "vendeu: Julia Vendas" in adm.get("/emissoes").text
+        # a comissão continua com quem emitiu
+        linhas = comissoes_do_mes(db, e.data_emissao.year, e.data_emissao.month)
+        assert [l.emissor_nome for l in linhas if l.emissoes] == ["Caio Emissor"]
+        # vendedor igual ao emissor = campo vazio
+        adm.post(f"/emissoes/{e.id}", data={"emissor_id": str(caio.id), "vendedor_id": str(caio.id), "localizador": "ZZV123"})
+        db.refresh(e)
+        assert (e.vendedor_id, e.vendedor_nome, e.vendeu, e.outro_vendedor) == (None, None, "Caio Emissor", False)
+    finally:
+        adm.__exit__(None, None, None)

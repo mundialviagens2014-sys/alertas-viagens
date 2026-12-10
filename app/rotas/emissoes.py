@@ -208,7 +208,8 @@ def colunas_emissoes(ve_custo: bool) -> list[Coluna]:
                     Coluna("Taxa do cartão", lambda e: e.taxa_cartao, "dinheiro"),
                     Coluna("Custo total", lambda e: e.custo, "dinheiro"), Coluna("Lucro", lambda e: e.lucro, "dinheiro"),
                     Coluna("Lucro %", lambda e: round(e.lucro_pct, 1) if e.lucro_pct is not None else None, "pct")]
-    colunas += [Coluna("Emissor", lambda e: e.emissor_nome), Coluna("Pagamento do cliente", lambda e: e.metodo_pagamento),
+    colunas += [Coluna("Emissor", lambda e: e.emissor_nome), Coluna("Vendedor", lambda e: e.vendeu),
+                Coluna("Pagamento do cliente", lambda e: e.metodo_pagamento),
                 Coluna("Conta que recebeu", lambda e: e.conta_recebedora), Coluna("Conexões", lambda e: e.conexoes),
                 Coluna("Pedido nº", lambda e: e.pedido_id), Coluna("Registrada por", lambda e: e.usuario),
                 Coluna("Observação", lambda e: e.observacao)]
@@ -254,7 +255,7 @@ def lista_emissoes(request: Request, de: str = "", ate: str = "", q: str = "", p
         consulta = consulta.where(Emissao.status == ("ativa" if ver == "ativas" else "cancelada"))
     consulta = busca.aplicar(
         consulta, q,
-        [Emissao.localizador, Emissao.cliente_nome, Colaborador.nome, Emissao.emissor_nome, Agencia.nome,
+        [Emissao.localizador, Emissao.cliente_nome, Colaborador.nome, Emissao.emissor_nome, Emissao.vendedor_nome, Agencia.nome,
          Emissao.companhia, Emissao.observacao, _emissao_no_lugar,
          lambda termo: Emissao.passageiros.any(busca.sem_acento_sql(EmissaoPassageiro.nome).contains(termo, autoescape=True))],
         [lambda numero: Emissao.passageiros.any(EmissaoPassageiro.cpf.contains(numero, autoescape=True))])
@@ -383,7 +384,8 @@ async def salvar_emissao(request: Request, db: Session = Depends(get_db), usuari
         "forma", "conta_id", "fornecedor_id", "programa", "companhia", "localizador", "origem", "destino",
         "tipo_viagem", "data_ida", "data_volta", "hora_ida", "hora_volta", "pontos", "preco_venda", "taxa_embarque", "taxa_bagagem",
         "outros_custos", "cliente_nome", "cliente_id", "promocao_id", "observacao", "data_emissao", "qtd_passageiros",
-        "emissor_id", "metodo_pagamento", "conta_recebedora", "taxa_cartao", "conexoes", "pedido_id", "agencia_id",
+        "emissor_id", "vendedor_id", "metodo_pagamento", "conta_recebedora", "taxa_cartao", "conexoes", "pedido_id",
+        "agencia_id",
     )}
     v["forcar"] = form.get("forcar") == "true"
     nomes, cpfs = form.getlist("passageiro_nome"), form.getlist("passageiro_cpf")
@@ -403,6 +405,10 @@ async def salvar_emissao(request: Request, db: Session = Depends(get_db), usuari
     emissor = db.get(Usuario, ler_inteiro(v["emissor_id"])) if ler_inteiro(v["emissor_id"]) else None
     emissor = emissor or usuario
     v["emissor_id"] = emissor.id
+    # quem vendeu: só fica gravado quando é outra pessoa (vazio = quem emitiu)
+    vendedor = db.get(Usuario, ler_inteiro(v["vendedor_id"])) if ler_inteiro(v["vendedor_id"]) else None
+    if vendedor and vendedor.id == emissor.id:
+        vendedor = None
     agencia_id = ler_inteiro(v["agencia_id"])
     agencia_id = agencia_id if agencia_id and db.get(Agencia, agencia_id) else None
     try:
@@ -421,6 +427,7 @@ async def salvar_emissao(request: Request, db: Session = Depends(get_db), usuari
             observacao=v["observacao"], usuario=usuario.nome,
             data_emissao=datetime.combine(data_emissao, datetime.now().time()) if data_emissao else None,
             forcar=v["forcar"], emissor_id=emissor.id, emissor_nome=emissor.nome,
+            vendedor_id=vendedor.id if vendedor else None, vendedor_nome=vendedor.nome if vendedor else None,
             metodo_pagamento=_texto(v["metodo_pagamento"]) or None,
             conta_recebedora=_texto(v["conta_recebedora"]) or None,
             taxa_cartao=ler_numero(v["taxa_cartao"]) if pode(usuario, "custos") else None,
@@ -590,6 +597,13 @@ async def alterar_emissao(emissao_id: int, request: Request, db: Session = Depen
         emissor = db.get(Usuario, ler_inteiro(form.get("emissor_id"))) if ler_inteiro(form.get("emissor_id")) else None
         if emissor:
             campos.update(emissor_id=emissor.id, emissor_nome=emissor.nome)
+    if "vendedor_id" in form:
+        vendedor = db.get(Usuario, ler_inteiro(form.get("vendedor_id"))) if ler_inteiro(form.get("vendedor_id")) else None
+        quem_emite = campos.get("emissor_id", emissao.emissor_id)
+        if vendedor and vendedor.id != quem_emite:
+            campos.update(vendedor_id=vendedor.id, vendedor_nome=vendedor.nome)
+        else:
+            campos.update(vendedor_id=None, vendedor_nome=None)
     if "agencia_id" in form:
         agencia_id = ler_inteiro(form.get("agencia_id"))
         campos["agencia_id"] = agencia_id if agencia_id and db.get(Agencia, agencia_id) else None

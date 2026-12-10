@@ -41,7 +41,7 @@
   <div class="grade-2" style="grid-template-columns:minmax(0,1.5fr) minmax(0,1fr)">
     <div>
       <section class="cartao">
-        <h2>1. Quem emitiu</h2>
+        <h2>1. Quem emitiu e quem vendeu</h2>
         <div class="campos">
           <div><label for="data_emissao">Data do pedido</label><input id="data_emissao" name="data_emissao" type="date" value="{{ v.data_emissao or hoje().isoformat() }}"></div>
           <div><label for="emissor_id">Quem emitiu</label>
@@ -49,6 +49,12 @@
               {% for u in equipe %}<option value="{{ u.id }}" {{ 'selected' if v.emissor_id|string == u.id|string }}>{{ u.nome }}</option>{% endfor %}
             </select>
             <div class="ajuda">Conta para a comissão do mês.</div></div>
+          <div><label for="vendedor_id">Quem vendeu</label>
+            <select id="vendedor_id" name="vendedor_id" data-escolha>
+              <option value="">A mesma pessoa que emitiu</option>
+              {% for u in equipe %}<option value="{{ u.id }}" {{ 'selected' if v.vendedor_id and v.vendedor_id|string == u.id|string }}>{{ u.nome }}</option>{% endfor %}
+            </select>
+            <div class="ajuda">Mude quando uma pessoa vendeu e outra emitiu.</div></div>
           <div><label for="metodo_pagamento">Pagamento do cliente</label>
             <select id="metodo_pagamento" name="metodo_pagamento" data-escolha>
               <option value="">—</option>

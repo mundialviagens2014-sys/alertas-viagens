@@ -191,6 +191,9 @@ class Emissao(Base):
     # quem emitiu a passagem (base da comissão); normalmente quem registrou
     emissor_id: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id", ondelete="SET NULL"), index=True)
     emissor_nome: Mapped[str | None] = mapped_column(String(120), index=True)
+    # quem vendeu ao cliente, quando não foi a mesma pessoa que emitiu (vazio = o próprio emissor)
+    vendedor_id: Mapped[int | None] = mapped_column(Integer, index=True)
+    vendedor_nome: Mapped[str | None] = mapped_column(String(120))
     metodo_pagamento: Mapped[str | None] = mapped_column(String(30))  # PIX, boleto, cartão...
     conta_recebedora: Mapped[str | None] = mapped_column(String(80))
     taxa_cartao: Mapped[float | None] = mapped_column(Float)  # custo da maquininha/parcelamento
@@ -206,6 +209,16 @@ class Emissao(Base):
     passageiros: Mapped[list["EmissaoPassageiro"]] = relationship(
         back_populates="emissao", cascade="all, delete-orphan", order_by="EmissaoPassageiro.id"
     )
+
+    @property
+    def vendeu(self) -> str | None:
+        """Nome de quem vendeu: o vendedor informado ou, sem ele, quem emitiu."""
+        return self.vendedor_nome or self.emissor_nome
+
+    @property
+    def outro_vendedor(self) -> bool:
+        """Uma pessoa emitiu e outra vendeu."""
+        return bool(self.vendedor_nome) and self.vendedor_nome != self.emissor_nome
 
     @property
     def total(self) -> float:

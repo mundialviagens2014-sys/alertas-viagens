@@ -101,7 +101,7 @@
       <td class="pequeno">{% if e.conta %}<a href="/contas/{{ e.conta.id }}">{{ e.conta.colaborador.nome }}</a><div class="muted">{{ e.conta.programa }}</div>
         {% elif e.fornecedor %}{{ e.fornecedor.nome }}<div class="muted">fornecedor{% if e.programa %} · {{ e.programa }}{% endif %}</div>
         {% else %}<span class="muted">{{ formas_emissao.get(e.forma, e.forma).split(' (')[0] }}</span>{% endif %}</td>
-      <td class="pequeno">{{ e.emissor_nome or "—" }}</td>
+      <td class="pequeno">{{ e.emissor_nome or "—" }}{% if e.outro_vendedor %}<div class="muted">vendeu: {{ e.vendedor_nome }}</div>{% endif %}</td>
       <td class="num">{{ e.pontos|pontos if e.pontos else "" }}</td>
       <td class="num">{{ e.preco_venda|dinheiro if e.preco_venda is not none else "—" }}</td>
       {% if ve_custo %}<td class="num">{% if e.lucro is not none %}<span class="{{ 'mais' if e.lucro >= 0 else 'menos' }}">{{ e.lucro|dinheiro }}</span>{% else %}—{% endif %}</td>{% endif %}

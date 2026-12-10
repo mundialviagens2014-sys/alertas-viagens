@@ -10,7 +10,7 @@
 <div class="topo">
   <div>
     <h1>Emissão <span class="codigo">{{ e.localizador or "sem localizador" }}</span></h1>
-    <p class="sub">{{ e.data_emissao|datahora_ano }} · {{ formas_emissao.get(e.forma, e.forma) }}{% if e.emissor_nome %} · emitida por <b>{{ e.emissor_nome }}</b>{% endif %}{% if e.usuario and e.usuario != e.emissor_nome %} · registrada por {{ e.usuario }}{% endif %}
+    <p class="sub">{{ e.data_emissao|datahora_ano }} · {{ formas_emissao.get(e.forma, e.forma) }}{% if e.emissor_nome %} · emitida por <b>{{ e.emissor_nome }}</b>{% endif %}{% if e.outro_vendedor %} · vendida por <b>{{ e.vendedor_nome }}</b>{% endif %}{% if e.usuario and e.usuario != e.emissor_nome %} · registrada por {{ e.usuario }}{% endif %}
       {% if e.status != "ativa" %} · <span class="etiqueta off">cancelada</span>{% endif %}</p>
   </div>
   <div class="acoes">
@@ -58,6 +58,7 @@
       <h2>Emissor e pagamento</h2>
       <ul class="resumo-lado">
         <li><span>Quem emitiu</span><b>{{ e.emissor_nome or "—" }}</b></li>
+        <li><span>Quem vendeu</span><b>{{ e.vendeu or "—" }}</b></li>
         <li><span>Pagamento</span><b>{{ e.metodo_pagamento or "—" }}</b></li>
         <li><span>Conta que recebeu</span><b>{{ e.conta_recebedora or "—" }}</b></li>
         {% if ve_custo %}<li><span>Taxa do cartão</span><b>{{ e.taxa_cartao|dinheiro if e.taxa_cartao else "—" }}</b></li>{% endif %}
@@ -115,6 +116,11 @@
         <select name="emissor_id" data-escolha {{ travado }}>
           {% if not e.emissor_id %}<option value="">{{ e.emissor_nome or "—" }}</option>{% endif %}
           {% for u in equipe %}<option value="{{ u.id }}" {{ 'selected' if e.emissor_id == u.id }}>{{ u.nome }}</option>{% endfor %}
+        </select></div>
+      <div><label>Quem vendeu</label>
+        <select name="vendedor_id" data-escolha {{ travado }}>
+          <option value="">A mesma pessoa que emitiu</option>
+          {% for u in equipe %}<option value="{{ u.id }}" {{ 'selected' if e.vendedor_id == u.id }}>{{ u.nome }}</option>{% endfor %}
         </select></div>
       <div><label>Pagamento do cliente</label>
         <select name="metodo_pagamento" data-escolha {{ travado }}>
