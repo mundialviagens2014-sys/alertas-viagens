@@ -1,0 +1,143 @@
+<!doctype html>
+{# Cadastro do cliente por link (aberto sem login). Uma pergunta por vez com o cadastro.js; sem script, todas
+   aparecem juntas e o formulário funciona igual. Nada de script ou estilo dentro da página (a política proíbe). #}
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow, noarchive">
+  <meta name="referrer" content="no-referrer">
+  <title>Cadastro · {{ agencia }}</title>
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Cadastro · {{ agencia }}">
+  <meta property="og:description" content="Conte para onde você quer ir e a {{ agencia }} te avisa pelo WhatsApp quando aparecer uma promoção para o seu trecho.">
+  <meta property="og:image" content="{{ site }}/static/icone.png">
+  <link rel="stylesheet" href="/static/estilo.css?v={{ versao }}">
+  <link rel="stylesheet" href="/static/cadastro.css?v={{ versao }}">
+  <link rel="icon" type="image/png" href="/static/icone.png">
+  <meta name="theme-color" content="#1b468f">
+  <script src="/static/cadastro.js?v={{ versao }}" defer></script>
+</head>
+<body class="cad">
+<header class="cad-topo">
+  <img src="/static/logo.png?v={{ versao }}" alt="{{ agencia }}" width="637" height="270">
+</header>
+
+<main class="cad-caixa">
+{% if muitas_tentativas %}
+  <section class="cad-cartao cad-fim">
+    <h1>Muitas tentativas</h1>
+    <p>Aguarde alguns minutos e tente de novo.</p>
+  </section>
+{% elif enviado %}
+  <section class="cad-cartao cad-fim">
+    <div class="cad-ok" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>
+    <h1>Pronto{% if primeiro_nome %}, {{ primeiro_nome }}{% endif %}!</h1>
+    <p>Seu cadastro foi recebido. Quando aparecer uma promoção para o seu trecho, a {{ agencia }} te avisa pelo WhatsApp.</p>
+  </section>
+{% else %}
+  <form class="cad-cartao" method="post" action="/cadastro" novalidate data-passos {{ 'data-com-erro' if erros }}>
+    <div class="cad-progresso" aria-hidden="true"><span data-barra></span></div>
+    <p class="cad-contagem" data-contagem aria-live="polite"></p>
+
+    {% if erros %}
+    <div class="cad-erros" role="alert">
+      <b>Falta pouco:</b>
+      <ul>{% for e in erros %}<li>{{ e }}</li>{% endfor %}</ul>
+    </div>
+    {% endif %}
+
+    <section class="cad-passo cad-boas-vindas" data-passo>
+      <h1>Quer viajar pagando menos?</h1>
+      <p>Conte para onde você quer ir e quando, e a {{ agencia }} te avisa pelo WhatsApp assim que aparecer uma promoção para o seu trecho.</p>
+      <p class="cad-ajuda">Leva menos de 1 minuto.</p>
+    </section>
+
+    <section class="cad-passo" data-passo>
+      <label class="cad-pergunta" for="nome">Como podemos te chamar? <span class="cad-obrig">*</span></label>
+      <input class="cad-campo" id="nome" name="nome" autocomplete="name" maxlength="160" required value="{{ dados.nome or '' }}">
+    </section>
+
+    <section class="cad-passo" data-passo>
+      <label class="cad-pergunta" for="whatsapp">Qual é o seu WhatsApp? <span class="cad-obrig">*</span></label>
+      <p class="cad-ajuda">Com DDD. Exemplo: 88 98887-0400</p>
+      <input class="cad-campo" id="whatsapp" name="whatsapp" type="tel" inputmode="tel" autocomplete="tel" maxlength="40" required
+             data-telefone value="{{ dados.whatsapp or '' }}">
+    </section>
+
+    <fieldset class="cad-passo" data-passo>
+      <legend class="cad-pergunta">De onde você pretende sair? <span class="cad-obrig">*</span></legend>
+      <div class="cad-opcoes" data-obrigatorio>
+        {% for o in origens %}
+        <label class="cad-opcao"><input type="radio" name="origem" value="{{ o }}" {{ 'checked' if dados.origem == o }} data-avanca> <span>{{ o }}</span></label>
+        {% endfor %}
+        <label class="cad-opcao"><input type="radio" name="origem" value="outro" {{ 'checked' if dados.origem == 'outro' }} data-outro> <span>Outra cidade</span></label>
+      </div>
+      <input class="cad-campo cad-outro" name="origem_outra" maxlength="120" placeholder="Qual cidade?" aria-label="Qual cidade?"
+             value="{{ dados.origem_outra or '' }}" data-campo-outro>
+    </fieldset>
+
+    <section class="cad-passo" data-passo>
+      <label class="cad-pergunta" for="destino">Para onde você quer viajar? <span class="cad-obrig">*</span></label>
+      <p class="cad-ajuda">Um ou mais destinos. Exemplo: Rio de Janeiro, São Paulo, Paris</p>
+      <input class="cad-campo" id="destino" name="destino" maxlength="300" required value="{{ dados.destino or '' }}">
+    </section>
+
+    <fieldset class="cad-passo" data-passo>
+      <legend class="cad-pergunta">Que tipo de serviço te interessa? <span class="cad-obrig">*</span></legend>
+      <p class="cad-ajuda">Pode marcar mais de um.</p>
+      <div class="cad-opcoes" data-obrigatorio>
+        {% for s in servicos %}
+        <label class="cad-opcao"><input type="checkbox" name="servicos" value="{{ s }}" {{ 'checked' if s in (dados.servicos or []) }}> <span>{{ s }}</span></label>
+        {% endfor %}
+        <label class="cad-opcao"><input type="checkbox" name="servicos" value="Todos" {{ 'checked' if 'Todos' in (dados.servicos or []) }} data-todos> <span>Todos</span></label>
+      </div>
+    </fieldset>
+
+    <fieldset class="cad-passo" data-passo>
+      <legend class="cad-pergunta">Já tem uma data em mente?</legend>
+      <div class="cad-opcoes cad-lado">
+        <label class="cad-opcao"><input type="radio" name="tem_data" value="sim" {{ 'checked' if dados.tem_data == 'sim' }} data-avanca> <span>Sim</span></label>
+        <label class="cad-opcao"><input type="radio" name="tem_data" value="nao" {{ 'checked' if dados.tem_data == 'nao' }} data-avanca> <span>Não</span></label>
+      </div>
+    </fieldset>
+
+    <fieldset class="cad-passo" data-passo data-se="tem_data=sim">
+      <legend class="cad-pergunta">Quando você quer ir?</legend>
+      <p class="cad-ajuda">Pode deixar a volta em branco.</p>
+      <div class="cad-datas">
+        <label>Ida<input class="cad-campo" type="date" name="ida" value="{{ dados.ida or '' }}"></label>
+        <label>Volta<input class="cad-campo" type="date" name="volta" value="{{ dados.volta or '' }}"></label>
+      </div>
+    </fieldset>
+
+    <fieldset class="cad-passo" data-passo>
+      <legend class="cad-pergunta">Você autoriza receber promoções pelo WhatsApp? <span class="cad-obrig">*</span></legend>
+      <div class="cad-opcoes cad-lado" data-obrigatorio>
+        <label class="cad-opcao"><input type="radio" name="autoriza" value="sim" {{ 'checked' if dados.autoriza == 'sim' }} data-avanca> <span>Sim</span></label>
+        <label class="cad-opcao"><input type="radio" name="autoriza" value="nao" {{ 'checked' if dados.autoriza == 'nao' }} data-avanca> <span>Não</span></label>
+      </div>
+    </fieldset>
+
+    <section class="cad-passo" data-passo>
+      <label class="cad-pergunta" for="observacoes">Quer contar mais alguma coisa?</label>
+      <p class="cad-ajuda">Opcional. Exemplo: viajo com 2 crianças, prefiro voo direto.</p>
+      <textarea class="cad-campo" id="observacoes" name="observacoes" rows="4" maxlength="1000">{{ dados.observacoes or '' }}</textarea>
+    </section>
+
+    <div class="cad-escondido" aria-hidden="true">
+      <label>Site da empresa <input name="site_empresa" tabindex="-1" autocomplete="off"></label>
+    </div>
+
+    <p class="cad-erro-passo" data-erro role="alert"></p>
+    <div class="cad-botoes">
+      <button type="button" class="btn cad-voltar" data-voltar hidden>← Voltar</button>
+      <button type="button" class="btn primario cad-proximo" data-proximo hidden>Começar</button>
+      <button type="submit" class="btn primario cad-enviar" data-enviar>Enviar cadastro</button>
+    </div>
+  </form>
+{% endif %}
+  <p class="cad-rodape">{{ agencia }} · seus dados são usados só para te avisar das promoções.</p>
+</main>
+</body>
+</html>

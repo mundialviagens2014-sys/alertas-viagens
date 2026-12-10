@@ -56,6 +56,7 @@ from .rotas import menu as rotas_menu
 from .rotas import manager as rotas_manager
 from .rotas import milhas as rotas_milhas
 from .rotas import para_voce as rotas_para_voce
+from .rotas import cadastro as rotas_cadastro
 from .rotas import pedidos as rotas_pedidos
 from .rotas import whatsapp as rotas_whatsapp
 from .rotas import whatsapp_api as rotas_whatsapp_api
@@ -249,6 +250,7 @@ app.include_router(rotas_manager.rotas)
 app.include_router(rotas_configuracao.rotas)
 app.include_router(rotas_pedidos.rotas)
 app.include_router(rotas_para_voce.rotas)
+app.include_router(rotas_cadastro.rotas)
 app.include_router(rotas_whatsapp.rotas)
 app.include_router(rotas_whatsapp_api.rotas)
 app.include_router(rotas_crm.rotas)
@@ -1090,6 +1092,7 @@ def confirmar_importacao(
 def tela_formulario(request: Request, db: Session = Depends(get_db), usuario: Usuario = Depends(pode_alertas)):
     chave = formulario.chave_secreta(db)
     return render(request, "formulario.html", usuario, formularios=formulario.formularios(db),
+                  link_cadastro=endereco_site(request) + "/cadastro",
                   pode_mais=formulario.proximo_numero(db) is not None,
                   script=formulario.script_apps(chave),
                   automatico=settings.coleta_automatica, intervalo=settings.intervalo_formulario_min)

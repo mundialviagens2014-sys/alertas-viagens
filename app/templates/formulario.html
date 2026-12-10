@@ -11,6 +11,16 @@
   <a class="btn" href="/clientes">← Clientes</a>
 </div>
 
+<div class="cartao">
+  <h2 style="margin:0 0 .3rem">Cadastro pelo link do MVO</h2>
+  <p class="muted pequeno" style="margin:0 0 .6rem">Mande este link para o cliente: as perguntas aparecem uma por vez e o cadastro entra
+    direto em Clientes, com a mensagem de confirmação na fila do WhatsApp. Não precisa de formulário do Google.</p>
+  <div class="acoes">
+    <input readonly value="{{ link_cadastro }}" style="flex:1; min-width:14rem" onclick="this.select()">
+    <a class="btn" href="/cadastro" target="_blank" rel="noopener">Abrir</a>
+  </div>
+</div>
+
 {% if formularios %}
 <div class="acoes" style="justify-content:space-between; margin-bottom:.75rem">
   <h2 style="margin:0">Formulários ligados ({{ formularios|length }})</h2>
