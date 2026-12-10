@@ -2344,3 +2344,4 @@ body:has(.assistente) .aviso-pilha { bottom: 5rem; }
 .marcar-varios label { display: inline-flex; align-items: center; gap: 6px; margin: 0; padding: 6px 10px; border: 1px solid var(--linha, #d5dbe5); border-radius: 999px; font-weight: 500; cursor: pointer; }
 .marcar-varios label:has(input:checked) { border-color: var(--azul, #1d4ed8); background: color-mix(in srgb, var(--azul, #1d4ed8) 10%, transparent); }
 .marcar-varios input { width: auto; margin: 0; }
+.obs-emissao { margin-top: 3px; font-size: .82em; font-style: italic; color: var(--tinta, #334155); white-space: pre-line; }

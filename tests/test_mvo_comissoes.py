@@ -235,3 +235,19 @@ def test_uma_pessoa_emite_e_outra_vende(db):
         assert (e.vendedor_nome, e.ids_vendedores) == (None, [])
     finally:
         adm.__exit__(None, None, None)
+
+
+def test_observacoes_no_registro_e_na_lista(db):
+    conta = _conta(db)
+    adm = _site("admin", "admin123")
+    try:
+        assert '<textarea id="observacao"' in adm.get(f"/emissoes/nova?conta={conta.id}").text
+        adm.post("/emissoes/nova", data={
+            "forma": "programa_proprio", "conta_id": conta.id, "pontos": "10.000", "preco_venda": "500",
+            "localizador": "ZZO123", "observacao": "Cliente paga a bagagem na volta",
+            "passageiro_nome": "Maria", "passageiro_cpf": "",
+        })
+        assert db.query(Emissao).one().observacao == "Cliente paga a bagagem na volta"
+        assert "Obs.: Cliente paga a bagagem na volta" in adm.get("/emissoes").text
+    finally:
+        adm.__exit__(None, None, None)

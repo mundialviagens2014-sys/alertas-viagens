@@ -160,7 +160,7 @@
             <div class="ajuda">Define o preço sugerido (B2B, B2F ou preço especial da agência).</div></div>
           <div><label for="cliente_nome">Cliente</label><input id="cliente_nome" name="cliente_nome" list="lista-clientes" data-escolha value="{{ v.cliente_nome or '' }}" placeholder="quem comprou"></div>
         </div>
-        <div style="margin-top:1rem"><label for="observacao">Observação</label><input id="observacao" name="observacao" type="text" value="{{ v.observacao or '' }}"></div>
+        <div style="margin-top:1rem"><label for="observacao">Observações</label><textarea id="observacao" name="observacao" style="min-height:70px" placeholder="Qualquer detalhe desta emissão: combinado com o cliente, bagagem, assento, pendências…">{{ v.observacao or '' }}</textarea></div>
       </section>
     </div>
 
