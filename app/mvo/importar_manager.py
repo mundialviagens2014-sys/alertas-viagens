@@ -27,6 +27,7 @@ from ..models_mvo import (Agencia, Colaborador, CompraExterna, ContaPrograma, Em
 from ..parser import _normalizar
 from ..programas import nome_programa, parece_programa
 from ..servicos import ajustar_nome, limpar_programas_numero, normalizar_telefone
+from . import importar_historico as hist
 from .contas import formatar_pontos, lancar, so_digitos
 
 TIPOS = {
@@ -35,6 +36,7 @@ TIPOS = {
     "fornecedores": "Fornecedores de pontos",
     "agencias": "Agências parceiras",
     "emissoes": "Emissões (histórico)",
+    **hist.TIPOS,
 }
 
 _ENDERECO = [
@@ -153,8 +155,10 @@ REGRAS: dict[str, list[tuple[str, tuple[str, ...]]]] = {
     ],
 }
 
+REGRAS.update(hist.REGRAS)
+
 OBRIGATORIAS = {"pessoas": ("nome",), "contas": ("programa",), "fornecedores": ("nome",), "agencias": ("nome",),
-                "emissoes": ("localizador",)}
+                "emissoes": ("localizador",), **hist.OBRIGATORIAS}
 
 NOMES_CAMPOS = {
     "perfil": "Perfil", "cpf": "CPF", "email": "E-mail", "telefone": "Telefone", "pix": "PIX",
@@ -211,6 +215,10 @@ MODELOS = {
 
 _NAO = {"nao", "n", "no", "false", "0", "inativo", "inativa", "bloqueado", "bloqueada", "desativado", "desativada",
         "excluido", "cancelado", "suspenso", "suspensa"}
+
+MODELOS.update(hist.MODELOS)
+for _campo, _nome in hist.NOMES_CAMPOS.items():
+    NOMES_CAMPOS.setdefault(_campo, _nome)
 
 
 @dataclass
@@ -337,6 +345,9 @@ def _coluna_do_programa(titulos: list[str], mapa: dict[str, int], corpo: list[tu
 def detectar_tipo(titulos: list[str], corpo: list[tuple[int, list]]) -> str | None:
     """Que lista do Manager é esta, pelos títulos (e pelo perfil FIDELIZADO/CLIENTE das pessoas)."""
     norm = [_normalizar(t or "") for t in titulos]
+    historico = hist.detectar(norm)
+    if historico:
+        return historico
 
     def coluna(*chaves):
         return next((i for i, n in enumerate(norm) if any(_contem(n, ch) for ch in chaves)), None)
@@ -437,6 +448,8 @@ def analisar(db: Session, tipo: str, mapa: dict[str, int], corpo: list[tuple[int
         raise ValueError("Tipo de planilha desconhecido.")
     if tipo == "emissoes":
         return _analisar_emissoes(db, mapa, corpo)
+    if tipo in hist.TIPOS:
+        return hist.analisar(db, tipo, mapa, corpo, LinhaManager, _data_hora, _data)
 
     def celula(linha, campo):
         i = mapa.get(campo)
@@ -926,6 +939,9 @@ def aplicar(db: Session, tipo: str, itens: list[LinhaManager], usuario: str | No
         if item.destino == "emissao":
             _gravar_emissao(db, item, usuario)
             resumo["emissoes"] += 1
+        elif item.destino in hist.TIPOS:
+            hist.gravar(db, item, usuario)
+            resumo[item.destino] = resumo.get(item.destino, 0) + 1
         elif item.destino == "colaborador":
             col = Colaborador() if novo else db.get(Colaborador, item.alvo_id)
             _preencher(col, dict(d, numero=d.get("numero_endereco")),

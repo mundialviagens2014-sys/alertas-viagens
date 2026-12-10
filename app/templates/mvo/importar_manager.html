@@ -21,6 +21,10 @@
             {% elif chave == "contas" %}Uma linha por conta: colaborador, programa, saldo e, se tiver, custo, login e senha.
             {% elif chave == "agencias" %}Lista de agências do Manager (Programa → Cadastro → Agência), com a franquia.
             {% elif chave == "emissoes" %}Histórico de emissões, com passageiros, valores e a conta usada. Não desconta pontos: o saldo importado já é o atual.
+            {% elif chave == "pedidos" %}Pedidos de emissão do Manager, com passageiros e a emissão que os atendeu.
+            {% elif chave == "compras" %}Compras de milhas de fornecedores/consolidadoras. A emissão de balcão ganha o fornecedor.
+            {% elif chave == "lancamentos" %}Movimentos das contas no Manager. Entram como histórico: aparecem na conta, mas não mudam o saldo.
+            {% elif chave == "contratos" %}Contratos dos colaboradores (ex.: Diamante), com início, vencimento e valor de resgate.
             {% else %}Quem vende pontos para a agência.{% endif %}</span></span></label>
       {% endfor %}
     </div>
@@ -101,11 +105,14 @@
           {% elif i.acao == "atualizar" %}<span class="etiqueta">já existe</span>
           {% elif i.acao == "ignorar" %}<span class="etiqueta off">repetido</span>
           {% else %}<span class="etiqueta falha">erro</span>{% endif %}</td>
-      <td class="pequeno">{{ {"colaborador": "Colaborador", "cliente": "Cliente (alertas)", "conta": "Conta", "fornecedor": "Fornecedor", "agencia": "Agência", "emissao": "Emissão"}.get(i.destino, "—") }}</td>
+      <td class="pequeno">{{ {"colaborador": "Colaborador", "cliente": "Cliente (alertas)", "conta": "Conta", "fornecedor": "Fornecedor", "agencia": "Agência", "emissao": "Emissão", "pedidos": "Pedido", "compras": "Compra externa", "lancamentos": "Lançamento", "contratos": "Contrato"}.get(i.destino, "—") }}</td>
       <td class="pequeno">
         {% if i.destino == "emissao" %}
           <b>{{ d.localizador or "sem localizador" }}</b> · {{ d.origem or "?" }} → {{ d.destino or "?" }}{% if d.data_emissao %} · {{ d.data_emissao.strftime("%d/%m/%Y") }}{% endif %}{% if d.status == "cancelada" %} · <span class="etiqueta off">cancelada</span>{% endif %}
           <div class="muted">{{ d.programa or formas_emissao.get(d.forma, d.forma) }}{% if d.titular %} · {{ d.titular }}{% endif %}{% if d.pontos %} · {{ d.pontos|pontos }} pts{% endif %}{% if d.preco_venda is not none %} · venda {{ d.preco_venda|dinheiro }}{% endif %}{% if d.passageiros %} · {{ d.passageiros|length }} passageiro(s){% endif %}{% if d.agencia %} · {{ d.agencia }}{% endif %}</div>
+        {% elif i.destino in ("pedidos", "compras", "lancamentos", "contratos") %}
+          <b>nº {{ d.id_manager or "?" }} no Manager</b>{% if d.status %} · {{ d.status }}{% endif %}
+          <div class="muted">{% if d.origem or d.destino %}{{ d.origem or "?" }} → {{ d.destino or "?" }} · {% endif %}{% if d.programa %}{{ d.programa }} · {% endif %}{% if d.pontos %}{{ d.pontos|pontos }} pts · {% endif %}{% if d.valor %}{{ d.valor|dinheiro }} · {% endif %}{% if d.tipo %}{{ d.tipo }} · {% endif %}{{ d.observacoes or "" }}</div>
         {% elif i.destino == "conta" %}
           <b>{{ d.nome or d.cpf|cpf }}</b> · {{ d.programa or "?" }}{% if d.numero %} · nº {{ d.numero }}{% endif %}
           <div class="muted">saldo {{ d.saldo|pontos }}{% if d.custo_milheiro %} · {{ d.custo_milheiro|milheiro }}/mil{% elif d.custo_total %} · custo {{ d.custo_total|dinheiro }}{% endif %}

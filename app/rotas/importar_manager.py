@@ -45,7 +45,9 @@ def _limpar_antigos() -> None:
 # de volta para a lista de cada tipo
 VOLTAR = {"pessoas": ("/colaboradores", "Colaboradores"), "contas": ("/contas", "Programas"),
           "fornecedores": ("/fornecedores", "Fornecedores"), "agencias": ("/agencias", "Agências"),
-          "emissoes": ("/emissoes", "Emissões")}
+          "emissoes": ("/emissoes", "Emissões"), "pedidos": ("/pedidos?status=todos", "Pedidos"),
+          "compras": ("/compras-externas", "Compras externas"), "lancamentos": ("/lancamentos?ver=historico", "Lançamentos"),
+          "contratos": ("/contratos?status=todos", "Contratos")}
 LIMITE_PREVIA = 300  # linhas sem observação mostradas na conferência (a planilha inteira é importada)
 LIMITE_AVISOS = 1000  # linhas com observação mostradas (erros primeiro): a página não pode ficar enorme
 
@@ -158,6 +160,10 @@ def confirmar(request: Request, token: str = Form(...), tipo: str = Form(...),
         partes.append(f"{r['agencias']} agência(s)")
     if r["emissoes"]:
         partes.append(f"{r['emissoes']} emissão(ões)")
+    for chave, nome in (("pedidos", "pedido(s)"), ("compras", "compra(s) externa(s)"),
+                        ("lancamentos", "lançamento(s) do histórico"), ("contratos", "contrato(s)")):
+        if r.get(chave):
+            partes.append(f"{r[chave]} {nome}")
     resumo = ", ".join(partes) or "nada"
     registrar(db, usuario, "importacao_manager", None, f"{imp.TIPOS[tipo]}: {resumo} "
               f"({r['criados']} novos, {r['atualizados']} atualizados, {r['erros']} com erro)", ip_de(request))
@@ -168,5 +174,5 @@ def confirmar(request: Request, token: str = Form(...), tipo: str = Form(...),
         texto += f" {r['erros'] + r['ignorados']} linha(s) ficaram de fora (erro ou repetidas)."
     avisar(request, texto)
     destino = {"pessoas": "/colaboradores", "contas": "/disponibilidade?zeradas=1", "fornecedores": "/fornecedores",
-               "agencias": "/agencias", "emissoes": "/emissoes"}[tipo]
+               "agencias": "/agencias", "emissoes": "/emissoes"}.get(tipo) or VOLTAR[tipo][0]
     return voltar(destino)

@@ -478,6 +478,8 @@ def lista_lancamentos(
         consulta = consulta.where(Lancamento.status == "ativo", Lancamento.data_efetivacao > date.today())
     elif ver == "cancelados":
         consulta = consulta.where(Lancamento.status == "cancelado")
+    elif ver == "historico":
+        consulta = consulta.where(Lancamento.status == "historico")
     if quer_planilha(formato):
         checar_exportar(usuario)
         colunas = [
@@ -493,7 +495,7 @@ def lista_lancamentos(
                         Coluna("R$ por milheiro", lambda l: l.preco_milheiro, "dinheiro")]
         colunas += [Coluna("Fornecedor", lambda l: l.fornecedor.nome if l.fornecedor else None),
                     Coluna("Emissão", lambda l: (l.emissao.localizador or f"nº {l.emissao.id}") if l.emissao else None),
-                    Coluna("Status", lambda l: "Cancelado" if l.status == "cancelado" else "Ativo"),
+                    Coluna("Status", lambda l: {"cancelado": "Cancelado", "historico": "Histórico do Manager"}.get(l.status, "Ativo")),
                     Coluna("Observação", lambda l: l.observacao), Coluna("Lançado por", lambda l: l.usuario)]
         itens = db.scalars(consulta.options(selectinload(Lancamento.emissao))
                            .order_by(Lancamento.data_efetivacao.desc(), Lancamento.id.desc())).all()

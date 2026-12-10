@@ -503,3 +503,102 @@ def test_usuario_do_emissor():
     assert imp._usuario_do_emissor("Rozalina Vitória", equipe) is None
     assert imp._usuario_do_emissor("Ana", equipe) == 1
     assert imp._usuario_do_emissor("Ana Souza", equipe) is None
+
+
+def test_historico_do_manager_pedidos_compras_lancamentos_contratos(db):
+    from datetime import date, datetime
+
+    from app.models_mvo import CompraExterna, Contrato, Emissao, PedidoEmissao
+    from app.mvo.contas import lancar, recalcular_conta
+
+    ana = Colaborador(nome="Ana Paula Souza", cpf="52998224725")
+    db.add(ana)
+    db.flush()
+    conta = ContaPrograma(colaborador_id=ana.id, programa="Smiles")
+    forn = Fornecedor(nome="Fly Guru")
+    db.add_all([conta, forn, Emissao(id_manager=777, localizador="QGCGAN", data_emissao=datetime(2026, 11, 23, 10),
+                                     forma="fornecedor")])
+    db.flush()
+    lancar(db, conta, "saldo_inicial", 50_000, valor=900.0)
+    db.commit()
+
+    def importar(linhas, tipo_marcado="pessoas"):
+        titulos, mapa, corpo = imp.ler(_xlsx(linhas), "h.xlsx", tipo_marcado)
+        tipo = imp.detectar_tipo(titulos, corpo)
+        titulos, mapa, corpo = imp.ler(_xlsx(linhas), "h.xlsx", tipo)
+        itens = imp.analisar(db, tipo, mapa, corpo)
+        imp.aplicar(db, tipo, itens, usuario="teste")
+        db.commit()
+        return tipo, itens
+
+    pedidos = [imp.MODELOS["pedidos"][0],
+               [1, "20/01/2026 08:28", "Aguardando", "hebert", "Ida e volta", "GRU", "FOR", "09/02/2026",
+                "15/02/2026", "AMERICAN_AIRLINES", 2, "A - 1\nB - 2", 884.5, "nota", "Hebert", ""],
+               [2, "21/01/2026 08:28", "Emitido", "x", "Simples", "FOR", "GRU", "", "", "SMILES", 1, "", "", "",
+                "", 777]]
+    tipo, itens = importar(pedidos)
+    assert tipo == "pedidos" and [i.acao for i in itens] == ["criar", "criar"]
+    p1, p2 = db.query(PedidoEmissao).order_by(PedidoEmissao.id_manager).all()
+    assert (p1.status, p1.tipo_emissao, p1.qtd_passageiros, p1.preco_combinado, p1.origem) == (
+        "aguardando", "ida_volta", 2, 884.5, "GRU")
+    assert p2.status == "emitido" and p2.emissao_id == db.query(Emissao).one().id
+    assert importar(pedidos)[1][0].acao == "ignorar"  # importar de novo não duplica
+    assert db.query(PedidoEmissao).count() == 2
+
+    compras = [imp.MODELOS["compras"][0],
+               [10, "23/11/2026", "Emitida", "Fly Guru", "", "LATAM_PASS", 20002, 642.42, "Loc QGCGAN", "janny", 777],
+               [11, "24/11/2026", "Cancelada", "Balcão Novo", "", "SMILES", 1000, 30, "", "", ""]]
+    tipo, itens = importar(compras)
+    assert tipo == "compras"
+    c10, c11 = db.query(CompraExterna).order_by(CompraExterna.id_manager).all()
+    assert (c10.fornecedor_id, c10.pontos, c10.valor, c10.status) == (forn.id, 20002, 642.42, "paga")
+    assert c11.status == "cancelada" and c11.fornecedor_id is None and "Balcão Novo" in c11.observacao
+    assert db.query(Emissao).one().fornecedor_id == forn.id  # a emissão de balcão ganhou o fornecedor
+
+    lancs = [imp.MODELOS["lancamentos"][0],
+             [100, "05/06/2025 08:40", "05/06/2025", "BUY", "ACTIVE", "Ana", "529.982.247-25", "SMILES", 25000,
+              567.06, "", ""],
+             [101, "06/06/2025 08:40", "06/06/2025", "EMISSION", "ACTIVE", "Ana", "529.982.247-25", "SMILES", -17000,
+              "", "", 777],
+             [102, "07/06/2025", "", "BUY", "CANCELED", "Ana", "529.982.247-25", "SMILES", 1000, 20, "", ""],
+             [103, "07/06/2025", "", "BUY", "ACTIVE", "Fulano", "111.444.777-35", "SMILES", 1000, 20, "", ""]]
+    tipo, itens = importar(lancs)
+    assert tipo == "lancamentos" and [i.acao for i in itens] == ["criar", "criar", "criar", "erro"]
+    hist = {l.id_manager: l for l in db.query(Lancamento).filter(Lancamento.id_manager.is_not(None))}
+    assert (hist[100].tipo, hist[100].pontos, hist[100].status, hist[100].valor) == ("compra", 25000, "historico", 567.06)
+    assert (hist[101].tipo, hist[101].pontos, hist[101].emissao_id) == ("emissao", -17000, db.query(Emissao).one().id)
+    assert hist[102].status == "cancelado" and hist[100].data_efetivacao == date(2025, 6, 5)
+    # o histórico não mexe no saldo
+    db.expire_all()
+    assert db.get(ContaPrograma, conta.id).saldo == 50_000
+    recalcular_conta(db, db.get(ContaPrograma, conta.id))
+    assert db.get(ContaPrograma, conta.id).saldo == 50_000
+
+    contratos = [imp.MODELOS["contratos"][0],
+                 [5, "Ana", "529.982.247-25", "DIAMANTE", "", "30/03/2024", "30/03/2025", 750, "ATIVO", ""]]
+    tipo, itens = importar(contratos)
+    k = db.query(Contrato).one()
+    assert (tipo, k.colaborador_id, k.tipo, k.valor_resgate, k.data_vencimento) == (
+        "contratos", ana.id, "Diamante", 750, date(2025, 3, 30))
+
+    site = _site()
+    try:
+        r = site.get("/lancamentos?ver=historico")
+        assert r.status_code == 200 and "histórico" in r.text and "Manager: Compra" in r.text
+        assert site.get(f"/contas/{conta.id}").status_code == 200
+        assert site.get("/pedidos?status=todos").status_code == 200
+        assert site.get("/compras-externas").status_code == 200
+        r = site.get("/importar-manager")
+        assert "Lançamentos das contas (histórico" in r.text
+        assert site.get("/importar-manager/modelo/lancamentos.xlsx").status_code == 200
+        # pela tela: reconhece o tipo pela primeira coluna, confere e grava
+        novo = [imp.MODELOS["pedidos"][0], [3] + pedidos[1][1:]]
+        r = site.post("/importar-manager", data={"tipo": "pessoas"},
+                      files={"arquivo": ("pedidos.xlsx", _xlsx(novo), XLSX)})
+        assert "Pedidos de emissão (histórico)" in r.text and "nº 3 no Manager" in r.text
+        token = r.text.split('name="token" value="')[1].split('"')[0]
+        r = site.post("/importar-manager/confirmar", data={"token": token, "tipo": "pedidos"})
+        assert "Importação concluída: 1 pedido(s)" in r.text
+        assert db.query(PedidoEmissao).count() == 3
+    finally:
+        site.__exit__(None, None, None)

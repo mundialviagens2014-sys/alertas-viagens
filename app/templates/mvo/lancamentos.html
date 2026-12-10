@@ -36,6 +36,7 @@
     <option value="ativos" {{ 'selected' if ver == 'ativos' }}>Válidos</option>
     <option value="futuros" {{ 'selected' if ver == 'futuros' }}>A creditar</option>
     <option value="cancelados" {{ 'selected' if ver == 'cancelados' }}>Cancelados</option>
+    <option value="historico" {{ 'selected' if ver == 'historico' }}>Histórico do Manager</option>
     <option value="todos" {{ 'selected' if ver == 'todos' }}>Todos</option>
   </select>
   <button class="btn">Filtrar</button>
@@ -48,12 +49,12 @@
   <thead><tr><th>Data</th><th>Conta</th><th>Movimento</th><th class="num">Pontos</th>{% if ve_custo %}<th class="num">Valor</th>{% endif %}<th></th></tr></thead>
   <tbody>
   {% for l in lancamentos %}
-    <tr class="{{ 'cancelado' if l.status != 'ativo' }}">
+    <tr class="{{ 'cancelado' if l.status == 'cancelado' else 'muted' if l.status == 'historico' }}">
       <td class="pequeno" style="white-space:nowrap">{{ l.data_efetivacao|data }}
         {% if l.futuro and l.status == 'ativo' %}<div><span class="etiqueta futuro">a creditar</span></div>{% endif %}</td>
       <td><a href="/contas/{{ l.conta.id }}"><b>{{ l.conta.colaborador.nome }}</b></a><div class="muted pequeno">{{ l.conta.programa }}</div></td>
       <td><span class="etiqueta {{ 'entrada' if l.entrada else 'saida' }}">{{ l.nome_tipo }}</span>
-        {% if l.status != 'ativo' %}<span class="etiqueta off">cancelado</span>{% endif %}
+        {% if l.status == 'historico' %}<span class="etiqueta off" title="Movimento do Manager: não muda o saldo">histórico</span>{% elif l.status != 'ativo' %}<span class="etiqueta off">cancelado</span>{% endif %}
         <div class="pequeno">{% if l.emissao_id %}<a href="/emissoes/{{ l.emissao_id }}">{{ l.observacao or "Emissão" }}</a>{% else %}{{ l.observacao or "" }}{% endif %}</div>
         <div class="pequeno muted">{% if l.fornecedor %}{{ l.fornecedor.nome }} · {% endif %}{{ l.usuario or "" }}</div></td>
       <td class="num"><span class="{{ 'mais' if l.entrada else 'menos' }}">{{ l.pontos|sinal }}</span></td>

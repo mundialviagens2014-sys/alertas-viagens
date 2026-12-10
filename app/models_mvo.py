@@ -265,6 +265,7 @@ class Lancamento(Base):
     fornecedor_id: Mapped[int | None] = mapped_column(ForeignKey("fornecedores.id", ondelete="SET NULL"))
     emissao_id: Mapped[int | None] = mapped_column(ForeignKey("emissoes.id", ondelete="SET NULL"), index=True)
     par_id: Mapped[int | None] = mapped_column(Integer, index=True)  # transferência: o lançamento da outra conta
+    id_manager: Mapped[int | None] = mapped_column(Integer, index=True)  # lançamento trazido do Manager (histórico)
     observacao: Mapped[str | None] = mapped_column(Text)
     status: Mapped[str] = mapped_column(String(15), default="ativo", index=True)  # ativo, cancelado
     usuario: Mapped[str | None] = mapped_column(String(120))
@@ -453,6 +454,7 @@ class Contrato(Base):
     data_inicio: Mapped[date | None] = mapped_column(Date)
     data_vencimento: Mapped[date | None] = mapped_column(Date)
     valor_resgate: Mapped[float | None] = mapped_column(Float)
+    id_manager: Mapped[int | None] = mapped_column(Integer)  # contrato trazido do Manager
     observacoes: Mapped[str | None] = mapped_column(Text)
     criado_em: Mapped[datetime] = mapped_column(DateTime, default=agora)
 
@@ -487,6 +489,7 @@ class CompraExterna(Base):
     status: Mapped[str] = mapped_column(String(15), default="pendente", index=True)
     conta_id: Mapped[int | None] = mapped_column(ForeignKey("contas_programa.id", ondelete="SET NULL"))
     lancamento_id: Mapped[int | None] = mapped_column(Integer)
+    id_manager: Mapped[int | None] = mapped_column(Integer)  # compra trazida do Manager
     observacao: Mapped[str | None] = mapped_column(Text)
     usuario: Mapped[str | None] = mapped_column(String(120))
     criado_em: Mapped[datetime] = mapped_column(DateTime, default=agora)
@@ -528,6 +531,7 @@ class PedidoEmissao(Base):
     passageiros: Mapped[str | None] = mapped_column(Text)  # nomes e CPFs, um por linha
     observacoes: Mapped[str | None] = mapped_column(Text)
     preco_combinado: Mapped[float | None] = mapped_column(Float)
+    id_manager: Mapped[int | None] = mapped_column(Integer)  # pedido trazido do Manager
     emissao_id: Mapped[int | None] = mapped_column(Integer)
     usuario: Mapped[str | None] = mapped_column(String(120))
     atendido_por: Mapped[str | None] = mapped_column(String(120))
