@@ -2250,11 +2250,15 @@ form.filtros .faixa-filtro input:focus { background: var(--papel-2) !important; 
 
 /* propostas (10/12): quadros do topo editáveis, serviços adicionais e prints nas observações */
 .pr-quadros { display: grid; gap: .45rem; margin-bottom: .9rem; }
-.pr-quadro { display: grid; grid-template-columns: minmax(0, 11rem) minmax(0, 1fr); gap: .45rem; }
+.pr-quadro { display: grid; grid-template-columns: auto minmax(0, 11rem) minmax(0, 1fr); gap: .45rem; align-items: center; }
+.pr-quadro-mostrar { display: grid; place-items: center; width: 1.6rem; cursor: pointer; }
+.pr-quadro-mostrar input { width: 1.05rem; height: 1.05rem; }
+.pr-quadro-mostrar .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.pr-quadro.escondido input[type=text], .pr-quadro.escondido input:not([type]) { opacity: .45; text-decoration: line-through; }
 .pr-linha-titulo { margin: .7rem 0 .1rem; padding-top: .6rem; border-top: 1px dashed var(--linha-forte); font-size: .72rem; font-weight: 700;
   letter-spacing: .05em; text-transform: uppercase; color: var(--laranja-texto); }
 .pr-linha.adicional input:first-child { border-left: 3px solid var(--laranja); }
-@media (max-width: 700px) { .pr-quadro { grid-template-columns: 1fr 1fr; } }
+@media (max-width: 700px) { .pr-quadro { grid-template-columns: auto 1fr 1fr; } }
 
 /* ---------------------------------------------------------------- Assistente do MVO: botão no canto inferior direito (10/12)
    No celular ele já mora na barra de cima do app ("Pergunte ao MVO"); aqui é o do computador. */

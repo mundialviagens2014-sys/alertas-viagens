@@ -62,10 +62,12 @@
         {{ campo("Pessoas", "pessoas", c.pessoas, "number", "curto") }}
       </div>
       <details class="pr-mais-opcoes" {{ "open" if quadros|selectattr("proprio")|list }}><summary>Quadros do topo (Viagem, Hospedagem, Por pessoa): mudar os textos</summary>
-        <p class="pequeno muted" style="margin:.5rem 0">O MVO monta cada quadro sozinho. Escreva por cima para mudar o nome ou o texto; vazio volta ao automático.</p>
+        <p class="pequeno muted" style="margin:.5rem 0">O MVO monta cada quadro sozinho. Escreva por cima para mudar o nome ou o texto; vazio volta ao automático. <b>Desmarque a caixinha para tirar o quadro da proposta.</b></p>
         <div class="pr-quadros">
           {% for q in quadros %}
-          <div class="pr-quadro">
+          <div class="pr-quadro{{ '' if q.mostrar else ' escondido' }}">
+            <label class="pr-quadro-mostrar" title="Desmarque para tirar este quadro da proposta"><input type="checkbox" data-c="resumo.{{ q.chave }}.mostrar" {{ "checked" if q.mostrar }}
+              onchange="this.closest('.pr-quadro').classList.toggle('escondido', !this.checked)"><span class="sr-only">Mostrar o quadro {{ q.rotulo_padrao }}</span></label>
             <input data-c="resumo.{{ q.chave }}.rotulo" value="{{ c.resumo[q.chave].rotulo }}" placeholder="{{ q.rotulo_padrao }}" aria-label="Nome do quadro {{ q.rotulo_padrao }}" maxlength="30">
             <input data-c="resumo.{{ q.chave }}.valor" value="{{ c.resumo[q.chave].valor }}" placeholder="{{ q.automatico or 'aparece quando houver dados' }}" aria-label="Texto do quadro {{ q.rotulo_padrao }}" maxlength="60">
           </div>

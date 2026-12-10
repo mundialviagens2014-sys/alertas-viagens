@@ -156,9 +156,13 @@ def _tabela(t: dict, pessoas_padrao: int) -> dict:
 
 def _resumo_proprio(r) -> dict:
     r = r if isinstance(r, dict) else {}
-    return {chave: {"rotulo": _t((r.get(chave) or {}).get("rotulo") if isinstance(r.get(chave), dict) else "", 30),
-                    "valor": _t((r.get(chave) or {}).get("valor") if isinstance(r.get(chave), dict) else "", 60)}
-            for chave in RESUMO}
+    def um(chave):
+        q = r.get(chave) if isinstance(r.get(chave), dict) else {}
+        # "mostrar" desmarcado tira o quadro da proposta (página, PDF e Word)
+        return {"rotulo": _t(q.get("rotulo"), 30), "valor": _t(q.get("valor"), 60),
+                "mostrar": q.get("mostrar", True) not in (False, 0, "0", "false", "")}
+
+    return {chave: um(chave) for chave in RESUMO}
 
 
 def normalizar(c: dict | None) -> dict:
@@ -229,8 +233,10 @@ def resumo(c: dict) -> list[dict]:
     quadros = []
     for chave, rotulo in RESUMO.items():
         proprio = c.get("resumo", {}).get(chave, {})
-        quadros.append({"chave": chave, "rotulo": proprio.get("rotulo") or rotulo, "rotulo_padrao": rotulo,
-                        "valor": proprio.get("valor") or automatico[chave], "automatico": automatico[chave]})
+        mostrar = proprio.get("mostrar", True)
+        quadros.append({"chave": chave, "rotulo": proprio.get("rotulo") or rotulo, "rotulo_padrao": rotulo, "mostrar": mostrar,
+                        "valor": (proprio.get("valor") or automatico[chave]) if mostrar else "",
+                        "automatico": automatico[chave]})
     return quadros
 
 

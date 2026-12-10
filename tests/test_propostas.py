@@ -479,6 +479,19 @@ def test_quadros_servicos_adicionais_e_prints_nas_observacoes(db, site):
     assert (quadros["viagem"]["rotulo"], quadros["viagem"]["valor"]) == ("Quando", "Semana Santa de 2027")
     assert quadros["hospedagem"]["valor"] == automatico["hospedagem"] and quadros["por_pessoa"]["rotulo"] == "Por pessoa"
 
+    # quadro removível: desmarcado, sai da página (e volta ao marcar)
+    c["resumo"]["por_pessoa"] = {"mostrar": False}
+    site.post(f"/propostas/{p.id}", json={"conteudo": c})
+    db.expire_all()
+    c = sv.conteudo(p)
+    assert [q["chave"] for q in d.resumo(c) if q["valor"]] == ["viagem", "hospedagem"] or "por_pessoa" not in [q["chave"] for q in d.resumo(c) if q["valor"]]
+    assert "<span>Por pessoa</span>" not in site.get(f"/proposta/{p.token}").text
+    assert 'data-c="resumo.por_pessoa.mostrar" ' in site.get(f"/propostas/{p.id}").text
+    c["resumo"]["por_pessoa"] = {"mostrar": True}
+    site.post(f"/propostas/{p.id}", json={"conteudo": c})
+    db.expire_all()
+    c = sv.conteudo(p)
+
     # print nas observações: fica na proposta, na página do cliente, no PDF e no Word
     r = site.post(f"/propostas/{p.id}/imagem", data={"destino": "observacoes"},
                   files={"arquivo": ("regras.png", _jpeg(formato="PNG"), "image/png")})

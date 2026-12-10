@@ -181,7 +181,7 @@ def editor(request: Request, proposta_id: int, db: Session = Depends(get_db), us
                   limites={"grupos": d.MAX_GRUPOS, "trechos": d.MAX_TRECHOS, "hoteis": d.MAX_HOTEIS,
                            "tabelas": d.MAX_TABELAS, "linhas": d.MAX_LINHAS, "fotos": d.MAX_FOTOS,
                            "prints": d.MAX_PRINTS, "prints_obs": d.MAX_PRINTS_OBS, "imagens_linha": d.MAX_IMAGENS_LINHA},
-                  quadros=[{**q, "proprio": bool(c["resumo"][q["chave"]]["rotulo"] or c["resumo"][q["chave"]]["valor"])}
+                  quadros=[{**q, "proprio": bool(c["resumo"][q["chave"]]["rotulo"] or c["resumo"][q["chave"]]["valor"] or not q["mostrar"])}
                            for q in d.resumo(c)],
                   servicos=d.SERVICOS_ADICIONAIS, pagina="propostas")
 
