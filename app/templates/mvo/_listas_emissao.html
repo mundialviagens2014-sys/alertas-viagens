@@ -1,0 +1,3 @@
+{# listas suspensas da emissão: companhias (as mais usadas primeiro) e as contas que já receberam #}
+<datalist id="lista-companhias">{% for c in companhias %}<option value="{{ c.nome }}" data-detalhe="{{ c.detalhe }}" data-grupo="{{ c.grupo }}">{% endfor %}</datalist>
+<datalist id="lista-contas-recebedoras">{% for n in contas_recebedoras %}<option value="{{ n }}">{% endfor %}</datalist>

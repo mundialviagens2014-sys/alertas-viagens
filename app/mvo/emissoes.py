@@ -1,7 +1,7 @@
 """Emissões: registrar (descontando pontos e CPFs da conta), editar dados e cancelar."""
 from datetime import date, datetime
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..models_mvo import FORMAS_EMISSAO, ContaPrograma, Emissao, EmissaoPassageiro, Lancamento
@@ -22,6 +22,59 @@ class FaltaInformacao(ErroMVO):
     """Falta um dado obrigatório: "registrar mesmo assim" não resolve."""
 
 
+def ler_hora(texto) -> str | None:
+    """'8:40', '08h40', '0840' → '08:40'; vazio ou inválido → None."""
+    import re
+
+    achou = re.fullmatch(r"\s*(\d{1,2})\s*[:hH.]?\s*(\d{2})?\s*(?:min)?\s*", str(texto or ""))
+    if not achou:
+        return None
+    h, m = int(achou.group(1)), int(achou.group(2) or 0)
+    return f"{h:02d}:{m:02d}" if h < 24 and m < 60 else None
+
+
+def opcoes_companhias(db: Session) -> list[dict]:
+    """A lista suspensa de Cia Aérea: as mais usadas nas emissões primeiro, depois as outras conhecidas."""
+    from ..models_mvo import COMPANHIAS_BILHETE, OUTRAS_COMPANHIAS
+
+    usadas = db.execute(select(func.max(Emissao.companhia), func.count()).where(
+        Emissao.companhia.is_not(None), func.trim(Emissao.companhia) != "")
+        .group_by(func.upper(func.trim(Emissao.companhia))).order_by(func.count().desc()).limit(25)).all()
+    codigos, vistos, saida = {}, set(), []
+    for codigo, nome in {**COMPANHIAS_BILHETE, **OUTRAS_COMPANHIAS}.items():
+        codigos.setdefault(nome.lower(), codigo)
+    for nome, _ in usadas:
+        nome = nome.strip()
+        if nome.lower() not in vistos:
+            vistos.add(nome.lower())
+            saida.append({"nome": nome, "detalhe": codigos.get(nome.lower(), ""), "grupo": "Mais usadas"})
+    for chave, codigo in sorted(codigos.items()):
+        if chave not in vistos:
+            vistos.add(chave)
+            nome = next(n for n in {**COMPANHIAS_BILHETE, **OUTRAS_COMPANHIAS}.values() if n.lower() == chave)
+            saida.append({"nome": nome, "detalhe": codigo, "grupo": "Companhias" if usadas else ""})
+    return saida
+
+
+def opcoes_contas_recebedoras(db: Session) -> list[str]:
+    """A lista suspensa de "Conta que recebeu": as contas já usadas nas emissões, a mais usada primeiro."""
+    linhas = db.execute(select(func.max(Emissao.conta_recebedora), func.count()).where(
+        Emissao.conta_recebedora.is_not(None), func.trim(Emissao.conta_recebedora) != "")
+        .group_by(func.upper(func.trim(Emissao.conta_recebedora))).order_by(func.count().desc()).limit(60)).all()
+    return [nome.strip() for nome, _ in linhas]
+
+
+def programa_da_companhia(companhia: str | None) -> str | None:
+    """GOL → Smiles, LATAM → LATAM Pass, Azul → Azul Fidelidade… (para calcular o valor só com a companhia)."""
+    from ..programas import PROGRAMA_DA_COMPANHIA
+
+    nome = (companhia or "").strip().lower()
+    if not nome:
+        return None
+    mapa = {k.lower(): v for k, v in PROGRAMA_DA_COMPANHIA.items()}
+    return mapa.get(nome) or mapa.get(nome.split()[0]) or next((v for k, v in mapa.items() if nome.startswith(k)), None)
+
+
 def criar_emissao(
     db: Session,
     *,
@@ -36,6 +89,8 @@ def criar_emissao(
     tipo_viagem: str | None = None,
     data_ida: date | None = None,
     data_volta: date | None = None,
+    hora_ida: str | None = None,
+    hora_volta: str | None = None,
     pontos: int | None = None,
     preco_venda: float | None = None,
     taxa_embarque: float | None = None,
@@ -102,7 +157,8 @@ def criar_emissao(
         programa=programa, companhia=(companhia or "").strip() or None, localizador=localizador,
         origem=(origem or "").strip().upper() or None, destino=(destino or "").strip().upper() or None,
         tipo_viagem=tipo_viagem if tipo_viagem in ("ida", "ida_volta") else None,
-        data_ida=data_ida, data_volta=data_volta, qtd_passageiros=qtd, pontos=pontos,
+        data_ida=data_ida, data_volta=data_volta, hora_ida=ler_hora(hora_ida), hora_volta=ler_hora(hora_volta),
+        qtd_passageiros=qtd, pontos=pontos,
         preco_venda=preco_venda, taxa_embarque=taxa_embarque, taxa_bagagem=taxa_bagagem,
         outros_custos=outros_custos, cliente_id=cliente_id,
         cliente_nome=(cliente_nome or "").strip() or None, promocao_id=promocao_id,
@@ -131,6 +187,7 @@ def criar_emissao(
 def editar_emissao(db: Session, emissao: Emissao, **campos) -> Emissao:
     """Altera dados que não mexem em pontos (para trocar conta ou pontos: cancele e registre de novo)."""
     permitidos = {"localizador", "companhia", "origem", "destino", "tipo_viagem", "data_ida", "data_volta",
+                  "hora_ida", "hora_volta",
                   "preco_venda", "taxa_embarque", "taxa_bagagem", "outros_custos", "cliente_id",
                   "cliente_nome", "observacao", "emissor_id", "emissor_nome", "metodo_pagamento",
                   "conta_recebedora", "taxa_cartao", "conexoes", "agencia_id"}
@@ -140,6 +197,8 @@ def editar_emissao(db: Session, emissao: Emissao, **campos) -> Emissao:
                 valor = valor.strip().upper()
             if chave in ("origem", "destino") and valor:
                 valor = valor.strip().upper()
+            if chave in ("hora_ida", "hora_volta"):
+                valor = ler_hora(valor)
             setattr(emissao, chave, valor)
     db.flush()
     return emissao

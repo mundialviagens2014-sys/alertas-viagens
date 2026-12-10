@@ -247,6 +247,9 @@ form.filtros.am-filtros > [hidden] { display: none !important; }
   border-radius: var(--raio-pequeno); border: 1px solid var(--linha); background: var(--papel); }
 .am-folha-filtros .am-aplicar { position: sticky; bottom: 0; display: flex; gap: 8px; margin-top: 16px; padding-top: 10px; background: var(--papel); }
 .am-folha-filtros .am-aplicar .btn { flex: 1; min-height: 48px; font-size: .95rem; }
+/* lista suspensa com busca (escolha.js): opções com altura de dedo */
+.escolha-lista li[role=option] { min-height: 44px; align-items: center; font-size: .95rem; }
+.escolha-abrir { width: 2.75rem; }
 /* filtros de maior e menor (Disponibilidade): a caixa "de … até" com a altura de toque dos outros campos */
 .faixa-filtro { min-height: 48px; padding-left: 14px; }
 form.filtros .faixa-filtro input { min-height: 44px !important; text-align: center; }

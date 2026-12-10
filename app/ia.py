@@ -383,6 +383,8 @@ ESQUEMA_EMISSAO = {
         "destino": {"type": "STRING", "description": "código IATA de 3 letras do destino da ida"},
         "data_ida": {"type": "STRING", "description": "AAAA-MM-DD"},
         "data_volta": {"type": "STRING", "description": "AAAA-MM-DD"},
+        "hora_ida": {"type": "STRING", "description": "HH:MM da partida do primeiro voo da ida"},
+        "hora_volta": {"type": "STRING", "description": "HH:MM da partida do primeiro voo da volta"},
         "pontos": {"type": "NUMBER", "description": "soma dos pontos da ida e da volta"},
         "valor_passagem": {"type": "NUMBER", "description": "soma do Valor Passagem da ida e da volta, em reais"},
         "taxa_embarque": {"type": "NUMBER", "description": "soma das taxas de embarque"},

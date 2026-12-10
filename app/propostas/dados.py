@@ -20,6 +20,10 @@ from datetime import date
 SEMANA = ["segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado", "domingo"]
 TIPOS_TRECHO = ("Ida", "Volta", "Trecho")
 REEMBOLSO = {"": "", "nao": "Tarifa não reembolsável", "sim": "Tarifa reembolsável"}
+RESUMO = {"viagem": "Viagem", "hospedagem": "Hospedagem", "por_pessoa": "Por pessoa"}
+MAX_PRINTS_OBS = 6
+SERVICOS_ADICIONAIS = ("Seguro viagem", "Transfer aeroporto – hotel", "Bagagem despachada", "Marcação de assento",
+                       "Passeio", "Aluguel de carro", "Chip de internet", "Taxa de serviço")
 MAX_GRUPOS, MAX_TRECHOS, MAX_HOTEIS, MAX_TABELAS, MAX_LINHAS, MAX_FOTOS, MAX_PRINTS = 4, 8, 12, 4, 20, 6, 4
 STATUS = {"rascunho": ("Em montagem", "off"), "enviada": ("Enviada", "info"), "fechada": ("Fechada", "ok"),
           "perdida": ("Não fechou", "revisar")}
@@ -137,11 +141,20 @@ def _url(valor) -> str:
 
 def _tabela(t: dict, pessoas_padrao: int) -> dict:
     linhas = [{"descricao": _t(l.get("descricao"), 140), "por_pessoa": numero_br(l.get("por_pessoa")),
-               "pessoas": _inteiro(l.get("pessoas"), 1, 99, None) if str(l.get("pessoas") or "").strip() else None}
+               "pessoas": _inteiro(l.get("pessoas"), 1, 99, None) if str(l.get("pessoas") or "").strip() else None,
+               "adicional": l.get("adicional") in (True, "1", 1, "on")}   # serviço adicional (seguro, transfer…)
               for l in _lista(t.get("linhas"))][:MAX_LINHAS]
+    linhas.sort(key=lambda l: l["adicional"])  # os serviços adicionais ficam juntos, no fim da tabela
     return {"titulo": _t(t.get("titulo"), 120), "texto": _texto_longo(t.get("texto"), 600),
             "pessoas": _inteiro(t.get("pessoas"), 1, 99, pessoas_padrao), "linhas": linhas,
             "rotulo_total": _t(t.get("rotulo_total"), 80) or "Valor por pessoa"}
+
+
+def _resumo_proprio(r) -> dict:
+    r = r if isinstance(r, dict) else {}
+    return {chave: {"rotulo": _t((r.get(chave) or {}).get("rotulo") if isinstance(r.get(chave), dict) else "", 30),
+                    "valor": _t((r.get(chave) or {}).get("valor") if isinstance(r.get(chave), dict) else "", 60)}
+            for chave in RESUMO}
 
 
 def normalizar(c: dict | None) -> dict:
@@ -165,6 +178,9 @@ def normalizar(c: dict | None) -> dict:
                    "itens": [_hotel(h) for h in _lista(hoteis.get("itens"))][:MAX_HOTEIS]},
         "valores": {"tabelas": tabelas},
         "observacoes": _texto_longo(c.get("observacoes"), 1500),
+        "observacoes_prints": _ids(c.get("observacoes_prints"), MAX_PRINTS_OBS),  # prints nas observações
+        # os quadros do topo (Viagem, Hospedagem, Por pessoa): vazio = o texto que o MVO monta sozinho
+        "resumo": _resumo_proprio(c.get("resumo")),
     }
 
 
@@ -192,8 +208,31 @@ def copia(c: dict) -> dict:
     return copy.deepcopy(c)
 
 
+def resumo(c: dict) -> list[dict]:
+    """Os quadros do topo da proposta: Viagem (período), Hospedagem (noites) e Por pessoa. Cada um mostra o texto
+    que o MVO monta ou o que foi escrito por cima no editor; "automatico" é o que apareceria sem mexer."""
+    datas = [t["data"] for g in c["voos"]["grupos"] for t in g["trechos"] if t["data"]]
+    datas += [x for h in c["hoteis"]["itens"] for x in (h["entrada"], h["saida"]) if x]
+    n = sum(noites(h) or 0 for h in c["hoteis"]["itens"])
+    hoteis = len([h for h in c["hoteis"]["itens"] if h["nome"]])
+    soma = contas(c["valores"]["tabelas"][0])["por_pessoa"] if c["valores"]["tabelas"] else None
+    de, ate = (dia(min(datas)), dia(max(datas))) if datas else ("", "")
+    automatico = {
+        "viagem": de + (f" a {ate}" if ate and ate != de else ""),
+        "hospedagem": (f"{n} noite{'s' if n != 1 else ''}" + (f" · {hoteis} hotéis" if hoteis > 1 else "")) if n else "",
+        "por_pessoa": dinheiro(soma) if soma is not None else "",
+    }
+    quadros = []
+    for chave, rotulo in RESUMO.items():
+        proprio = c.get("resumo", {}).get(chave, {})
+        quadros.append({"chave": chave, "rotulo": proprio.get("rotulo") or rotulo, "rotulo_padrao": rotulo,
+                        "valor": proprio.get("valor") or automatico[chave], "automatico": automatico[chave]})
+    return quadros
+
+
 def imagens_usadas(c: dict) -> list[int]:
     ids = [i for g in c["voos"]["grupos"] for i in g["prints"]]
+    ids += c.get("observacoes_prints", [])
     ids += [i for h in c["hoteis"]["itens"] for i in h["fotos"]]
     return list(dict.fromkeys(ids))
 
@@ -383,6 +422,20 @@ def paragrafos(texto: str) -> list[list[tuple[str, bool]]]:
     return [negrito(p) for p in re.split(r"\n\s*\n|\n", texto or "") if p.strip()]
 
 
+def _linhas_da_vista(linhas: list[dict], t: dict, pessoas: int) -> list[dict]:
+    """As linhas escritas; antes do primeiro serviço adicional entra a linha de título "Serviços adicionais"."""
+    saida, abriu = [], False
+    for l in linhas:
+        if l.get("adicional") and not abriu:
+            abriu = True
+            if any(not x.get("adicional") for x in linhas):
+                saida.append({"descricao": "Serviços adicionais", "por_pessoa": "", "total": "", "titulo": True})
+        saida.append({"descricao": l["descricao"], "por_pessoa": dinheiro(l["por_pessoa"]), "titulo": False,
+                      "total": dinheiro(total_linha(l, t)) + (f" (para {l['pessoas']} pessoa{'s' if l['pessoas'] != 1 else ''})"
+                                                               if l["pessoas"] and l["pessoas"] != pessoas and l["por_pessoa"] is not None else "")})
+    return saida
+
+
 def vista(c: dict) -> dict:
     """O que a proposta mostra, já escrito (seções vazias somem)."""
     grupos = []
@@ -407,10 +460,7 @@ def vista(c: dict) -> dict:
         tabelas.append({
             "titulo": t["titulo"], "texto": paragrafos(t["texto"]), "pessoas": pessoas,
             "coluna_total": f"Total para {pessoas} pessoa{'s' if pessoas != 1 else ''}",
-            "linhas": [{"descricao": l["descricao"], "por_pessoa": dinheiro(l["por_pessoa"]),
-                        "total": dinheiro(total_linha(l, t)) + (f" (para {l['pessoas']} pessoa{'s' if l['pessoas'] != 1 else ''})"
-                                                                 if l["pessoas"] and l["pessoas"] != pessoas and l["por_pessoa"] is not None else "")}
-                       for l in linhas],
+            "linhas": _linhas_da_vista(linhas, t, pessoas),
             "rotulo_total": t["rotulo_total"], "por_pessoa": dinheiro(soma["por_pessoa"]),
             "total": dinheiro(soma["total"]) if pessoas > 1 or any(l["pessoas"] for l in linhas) else "",
         })
@@ -419,6 +469,7 @@ def vista(c: dict) -> dict:
         "voos": {"texto": paragrafos(c["voos"]["texto"]), "grupos": grupos},
         "hoteis": {"texto": paragrafos(c["hoteis"]["texto"]), "itens": hoteis},
         "valores": tabelas, "observacoes": paragrafos(c["observacoes"]),
+        "observacoes_prints": c.get("observacoes_prints", []),
     }
 
 

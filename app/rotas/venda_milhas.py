@@ -80,6 +80,7 @@ def tela(request: Request, buscar: Inteiro = 0, abrir: str = "", db: Session = D
                   milheiros=vm.milheiros, em_mil=vm.em_mil, descrever_faixa=vm.descrever_faixa, a_venda=a_venda, preco_no_grupo=vm.preco_no_grupo,
                   descrever_precificacao=vm.descrever_precificacao, arredondar=vm.ARREDONDAR,
                   com_conversa={c.autor_id for c in vm.conversas(db, todas=True)},
+                  pedem_emitido=vm.grupos_que_pedem_emitido(db, [i.autor_id for i in [*novos, *vistos]]),
                   conversas_novas=len(vm.nao_lidas(db)),
                   abrir=abrir, **_personalizacoes(db),
                   descrever_regra=vm.descrever_regra, acoes_regra=vm.ACOES_REGRA)
@@ -250,6 +251,25 @@ def precificar_grupo(grupo_id: int, request: Request, passo: str = Form(""), arr
               f"Venda de milhas: precificação do grupo {grupo.nome or grupo.identificador}: {descricao}", ip_de(request))
     db.commit()
     avisar(request, f"Precificação de {grupo.nome or grupo.identificador}: {descricao}.")
+    return voltar("/venda-milhas#grupos")
+
+
+@rotas.post("/venda-milhas/grupos/{grupo_id}/emissao")
+def emissao_no_grupo(grupo_id: int, request: Request, responder: str = Form(""), mensagem: str = Form(""),
+                     db: Session = Depends(get_db), usuario: Usuario = Depends(pode_mudar)):
+    """Depois de emitir: este grupo pede que o pedido do comprador seja respondido ("Emitido para @fulano")?"""
+    grupo = db.get(GrupoCompradores, grupo_id)
+    if grupo is None:
+        return voltar("/venda-milhas#grupos")
+    texto = " ".join((mensagem or "").split())[:300]
+    grupo.avisar_emissao = bool(responder)
+    grupo.mensagem_emissao = texto if texto and texto != vm.MENSAGEM_EMISSAO_PADRAO else None
+    nome = grupo.nome or grupo.identificador
+    exemplo = (grupo.mensagem_emissao or vm.MENSAGEM_EMISSAO_PADRAO).replace("{comprador}", "@fulano")
+    descricao = f"responde “{exemplo}”" if grupo.avisar_emissao else "não responde no grupo"
+    registrar(db, usuario, "venda_milhas", None, f"Venda de milhas: depois de emitir, {nome} {descricao}", ip_de(request))
+    db.commit()
+    avisar(request, f"{nome}: depois de emitir, {descricao}.")
     return voltar("/venda-milhas#grupos")
 
 
@@ -475,6 +495,7 @@ def conversas(request: Request, c: Inteiro = 0, todas: Inteiro = 0, db: Session 
     return render(request, "mvo/venda_milhas_conversas.html", usuario, conversas=lista, escolhido=escolhido,
                   aberta=bool(c), todas=bool(todas), nao_lidas=vm.nao_lidas(db), ultimas=ultimas, hoje=date.today(),
                   no_grupo=_no_grupo(db, escolhido) if escolhido else None, agendador=settings.coleta_automatica,
+                  emissao=vm.estado_emissao(db, escolhido),
                   telegram_ok=bool(settings.telegram_api_id and settings.telegram_api_hash), pagina="venda_milhas")
 
 
@@ -538,6 +559,35 @@ def conversa_reenviar(mensagem_id: int, request: Request, onde: str = Form(""), 
         return JSONResponse({"erro": str(e)}, status_code=400)
     coleta.adiantar_venda_milhas()
     return {"mensagem": _json(mensagem)}
+
+
+@rotas.post("/venda-milhas/conversas/{autor_id}/emitido")
+async def conversa_emitido(autor_id: int, request: Request, db: Session = Depends(get_db),
+                           usuario: Usuario = Depends(pode_ver)):
+    """Emitiu para o comprador: o robô responde o pedido dele no grupo ("Emitido para @fulano") e o cartão fica como
+    emitido."""
+    form = await request.form()
+    pela_tela = request.headers.get("x-requested-with") == "fetch"
+    destino = str(form.get("voltar") or "")
+    destino = destino if destino.startswith("/venda-milhas") else f"/venda-milhas/conversas?c={autor_id}"
+    comprador = _comprador(db, autor_id)
+    erro, mensagem = (None if comprador else "Conversa não encontrada."), None
+    if comprador:
+        try:
+            mensagem = vm.avisar_emissao(db, comprador, usuario.nome)
+        except ValueError as e:
+            erro = str(e)
+    if erro:
+        if pela_tela:
+            return JSONResponse({"erro": erro}, status_code=400)
+        avisar(request, erro, "erro")
+        return voltar(destino)
+    coleta.adiantar_venda_milhas()  # sai em segundos, sem esperar a próxima rodada
+    if pela_tela:
+        return {"mensagem": _json(mensagem)}
+    avisar(request, f"Emitido: o robô responde o pedido de {comprador.nome or 'comprador'} em {mensagem.grupo_nome} "
+                    f"com “{mensagem.texto}”.")
+    return voltar(destino)
 
 
 @rotas.post("/venda-milhas/interessados/{interessado_id}")

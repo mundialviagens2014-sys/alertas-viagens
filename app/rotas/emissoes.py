@@ -38,7 +38,16 @@ from ..mvo.contas import (
     resumo_por_programa,
 )
 from ..mvo.bilhetes import link_da_emissao
-from ..mvo.emissoes import FaltaInformacao, cancelar_emissao, criar_emissao, editar_emissao
+from ..mvo.emissoes import (
+    FaltaInformacao,
+    cancelar_emissao,
+    criar_emissao,
+    editar_emissao,
+    ler_hora,
+    opcoes_companhias,
+    opcoes_contas_recebedoras,
+    programa_da_companhia,
+)
 from ..mvo.exclusoes import excluir_emissao
 from ..mvo.precos import sugerir_preco
 from ..permissoes import pode
@@ -323,7 +332,8 @@ def _tela_emissao(request: Request, db: Session, usuario: Usuario, v: dict, pass
     resposta = render(request, "mvo/emissao_form.html", usuario, v=v, passageiros=passageiros or [("", "")],
                       grupos=grupos, fornecedores=fornecedores, clientes=clientes, programas=programas,
                       precos=precos, formas=FORMAS_EMISSAO, equipe=equipe, metodos=METODOS_PAGAMENTO,
-                      agencias=agencias, pedido=pedido)
+                      agencias=agencias, pedido=pedido, companhias=opcoes_companhias(db),
+                      contas_recebedoras=opcoes_contas_recebedoras(db))
     resposta.status_code = status_code
     return resposta
 
@@ -371,7 +381,7 @@ async def salvar_emissao(request: Request, db: Session = Depends(get_db), usuari
     form = await request.form()
     v = {k: form.get(k) for k in (
         "forma", "conta_id", "fornecedor_id", "programa", "companhia", "localizador", "origem", "destino",
-        "tipo_viagem", "data_ida", "data_volta", "pontos", "preco_venda", "taxa_embarque", "taxa_bagagem",
+        "tipo_viagem", "data_ida", "data_volta", "hora_ida", "hora_volta", "pontos", "preco_venda", "taxa_embarque", "taxa_bagagem",
         "outros_custos", "cliente_nome", "cliente_id", "promocao_id", "observacao", "data_emissao", "qtd_passageiros",
         "emissor_id", "metodo_pagamento", "conta_recebedora", "taxa_cartao", "conexoes", "pedido_id", "agencia_id",
     )}
@@ -402,6 +412,7 @@ async def salvar_emissao(request: Request, db: Session = Depends(get_db), usuari
             programa=_texto(v["programa"]) or None, companhia=v["companhia"], localizador=v["localizador"],
             origem=(_texto(v["origem"])[:3] or None), destino=(_texto(v["destino"])[:3] or None),
             tipo_viagem=v["tipo_viagem"], data_ida=ler_data(v["data_ida"]), data_volta=ler_data(v["data_volta"]),
+            hora_ida=v["hora_ida"], hora_volta=v["hora_volta"],
             pontos=ler_inteiro(v["pontos"]), preco_venda=ler_numero(v["preco_venda"]),
             taxa_embarque=ler_numero(v["taxa_embarque"]), taxa_bagagem=ler_numero(v["taxa_bagagem"]),
             outros_custos=ler_numero(v["outros_custos"]), passageiros=passageiros,
@@ -491,6 +502,7 @@ def campos_da_leitura(db: Session, d: dict) -> dict:
         "localizador": texto("localizador").upper(), "origem": texto("origem").upper()[:3],
         "destino": texto("destino").upper()[:3], "data_ida": texto("data_ida"), "data_volta": texto("data_volta"),
         "tipo_viagem": texto("tipo_voo") if texto("tipo_voo") in ("ida", "ida_volta") else "",
+        "hora_ida": ler_hora(texto("hora_ida")) or "", "hora_volta": ler_hora(texto("hora_volta")) or "",
         "pontos": numero("pontos"), "preco_venda": numero("valor_passagem"),
         "taxa_embarque": numero("taxa_embarque"), "taxa_bagagem": numero("taxa_bagagem"),
         "cliente_nome": texto("cliente") or texto("requisitante"), "metodo_pagamento": texto("metodo_pagamento"),
@@ -522,10 +534,11 @@ def sugestao_de_preco(programa: str = "", pontos: str = "", agencia: Inteiro = 0
                       db: Session = Depends(get_db), usuario: Usuario = Depends(pode_ver)):
     """Preço de venda sugerido pela lista de preços (tipo de negócio da agência) + markup."""
     ag = db.get(Agencia, agencia) if agencia else None
-    s = sugerir_preco(db, programa.strip() or None, ler_inteiro(pontos), ag, companhia.strip() or None)
+    programa = programa.strip() or programa_da_companhia(companhia) or ""  # só a companhia: GOL → Smiles…
+    s = sugerir_preco(db, programa or None, ler_inteiro(pontos), ag, companhia.strip() or None)
     if s is None or s.total is None:
         return JSONResponse({"total": None})
-    return JSONResponse({"total": s.total, "tipo": s.tipo, "milheiro": s.milheiro, "base": s.base,
+    return JSONResponse({"total": s.total, "programa": programa, "tipo": s.tipo, "milheiro": s.milheiro, "base": s.base,
                          "markup_pct": s.markup_pct, "markup_valor": s.markup_valor,
                          "acima_do_limite": s.acima_do_limite, "limite_pontos": s.limite_pontos})
 
@@ -542,7 +555,8 @@ def ver_emissao(emissao_id: int, request: Request, db: Session = Depends(get_db)
     agencias = db.scalars(select(Agencia).order_by(Agencia.ativo.desc(), Agencia.nome)).all()
     pedido = db.get(PedidoEmissao, e.pedido_id) if e.pedido_id else None
     return render(request, "mvo/emissao.html", usuario, e=e, equipe=equipe, metodos=METODOS_PAGAMENTO,
-                  agencias=agencias, pedido=pedido, link_bilhete=link_da_emissao(e))
+                  agencias=agencias, pedido=pedido, link_bilhete=link_da_emissao(e),
+                  companhias=opcoes_companhias(db), contas_recebedoras=opcoes_contas_recebedoras(db))
 
 
 @rotas.post("/emissoes/{emissao_id}")
@@ -563,6 +577,7 @@ async def alterar_emissao(emissao_id: int, request: Request, db: Session = Depen
         origem=_texto(form.get("origem"))[:3] or None, destino=_texto(form.get("destino"))[:3] or None,
         tipo_viagem=form.get("tipo_viagem") if form.get("tipo_viagem") in ("ida", "ida_volta") else None,
         data_ida=ler_data(form.get("data_ida")), data_volta=ler_data(form.get("data_volta")),
+        hora_ida=form.get("hora_ida"), hora_volta=form.get("hora_volta"),
         preco_venda=ler_numero(form.get("preco_venda")), taxa_embarque=ler_numero(form.get("taxa_embarque")),
         taxa_bagagem=ler_numero(form.get("taxa_bagagem")), cliente_nome=_texto(form.get("cliente_nome")) or None,
         observacao=_texto(form.get("observacao")) or None,

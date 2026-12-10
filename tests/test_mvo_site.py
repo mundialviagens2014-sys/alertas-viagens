@@ -246,3 +246,48 @@ def test_disponibilidade_filtros_de_maior_e_menor(db, equipe):
     tela = emissor.get("/disponibilidade?custo=13&custo_ate=16&ordem=custo_desc")
     assert 'name="custo"' not in tela.text and "Maior custo" not in tela.text
     assert len(nomes(tela)) == 4 and nomes(tela)[0] == "Bia Baixa"
+
+
+def test_emissao_listas_suspensas_horario_e_valor_calculado(db, equipe):
+    """10/12: copiar e colar nos campos de escolha, lista suspensa em Cia Aérea e Conta que recebeu, horário do voo
+    e o valor calculado pelas milhas e pela companhia."""
+    from app.models_mvo import PrecoPrograma
+    from app.mvo.emissoes import ler_hora, programa_da_companhia
+
+    adm = equipe["admin"]
+    conta = _conta(db, "Pedro del Monaco", programa="Smiles", saldo=80_000, custo=15)
+    db.add_all([PrecoPrograma(programa="Smiles", tipo_negocio="B2C", preco_venda=20.0, limite_pontos=0),
+                PrecoPrograma(programa="LATAM Pass", tipo_negocio="B2C", preco_venda=30.0, limite_pontos=0)])
+    db.commit()
+
+    tela = adm.get("/emissoes/nova").text
+    assert 'name="conta_id" data-escolha' in tela and 'data-nome="Pedro del Monaco"' in tela  # o nome dá para copiar
+    assert 'list="lista-companhias" data-escolha' in tela and 'list="lista-contas-recebedoras" data-escolha' in tela
+    assert '<option value="GOL" data-detalhe="G3"' in tela and "/static/escolha.js" in tela
+    assert 'name="hora_ida" type="time"' in tela and 'name="hora_volta" type="time"' in tela
+
+    # o valor pela companhia, sem conta nem programa: GOL → Smiles, LATAM → LATAM Pass
+    assert (programa_da_companhia("gol"), programa_da_companhia("LATAM Equador"), programa_da_companhia("Xyz")) == (
+        "Smiles", "LATAM Pass", None)
+    s = adm.get("/emissoes/sugestao?pontos=20000&companhia=GOL").json()
+    assert (s["total"], s["programa"]) == (400.0, "Smiles")
+    assert adm.get("/emissoes/sugestao?pontos=10.000&companhia=latam").json()["total"] == 300.0
+    assert adm.get("/emissoes/sugestao?pontos=10000&companhia=Desconhecida").json()["total"] is None
+
+    assert (ler_hora("8:40"), ler_hora("08h40"), ler_hora("2130"), ler_hora("25:00"), ler_hora("")) == (
+        "08:40", "08:40", "21:30", None, None)
+    r = adm.post("/emissoes/nova", data={
+        "forma": "programa_proprio", "conta_id": conta.id, "localizador": "HORA01", "origem": "FOR", "destino": "GRU",
+        "tipo_viagem": "ida_volta", "pontos": "20.000", "preco_venda": "400,00", "companhia": "GOL",
+        "data_ida": "2027-01-15", "hora_ida": "08:40", "data_volta": "2027-01-22", "hora_volta": "21:30",
+        "conta_recebedora": "Stone", "passageiro_nome": ["Maria Lima"], "passageiro_cpf": [""]})
+    e = db.query(Emissao).filter_by(localizador="HORA01").one()
+    assert (e.hora_ida, e.hora_volta, e.conta_recebedora) == ("08:40", "21:30", "Stone")
+    assert "ida 15/01/2027 às 08:40 · volta 22/01/2027 às 21:30" in r.text.replace("\n", " ").replace("  ", " ") or "às 08:40" in r.text
+    # a conta e a companhia usadas entram nas listas das próximas emissões
+    tela = adm.get("/emissoes/nova").text
+    assert '<option value="Stone">' in tela and 'data-grupo="Mais usadas"' in tela
+    # na tela da emissão, o horário pode ser corrigido
+    adm.post(f"/emissoes/{e.id}", data={"localizador": "HORA01", "hora_ida": "9h15", "hora_volta": "", "metodo_pagamento": "PIX"})
+    db.expire_all()
+    assert (db.get(Emissao, e.id).hora_ida, db.get(Emissao, e.id).hora_volta) == ("09:15", None)

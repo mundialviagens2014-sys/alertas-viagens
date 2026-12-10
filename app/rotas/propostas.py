@@ -74,13 +74,8 @@ def link_publico(request: Request, p: PropostaViagem) -> str:
 
 def _resumo(c: dict) -> dict:
     """Para o topo da página: período da viagem, noites, quantos hotéis e o valor por pessoa."""
-    datas = [t["data"] for g in c["voos"]["grupos"] for t in g["trechos"] if t["data"]]
-    datas += [x for h in c["hoteis"]["itens"] for x in (h["entrada"], h["saida"]) if x]
-    noites = sum(d.noites(h) or 0 for h in c["hoteis"]["itens"])
-    contas = d.contas(c["valores"]["tabelas"][0]) if c["valores"]["tabelas"] else {"por_pessoa": None}
-    return {"de": d.dia(min(datas)) if datas else "", "ate": d.dia(max(datas)) if datas else "", "noites": noites,
-            "hoteis": len([h for h in c["hoteis"]["itens"] if h["nome"]]),
-            "por_pessoa": d.dinheiro(contas["por_pessoa"])}
+    quadros = d.resumo(c)
+    return {"quadros": [q for q in quadros if q["valor"]], **{q["chave"]: q["valor"] for q in quadros}}
 
 
 def _contexto_pagina(db: Session, request: Request, p: PropostaViagem, base_imagem: str, publica: bool) -> dict:
@@ -185,8 +180,10 @@ def editor(request: Request, proposta_id: int, db: Session = Depends(get_db), us
                   ia_ligada=ia.configurada(), hotel_google=bool(settings.serpapi_key), hoje=hoje,
                   limites={"grupos": d.MAX_GRUPOS, "trechos": d.MAX_TRECHOS, "hoteis": d.MAX_HOTEIS,
                            "tabelas": d.MAX_TABELAS, "linhas": d.MAX_LINHAS, "fotos": d.MAX_FOTOS,
-                           "prints": d.MAX_PRINTS},
-                  pagina="propostas")
+                           "prints": d.MAX_PRINTS, "prints_obs": d.MAX_PRINTS_OBS},
+                  quadros=[{**q, "proprio": bool(c["resumo"][q["chave"]]["rotulo"] or c["resumo"][q["chave"]]["valor"])}
+                           for q in d.resumo(c)],
+                  servicos=d.SERVICOS_ADICIONAIS, pagina="propostas")
 
 
 def _busca_hotel(c: dict) -> dict:
@@ -249,6 +246,10 @@ def _mexer(c: dict, acao: str) -> dict:
         tabelas.pop(n[0])
     elif nome == "linha" and n and ok(tabelas, n[0]) and len(tabelas[n[0]]["linhas"]) < d.MAX_LINHAS:
         tabelas[n[0]]["linhas"].append({"descricao": "", "por_pessoa": None, "pessoas": None})
+    elif nome == "servico" and n and ok(tabelas, n[0]) and len(tabelas[n[0]]["linhas"]) < d.MAX_LINHAS:
+        tabelas[n[0]]["linhas"].append({"descricao": "", "por_pessoa": None, "pessoas": None, "adicional": True})
+    elif nome == "tirar_print_obs" and n and ok(c["observacoes_prints"], n[0]):
+        c["observacoes_prints"].pop(n[0])
     elif nome == "tirar_linha" and len(n) == 2 and ok(tabelas, n[0]) and ok(tabelas[n[0]]["linhas"], n[1]):
         tabelas[n[0]]["linhas"].pop(n[1])
     elif nome == "montar_valores" and n and ok(tabelas, n[0]):
@@ -362,7 +363,7 @@ def enviar_imagem(request: Request, proposta_id: int, destino: str = Form("auto"
     ou "hotel:2" (fotos e dados do 3º hotel). Com a IA ligada, lê o print; sem ela, guarda a imagem no destino."""
     p = _proposta(db, proposta_id)
     tipo, _, numero = destino.partition(":")
-    if destino != "auto" and (tipo not in ("hotel", "print") or not numero.isdigit()):
+    if destino != "auto" and destino != "observacoes" and (tipo not in ("hotel", "print") or not numero.isdigit()):
         raise HTTPException(400, "Destino inválido")
     dados = arquivo.file.read(MAX_ARQUIVO + 1)
     if len(dados) > MAX_ARQUIVO:
@@ -372,6 +373,13 @@ def enviar_imagem(request: Request, proposta_id: int, destino: str = Form("auto"
     except sv.FalhaProposta as e:
         return JSONResponse({"erro": str(e)}, status_code=400)
     c = sv.conteudo(p)
+    if destino == "observacoes":  # print nas observações: vai como está, no fim da proposta
+        if len(c["observacoes_prints"]) >= d.MAX_PRINTS_OBS:
+            return JSONResponse({"erro": f"As observações levam até {d.MAX_PRINTS_OBS} prints."}, status_code=400)
+        c["observacoes_prints"].append(sv.guardar_imagem(db, p, dados, "print").id)
+        sv.gravar(p, c)
+        db.commit()
+        return {"ok": True, "resumo": "Print nas observações"}
     if destino != "auto":
         lista = c["hoteis"]["itens"] if tipo == "hotel" else c["voos"]["grupos"]
         if not 0 <= int(numero) < len(lista):

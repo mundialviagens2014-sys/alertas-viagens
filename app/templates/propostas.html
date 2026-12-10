@@ -28,7 +28,7 @@
     </span>
     <span class="pr-item-cliente">{{ c.cliente or "Sem cliente" }}</span>
     <small class="muted">
-      {% if r.de %}{{ r.de }}{% if r.ate != r.de %} a {{ r.ate }}{% endif %} · {% endif %}{% if r.hoteis %}{{ r.hoteis }} hote{{ "is" if r.hoteis != 1 else "l" }} · {% endif %}{% if r.por_pessoa %}{{ r.por_pessoa }} por pessoa · {% endif %}atualizada {{ p.atualizado_em.strftime("%d/%m %H:%M") }}
+      {% if r.viagem %}{{ r.viagem }} · {% endif %}{% if r.hospedagem %}{{ r.hospedagem }} · {% endif %}{% if r.por_pessoa %}{{ r.por_pessoa }} por pessoa · {% endif %}atualizada {{ p.atualizado_em.strftime("%d/%m %H:%M") }}
     </small>
     <small class="pr-vista {{ 'vista' if p.visualizacoes }}">{% if p.visualizacoes %}O cliente abriu {{ p.visualizacoes }}x · primeira vez {{ p.vista_em.strftime("%d/%m %H:%M") }}{% else %}O cliente ainda não abriu o link{% endif %}</small>
   </a>

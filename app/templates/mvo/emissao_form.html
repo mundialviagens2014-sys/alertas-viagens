@@ -5,6 +5,7 @@
 {% set ve_custo = pode(usuario, "custos") %}
 <datalist id="lista-clientes">{% for n in clientes %}<option value="{{ n }}">{% endfor %}</datalist>
 <datalist id="lista-programas">{% for n in programas %}<option value="{{ n }}">{% endfor %}</datalist>
+{% include "mvo/_listas_emissao.html" %}
 
 <div class="topo">
   <div>
@@ -44,16 +45,16 @@
         <div class="campos">
           <div><label for="data_emissao">Data do pedido</label><input id="data_emissao" name="data_emissao" type="date" value="{{ v.data_emissao or hoje().isoformat() }}"></div>
           <div><label for="emissor_id">Quem emitiu</label>
-            <select id="emissor_id" name="emissor_id">
+            <select id="emissor_id" name="emissor_id" data-escolha>
               {% for u in equipe %}<option value="{{ u.id }}" {{ 'selected' if v.emissor_id|string == u.id|string }}>{{ u.nome }}</option>{% endfor %}
             </select>
             <div class="ajuda">Conta para a comissão do mês.</div></div>
           <div><label for="metodo_pagamento">Pagamento do cliente</label>
-            <select id="metodo_pagamento" name="metodo_pagamento">
+            <select id="metodo_pagamento" name="metodo_pagamento" data-escolha>
               <option value="">—</option>
               {% for m in metodos %}<option {{ 'selected' if v.metodo_pagamento == m }}>{{ m }}</option>{% endfor %}
             </select></div>
-          <div><label for="conta_recebedora">Conta que recebeu</label><input id="conta_recebedora" name="conta_recebedora" type="text" value="{{ v.conta_recebedora or '' }}" placeholder="ex.: Stone, Inter"></div>
+          <div><label for="conta_recebedora">Conta que recebeu</label><input id="conta_recebedora" name="conta_recebedora" type="text" list="lista-contas-recebedoras" data-escolha data-escolha-vazia="Nenhuma conta usada ainda: digite o nome (ex.: Stone, Inter). Ela entra na lista nas próximas emissões." value="{{ v.conta_recebedora or '' }}" placeholder="ex.: Stone, Inter"></div>
           {% if ve_custo %}<div><label for="taxa_cartao">Taxa do cartão (R$)</label><input id="taxa_cartao" name="taxa_cartao" type="text" inputmode="decimal" value="{{ v.taxa_cartao|campo }}" placeholder="entra no custo"></div>{% endif %}
         </div>
       </section>
@@ -68,12 +69,14 @@
         </div>
         <div data-forma="programa_proprio">
           <label for="conta">Conta usada *</label>
-          <select id="conta" name="conta_id">
+          <select id="conta" name="conta_id" data-escolha>
             <option value="">Escolha a conta…</option>
             {% for programa, linhas in grupos.items() %}
             <optgroup label="{{ programa }}">
               {% for l in linhas %}
               <option value="{{ l.conta.id }}" data-programa="{{ programa }}" data-disponivel="{{ l.conta.disponivel }}"
+                      data-nome="{{ l.conta.colaborador.nome }}"
+                      data-detalhe="{{ l.conta.disponivel|pontos }} disp.{% if l.situacao.cpfs_livres is not none %} · {{ l.situacao.cpfs_livres }} CPF(s){% endif %}{% if ve_custo and l.custo_medio %} · {{ l.custo_medio|milheiro }}/mil{% endif %}"
                       data-cpfs="{{ '' if l.situacao.cpfs_livres is none else l.situacao.cpfs_livres }}"
                       {% if ve_custo %}data-custo="{{ l.custo_medio or '' }}"{% endif %}
                       {{ 'selected' if v.conta_id|string == l.conta.id|string }}>
@@ -83,21 +86,21 @@
             </optgroup>
             {% endfor %}
           </select>
-          <p class="ajuda">Em cada programa, as contas de menor custo aparecem primeiro. <a href="/disponibilidade">Ver disponibilidade</a></p>
+          <p class="ajuda">Digite ou cole o nome para achar a conta. Em cada programa, as contas de menor custo aparecem primeiro. <a href="/disponibilidade">Ver disponibilidade</a></p>
         </div>
         <div data-forma="fornecedor" class="campos">
           <div><label for="fornecedor">Fornecedor</label>
-            <select id="fornecedor" name="fornecedor_id"><option value="">—</option>
+            <select id="fornecedor" name="fornecedor_id" data-escolha><option value="">—</option>
               {% for f in fornecedores %}<option value="{{ f.id }}" {{ 'selected' if v.fornecedor_id|string == f.id|string }}>{{ f.nome }}</option>{% endfor %}
             </select></div>
         </div>
         <div data-forma="fornecedor pagante" class="campos" style="margin-top:.8rem">
-          <div><label for="programa">Programa</label><input id="programa" name="programa" list="lista-programas" value="{{ v.programa or '' }}"></div>
+          <div><label for="programa">Programa</label><input id="programa" name="programa" list="lista-programas" data-escolha value="{{ v.programa or '' }}"></div>
         </div>
         <h3 class="subtitulo-secao" style="margin-top:1.1rem">Valores da passagem</h3>
         <div class="campos">
           <div><label for="pontos">Pontos</label><input id="pontos" name="pontos" type="text" inputmode="numeric" value="{{ v.pontos|campo }}" placeholder="ex.: 24.000"></div>
-          <div><label for="preco_venda">Valor Passagem (R$)</label><input id="preco_venda" name="preco_venda" type="text" inputmode="decimal" value="{{ v.preco_venda|campo }}" placeholder="sem as taxas">
+          <div><label for="preco_venda">Valor Passagem (R$)</label><input id="preco_venda" name="preco_venda" type="text" inputmode="decimal" value="{{ v.preco_venda|campo }}" placeholder="calculado pelas milhas e pela companhia">
             <div class="ajuda" id="sugestao" hidden><span data-sugestao></span> <button type="button" class="btn mini" id="usar-sugestao">Usar</button></div></div>
           <div><label for="taxa_embarque">Taxa Embarque (R$)</label><input id="taxa_embarque" name="taxa_embarque" type="text" inputmode="decimal" value="{{ v.taxa_embarque|campo }}"></div>
           <div><label for="taxa_bagagem">Taxa Bagagem (R$)</label><input id="taxa_bagagem" name="taxa_bagagem" type="text" inputmode="decimal" value="{{ v.taxa_bagagem|campo }}"></div>
@@ -110,11 +113,13 @@
         <h2>3. Ida e volta</h2>
         <div class="campos">
           <div><label for="localizador">Localizador</label><input id="localizador" name="localizador" type="text" value="{{ v.localizador or '' }}" style="text-transform:uppercase" placeholder="ex.: CHWLBZ"></div>
-          <div><label for="companhia">Cia Aérea</label><input id="companhia" name="companhia" type="text" value="{{ v.companhia or '' }}" placeholder="ex.: GOL"></div>
-          <div><label for="origem">Origem</label><input id="origem" name="origem" list="lista-aeroportos" value="{{ v.origem or '' }}" placeholder="FOR"></div>
-          <div><label for="destino">Destino</label><input id="destino" name="destino" list="lista-aeroportos" value="{{ v.destino or '' }}" placeholder="GRU"></div>
+          <div><label for="companhia">Cia Aérea</label><input id="companhia" name="companhia" type="text" list="lista-companhias" data-escolha value="{{ v.companhia or '' }}" placeholder="ex.: GOL"></div>
+          <div><label for="origem">Origem</label><input id="origem" name="origem" list="lista-aeroportos" data-escolha value="{{ v.origem or '' }}" placeholder="FOR"></div>
+          <div><label for="destino">Destino</label><input id="destino" name="destino" list="lista-aeroportos" data-escolha value="{{ v.destino or '' }}" placeholder="GRU"></div>
           <div><label for="data_ida">Data de partida</label><input id="data_ida" name="data_ida" type="date" value="{{ v.data_ida or '' }}"></div>
+          <div><label for="hora_ida">Horário da ida</label><input id="hora_ida" name="hora_ida" type="time" value="{{ v.hora_ida or '' }}"></div>
           <div><label for="data_volta">Data de retorno</label><input id="data_volta" name="data_volta" type="date" value="{{ v.data_volta or '' }}"></div>
+          <div><label for="hora_volta">Horário da volta</label><input id="hora_volta" name="hora_volta" type="time" value="{{ v.hora_volta or '' }}"></div>
           <div><label for="conexoes">Conexões</label><input id="conexoes" name="conexoes" type="text" inputmode="numeric" value="{{ v.conexoes or '' }}" placeholder="0"></div>
         </div>
         <div class="acoes" style="gap:1.25rem; margin-top:.9rem">
@@ -144,11 +149,11 @@
         <h2>5. Informações do cliente</h2>
         <div class="campos">
           <div><label for="agencia_id">Agência que comprou</label>
-            <select id="agencia_id" name="agencia_id"><option value="">— cliente direto (B2C) —</option>
-              {% for a in agencias %}<option value="{{ a.id }}" {{ 'selected' if v.agencia_id|string == a.id|string }}>{{ a.nome }} · {{ a.tipo_negocio or "B2B" }}</option>{% endfor %}
+            <select id="agencia_id" name="agencia_id" data-escolha><option value="">— cliente direto (B2C) —</option>
+              {% for a in agencias %}<option value="{{ a.id }}" data-nome="{{ a.nome }}" data-detalhe="{{ a.tipo_negocio or 'B2B' }}" {{ 'selected' if v.agencia_id|string == a.id|string }}>{{ a.nome }} · {{ a.tipo_negocio or "B2B" }}</option>{% endfor %}
             </select>
             <div class="ajuda">Define o preço sugerido (B2B, B2F ou preço especial da agência).</div></div>
-          <div><label for="cliente_nome">Cliente</label><input id="cliente_nome" name="cliente_nome" list="lista-clientes" value="{{ v.cliente_nome or '' }}" placeholder="quem comprou"></div>
+          <div><label for="cliente_nome">Cliente</label><input id="cliente_nome" name="cliente_nome" list="lista-clientes" data-escolha value="{{ v.cliente_nome or '' }}" placeholder="quem comprou"></div>
         </div>
         <div style="margin-top:1rem"><label for="observacao">Observação</label><input id="observacao" name="observacao" type="text" value="{{ v.observacao or '' }}"></div>
       </section>
@@ -187,6 +192,7 @@
   </div>
 </template>
 
+<script src="/static/escolha.js?v={{ versao }}"></script>
 <script>
   const $ = (id) => document.getElementById(id);
   const form = $('form-emissao');
@@ -265,7 +271,8 @@
       form.querySelectorAll('.preenchido-ia').forEach(el => el.classList.remove('preenchido-ia'));
       const c = j.campos;
       ['data_emissao', 'localizador', 'companhia', 'origem', 'destino', 'data_ida', 'data_volta', 'pontos', 'preco_venda',
-       'taxa_embarque', 'taxa_bagagem', 'cliente_nome', 'observacao', 'metodo_pagamento', 'programa'].forEach(k => preencher(k, c[k]));
+       'taxa_embarque', 'taxa_bagagem', 'cliente_nome', 'observacao', 'metodo_pagamento', 'programa', 'hora_ida', 'hora_volta'].forEach(k => preencher(k, c[k]));
+      if (c.preco_venda) valorAuto = false;   // o valor lido do print vale mais que o calculado
       if (c.tipo_viagem !== undefined) { const r = form.querySelector(`[name=tipo_viagem][value="${c.tipo_viagem}"]`); if (r) r.checked = true; }
       if (j.agencia_id) preencher('agencia_id', j.agencia_id);
       if (j.emissor_id) preencher('emissor_id', j.emissor_id);
@@ -316,7 +323,11 @@
   atualizar();
 
   // preço sugerido pela lista de preços (tipo de negócio da agência) + markup
+  // o Valor Passagem sai calculado sozinho (milhas × milheiro da lista + markup); o que você digitar à mão fica
   let espera, sugerido = null;
+  const campoValor = $('preco_venda');
+  let valorAuto = !campoValor.value.trim();
+  campoValor.addEventListener('input', (e) => { if (e.isTrusted) valorAuto = !campoValor.value.trim(); });
   function programaEscolhido() {
     const forma = (form.querySelector('[name=forma]:checked') || {}).value || 'programa_proprio';
     if (forma === 'programa_proprio') { const o = $('conta').selectedOptions[0]; return o && o.value ? o.dataset.programa : ''; }
@@ -324,18 +335,21 @@
   }
   async function sugerir() {
     const caixa = $('sugestao'), programa = programaEscolhido(), pontos = num($('pontos').value);
-    if (!programa || !pontos) { caixa.hidden = true; return; }
+    if ((!programa && !$('companhia').value.trim()) || !pontos) { caixa.hidden = true; return; }
     const q = new URLSearchParams({ programa, pontos: String(pontos), agencia: $('agencia_id').value || '0', companhia: $('companhia').value });
     try {
       const j = await (await fetch('/emissoes/sugestao?' + q)).json();
       if (j.total == null) { caixa.hidden = true; return; }
       sugerido = j.total;
-      let texto = `Sugestão ${j.tipo}: ${reais(j.total)} (${reais(j.milheiro)}/mil`;
+      const calculou = valorAuto;
+      if (calculou) { campoValor.value = j.total.toFixed(2).replace('.', ','); campoValor.classList.add('preenchido-ia'); atualizar(); }
+      let texto = `${calculou ? 'Calculado' : 'Sugestão'} ${j.tipo}${j.programa ? ' · ' + j.programa : ''}: ${reais(j.total)} (${reais(j.milheiro)}/mil`;
       if (j.markup_pct) texto += ` + ${String(j.markup_pct).replace('.', ',')}%`;
       if (j.markup_valor) texto += ` + ${reais(j.markup_valor)}`;
       texto += ')';
       if (j.acima_do_limite) texto += ` · acima do limite de ${pts(j.limite_pontos)} pontos desse preço`;
       caixa.querySelector('[data-sugestao]').textContent = texto;
+      $('usar-sugestao').hidden = calculou;
       caixa.hidden = false;
     } catch { caixa.hidden = true; }
   }
@@ -346,6 +360,7 @@
   $('usar-sugestao').addEventListener('click', () => {
     if (sugerido == null) return;
     $('preco_venda').value = sugerido.toFixed(2).replace('.', ',');
+    valorAuto = true; $('usar-sugestao').hidden = true;
     atualizar();
   });
   sugerir();

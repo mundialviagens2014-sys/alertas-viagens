@@ -993,6 +993,116 @@ def atender_quem_respondeu(db: Session, comprador: CompradorMilhas, por: str) ->
     return len(abertos)
 
 
+# ---------------------------------------------------------------- depois de emitir: "Emitido para @fulano" no grupo
+
+MENSAGEM_EMISSAO_PADRAO = "Emitido para {comprador}"
+
+
+def texto_emissao(grupo: GrupoCompradores | None, comprador: CompradorMilhas) -> str:
+    """A resposta do grupo depois de emitir: o modelo do grupo com {comprador} = o @ da pessoa (sem @, o nome) e
+    {nome} = o nome dela."""
+    modelo = ((grupo.mensagem_emissao if grupo is not None else None) or MENSAGEM_EMISSAO_PADRAO).strip()
+    nome = (comprador.nome or "").strip() or "comprador"
+    quem = f"@{comprador.usuario}" if comprador.usuario else nome
+    return modelo.replace("{comprador}", quem).replace("{nome}", nome)[:4000]
+
+
+def pedido_no_grupo(db: Session, comprador: CompradorMilhas) -> tuple[GrupoCompradores, int] | None:
+    """O último pedido de compra da pessoa num grupo (o que o robô viu, respondido ou não): é ele que recebe o
+    "Emitido para @fulano". Sem pedido registrado, a última mensagem dela num grupo. None: ela nunca escreveu num
+    grupo do robô."""
+    visto = db.scalar(select(RespostaVendaMilhas).where(
+        RespostaVendaMilhas.autor_id == comprador.autor_id, RespostaVendaMilhas.mensagem_id.is_not(None),
+        RespostaVendaMilhas.grupo_id.is_not(None)).order_by(RespostaVendaMilhas.id.desc()))
+    if visto is not None:
+        grupo = db.get(GrupoCompradores, visto.grupo_id)
+        if grupo is not None:
+            return grupo, visto.mensagem_id
+    try:
+        grupo, mensagem_id = destino_no_grupo(db, comprador)
+    except ValueError:
+        return None
+    return (grupo, mensagem_id) if mensagem_id else None
+
+
+def grupo_que_pede_emitido(db: Session, comprador: CompradorMilhas | None) -> GrupoCompradores | None:
+    """O grupo do último pedido da pessoa, se ele pede o "Emitido para @fulano" depois de emitir."""
+    if comprador is None:
+        return None
+    achado = pedido_no_grupo(db, comprador)
+    return achado[0] if achado and achado[0].avisar_emissao else None
+
+
+def avisar_emissao(db: Session, comprador: CompradorMilhas, por: str) -> MensagemCompradorMilhas:
+    """Emitiu para o comprador: o robô responde o pedido dele no grupo com a mensagem do grupo ("Emitido para
+    @fulano"), em segundos, e o cartão dele em "Querem comprar" fica como emitido. Clicar duas vezes não manda
+    duas vezes."""
+    achado = pedido_no_grupo(db, comprador)
+    if achado is None:
+        raise ValueError("Esta pessoa não pediu em nenhum grupo do robô: não há pedido para responder.")
+    grupo, pedido_id = achado
+    if not grupo.avisar_emissao:
+        raise ValueError(f"O grupo {grupo.nome or grupo.identificador} não está marcado para responder depois de "
+                         "emitir (Grupos de compradores → Depois de emitir).")
+    texto = texto_emissao(grupo, comprador)
+    mesma = db.scalar(select(MensagemCompradorMilhas).where(
+        MensagemCompradorMilhas.comprador_id == comprador.id, MensagemCompradorMilhas.de == "agencia",
+        MensagemCompradorMilhas.onde == "grupo", MensagemCompradorMilhas.grupo_id == grupo.id,
+        MensagemCompradorMilhas.responde_a == pedido_id, MensagemCompradorMilhas.texto == texto,
+        MensagemCompradorMilhas.situacao.in_(["pendente", "enviada"])))
+    if mesma is not None:
+        return mesma
+    mensagem = anotar(db, comprador, "agencia", texto, onde="grupo", grupo=grupo, responde_a=pedido_id,
+                      situacao="pendente", enviado_por=por)
+    marcar_emitido(db, comprador, f"{por} · emitido" if por else "emitido")
+    db.commit()
+    return mensagem
+
+
+def estado_emissao(db: Session, comprador: CompradorMilhas | None) -> dict | None:
+    """Para a conversa: o grupo que pede o "Emitido para @fulano", o texto que vai e, se já foi, a mensagem."""
+    if comprador is None:
+        return None
+    achado = pedido_no_grupo(db, comprador)
+    if achado is None or not achado[0].avisar_emissao:
+        return None
+    grupo, pedido_id = achado
+    texto = texto_emissao(grupo, comprador)
+    feita = db.scalar(select(MensagemCompradorMilhas).where(
+        MensagemCompradorMilhas.comprador_id == comprador.id, MensagemCompradorMilhas.de == "agencia",
+        MensagemCompradorMilhas.grupo_id == grupo.id, MensagemCompradorMilhas.responde_a == pedido_id,
+        MensagemCompradorMilhas.texto == texto, MensagemCompradorMilhas.situacao.in_(["pendente", "enviada"])))
+    return {"grupo": grupo.nome or grupo.identificador, "texto": texto, "mensagem": feita}
+
+
+def grupos_que_pedem_emitido(db: Session, autor_ids) -> dict[int, str]:
+    """Para os cartões de "Querem comprar": de cada pessoa, o grupo do último pedido dela quando ele pede o "Emitido
+    para @fulano" (autor → nome do grupo). Sem grupo marcado, nem consulta os pedidos."""
+    grupos = {g.id: g for g in db.scalars(select(GrupoCompradores).where(GrupoCompradores.avisar_emissao.is_(True)))}
+    autor_ids = [a for a in set(autor_ids) if a]
+    if not grupos or not autor_ids:
+        return {}
+    ultimos = db.execute(select(func.max(RespostaVendaMilhas.id)).where(
+        RespostaVendaMilhas.autor_id.in_(autor_ids), RespostaVendaMilhas.mensagem_id.is_not(None),
+        RespostaVendaMilhas.grupo_id.is_not(None)).group_by(RespostaVendaMilhas.autor_id)).scalars().all()
+    if not ultimos:
+        return {}
+    pares = db.execute(select(RespostaVendaMilhas.autor_id, RespostaVendaMilhas.grupo_id)
+                       .where(RespostaVendaMilhas.id.in_(ultimos))).all()
+    return {autor: grupos[g].nome or grupos[g].identificador for autor, g in pares if g in grupos}
+
+
+def marcar_emitido(db: Session, comprador: CompradorMilhas, por: str) -> None:
+    """O cartão mais recente da pessoa em "Querem comprar" vira "Emitido"; os outros que ainda esperavam, atendidos."""
+    atender_quem_respondeu(db, comprador, por)
+    db.flush()
+    ultimo = db.scalar(select(InteressadoMilhas).where(InteressadoMilhas.autor_id == comprador.autor_id,
+                                                       InteressadoMilhas.situacao != "descartado")
+                       .order_by(InteressadoMilhas.id.desc()))
+    if ultimo is not None:
+        ultimo.situacao, ultimo.atendido_por, ultimo.atualizado_em = "emitido", (por or "")[:120] or None, datetime.now()
+
+
 def pendentes(db: Session) -> list[MensagemCompradorMilhas]:
     return list(db.scalars(select(MensagemCompradorMilhas).where(MensagemCompradorMilhas.situacao == "pendente")
                            .order_by(MensagemCompradorMilhas.id)))

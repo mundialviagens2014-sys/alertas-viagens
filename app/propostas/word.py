@@ -126,9 +126,12 @@ def gerar(c: dict, imagens: dict[int, ImagemProposta], agencia: str = "", whatsa
                 _sombrear(celula, "EAF0FA")
             for linha in t["linhas"]:
                 celulas = tabela.add_row().cells
-                valores = [linha["descricao"], linha["por_pessoa"] or "—"] + ([linha["total"] or "—"] if mostra_total else [])
+                vazio = "" if linha.get("titulo") else "—"
+                valores = [linha["descricao"], linha["por_pessoa"] or vazio] + ([linha["total"] or vazio] if mostra_total else [])
                 for n, (celula, texto) in enumerate(zip(celulas, valores)):
                     celula.text = texto
+                    if linha.get("titulo") and celula.paragraphs[0].runs:
+                        celula.paragraphs[0].runs[0].bold = True
                     if n:
                         celula.paragraphs[0].alignment = WD_ALIGN_PARAGRAPH.RIGHT
             larguras = [Cm(8.4), Cm(3.6), Cm(4.6)] if mostra_total else [Cm(11), Cm(5.6)]
@@ -148,9 +151,12 @@ def gerar(c: dict, imagens: dict[int, ImagemProposta], agencia: str = "", whatsa
                     r = p.add_run(f"{t['coluna_total']}: {t['total']}")
                     r.font.color.rgb = CINZA
 
-    if v["observacoes"]:
+    prints_obs = [imagens[i].dados for i in v.get("observacoes_prints", []) if i in imagens]
+    if v["observacoes"] or prints_obs:
         _titulo(doc, "Observações", 2)
         _paragrafos(doc, v["observacoes"], CINZA)
+        for dados_print in prints_obs:
+            _imagem(doc, dados_print, 14)
 
     rodape = secao.footer.paragraphs[0]
     rodape.text = " · ".join(x for x in (agencia, f"WhatsApp {_telefone(whatsapp)}" if whatsapp else "") if x)

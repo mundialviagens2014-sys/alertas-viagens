@@ -1,8 +1,10 @@
 {% extends "base.html" %}
 {% from "_macros.html" import rota_emissao %}
-{% block titulo %}Emissão {{ e.localizador or e.id }}{% endblock %}
+{% block titulo %}Emissão {{ e.localizador or e.id }}<script src="/static/escolha.js?v={{ versao }}"></script>
+{% endblock %}
 {% block conteudo %}
 {% include "_aeroportos.html" %}
+{% include "mvo/_listas_emissao.html" %}
 {% set ve_custo = pode(usuario, "custos") %}
 {% set opera = pode(usuario, "milhas_operar") and e.status == "ativa" %}
 <div class="topo">
@@ -18,7 +20,8 @@
 </div>
 
 <div class="numeros">
-  <div class="numero destaque"><b>{{ rota_emissao(e) }}</b><span>{{ tipos_viagem.get(e.tipo_viagem or "", "trecho") }}</span></div>
+  <div class="numero destaque"><b>{{ rota_emissao(e) }}</b><span>{{ tipos_viagem.get(e.tipo_viagem or "", "trecho") }}</span>
+    {% if e.data_ida or e.hora_ida %}<small>ida {{ e.data_ida|data if e.data_ida }}{% if e.hora_ida %} às {{ e.hora_ida }}{% endif %}{% if e.data_volta or e.hora_volta %} · volta {{ e.data_volta|data if e.data_volta }}{% if e.hora_volta %} às {{ e.hora_volta }}{% endif %}{% endif %}</small>{% endif %}</div>
   <div class="numero"><b>{{ e.pontos|pontos if e.pontos else "—" }}</b><span>pontos{% if e.programa %} {{ e.programa }}{% endif %}</span></div>
   <div class="numero"><b>{{ e.preco_venda|dinheiro if e.preco_venda is not none else "—" }}</b><span>valor passagem (sem taxas)</span><small>valor total {{ e.total|dinheiro }}</small></div>
   {% if ve_custo %}
@@ -81,16 +84,20 @@
 
   <form class="cartao" method="post" action="/emissoes/{{ e.id }}">
     <h2>Dados da emissão</h2>
-    {% set bloqueado = 'disabled' if not opera %}
+    {# sem poder alterar, os campos ficam só para leitura (dá para selecionar e copiar) #}
+    {% set bloqueado = 'readonly' if not opera %}
+    {% set travado = 'disabled' if not opera %}
     <div class="campos" style="grid-template-columns:1fr 1fr">
       <div><label>Localizador</label><input name="localizador" type="text" value="{{ e.localizador or '' }}" style="text-transform:uppercase" {{ bloqueado }}></div>
-      <div><label>Companhia</label><input name="companhia" type="text" value="{{ e.companhia or '' }}" {{ bloqueado }}></div>
-      <div><label>Origem</label><input name="origem" list="lista-aeroportos" value="{{ e.origem or '' }}" {{ bloqueado }}></div>
-      <div><label>Destino</label><input name="destino" list="lista-aeroportos" value="{{ e.destino or '' }}" {{ bloqueado }}></div>
+      <div><label>Companhia</label><input name="companhia" type="text" list="lista-companhias" data-escolha value="{{ e.companhia or '' }}" {{ bloqueado }}></div>
+      <div><label>Origem</label><input name="origem" list="lista-aeroportos" data-escolha value="{{ e.origem or '' }}" {{ bloqueado }}></div>
+      <div><label>Destino</label><input name="destino" list="lista-aeroportos" data-escolha value="{{ e.destino or '' }}" {{ bloqueado }}></div>
       <div><label>Data de partida</label><input name="data_ida" type="date" value="{{ e.data_ida|iso }}" {{ bloqueado }}></div>
+      <div><label>Horário da ida</label><input name="hora_ida" type="time" value="{{ e.hora_ida or '' }}" {{ bloqueado }}></div>
       <div><label>Data de retorno</label><input name="data_volta" type="date" value="{{ e.data_volta|iso }}" {{ bloqueado }}></div>
+      <div><label>Horário da volta</label><input name="hora_volta" type="time" value="{{ e.hora_volta or '' }}" {{ bloqueado }}></div>
       <div style="grid-column:1/-1"><label>Tipo de voo</label>
-        <select name="tipo_viagem" {{ bloqueado }}>
+        <select name="tipo_viagem" data-escolha {{ travado }}>
           <option value="" {{ 'selected' if not e.tipo_viagem }}>Não informado</option>
           <option value="ida_volta" {{ 'selected' if e.tipo_viagem == 'ida_volta' }}>Ida e volta</option>
           <option value="ida" {{ 'selected' if e.tipo_viagem == 'ida' }}>Somente ida</option>
@@ -101,21 +108,21 @@
       {% if ve_custo %}<div><label>Outros custos (R$)</label><input name="outros_custos" type="text" inputmode="decimal" value="{{ e.outros_custos|campo }}" {{ bloqueado }}></div>{% endif %}
       <div style="grid-column:1/-1"><label>Cliente</label><input name="cliente_nome" type="text" value="{{ e.cliente_nome or '' }}" {{ bloqueado }}></div>
       <div style="grid-column:1/-1"><label>Agência que comprou</label>
-        <select name="agencia_id" {{ bloqueado }}><option value="">— cliente direto —</option>
+        <select name="agencia_id" data-escolha {{ travado }}><option value="">— cliente direto —</option>
           {% for a in agencias %}<option value="{{ a.id }}" {{ 'selected' if e.agencia_id == a.id }}>{{ a.nome }}{% if a.ativo == false %} (inativa){% endif %}</option>{% endfor %}
         </select></div>
       <div><label>Quem emitiu</label>
-        <select name="emissor_id" {{ bloqueado }}>
+        <select name="emissor_id" data-escolha {{ travado }}>
           {% if not e.emissor_id %}<option value="">{{ e.emissor_nome or "—" }}</option>{% endif %}
           {% for u in equipe %}<option value="{{ u.id }}" {{ 'selected' if e.emissor_id == u.id }}>{{ u.nome }}</option>{% endfor %}
         </select></div>
       <div><label>Pagamento do cliente</label>
-        <select name="metodo_pagamento" {{ bloqueado }}>
+        <select name="metodo_pagamento" data-escolha {{ travado }}>
           <option value="">—</option>
           {% for m in metodos %}<option {{ 'selected' if e.metodo_pagamento == m }}>{{ m }}</option>{% endfor %}
           {% if e.metodo_pagamento and e.metodo_pagamento not in metodos %}<option selected>{{ e.metodo_pagamento }}</option>{% endif %}
         </select></div>
-      <div><label>Conta que recebeu</label><input name="conta_recebedora" type="text" value="{{ e.conta_recebedora or '' }}" {{ bloqueado }}></div>
+      <div><label>Conta que recebeu</label><input name="conta_recebedora" type="text" list="lista-contas-recebedoras" data-escolha value="{{ e.conta_recebedora or '' }}" {{ bloqueado }}></div>
       {% if ve_custo %}<div><label>Taxa do cartão (R$)</label><input name="taxa_cartao" type="text" inputmode="decimal" value="{{ e.taxa_cartao|campo }}" {{ bloqueado }}></div>{% endif %}
       <div><label>Conexões</label><input name="conexoes" type="text" inputmode="numeric" value="{{ e.conexoes if e.conexoes is not none else '' }}" {{ bloqueado }}></div>
       <div style="grid-column:1/-1"><label>Observação</label><textarea name="observacao" style="min-height:70px" {{ bloqueado }}>{{ e.observacao or '' }}</textarea></div>

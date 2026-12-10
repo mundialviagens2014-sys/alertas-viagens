@@ -418,3 +418,56 @@ def test_prints_de_hotel_e_de_voo_pela_area_do_topo(db, site, monkeypatch):
     r = site.post(f"/propostas/{p.id}/imagem", data={"destino": "print:0", "ler": "1"},
                   files={"arquivo": ("x.png", _print_de_hotel(), "image/png")})
     assert "é de hotel" in r.json()["erro"]
+
+
+def test_quadros_servicos_adicionais_e_prints_nas_observacoes(db, site):
+    """10/12: prints nas observações, serviços adicionais nos valores e os textos dos quadros do topo editáveis."""
+    r = site.post("/propostas/nova", data={"destinos": "Belém", "pessoas": "2"}, follow_redirects=False)
+    p = db.query(PropostaViagem).one()
+    c = _conteudo()
+    c["valores"]["tabelas"][0]["linhas"] = [{"descricao": "Voo ida e volta", "por_pessoa": "1.000,00"}]
+    site.post(f"/propostas/{p.id}", json={"conteudo": c})
+    db.expire_all()
+    antes = d.contas(sv.conteudo(p)["valores"]["tabelas"][0])
+
+    # serviço adicional: entra no fim da tabela, com o título, e soma no total
+    site.post(f"/propostas/{p.id}", json={"conteudo": sv.conteudo(p), "acao": "servico:0"})
+    db.expire_all()
+    c = sv.conteudo(p)
+    assert c["valores"]["tabelas"][0]["linhas"][-1]["adicional"] is True
+    c["valores"]["tabelas"][0]["linhas"][-1].update(descricao="Seguro viagem", por_pessoa="150,00")
+    site.post(f"/propostas/{p.id}", json={"conteudo": c})
+    db.expire_all()
+    c = sv.conteudo(p)
+    depois = d.contas(c["valores"]["tabelas"][0])
+    assert depois["por_pessoa"] == round((antes["por_pessoa"] or 0) + 150, 2)
+    linhas = d.vista(c)["valores"][0]["linhas"]
+    assert [l["descricao"] for l in linhas][-2:] == ["Serviços adicionais", "Seguro viagem"] and linhas[-2]["titulo"]
+
+    # quadros do topo: texto e nome por cima do automático; vazio volta ao automático
+    automatico = {q["chave"]: q["valor"] for q in d.resumo(c)}
+    c["resumo"] = {"viagem": {"rotulo": "Quando", "valor": "Semana Santa de 2027"}, "hospedagem": {"valor": ""}}
+    site.post(f"/propostas/{p.id}", json={"conteudo": c})
+    db.expire_all()
+    c = sv.conteudo(p)
+    quadros = {q["chave"]: q for q in d.resumo(c)}
+    assert (quadros["viagem"]["rotulo"], quadros["viagem"]["valor"]) == ("Quando", "Semana Santa de 2027")
+    assert quadros["hospedagem"]["valor"] == automatico["hospedagem"] and quadros["por_pessoa"]["rotulo"] == "Por pessoa"
+
+    # print nas observações: fica na proposta, na página do cliente, no PDF e no Word
+    r = site.post(f"/propostas/{p.id}/imagem", data={"destino": "observacoes"},
+                  files={"arquivo": ("regras.png", _jpeg(formato="PNG"), "image/png")})
+    assert r.json()["ok"]
+    db.expire_all()
+    c = sv.conteudo(p)
+    assert len(c["observacoes_prints"]) == 1 and c["observacoes_prints"][0] in d.imagens_usadas(c)
+    pagina = site.get(f"/proposta/{p.token}").text
+    assert "Semana Santa de 2027" in pagina and "<span>Quando</span>" in pagina and "Serviços adicionais" in pagina
+    assert f'{c["observacoes_prints"][0]}.jpg" alt="Imagem das observações"' in pagina
+    editor = site.get(f"/propostas/{p.id}").text
+    assert "+ Serviço adicional" in editor and "tirar_print_obs:0" in editor and 'data-c="resumo.viagem.valor"' in editor
+    imagens = {i.id: i for i in db.query(ImagemProposta).filter_by(proposta_id=p.id)}
+    assert pdf.gerar(c, imagens)[:4] == b"%PDF" and word.gerar(c, imagens)[:2] == b"PK"
+    site.post(f"/propostas/{p.id}", json={"conteudo": c, "acao": "tirar_print_obs:0"})
+    db.expire_all()
+    assert sv.conteudo(p)["observacoes_prints"] == []

@@ -61,6 +61,17 @@
         {{ campo("Cliente (como aparece)", "cliente", c.cliente) }}
         {{ campo("Pessoas", "pessoas", c.pessoas, "number", "curto") }}
       </div>
+      <details class="pr-mais-opcoes" {{ "open" if quadros|selectattr("proprio")|list }}><summary>Quadros do topo (Viagem, Hospedagem, Por pessoa): mudar os textos</summary>
+        <p class="pequeno muted" style="margin:.5rem 0">O MVO monta cada quadro sozinho. Escreva por cima para mudar o nome ou o texto; vazio volta ao automático.</p>
+        <div class="pr-quadros">
+          {% for q in quadros %}
+          <div class="pr-quadro">
+            <input data-c="resumo.{{ q.chave }}.rotulo" value="{{ c.resumo[q.chave].rotulo }}" placeholder="{{ q.rotulo_padrao }}" aria-label="Nome do quadro {{ q.rotulo_padrao }}" maxlength="30">
+            <input data-c="resumo.{{ q.chave }}.valor" value="{{ c.resumo[q.chave].valor }}" placeholder="{{ q.automatico or 'aparece quando houver dados' }}" aria-label="Texto do quadro {{ q.rotulo_padrao }}" maxlength="60">
+          </div>
+          {% endfor %}
+        </div>
+      </details>
       <label class="pr-campo"><span>Apresentação <small class="muted">(o primeiro texto da proposta)</small></span>
         <textarea data-c="apresentacao" rows="3" placeholder="Ex.: Olá, Maria! Preparamos a sua viagem para Hong Kong e Guangzhou, de 12 a 30/04…">{{ c.apresentacao }}</textarea></label>
       {% if ia_ligada %}
@@ -246,13 +257,15 @@
         <div class="pr-vazio-valores">
           <span>Comece puxando os voos e hotéis da proposta: cada um vira uma linha, é só pôr o valor por pessoa.</span>
           <button type="button" class="btn primario mini" data-acao="montar_valores:{{ tbi }}">Puxar os voos e hotéis</button>
+          <button type="button" class="btn mini" data-acao="servico:{{ tbi }}">+ Serviço adicional</button>
         </div>
         {% endif %}
         <div class="pr-linhas">
           {% if t.linhas %}<div class="pr-linha cabeca"><span>Item</span><span>Por pessoa (R$)</span><span>Pessoas</span><span>Total</span><span></span></div>{% endif %}
           {% for l in t.linhas %}{% set li = loop.index0 %}
-          <div class="pr-linha" data-linha>
-            <input data-c="{{ base }}.linhas.{{ li }}.descricao" value="{{ l.descricao }}" aria-label="Item" placeholder="Ex.: Voo ida e volta, Goiânia – Hong Kong">
+          {% if l.adicional and (loop.first or not t.linhas[li - 1].adicional) %}<div class="pr-linha-titulo">Serviços adicionais</div>{% endif %}
+          <div class="pr-linha{{ ' adicional' if l.adicional }}" data-linha>
+            <input data-c="{{ base }}.linhas.{{ li }}.descricao" value="{{ l.descricao }}" aria-label="{{ 'Serviço adicional' if l.adicional else 'Item' }}" {% if l.adicional %}list="lista-servicos" placeholder="Ex.: Seguro viagem, transfer, bagagem"{% else %}placeholder="Ex.: Voo ida e volta, Goiânia – Hong Kong"{% endif %}>
             <input data-c="{{ base }}.linhas.{{ li }}.por_pessoa" value="{{ br(l.por_pessoa) }}" inputmode="decimal" aria-label="Valor por pessoa" placeholder="0" data-valor>
             <input data-c="{{ base }}.linhas.{{ li }}.pessoas" value="{{ l.pessoas or '' }}" inputmode="numeric" aria-label="Pessoas (vazio = o número da tabela)" placeholder="{{ t.pessoas }}" data-pessoas>
             <output data-total>{{ dinheiro(total_linha(l, t)) or "—" }}</output>
@@ -265,7 +278,8 @@
         <div class="pr-soma"><span>{{ t.rotulo_total }}: <b data-soma-pessoa>{{ dinheiro(soma.por_pessoa) or "—" }}</b></span>
           <span>Total: <b data-soma-total>{{ dinheiro(soma.total) or "—" }}</b></span></div>
         <div class="ig-acoes">
-          {% if t.linhas|length < limites.linhas %}<button type="button" class="btn mini" data-acao="linha:{{ tbi }}">+ Linha</button>{% endif %}
+          {% if t.linhas|length < limites.linhas %}<button type="button" class="btn mini" data-acao="linha:{{ tbi }}">+ Linha</button>
+          <button type="button" class="btn mini" data-acao="servico:{{ tbi }}" title="Seguro viagem, transfer, bagagem, passeio… entra no total">+ Serviço adicional</button>{% endif %}
           <button type="button" class="btn mini" data-acao="montar_valores:{{ tbi }}">Puxar o que falta</button>
         </div>
         {% endif %}
@@ -287,6 +301,16 @@
       <h2><span class="pr-num">6</span>Enviar ao cliente</h2>
       <label class="pr-campo"><span>Observações <small class="muted">(no fim da proposta)</small></span>
         <textarea data-c="observacoes" rows="2">{{ c.observacoes }}</textarea></label>
+      {% if c.observacoes_prints %}
+      <div class="pr-imagens">
+        {% for i in c.observacoes_prints %}
+        <figure class="pr-imagem print"><a href="/propostas/{{ p.id }}/imagem/{{ i }}.jpg" target="_blank" rel="noopener"><img src="/propostas/{{ p.id }}/imagem/{{ i }}.jpg" alt="Print das observações" loading="lazy"></a>
+          <button type="button" class="btn mini fantasma perigo" data-acao="tirar_print_obs:{{ loop.index0 }}" aria-label="Tirar este print">×</button></figure>
+        {% endfor %}
+      </div>
+      {% endif %}
+      {% if c.observacoes_prints|length < limites.prints_obs %}{{ zona("observacoes", "Print nas observações", "Cole (Ctrl+V), arraste ou escolha uma imagem: regras da tarifa, bagagem, condições… Ela aparece no fim da proposta, no PDF e no Word.") }}{% endif %}
+      <datalist id="lista-servicos">{% for s in servicos %}<option value="{{ s }}">{% endfor %}</datalist>
       <div class="pr-link">
         <span class="rotulo-campo">Link da proposta</span>
         <div class="pr-link-linha"><input value="{{ link }}" readonly data-link aria-label="Link da proposta">
@@ -511,6 +535,8 @@
     var foco = document.activeElement;
     var zona = foco && foco.closest ? foco.closest('.pr-colar') : null;
     var imagens = [].slice.call(e.clipboardData.items || []).filter(function (i) { return i.type.indexOf('image/') === 0; });
+    if (!zona && imagens.length && foco && foco.dataset && foco.dataset.c === 'observacoes')
+      zona = document.querySelector('.pr-colar[data-destino="observacoes"]');   // print colado no texto das observações
     if (!zona) {
       // colou um print fora de um campo: vai para a área do topo, que descobre se é voo ou hotel
       if (!imagens.length || (foco && foco.closest && foco.closest('input, textarea, select'))) return;

@@ -70,6 +70,10 @@
         {% if i.autor_id in com_conversa %}<a class="btn mini primario" href="/venda-milhas/conversas?c={{ i.autor_id }}">Responder pelo MVO</a>{% endif %}
         {% if i.link_conversa %}<a class="btn mini{{ ' primario' if i.autor_id not in com_conversa }}" href="{{ i.link_conversa }}" target="_blank" rel="noopener">Abrir no Telegram</a>{% endif %}
         {% if i.link %}<a class="btn mini" href="{{ i.link }}" target="_blank" rel="noopener">Ver no grupo</a>{% endif %}
+        {% if i.autor_id in pedem_emitido %}<form class="inline" method="post" action="/venda-milhas/conversas/{{ i.autor_id }}/emitido"
+          onsubmit="return confirm('Responder o pedido de {{ (i.autor_nome or 'comprador')|replace("'", "")|e }} em {{ pedem_emitido[i.autor_id]|replace("'", "")|e }} com a mensagem de emitido?')">
+          <input type="hidden" name="voltar" value="/venda-milhas#interessados">
+          <button class="btn mini primario" title="O robô responde o pedido em {{ pedem_emitido[i.autor_id] }}">Emitido</button></form>{% endif %}
         <form class="inline" method="post" action="/venda-milhas/interessados/{{ i.id }}"><input type="hidden" name="situacao" value="atendido"><button class="btn mini">Atendido</button></form>
         <form class="inline" method="post" action="/venda-milhas/interessados/{{ i.id }}"><input type="hidden" name="situacao" value="descartado"><button class="btn mini fantasma">Descartar</button></form>
       </div>
@@ -87,7 +91,10 @@
         <tr><td><b>{{ i.autor_nome or "Sem nome" }}</b>{% if i.autor_usuario %} <a href="{{ i.link_conversa }}" target="_blank" rel="noopener">@{{ i.autor_usuario }}</a>{% endif %}
             <div class="pequeno muted">{{ i.texto|truncate(120) }}</div></td>
           <td class="pequeno">{{ i.nome_situacao }}{% if i.atendido_por %} · {{ i.atendido_por }}{% endif %}<div class="muted">{{ (i.atualizado_em or i.criado_em)|datahora }}</div></td>
-          <td style="text-align:right"><form class="inline" method="post" action="/venda-milhas/interessados/{{ i.id }}"><input type="hidden" name="situacao" value="novo"><button class="btn mini fantasma">Voltar para a lista</button></form></td></tr>
+          <td style="text-align:right;white-space:nowrap">{% if i.situacao == "atendido" and i.autor_id in pedem_emitido %}<form class="inline" method="post" action="/venda-milhas/conversas/{{ i.autor_id }}/emitido"
+              onsubmit="return confirm('Responder o pedido de {{ (i.autor_nome or 'comprador')|replace("'", "")|e }} em {{ pedem_emitido[i.autor_id]|replace("'", "")|e }} com a mensagem de emitido?')">
+              <input type="hidden" name="voltar" value="/venda-milhas#interessados"><button class="btn mini">Emitido</button></form>{% endif %}
+            <form class="inline" method="post" action="/venda-milhas/interessados/{{ i.id }}"><input type="hidden" name="situacao" value="novo"><button class="btn mini fantasma">Voltar para a lista</button></form></td></tr>
       {% endfor %}</tbody>
     </table></div>
   </details>
@@ -316,6 +323,10 @@
           {% if pode_mudar %}<button type="button" class="vm-prec-botao pequeno" data-prec="{{ g.id }}" aria-expanded="false"
             aria-controls="prec-{{ g.id }}"><span class="vm-prec-rotulo">Preço neste grupo:</span> {{ regra or "igual à tabela" }}</button>
           {% elif regra %}<div class="pequeno muted">Preço neste grupo: {{ regra }}</div>{% endif %}
+          {% set emitido_ex = (g.mensagem_emissao or "Emitido para {comprador}")|replace("{comprador}", "@fulano")|replace("{nome}", "Fulano") %}
+          {% if pode_mudar %}<button type="button" class="vm-prec-botao pequeno" data-prec="{{ g.id }}" aria-expanded="false"
+            aria-controls="prec-{{ g.id }}"><span class="vm-prec-rotulo">Depois de emitir:</span> {{ "responde “" ~ emitido_ex ~ "”" if g.avisar_emissao else "não responde no grupo" }}</button>
+          {% elif g.avisar_emissao %}<div class="pequeno muted">Depois de emitir: responde “{{ emitido_ex }}”</div>{% endif %}
         </td>
         <td data-campo="hoje">{% include "mvo/_vm_hoje.html" %}</td>
         <td class="pequeno" data-campo="leitura">{% include "mvo/_vm_leitura.html" %}</td>
@@ -338,6 +349,17 @@
           {% if a_venda %}<p class="pequeno muted vm-prec-ex" data-precos='{{ a_venda[:3]|map(attribute="preco")|list|tojson }}' data-nomes='{{ a_venda[:3]|map(attribute="programa")|list|tojson }}'>
             Neste grupo: {% for pv in a_venda[:3] %}{{ pv.programa }} R$ {{ dinheiro(pv.preco) }} → <b>R$ {{ dinheiro(preco_no_grupo(pv.preco, g)) }}</b>{{ " · " if not loop.last }}{% endfor %}</p>{% endif %}
           <p class="pequeno muted vm-prec-ex2">Vazio: o preço da tabela, sem mudança. Ex.: grupo que só aceita de R$ 0,25 em R$ 0,25 → 12,20 vira 12,25 (para cima).</p>
+        </form>
+        <form method="post" action="/venda-milhas/grupos/{{ g.id }}/emissao" class="vm-prec-form vm-emissao-form">
+          <b class="vm-prec-titulo">Depois de emitir para o comprador</b>
+          <label class="campo-check"><input type="checkbox" name="responder" value="1" {{ "checked" if g.avisar_emissao }}>
+            <span>Responder o pedido dele neste grupo</span></label>
+          <label>Mensagem
+            <input name="mensagem" maxlength="300" value="{{ g.mensagem_emissao or 'Emitido para {comprador}' }}" placeholder="Emitido para {comprador}"></label>
+          <button class="btn mini primario">Salvar</button>
+          <p class="pequeno muted vm-prec-ex2">Alguns grupos pedem que, depois de emitir, o pedido seja respondido. Com isto marcado, o botão
+            <b>Emitido</b> aparece na conversa e no cartão de quem pediu aqui: o robô responde o pedido em segundos.
+            <code>{comprador}</code> vira o @ da pessoa (sem @, o nome).</p>
         </form>
       </td></tr>
       {% endif %}

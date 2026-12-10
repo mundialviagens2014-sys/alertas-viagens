@@ -1266,3 +1266,69 @@ def test_nunca_responde_abaixo_do_valor_do_comprador(db, site):
     falso.grupos["@compradores"].append(Msg(9, "Smiles\n100K\n1 CPF\nR$ 21", 17, autor=Pessoa(17, "Hugo")))
     _rodada(db, falso)
     assert falso.enviadas[-1] == ("@compradores", "19,04", 9)
+
+
+def test_emitido_responde_o_pedido_no_grupo(db, site):
+    """10/12: "em certos grupos, depois de emitir para o comprador, é preciso responder a mensagem com 'emitido para
+    @comprador'"."""
+    from app.models_mvo import InteressadoMilhas, MensagemCompradorMilhas
+
+    _estoque(db)
+    balcao = GrupoCompradores(identificador="@compradores", nome="Balcão")
+    outro = GrupoCompradores(identificador="@outro", nome="Outro grupo")
+    db.add_all([balcao, outro])
+    db.commit()
+    vm.salvar(db, {"ligado": "1"})
+    falso = TelegramFalso()
+    ana = Pessoa(10, "Ana", "Souza", "anamilhas", access_hash=555)
+    caio = Pessoa(30, "Caio", "", None, access_hash=556)  # sem @ no Telegram
+    falso.grupos["@compradores"] = [Msg(1, "bom dia", 11)]
+    falso.grupos["@outro"] = [Msg(1, "bom dia", 11)]
+    _rodada(db, falso)
+    falso.grupos["@compradores"] += [Msg(2, "Smiles\n100k\n1 CPF\nR$ 16", 10, autor=ana),
+                                     Msg(3, "Smiles\n50k\n1 CPF\nR$ 16", 30, autor=caio)]
+    _rodada(db, falso)
+    falso.grupos["@compradores"] += [Msg(4, "vamos, me chama", 10, reply_to_msg_id=1001, autor=ana),
+                                     Msg(5, "fechado", 30, reply_to_msg_id=1002, autor=caio)]
+    _rodada(db, falso)
+
+    # o grupo ainda não pede: sem botão, e o pedido direto é recusado
+    assert "/venda-milhas/conversas/10/emitido" not in site.get("/venda-milhas").text
+    r = site.post("/venda-milhas/conversas/10/emitido", headers={"x-requested-with": "fetch"})
+    assert r.status_code == 400 and "não está marcado" in r.json()["erro"]
+
+    # marca o grupo (com a mensagem padrão) e o botão aparece no cartão e na conversa
+    site.post(f"/venda-milhas/grupos/{balcao.id}/emissao", data={"responder": "1", "mensagem": "Emitido para {comprador}"})
+    db.expire_all()
+    assert db.get(GrupoCompradores, balcao.id).avisar_emissao and db.get(GrupoCompradores, balcao.id).mensagem_emissao is None
+    tela = site.get("/venda-milhas").text
+    assert "/venda-milhas/conversas/10/emitido" in tela and "Depois de emitir:</span> responde “Emitido para @fulano”" in tela
+    conversa = site.get("/venda-milhas/conversas?c=10").text
+    assert "data-emitido" in conversa and "Emitido para @anamilhas" in conversa
+
+    # emitido: vai em resposta ao pedido (mensagem 2), não ao "vamos"; clicar de novo não duplica
+    r = site.post("/venda-milhas/conversas/10/emitido", headers={"x-requested-with": "fetch"})
+    assert r.status_code == 200 and r.json()["mensagem"]["texto"] == "Emitido para @anamilhas"
+    site.post("/venda-milhas/conversas/10/emitido", headers={"x-requested-with": "fetch"})
+    nossas = db.query(MensagemCompradorMilhas).filter_by(de="agencia").all()
+    assert len(nossas) == 1 and (nossas[0].onde, nossas[0].responde_a, nossas[0].situacao) == ("grupo", 2, "pendente")
+    cartao = db.query(InteressadoMilhas).filter_by(autor_id=10).one()
+    assert (cartao.situacao, cartao.atendido_por) == ("emitido", "Administrador · emitido")
+    _rodada(db, falso)
+    assert ("@compradores", "Emitido para @anamilhas", 2) in falso.enviadas
+    assert "Emitido ✓" in site.get("/venda-milhas/conversas?c=10").text
+
+    # sem @: vai o nome; mensagem do grupo personalizada; pelo cartão (formulário) volta para a lista
+    site.post(f"/venda-milhas/grupos/{balcao.id}/emissao", data={"responder": "1", "mensagem": "✅ Emitido p/ {comprador}"})
+    r = site.post("/venda-milhas/conversas/30/emitido", data={"voltar": "/venda-milhas#interessados"},
+                  follow_redirects=False)
+    assert r.status_code in (302, 303) and r.headers["location"].startswith("/venda-milhas")
+    _rodada(db, falso)
+    assert ("@compradores", "✅ Emitido p/ Caio", 3) in falso.enviadas
+
+    # desmarcado: volta a não responder
+    site.post(f"/venda-milhas/grupos/{balcao.id}/emissao", data={"mensagem": "Emitido para {comprador}"})
+    db.expire_all()
+    assert not db.get(GrupoCompradores, balcao.id).avisar_emissao
+    from app.models_mvo import CompradorMilhas
+    assert vm.estado_emissao(db, db.query(CompradorMilhas).filter_by(autor_id=10).one()) is None

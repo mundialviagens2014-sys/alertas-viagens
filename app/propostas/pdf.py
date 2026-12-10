@@ -100,19 +100,7 @@ def _proporcao(t: dict) -> float:
 
 
 def _resumo(c: dict, e: dict) -> Table | None:
-    datas = [t["data"] for g in c["voos"]["grupos"] for t in g["trechos"] if t["data"]]
-    datas += [x for h in c["hoteis"]["itens"] for x in (h["entrada"], h["saida"]) if x]
-    noites = sum(d.noites(h) or 0 for h in c["hoteis"]["itens"])
-    soma = d.contas(c["valores"]["tabelas"][0])["por_pessoa"] if c["valores"]["tabelas"] else None
-    celulas = []
-    if datas:
-        de, ate = d.dia(min(datas)), d.dia(max(datas))
-        celulas.append(("VIAGEM", de + (f" a {ate}" if ate != de else "")))
-    if noites:
-        hoteis = len([h for h in c["hoteis"]["itens"] if h["nome"]])
-        celulas.append(("HOSPEDAGEM", f"{noites} noite{'s' if noites != 1 else ''}" + (f" · {hoteis} hotéis" if hoteis > 1 else "")))
-    if soma is not None:
-        celulas.append(("POR PESSOA", d.dinheiro(soma)))
+    celulas = [(q["rotulo"].upper(), q["valor"]) for q in d.resumo(c) if q["valor"]]
     if not celulas:
         return None
     t = Table([[[_p(r, e["resumo_rot"]), _p(v, e["resumo_val"])] for r, v in celulas]],
@@ -134,8 +122,12 @@ def _tabela_valores(t: dict, e: dict) -> list:
     mostra_total = t["pessoas"] > 1
     cabeca = [_p("ITEM", e["cabeca"]), _p("POR PESSOA", e["cabeca_dir"])] + \
         ([_p(t["coluna_total"].upper(), e["cabeca_dir"])] if mostra_total else [])
-    linhas = [cabeca] + [[_p(l["descricao"], e["celula"]), _p(l["por_pessoa"] or "—", e["celula_dir"])]
-                         + ([_p(l["total"] or "—", e["celula_dir"])] if mostra_total else []) for l in t["linhas"]]
+    def vazio(l):   # a linha de título "Serviços adicionais" não tem valores
+        return "" if l.get("titulo") else "—"
+
+    linhas = [cabeca] + [[_p(f"<b>{l['descricao']}</b>" if l.get("titulo") else l["descricao"], e["celula"]),
+                          _p(l["por_pessoa"] or vazio(l), e["celula_dir"])]
+                         + ([_p(l["total"] or vazio(l), e["celula_dir"])] if mostra_total else []) for l in t["linhas"]]
     larguras = [LARGURA * .52, LARGURA * .2, LARGURA * .28] if mostra_total else [LARGURA * .7, LARGURA * .3]
     tabela = Table(linhas, colWidths=larguras, repeatRows=1)
     estilo = [("LINEBELOW", (0, 0), (-1, 0), 1.2, LINHA), ("LINEBELOW", (0, 1), (-1, -1), .5, LINHA),
@@ -217,9 +209,12 @@ def gerar(c: dict, imagens: dict[int, ImagemProposta], agencia: str = "", whatsa
             parte += _pars(t["texto"], e["cinza"]) + [Spacer(1, 6)] + _tabela_valores(t, e) + [Spacer(1, 6)]
             bloco(parte)
 
-    if v["observacoes"]:
+    prints_obs = [imagens[i].dados for i in v.get("observacoes_prints", []) if i in imagens]
+    if v["observacoes"] or prints_obs:
         pendente.extend(_secao("Observações", e))
-        bloco(_pars(v["observacoes"], e["cinza"]))
+        bloco(_pars(v["observacoes"], e["cinza"]) or [Spacer(1, 2)])
+        for dados_print in prints_obs:
+            bloco([Spacer(1, 6), _imagem(dados_print, LARGURA * .78, 11 * cm)])
     corpo.extend(pendente)
 
     saida = io.BytesIO()

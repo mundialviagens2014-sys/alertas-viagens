@@ -171,6 +171,8 @@ class Emissao(Base):
     tipo_viagem: Mapped[str | None] = mapped_column(String(12))  # ida, ida_volta
     data_ida: Mapped[date | None] = mapped_column(Date)
     data_volta: Mapped[date | None] = mapped_column(Date)
+    hora_ida: Mapped[str | None] = mapped_column(String(5))  # horário do voo de ida (HH:MM)
+    hora_volta: Mapped[str | None] = mapped_column(String(5))
     qtd_passageiros: Mapped[int] = mapped_column(Integer, default=1)
     pontos: Mapped[int | None] = mapped_column(Integer)
     preco_venda: Mapped[float | None] = mapped_column(Float)  # valor da passagem cobrado do cliente
@@ -625,7 +627,7 @@ class ConsultaReserva(Base):
 
 # ---------------------------------------------------------------- robô de venda de milhas (Telegram)
 
-SITUACOES_INTERESSADO = {"novo": "Novo", "atendido": "Atendido", "descartado": "Descartado"}
+SITUACOES_INTERESSADO = {"novo": "Novo", "atendido": "Atendido", "emitido": "Emitido", "descartado": "Descartado"}
 
 
 class GrupoCompradores(Base):
@@ -650,6 +652,9 @@ class GrupoCompradores(Base):
     ajuste_preco: Mapped[float | None] = mapped_column(Float)  # R$ somados ao preço neste grupo (pode ser negativo)
     passo_preco: Mapped[float | None] = mapped_column(Float)  # o preço vira múltiplo disto (ex.: 0,25)
     arredondar: Mapped[str | None] = mapped_column(String(8))  # cima (padrão), baixo, proximo
+    # alguns grupos pedem que, depois de emitir, o pedido do comprador seja respondido ("Emitido para @fulano")
+    avisar_emissao: Mapped[bool] = mapped_column(Boolean, default=False)
+    mensagem_emissao: Mapped[str | None] = mapped_column(String(300))  # vazio: "Emitido para {comprador}"
 
 
 class RespostaVendaMilhas(Base):

@@ -41,11 +41,9 @@
     <span class="pp-selo">Proposta de viagem</span>
     <h1>{{ v.titulo.removeprefix("Proposta de viagem: ").removeprefix("Proposta de viagem") or v.titulo }}</h1>
     <p class="pp-para">{% if v.cliente %}Preparada para <b>{{ v.cliente }}</b> · {% endif %}{{ data.strftime("%d/%m/%Y") }}</p>
-    {% if resumo.de or resumo.hoteis or resumo.por_pessoa %}
+    {% if resumo.quadros %}
     <ul class="pp-resumo">
-      {% if resumo.de %}<li><span>Viagem</span><b>{{ resumo.de }}{% if resumo.ate and resumo.ate != resumo.de %} a {{ resumo.ate }}{% endif %}</b></li>{% endif %}
-      {% if resumo.noites %}<li><span>Hospedagem</span><b>{{ resumo.noites }} noite{{ "s" if resumo.noites != 1 }}{% if resumo.hoteis > 1 %} · {{ resumo.hoteis }} hotéis{% endif %}</b></li>{% endif %}
-      {% if resumo.por_pessoa %}<li><span>Por pessoa</span><b>{{ resumo.por_pessoa }}</b></li>{% endif %}
+      {% for q in resumo.quadros %}<li><span>{{ q.rotulo }}</span><b>{{ q.valor }}</b></li>{% endfor %}
     </ul>
     {% endif %}
     {% if v.apresentacao %}<div class="pp-texto">{{ texto(v.apresentacao) }}</div>{% endif %}
@@ -121,7 +119,8 @@
         <thead><tr><th>Item</th><th>Por pessoa</th>{% if t.pessoas > 1 %}<th>{{ t.coluna_total }}</th>{% endif %}</tr></thead>
         <tbody>
           {% for l in t.linhas %}
-          <tr><td>{{ l.descricao }}</td><td data-rotulo="Por pessoa">{{ l.por_pessoa or "—" }}</td>{% if t.pessoas > 1 %}<td data-rotulo="{{ t.coluna_total }}">{{ l.total or "—" }}</td>{% endif %}</tr>
+          {% if l.titulo %}<tr class="pp-subtitulo"><td colspan="{{ 3 if t.pessoas > 1 else 2 }}">{{ l.descricao }}</td></tr>{% else %}
+          <tr><td>{{ l.descricao }}</td><td data-rotulo="Por pessoa">{{ l.por_pessoa or "—" }}</td>{% if t.pessoas > 1 %}<td data-rotulo="{{ t.coluna_total }}">{{ l.total or "—" }}</td>{% endif %}</tr>{% endif %}
           {% endfor %}
         </tbody>
       </table>
@@ -136,10 +135,11 @@
   </section>
   {% endif %}
 
-  {% if v.observacoes %}
+  {% if v.observacoes or v.observacoes_prints %}
   <section class="pp-secao pp-obs">
     <h2>Observações</h2>
-    <div class="pp-texto">{{ texto(v.observacoes) }}</div>
+    {% if v.observacoes %}<div class="pp-texto">{{ texto(v.observacoes) }}</div>{% endif %}
+    {% for i in v.observacoes_prints %}<img class="pp-print" src="{{ base_imagem }}{{ i }}.jpg" alt="Imagem das observações" loading="lazy">{% endfor %}
   </section>
   {% endif %}
 

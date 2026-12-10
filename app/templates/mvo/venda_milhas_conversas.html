@@ -83,6 +83,11 @@
             {% if escolhido.grupo_nome %} · {{ escolhido.grupo_nome }}{% endif %}</span>
         </div>
         <div class="conversa-acoes">
+          {% if emissao %}<form class="inline" method="post" action="/venda-milhas/conversas/{{ escolhido.autor_id }}/emitido" data-emitido
+              data-confirmar="Responder o pedido de {{ escolhido.nome or 'comprador' }} em {{ emissao.grupo }} com “{{ emissao.texto }}”?">
+            <button class="btn mini{{ '' if emissao.mensagem else ' primario' }}" {{ "disabled" if emissao.mensagem }}
+              title="{{ 'Já respondido em ' ~ emissao.grupo if emissao.mensagem else 'Depois de emitir: o robô responde o pedido em ' ~ emissao.grupo ~ ' com “' ~ emissao.texto ~ '”' }}">{{ "Emitido ✓" if emissao.mensagem else "Emitido" }}</button>
+          </form>{% endif %}
           {% if escolhido.link_telegram %}<a class="btn mini" href="{{ escolhido.link_telegram }}" target="_blank" rel="noopener"><span class="so-largo">Abrir no&nbsp;</span>Telegram</a>{% endif %}
         </div>
       </header>
@@ -223,6 +228,24 @@
     const antiga = caixa.querySelector(`[data-id="${botao.dataset.reenviar}"]`);
     if (j.mensagem.id !== Number(botao.dataset.reenviar)) { antiga?.remove(); acrescentar(j.mensagem); rolarFim(); }
     else antiga?.replaceWith(bolha(j.mensagem));
+  });
+
+  // emitido: o robô responde o pedido no grupo ("Emitido para @fulano"); aparece na conversa como "enviando…"
+  const emitido = conversa.querySelector("[data-emitido]");
+  if (emitido) emitido.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const botao = emitido.querySelector("button");
+    if (botao.disabled || !confirm(emitido.dataset.confirmar)) return;
+    botao.disabled = true; erro.hidden = true;
+    try {
+      const r = await fetch(emitido.action, { method: "POST", body: new FormData(emitido), headers: { "x-requested-with": "fetch" } });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.erro || "Não consegui marcar como emitido.");
+      acrescentar(j.mensagem); rolarFim();
+      botao.textContent = "Emitido ✓"; botao.classList.remove("primario");
+    } catch (falha) {
+      botao.disabled = false; erro.textContent = falha.message; erro.hidden = false;
+    }
   });
 
   // o que chegou: pergunta de 4 em 4 segundos com a tela aberta
