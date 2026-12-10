@@ -518,3 +518,19 @@ SVG do servidor (`app/graficos.py`), sem script nem biblioteca, em `.grafico` (1
   ficam no aparelho (têm dados de clientes). O cache muda de nome a cada versão publicada e o antigo é apagado.
 - Botão "Instalar o app" no rodapé do menu: aparece quando o navegador permite instalar (Chrome/Edge/Android) ou
   no iPhone (abre as instruções do Safari); some quando o MVO já está aberto como app.
+
+## Lista de configurações (10/12/2026)
+
+- Tela de Configurações: em vez de cartões empilhados, **grupos** (`.config-grupo`, título em `.subtitulo-secao`:
+  Mensagens aos clientes, Conexões e robôs, Administração, Minha conta) com uma **lista de linhas** (`.config-lista`,
+  um cartão só por grupo, linhas separadas por filete de 1 px).
+- Cada linha (`.config-cabeca`): **ícone** num quadrado de 38 px (papel 2, borda linha, traço tinta 2; aberto vira
+  azul-claro com o ícone azul), **nome** (600) com **uma frase** do que é embaixo (0.82rem, tinta 2), a **situação** em
+  etiquetas à direita (ligado, configurado…) e a **seta**: chevron que gira quando a linha abre no lugar (`details`,
+  animado pelo `movimento.js` como as outras seções) ou seta → quando leva para uma tela própria (`a`).
+- O conteúdo aberto (`.config-corpo`) começa na coluna do nome; dentro dele não há cartão (nada de cartão dentro de
+  cartão): formulário e prévia lado a lado em `.grade-2`, a prévia com o rótulo "Prévia" em `.subtitulo-secao`.
+- O endereço guarda o bloco aberto (`/configuracoes#robo`) e as rotas de salvar voltam com o `#` do bloco, que abre
+  sozinho e rola até ele. No celular (até 700 px) a situação desce para baixo da frase.
+- Macros `bloco(id, icone, titulo, resumo, estado)` (com `{% call %}`) e `atalho(id, href, …)` em `configuracoes.html`;
+  ícones Lucide no `_icones_menu.html`.
