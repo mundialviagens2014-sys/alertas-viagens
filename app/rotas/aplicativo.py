@@ -134,12 +134,15 @@ self.addEventListener("push", (e) => {
       body: d.corpo || "", tag: d.tag || "mvo-aviso", data: { link: d.link || "/venda-milhas" },
       icon: "/static/app/icone-192.png", badge: "/static/app/aviso-badge.png", lang: "pt-BR",
       vibrate: d.tipo === "pedido" ? [120] : [200, 90, 200, 90, 320], timestamp: Date.now(),
+      // os mesmos botões do cartão do MVO (onde o sistema mostra botões: Chrome e Edge no computador, Android)
+      actions: d.teste ? [] : [{ action: "abrir", title: d.botao || "Abrir" }, { action: "fechar", title: "Fechar" }],
     });
   })());
 });
 
 self.addEventListener("notificationclick", (e) => {
   e.notification.close();
+  if (e.action === "fechar") return;
   const link = new URL((e.notification.data && e.notification.data.link) || "/venda-milhas", self.location.origin).href;
   e.waitUntil((async () => {
     const janelas = await self.clients.matchAll({ type: "window", includeUncontrolled: true });

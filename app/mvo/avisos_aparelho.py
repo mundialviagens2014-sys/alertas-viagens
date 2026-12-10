@@ -214,9 +214,13 @@ def enviar(db: Session, aparelho: AparelhoAviso, mensagem: dict, cliente: httpx.
 
 
 def mensagem_do_aviso(e: dict) -> dict:
-    texto = f"“{e['texto']}”" if e.get("texto") else ""
-    return {"titulo": f"{e['titulo']}: {e['nome']}", "corpo": "\n".join(x for x in (e.get("detalhe"), texto) if x),
-            "link": e.get("link") or "/venda-milhas", "tag": "mvo-" + e["chave"], "tipo": e.get("tipo", "novo")}
+    """A notificação do aparelho como o cartão do MVO: o nome do comprador em cima, a mensagem que ele mandou e,
+    na última linha, o que é e de onde veio ("Quer comprar milhas · Smiles · respondeu no grupo X")."""
+    pe = " · ".join(x for x in (e.get("titulo"), e.get("detalhe")) if x)
+    conversa = "/conversas" in (e.get("link") or "")
+    return {"titulo": e.get("nome") or e["titulo"], "corpo": "\n".join(x for x in (e.get("texto"), pe) if x),
+            "link": e.get("link") or "/venda-milhas", "tag": "mvo-" + e["chave"], "tipo": e.get("tipo", "novo"),
+            "botao": "Abrir a conversa" if conversa else "Ver em Venda de milhas"}
 
 
 MENSAGEM_TESTE = {"titulo": "Teste do MVO", "corpo": "As notificações de quem quer comprar milhas chegam neste aparelho.",

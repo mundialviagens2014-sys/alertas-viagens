@@ -162,8 +162,9 @@
     if (!document.hidden && document.hasFocus()) return;  // com o MVO na frente, o cartão basta
     eventos.slice(0, 3).forEach(function (e) {
       // mesma etiqueta do aviso que vem do servidor: se os dois chegarem, fica um só
-      var titulo = e.titulo + ': ' + e.nome, opcoes = {
-        body: [e.detalhe, e.texto ? '“' + e.texto + '”' : ''].filter(Boolean).join('\n'), tag: 'mvo-' + e.chave,
+      // como o cartão: o nome do comprador em cima, a mensagem dele e, na última linha, o que é e de onde veio
+      var titulo = e.nome || e.titulo, opcoes = {
+        body: [e.texto, [e.titulo, e.detalhe].filter(Boolean).join(' · ')].filter(Boolean).join('\n'), tag: 'mvo-' + e.chave,
         icon: '/static/app/icone-192.png', badge: '/static/app/aviso-badge.png', data: { link: e.link },
         requireInteraction: e.tipo === 'novo' && !config.sumir };
       var pelaPagina = function () {
@@ -174,7 +175,10 @@
       };
       if (navigator.serviceWorker && navigator.serviceWorker.controller) {
         // no Android, só o service worker pode mostrar notificação
-        navigator.serviceWorker.ready.then(function (reg) { return reg.showNotification(titulo, opcoes); }).catch(pelaPagina);
+        var comBotoes = Object.assign({ actions: [
+          { action: 'abrir', title: e.link.indexOf('/conversas') > -1 ? 'Abrir a conversa' : 'Ver em Venda de milhas' },
+          { action: 'fechar', title: 'Fechar' }] }, opcoes);
+        navigator.serviceWorker.ready.then(function (reg) { return reg.showNotification(titulo, comBotoes); }).catch(pelaPagina);
       } else pelaPagina();
     });
   }

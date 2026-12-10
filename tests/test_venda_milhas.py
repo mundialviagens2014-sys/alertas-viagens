@@ -1190,8 +1190,10 @@ def test_aviso_no_aparelho_com_o_mvo_fechado(db, site, monkeypatch):
     db.commit()
     assert aa.enviar_novos(db, cliente=cliente)["enviados"] == 3
     para_o_celular = [m for url, m in recebidos if url == celular]
-    assert [m["titulo"] for m in para_o_celular] == ["Quer comprar milhas: João Silva"]
-    assert para_o_celular[0]["corpo"] == "Smiles · respondeu no grupo Compradores BR\n“Pode emitir 120K Smiles”"
+    # como o cartão do MVO: o nome em cima, a mensagem dele e, embaixo, o que é e de onde veio
+    assert [m["titulo"] for m in para_o_celular] == ["João Silva"]
+    assert para_o_celular[0]["corpo"] == "Pode emitir 120K Smiles\nQuer comprar milhas · Smiles · respondeu no grupo Compradores BR"
+    assert para_o_celular[0]["botao"] in ("Abrir a conversa", "Ver em Venda de milhas")
     assert para_o_celular[0]["link"] == "/venda-milhas#interessados" and para_o_celular[0]["tag"].startswith("mvo-i")
     assert sorted(m["tipo"] for url, m in recebidos if url == computador) == ["novo", "pedido"]
     # a mesma coisa não vai duas vezes
