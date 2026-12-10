@@ -32,3 +32,11 @@
 - Artes do Instagram — desenhadas no servidor a partir dos dados da promoção, de `logo-claro.png` e da foto do destino:
   enviada pela agência ou baixada do Pexels (licença do Pexels: uso comercial grátis; o crédito do fotógrafo fica guardado
   e vai na legenda, se a agência deixar ligado). Sem foto, o fundo é desenhado com as cores da marca.
+
+## Logo do MVO (10/12/2026)
+- Logo nova do MVO (quadrado azul em degradê com o avião), enviada pela agência em `MVOLOGO.pdf` (vetor guardado em
+  `app/logo-mvo.svg`). Dela saem: `app/logo-mvo.png`, `app/icone-192.png`, `app/icone-512.png`,
+  `app/icone-maskable-*.png` (fundo branco, marca a 62%), `icone-180.png` (fundo branco), `favicon.png`,
+  `favicon-32.png` e `app/aviso-badge.png` (silhueta branca). O avião é um recorte no vetor; nas imagens ele vai
+  preenchido de branco por dentro do contorno, como no PDF.
+- A logo da agência (Mundial Viagens: `logo.png`, `logo-claro.png`, `icone.png`) não mudou.
