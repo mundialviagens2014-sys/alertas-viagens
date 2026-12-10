@@ -10,7 +10,20 @@
   <a class="btn" href="/colaboradores">← Colaboradores</a>
 </div>
 
-<form class="cartao" method="post" action="/colaboradores/novo" style="max-width:880px">
+<section class="cartao ler-print" id="ler-print" style="max-width:880px">
+  <div>
+    <h2 style="margin:0 0 .2rem">Preencher por um print</h2>
+    <p class="ajuda" style="margin:0">Envie, arraste para cá ou cole (Ctrl + V) o print com os dados da pessoa: a IA preenche o cadastro.
+      Nada é gravado antes de você conferir e clicar em <b>Salvar</b>.</p>
+  </div>
+  <div class="acoes">
+    <label class="btn primario" for="arquivo-print" style="margin:0">Ler imagem</label>
+    <input id="arquivo-print" type="file" accept="image/jpeg,image/png,image/webp" hidden>
+  </div>
+  <p class="status-print pequeno" id="status-print" role="status" aria-live="polite"></p>
+</section>
+
+<form class="cartao" id="form-colaborador" method="post" action="/colaboradores/novo" style="max-width:880px">
   <div class="campos">
     <div style="grid-column:1/-1"><label for="nome">Nome completo *</label><input id="nome" name="nome" type="text" value="{{ dados.nome or '' }}" required autofocus></div>
     <div><label for="cpf">CPF</label><input id="cpf" name="cpf" type="text" inputmode="numeric" value="{{ dados.cpf|cpf if dados.cpf else '' }}" placeholder="000.000.000-00"></div>
@@ -28,4 +41,40 @@
   <div class="acoes" style="margin-top:1rem"><button class="btn primario">Salvar e adicionar contas</button></div>
 </form>
 {{ campos.listas_sugestoes() }}
+<script>
+(() => {
+  const form = document.getElementById('form-colaborador'), status = document.getElementById('status-print');
+  const quadro = document.getElementById('ler-print'), arquivo = document.getElementById('arquivo-print');
+  async function lerPrint(imagem) {
+    if (!imagem || !imagem.type.startsWith('image/')) return;
+    status.className = 'status-print pequeno'; status.textContent = 'Lendo a imagem…';
+    const dados = new FormData(); dados.append('imagem', imagem);
+    try {
+      const resp = await fetch('/colaboradores/ler-imagem', { method: 'POST', body: dados, headers: { 'X-Requested-With': 'fetch' } });
+      const j = await resp.json();
+      if (!resp.ok) throw new Error(j.erro || 'Não consegui ler a imagem.');
+      form.querySelectorAll('.preenchido-ia').forEach(el => el.classList.remove('preenchido-ia'));
+      let quantos = 0;
+      for (const [nome, valor] of Object.entries(j.campos)) {
+        const el = form.querySelector(`[name="${nome}"]`);
+        if (!el) continue;
+        if (nome === 'observacoes' && el.value.trim()) el.value = el.value.trim() + '\n' + valor; else el.value = valor;
+        el.classList.add('preenchido-ia'); quantos++;
+      }
+      status.className = 'status-print pequeno ok';
+      status.textContent = `Imagem lida: ${quantos} campo(s) em azul vieram do print. Confira` + (j.aviso ? ` — atenção: ${j.aviso}` : '') + ' e clique em Salvar.';
+    } catch (erro) { status.className = 'status-print pequeno erro'; status.textContent = erro.message; }
+  }
+  arquivo.addEventListener('change', (e) => { lerPrint(e.target.files[0]); e.target.value = ''; });
+  ['dragenter', 'dragover'].forEach((t) => quadro.addEventListener(t, (e) => { e.preventDefault(); quadro.classList.add('arrastando'); }));
+  ['dragleave', 'drop'].forEach((t) => quadro.addEventListener(t, () => quadro.classList.remove('arrastando')));
+  quadro.addEventListener('drop', (e) => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) lerPrint(f); });
+  // colar um print em qualquer lugar da página (até com o cursor num campo); colar texto continua normal
+  document.addEventListener('paste', (e) => {
+    const item = [...((e.clipboardData || {}).items || [])].find(i => i.type.startsWith('image/'));
+    if (item) { e.preventDefault(); lerPrint(item.getAsFile()); }
+  });
+  form.addEventListener('input', (e) => e.target.classList && e.target.classList.remove('preenchido-ia'));
+})();
+</script>
 {% endblock %}

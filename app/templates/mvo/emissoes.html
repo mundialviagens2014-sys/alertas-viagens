@@ -98,6 +98,7 @@
       <td class="pequeno">{{ rota_emissao(e) }}{% if e.data_ida %}<div class="muted">{{ e.data_ida|data }}{% if e.data_volta %} a {{ e.data_volta|data }}{% endif %}</div>{% endif %}</td>
       <td class="pequeno">{% if e.agencia %}<a href="/agencias/{{ e.agencia.id }}"><b>{{ e.agencia.nome }}</b></a>{% if e.cliente_nome %} · {% endif %}{% endif %}{% if e.cliente_id %}<a href="/manager/clientes/{{ e.cliente_id }}">{{ e.cliente_nome or "cliente" }}</a>{% else %}{{ e.cliente_nome or "" }}{% endif %}
         <div class="muted">{{ e.passageiros|map(attribute="nome")|join(", ") or (e.qtd_passageiros ~ " passageiro(s)") }}</div>
+        {% if e.observacao_voo %}<div class="obs-emissao" title="{{ e.observacao_voo }}">Voo: {{ e.observacao_voo|truncate(140) }}</div>{% endif %}
         {% if e.observacao %}<div class="obs-emissao" title="{{ e.observacao }}">Obs.: {{ e.observacao|truncate(140) }}</div>{% endif %}</td>
       <td class="pequeno">{% if e.conta %}<a href="/contas/{{ e.conta.id }}">{{ e.conta.colaborador.nome }}</a><div class="muted">{{ e.conta.programa }}</div>
         {% elif e.fornecedor %}{{ e.fornecedor.nome }}<div class="muted">fornecedor{% if e.programa %} · {{ e.programa }}{% endif %}</div>

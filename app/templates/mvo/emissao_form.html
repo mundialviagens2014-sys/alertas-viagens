@@ -133,6 +133,7 @@
           <label class="campo-check" style="margin:0"><input type="radio" name="tipo_viagem" value="ida" {{ 'checked' if v.tipo_viagem == 'ida' }}> Somente ida</label>
           <label class="campo-check" style="margin:0"><input type="radio" name="tipo_viagem" value="" {{ 'checked' if not v.tipo_viagem }}> Não informado</label>
         </div>
+        <div style="margin-top:1rem"><label for="observacao_voo">Observações do voo</label><textarea id="observacao_voo" name="observacao_voo" style="min-height:70px" placeholder="Números dos voos, conexões, bagagem, assento, remarcação…">{{ v.observacao_voo or '' }}</textarea></div>
       </section>
 
       <section class="cartao">

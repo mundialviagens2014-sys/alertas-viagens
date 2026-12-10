@@ -226,7 +226,8 @@ def colunas_emissoes(ve_custo: bool) -> list[Coluna]:
                 Coluna("Pagamento do cliente", lambda e: e.metodo_pagamento),
                 Coluna("Conta que recebeu", lambda e: e.conta_recebedora), Coluna("Conexões", lambda e: e.conexoes),
                 Coluna("Pedido nº", lambda e: e.pedido_id), Coluna("Registrada por", lambda e: e.usuario),
-                Coluna("Observação", lambda e: e.observacao)]
+                Coluna("Observação", lambda e: e.observacao),
+                Coluna("Observações do voo", lambda e: e.observacao_voo)]
     return colunas
 
 
@@ -396,7 +397,8 @@ async def salvar_emissao(request: Request, db: Session = Depends(get_db), usuari
     form = await request.form()
     v = {k: form.get(k) for k in (
         "forma", "conta_id", "fornecedor_id", "programa", "companhia", "localizador", "origem", "destino",
-        "tipo_viagem", "data_ida", "data_volta", "hora_ida", "hora_volta", "pontos", "preco_venda", "taxa_embarque", "taxa_bagagem",
+        "tipo_viagem", "data_ida", "data_volta", "hora_ida", "hora_volta", "observacao_voo", "pontos", "preco_venda", "taxa_embarque",
+        "taxa_bagagem",
         "outros_custos", "cliente_nome", "cliente_id", "promocao_id", "observacao", "data_emissao", "qtd_passageiros",
         "emissor_id", "vendedor_id", "metodo_pagamento", "conta_recebedora", "taxa_cartao", "conexoes", "pedido_id",
         "agencia_id",
@@ -431,7 +433,7 @@ async def salvar_emissao(request: Request, db: Session = Depends(get_db), usuari
             programa=_texto(v["programa"]) or None, companhia=v["companhia"], localizador=v["localizador"],
             origem=(_texto(v["origem"])[:3] or None), destino=(_texto(v["destino"])[:3] or None),
             tipo_viagem=v["tipo_viagem"], data_ida=ler_data(v["data_ida"]), data_volta=ler_data(v["data_volta"]),
-            hora_ida=v["hora_ida"], hora_volta=v["hora_volta"],
+            hora_ida=v["hora_ida"], hora_volta=v["hora_volta"], observacao_voo=v["observacao_voo"],
             pontos=ler_inteiro(v["pontos"]), preco_venda=ler_numero(v["preco_venda"]),
             taxa_embarque=ler_numero(v["taxa_embarque"]), taxa_bagagem=ler_numero(v["taxa_bagagem"]),
             outros_custos=ler_numero(v["outros_custos"]), passageiros=passageiros,
@@ -606,6 +608,8 @@ async def alterar_emissao(emissao_id: int, request: Request, db: Session = Depen
         campos["outros_custos"] = ler_numero(form.get("outros_custos"))
     if pode(usuario, "custos") and "taxa_cartao" in form:
         campos["taxa_cartao"] = ler_numero(form.get("taxa_cartao"))
+    if "observacao_voo" in form:
+        campos["observacao_voo"] = _texto(form.get("observacao_voo")) or None
     if "emissor_id" in form:
         emissor = db.get(Usuario, ler_inteiro(form.get("emissor_id"))) if ler_inteiro(form.get("emissor_id")) else None
         if emissor:

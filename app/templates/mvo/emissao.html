@@ -132,6 +132,7 @@
       <div><label>Conta que recebeu</label><input name="conta_recebedora" type="text" list="lista-contas-recebedoras" data-escolha value="{{ e.conta_recebedora or '' }}" {{ bloqueado }}></div>
       {% if ve_custo %}<div><label>Taxa do cartão (R$)</label><input name="taxa_cartao" type="text" inputmode="decimal" value="{{ e.taxa_cartao|campo }}" {{ bloqueado }}></div>{% endif %}
       <div><label>Conexões</label><input name="conexoes" type="text" inputmode="numeric" value="{{ e.conexoes if e.conexoes is not none else '' }}" {{ bloqueado }}></div>
+      <div style="grid-column:1/-1"><label>Observações do voo</label><textarea name="observacao_voo" style="min-height:70px" {{ bloqueado }}>{{ e.observacao_voo or '' }}</textarea></div>
       <div style="grid-column:1/-1"><label>Observação</label><textarea name="observacao" style="min-height:70px" {{ bloqueado }}>{{ e.observacao or '' }}</textarea></div>
     </div>
     {% if opera %}

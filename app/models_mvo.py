@@ -186,6 +186,7 @@ class Emissao(Base):
     pedido_id: Mapped[int | None] = mapped_column(Integer, index=True)  # etapa 2: pedidos de emissão
     promocao_id: Mapped[int | None] = mapped_column(ForeignKey("promocoes.id", ondelete="SET NULL"))
     observacao: Mapped[str | None] = mapped_column(Text)
+    observacao_voo: Mapped[str | None] = mapped_column(Text)  # observações da ida e volta (parte 3 do registro)
     status: Mapped[str] = mapped_column(String(15), default="ativa", index=True)  # ativa, cancelada
     usuario: Mapped[str | None] = mapped_column(String(120))  # quem registrou no sistema
     # quem emitiu a passagem (base da comissão); normalmente quem registrou

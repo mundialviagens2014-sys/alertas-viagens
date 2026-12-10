@@ -2,7 +2,7 @@
 from collections import defaultdict
 from datetime import date, datetime, timedelta
 
-from fastapi import APIRouter, Depends, Form, HTTPException, Request
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session, selectinload
@@ -196,6 +196,64 @@ def _cpf_repetido(db: Session, cpf: str | None, exceto: int | None = None) -> Co
 @rotas.get("/colaboradores/novo", response_class=HTMLResponse)
 def novo_colaborador(request: Request, usuario: Usuario = Depends(pode_operar)):
     return render(request, "mvo/colaborador_form.html", usuario, dados={})
+
+
+CAMPOS_PRINT_COLABORADOR = ("nome", "rg", "email", "pix", "endereco", "numero", "complemento", "bairro", "cidade",
+                            "observacoes")
+
+
+def campos_do_print_colaborador(lido: dict) -> dict:
+    """Leitura da IA → valores prontos para os campos do formulário (texto)."""
+    def texto(chave: str) -> str:
+        valor = lido.get(chave)
+        return " ".join(str(valor).split()) if valor not in (None, "") else ""
+
+    campos = {k: texto(k) for k in CAMPOS_PRINT_COLABORADOR}
+    cpf = so_digitos(texto("cpf"))
+    campos["cpf"] = f"{cpf[:3]}.{cpf[3:6]}.{cpf[6:9]}-{cpf[9:]}" if len(cpf) == 11 else ""
+    nascimento = ler_data(texto("data_nascimento"))
+    campos["data_nascimento"] = nascimento.isoformat() if nascimento else ""
+    campos["telefone"] = formatar_telefone(normalizar_telefone(texto("telefone"))) if so_digitos(texto("telefone")) else ""
+    cep = so_digitos(texto("cep"))
+    campos["cep"] = f"{cep[:5]}-{cep[5:]}" if len(cep) == 8 else ""
+    campos["estado"] = texto("estado").upper()[:2] if len(texto("estado")) == 2 else ""
+    return {k: v for k, v in campos.items() if v}
+
+
+@rotas.post("/colaboradores/ler-imagem")
+async def ler_imagem_colaborador(request: Request, imagem: UploadFile = File(...), db: Session = Depends(get_db),
+                                 usuario: Usuario = Depends(pode_operar)):
+    """Lê o print com os dados da pessoa e devolve os campos para o formulário. Nada é gravado aqui."""
+    import logging
+
+    from .. import ia
+    from ..leitura import TAMANHO_MAX_IMAGEM
+    from ..servicos import preparar_imagem
+
+    conteudo = await imagem.read()
+    if not conteudo or len(conteudo) > TAMANHO_MAX_IMAGEM:
+        return JSONResponse({"erro": "Envie uma imagem JPEG, PNG ou WebP de até 8 MB."}, status_code=400)
+    if not ia.configurada():
+        return JSONResponse({"erro": "A leitura de imagens precisa da chave da IA nas variáveis do Render."}, status_code=400)
+    if not ia.cota_disponivel(db):
+        return JSONResponse({"erro": "A cota gratuita de leituras por IA acabou por hoje. Preencha à mão."}, status_code=429)
+    conteudo, mime = preparar_imagem(conteudo, imagem.content_type)
+    try:
+        lido = ia.ler_colaborador(conteudo, mime)
+        ia.registrar_uso(db)
+    except ia.CotaExcedida:
+        return JSONResponse({"erro": "A cota gratuita de leituras por IA acabou por hoje. Preencha à mão."}, status_code=429)
+    except Exception as erro:  # rede, resposta estranha (sem dados da pessoa no log)
+        logging.getLogger(__name__).warning("Leitura do print do colaborador falhou: %s", type(erro).__name__)
+        return JSONResponse({"erro": "Não consegui ler a imagem agora. Tente de novo ou preencha à mão."}, status_code=502)
+    campos = campos_do_print_colaborador(lido or {})
+    if not campos:
+        return JSONResponse({"erro": "Não achei dados de cadastro nessa imagem. Preencha à mão."}, status_code=422)
+    resposta = {"campos": campos}
+    cpf = so_digitos(campos.get("cpf", ""))
+    if cpf and (outro := _cpf_repetido(db, cpf)):
+        resposta["aviso"] = f"já existe um colaborador com esse CPF: {outro.nome}"
+    return JSONResponse(resposta)
 
 
 @rotas.post("/colaboradores/novo")

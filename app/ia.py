@@ -521,3 +521,42 @@ def ler_emissao(imagem: bytes, mime: str = "image/jpeg", cliente_http: httpx.Cli
     partes = [{"text": INSTRUCOES_EMISSAO.format(hoje=hoje.strftime("%d/%m/%Y"))},
               {"inline_data": {"mime_type": mime, "data": base64.b64encode(imagem).decode()}}]
     return gerar_json(partes, ESQUEMA_EMISSAO, cliente_http=cliente_http) or {}
+
+
+# ---------------------------------------------------------------- leitura do print do cadastro de um colaborador
+
+ESQUEMA_COLABORADOR = {
+    "type": "OBJECT",
+    "properties": {
+        "nome": {"type": "STRING", "description": "Nome completo da pessoa"},
+        "cpf": {"type": "STRING", "description": "CPF, só os 11 números"},
+        "rg": {"type": "STRING"},
+        "data_nascimento": {"type": "STRING", "description": "AAAA-MM-DD"},
+        "telefone": {"type": "STRING", "description": "Telefone/WhatsApp com DDD"},
+        "email": {"type": "STRING"},
+        "pix": {"type": "STRING", "description": "Chave PIX, exatamente como escrita"},
+        "cep": {"type": "STRING"},
+        "endereco": {"type": "STRING", "description": "Rua/avenida, sem o número"},
+        "numero": {"type": "STRING"},
+        "complemento": {"type": "STRING"},
+        "bairro": {"type": "STRING"},
+        "cidade": {"type": "STRING"},
+        "estado": {"type": "STRING", "description": "UF com 2 letras"},
+        "observacoes": {"type": "STRING", "description": "Outras informações úteis que não cabem nos campos acima"},
+    },
+}
+
+INSTRUCOES_COLABORADOR = (
+    "A imagem é um print com os dados pessoais de uma pessoa (conversa, documento, ficha de cadastro ou tela de um "
+    "sistema) para cadastrá-la numa agência de viagens. Copie só o que estiver escrito na imagem, sem inventar nem "
+    "completar: campo que não aparece fica de fora. Datas no formato AAAA-MM-DD. Não copie senhas."
+)
+
+
+def ler_colaborador(imagem: bytes, mime: str = "image/jpeg", cliente_http: httpx.Client | None = None) -> dict:
+    """Lê o print com os dados de uma pessoa e devolve os campos do cadastro (para conferir antes de salvar)."""
+    if not configurada():
+        raise IANaoConfigurada("Preencha GEMINI_API_KEY para ler imagens.")
+    partes = [{"text": INSTRUCOES_COLABORADOR},
+              {"inline_data": {"mime_type": mime, "data": base64.b64encode(imagem).decode()}}]
+    return gerar_json(partes, ESQUEMA_COLABORADOR, cliente_http=cliente_http) or {}
