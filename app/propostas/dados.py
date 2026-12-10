@@ -22,6 +22,7 @@ TIPOS_TRECHO = ("Ida", "Volta", "Trecho")
 REEMBOLSO = {"": "", "nao": "Tarifa não reembolsável", "sim": "Tarifa reembolsável"}
 RESUMO = {"viagem": "Viagem", "hospedagem": "Hospedagem", "por_pessoa": "Por pessoa"}
 MAX_PRINTS_OBS = 6
+MAX_IMAGENS_LINHA = 4  # imagens de uma linha de valores (ex.: a cobertura do seguro)
 SERVICOS_ADICIONAIS = ("Seguro viagem", "Transfer aeroporto – hotel", "Bagagem despachada", "Marcação de assento",
                        "Passeio", "Aluguel de carro", "Chip de internet", "Taxa de serviço")
 MAX_GRUPOS, MAX_TRECHOS, MAX_HOTEIS, MAX_TABELAS, MAX_LINHAS, MAX_FOTOS, MAX_PRINTS = 4, 8, 12, 4, 20, 6, 4
@@ -142,7 +143,8 @@ def _url(valor) -> str:
 def _tabela(t: dict, pessoas_padrao: int) -> dict:
     linhas = [{"descricao": _t(l.get("descricao"), 140), "por_pessoa": numero_br(l.get("por_pessoa")),
                "pessoas": _inteiro(l.get("pessoas"), 1, 99, None) if str(l.get("pessoas") or "").strip() else None,
-               "adicional": l.get("adicional") in (True, "1", 1, "on")}   # serviço adicional (seguro, transfer…)
+               "adicional": l.get("adicional") in (True, "1", 1, "on"),   # serviço adicional (seguro, transfer…)
+               "imagens": _ids(l.get("imagens"), MAX_IMAGENS_LINHA)}       # aparecem embaixo da tabela, com o nome
               for l in _lista(t.get("linhas"))][:MAX_LINHAS]
     linhas.sort(key=lambda l: l["adicional"])  # os serviços adicionais ficam juntos, no fim da tabela
     return {"titulo": _t(t.get("titulo"), 120), "texto": _texto_longo(t.get("texto"), 600),
@@ -234,6 +236,7 @@ def imagens_usadas(c: dict) -> list[int]:
     ids = [i for g in c["voos"]["grupos"] for i in g["prints"]]
     ids += c.get("observacoes_prints", [])
     ids += [i for h in c["hoteis"]["itens"] for i in h["fotos"]]
+    ids += [i for t in c["valores"]["tabelas"] for l in t["linhas"] for i in l.get("imagens", [])]
     return list(dict.fromkeys(ids))
 
 
@@ -453,14 +456,17 @@ def vista(c: dict) -> dict:
     tabelas = []
     for t in c["valores"]["tabelas"]:
         linhas = [l for l in t["linhas"] if l["descricao"] or l["por_pessoa"] is not None]
-        if not linhas:
+        # imagens das linhas (ex.: a cobertura do seguro): embaixo da tabela, cada uma com o nome da linha
+        anexos = [{"descricao": l["descricao"] or "Imagem", "imagens": l["imagens"]}
+                  for l in t["linhas"] if l.get("imagens")]
+        if not linhas and not anexos:
             continue
         soma = contas(t)
         pessoas = t["pessoas"]
         tabelas.append({
             "titulo": t["titulo"], "texto": paragrafos(t["texto"]), "pessoas": pessoas,
             "coluna_total": f"Total para {pessoas} pessoa{'s' if pessoas != 1 else ''}",
-            "linhas": _linhas_da_vista(linhas, t, pessoas),
+            "linhas": _linhas_da_vista(linhas, t, pessoas) if linhas else [], "anexos": anexos,
             "rotulo_total": t["rotulo_total"], "por_pessoa": dinheiro(soma["por_pessoa"]),
             "total": dinheiro(soma["total"]) if pessoas > 1 or any(l["pessoas"] for l in linhas) else "",
         })
@@ -503,7 +509,7 @@ def montar_valores(c: dict, n_tabela: int = 0) -> dict:
     c = copia(c)
     tabela = c["valores"]["tabelas"][n_tabela]
     existentes = {l["descricao"] for l in tabela["linhas"]}
-    vazias = [l for l in tabela["linhas"] if not l["descricao"] and l["por_pessoa"] is None]
+    vazias = [l for l in tabela["linhas"] if not l["descricao"] and l["por_pessoa"] is None and not l.get("imagens")]
     tabela["linhas"] = [l for l in tabela["linhas"] if l not in vazias]
     for descricao in linhas_sugeridas(c):
         if descricao not in existentes:

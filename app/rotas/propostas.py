@@ -180,7 +180,7 @@ def editor(request: Request, proposta_id: int, db: Session = Depends(get_db), us
                   ia_ligada=ia.configurada(), hotel_google=bool(settings.serpapi_key), hoje=hoje,
                   limites={"grupos": d.MAX_GRUPOS, "trechos": d.MAX_TRECHOS, "hoteis": d.MAX_HOTEIS,
                            "tabelas": d.MAX_TABELAS, "linhas": d.MAX_LINHAS, "fotos": d.MAX_FOTOS,
-                           "prints": d.MAX_PRINTS, "prints_obs": d.MAX_PRINTS_OBS},
+                           "prints": d.MAX_PRINTS, "prints_obs": d.MAX_PRINTS_OBS, "imagens_linha": d.MAX_IMAGENS_LINHA},
                   quadros=[{**q, "proprio": bool(c["resumo"][q["chave"]]["rotulo"] or c["resumo"][q["chave"]]["valor"])}
                            for q in d.resumo(c)],
                   servicos=d.SERVICOS_ADICIONAIS, pagina="propostas")
@@ -259,6 +259,9 @@ def _mexer(c: dict, acao: str) -> dict:
         tabelas[n[0]]["linhas"].append({"descricao": "", "por_pessoa": None, "pessoas": None})
     elif nome == "servico" and n and ok(tabelas, n[0]) and len(tabelas[n[0]]["linhas"]) < d.MAX_LINHAS:
         tabelas[n[0]]["linhas"].append({"descricao": "", "por_pessoa": None, "pessoas": None, "adicional": True})
+    elif nome == "tirar_imagem_linha" and len(n) == 3 and ok(tabelas, n[0]) and ok(tabelas[n[0]]["linhas"], n[1]) \
+            and ok(tabelas[n[0]]["linhas"][n[1]]["imagens"], n[2]):
+        tabelas[n[0]]["linhas"][n[1]]["imagens"].pop(n[2])
     elif nome == "tirar_print_obs" and n and ok(c["observacoes_prints"], n[0]):
         c["observacoes_prints"].pop(n[0])
     elif nome in ("subir_linha", "descer_linha") and len(n) == 2 and ok(tabelas, n[0]) and ok(tabelas[n[0]]["linhas"], n[1]):
@@ -379,7 +382,8 @@ def enviar_imagem(request: Request, proposta_id: int, destino: str = Form("auto"
     ou "hotel:2" (fotos e dados do 3º hotel). Com a IA ligada, lê o print; sem ela, guarda a imagem no destino."""
     p = _proposta(db, proposta_id)
     tipo, _, numero = destino.partition(":")
-    if destino != "auto" and destino != "observacoes" and (tipo not in ("hotel", "print") or not numero.isdigit()):
+    valido = (tipo in ("hotel", "print") and numero.isdigit()) or (tipo == "linha" and re.fullmatch(r"\d+:\d+", numero))
+    if destino != "auto" and destino != "observacoes" and not valido:
         raise HTTPException(400, "Destino inválido")
     dados = arquivo.file.read(MAX_ARQUIVO + 1)
     if len(dados) > MAX_ARQUIVO:
@@ -396,6 +400,18 @@ def enviar_imagem(request: Request, proposta_id: int, destino: str = Form("auto"
         sv.gravar(p, c)
         db.commit()
         return {"ok": True, "resumo": "Print nas observações"}
+    if tipo == "linha":  # imagem de uma linha de valores (ex.: a cobertura do seguro): vai como está, embaixo da tabela
+        t, _, li = numero.partition(":")
+        tabelas = c["valores"]["tabelas"]
+        if not (t.isdigit() and li.isdigit() and int(t) < len(tabelas) and int(li) < len(tabelas[int(t)]["linhas"])):
+            raise HTTPException(404, "Linha não encontrada")
+        linha = tabelas[int(t)]["linhas"][int(li)]
+        if len(linha["imagens"]) >= d.MAX_IMAGENS_LINHA:
+            return JSONResponse({"erro": f"Cada linha leva até {d.MAX_IMAGENS_LINHA} imagens."}, status_code=400)
+        linha["imagens"].append(sv.guardar_imagem(db, p, dados, "print").id)
+        sv.gravar(p, c)
+        db.commit()
+        return {"ok": True, "resumo": f"Imagem em {linha['descricao'] or 'linha'}"}
     if destino != "auto":
         lista = c["hoteis"]["itens"] if tipo == "hotel" else c["voos"]["grupos"]
         if not 0 <= int(numero) < len(lista):

@@ -270,8 +270,21 @@
             <output data-total>{{ dinheiro(total_linha(l, t)) or "—" }}</output>
             <span class="pr-linha-acoes">
               {% if t.linhas|length > 1 %}<button type="button" class="pr-alca" data-alca="mover_linha" aria-label="Arraste para mudar a ordem desta linha (ou use as setas do teclado)" title="Arraste para mudar a ordem">⠿</button>{% endif %}
+              <button type="button" class="btn mini fantasma pr-linha-foto{{ ' tem' if l.imagens }}" data-abrir-imagens aria-expanded="{{ 'true' if l.imagens else 'false' }}"
+                      aria-label="Imagens desta linha" title="Pôr imagem nesta linha (ex.: a cobertura do seguro)"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.8"/><path d="m21 16-5-5-9 9"/></svg>{% if l.imagens %}<small>{{ l.imagens|length }}</small>{% endif %}</button>
               <button type="button" class="btn mini fantasma perigo" data-acao="tirar_linha:{{ tbi }}:{{ li }}" aria-label="Tirar esta linha">×</button>
             </span>
+            <div class="pr-linha-imagens" data-imagens-linha {{ 'hidden' if not l.imagens }}>
+              {% if l.imagens %}
+              <div class="pr-imagens">
+                {% for i in l.imagens %}
+                <figure class="pr-imagem print"><a href="/propostas/{{ p.id }}/imagem/{{ i }}.jpg" target="_blank" rel="noopener"><img src="/propostas/{{ p.id }}/imagem/{{ i }}.jpg" alt="Imagem de {{ l.descricao or 'esta linha' }}" loading="lazy"></a>
+                  <button type="button" class="btn mini fantasma perigo" data-acao="tirar_imagem_linha:{{ tbi }}:{{ li }}:{{ loop.index0 }}" aria-label="Tirar esta imagem">×</button></figure>
+                {% endfor %}
+              </div>
+              {% endif %}
+              {% if l.imagens|length < limites.imagens_linha %}{{ zona("linha:" ~ tbi ~ ":" ~ li, "Imagem de " ~ (l.descricao or "esta linha"), "Aparece na proposta logo abaixo dos valores, com o nome da linha. Também no PDF e no Word.") }}{% endif %}
+            </div>
           </div>
           {% endfor %}
         </div>
@@ -489,6 +502,14 @@
       addEventListener('pointercancel', soltar);
     });
   });
+  // imagens de uma linha de valores: o botão 🖼 abre a área (colar, arrastar ou escolher)
+  document.querySelectorAll('[data-abrir-imagens]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var area = b.closest('[data-linha]').querySelector('[data-imagens-linha]');
+      area.hidden = !area.hidden; b.setAttribute('aria-expanded', String(!area.hidden));
+      if (!area.hidden) { var z = area.querySelector('.pr-colar'); if (z) z.focus(); }
+    });
+  });
   // baixar e WhatsApp: primeiro salva o que mudou
   document.querySelectorAll('[data-depois-de-salvar]').forEach(function (a) {
     a.addEventListener('click', function (e) {
@@ -601,6 +622,8 @@
     var imagens = [].slice.call(e.clipboardData.items || []).filter(function (i) { return i.type.indexOf('image/') === 0; });
     if (!zona && imagens.length && foco && foco.dataset && foco.dataset.c === 'observacoes')
       zona = document.querySelector('.pr-colar[data-destino="observacoes"]');   // print colado no texto das observações
+    if (!zona && imagens.length && foco && foco.closest && foco.closest('[data-linha]'))
+      zona = foco.closest('[data-linha]').querySelector('.pr-colar');   // imagem colada com o cursor numa linha de valores
     if (!zona) {
       // colou um print fora de um campo: vai para a área do topo, que descobre se é voo ou hotel
       if (!imagens.length || (foco && foco.closest && foco.closest('input, textarea, select'))) return;

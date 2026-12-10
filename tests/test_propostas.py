@@ -529,3 +529,47 @@ def test_fotos_do_hotel_inteiras_no_cartao():
     meio, lado = quadro.getpixel((300, 150)), quadro.getpixel((20, 150))
     assert meio == (200, 30, 30) and lado != meio and sum(lado) < sum(meio)
     assert quadro.getpixel((300, 2))[0] > 190 and quadro.getpixel((300, 297))[0] > 190  # topo e pé da foto aparecem
+
+
+def test_imagem_numa_linha_de_valores(db, site):
+    """Ex.: a cobertura do seguro, na linha "Seguro viagem": aparece embaixo da tabela, com o nome da linha."""
+    site.post("/propostas/nova", data={"destinos": "Guangzhou", "pessoas": "2"}, follow_redirects=False)
+    p = db.query(PropostaViagem).one()
+    c = _conteudo()
+    c["valores"]["tabelas"][0]["linhas"].append({"descricao": "Seguro viagem", "por_pessoa": "150", "adicional": True})
+    site.post(f"/propostas/{p.id}", json={"conteudo": c})
+    db.expire_all()
+    li = len(sv.conteudo(p)["valores"]["tabelas"][0]["linhas"]) - 1
+    r = site.post(f"/propostas/{p.id}/imagem", data={"destino": f"linha:0:{li}"},
+                  files={"arquivo": ("seguro.png", _jpeg((240, 240, 240), (900, 1200), "PNG"), "image/png")})
+    assert r.json()["ok"] and "Seguro viagem" in r.json()["resumo"]
+    db.expire_all()
+    c = sv.conteudo(p)
+    img = c["valores"]["tabelas"][0]["linhas"][li]["imagens"][0]
+    assert img in d.imagens_usadas(c)
+    editor = site.get(f"/propostas/{p.id}").text
+    assert f"tirar_imagem_linha:0:{li}:0" in editor and 'data-destino="linha:0:' in editor
+
+    # na página do cliente, no PDF e no Word
+    anexos = d.vista(c)["valores"][0]["anexos"]
+    assert anexos == [{"descricao": "Seguro viagem", "imagens": [img]}]
+    with TestClient(app) as fora:
+        pagina = fora.get(f"/proposta/{p.token}").text
+        assert f"/imagem/{img}.jpg" in pagina and 'alt="Seguro viagem, imagem 1"' in pagina
+    imagens = sv.imagens(db, p)
+    assert pdf.gerar(c, imagens, "Mundial Viagens", "").startswith(b"%PDF")
+    documento = word.gerar(c, imagens, "Mundial Viagens", "")
+    arquivo = zipfile.ZipFile(io.BytesIO(documento))
+    sem = word.gerar(d.normalizar({**c, "valores": {"tabelas": [{**c["valores"]["tabelas"][0],
+        "linhas": [{**l, "imagens": []} for l in c["valores"]["tabelas"][0]["linhas"]]}]}}), imagens, "Mundial Viagens", "")
+    assert len([n for n in arquivo.namelist() if n.startswith("word/media/")]) == \
+        len([n for n in zipfile.ZipFile(io.BytesIO(sem)).namelist() if n.startswith("word/media/")]) + 1
+
+    # destino errado, linha que não existe, e tirar a imagem
+    assert site.post(f"/propostas/{p.id}/imagem", data={"destino": "linha:0"},
+                     files={"arquivo": ("x.png", _jpeg(formato="PNG"), "image/png")}).status_code == 400
+    assert site.post(f"/propostas/{p.id}/imagem", data={"destino": "linha:0:99"},
+                     files={"arquivo": ("x.png", _jpeg(formato="PNG"), "image/png")}).status_code == 404
+    site.post(f"/propostas/{p.id}", json={"conteudo": c, "acao": f"tirar_imagem_linha:0:{li}:0"})
+    db.expire_all()
+    assert sv.conteudo(p)["valores"]["tabelas"][0]["linhas"][li]["imagens"] == []

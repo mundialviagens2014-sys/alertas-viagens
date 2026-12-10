@@ -115,6 +115,7 @@
     <div class="pp-tabela">
       {% if t.titulo %}<h3 class="pp-grupo-titulo">{{ t.titulo }}</h3>{% endif %}
       {% if t.texto %}<div class="pp-texto">{{ texto(t.texto) }}</div>{% endif %}
+      {% if t.linhas %}
       <table>
         <thead><tr><th>Item</th><th>Por pessoa</th>{% if t.pessoas > 1 %}<th>{{ t.coluna_total }}</th>{% endif %}</tr></thead>
         <tbody>
@@ -124,12 +125,19 @@
           {% endfor %}
         </tbody>
       </table>
+      {% endif %}
       {% if t.por_pessoa %}
       <div class="pp-total">
         <span>{{ t.rotulo_total }}</span><b>{{ t.por_pessoa }}</b>
         {% if t.total and t.pessoas > 1 %}<small>{{ t.coluna_total }}: {{ t.total }}</small>{% endif %}
       </div>
       {% endif %}
+      {% for a in t.anexos %}
+      <div class="pp-anexo">
+        <h3 class="pp-grupo-titulo">{{ a.descricao }}</h3>
+        {% for i in a.imagens %}<img class="pp-print" src="{{ base_imagem }}{{ i }}.jpg" alt="{{ a.descricao }}, imagem {{ loop.index }}" loading="lazy">{% endfor %}
+      </div>
+      {% endfor %}
     </div>
     {% endfor %}
   </section>

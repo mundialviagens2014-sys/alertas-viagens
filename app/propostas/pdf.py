@@ -206,8 +206,14 @@ def gerar(c: dict, imagens: dict[int, ImagemProposta], agencia: str = "", whatsa
         pendente.extend(_secao("Valores", e))
         for t in v["valores"]:
             parte = [_p(t["titulo"], e["grupo"])] if t["titulo"] else []
-            parte += _pars(t["texto"], e["cinza"]) + [Spacer(1, 6)] + _tabela_valores(t, e) + [Spacer(1, 6)]
+            parte += _pars(t["texto"], e["cinza"]) + [Spacer(1, 6)] + (_tabela_valores(t, e) if t["linhas"] else []) + [Spacer(1, 6)]
             bloco(parte)
+            for anexo in t.get("anexos", []):  # imagens de uma linha (ex.: a cobertura do seguro), com o nome dela
+                figuras = [_imagem(imagens[i].dados, LARGURA * .78, 11 * cm) for i in anexo["imagens"] if i in imagens]
+                if figuras:
+                    bloco([Spacer(1, 4), _p(anexo["descricao"], e["grupo"]), Spacer(1, 4), figuras[0]])
+                    for figura in figuras[1:]:
+                        bloco([Spacer(1, 6), figura])
 
     prints_obs = [imagens[i].dados for i in v.get("observacoes_prints", []) if i in imagens]
     if v["observacoes"] or prints_obs:

@@ -150,6 +150,12 @@ def gerar(c: dict, imagens: dict[int, ImagemProposta], agencia: str = "", whatsa
                     p = doc.add_paragraph()
                     r = p.add_run(f"{t['coluna_total']}: {t['total']}")
                     r.font.color.rgb = CINZA
+            for anexo in t.get("anexos", []):  # imagens de uma linha (ex.: a cobertura do seguro), com o nome dela
+                figuras = [imagens[i].dados for i in anexo["imagens"] if i in imagens]
+                if figuras:
+                    _titulo(doc, anexo["descricao"], 3)
+                    for dados_imagem in figuras:
+                        _imagem(doc, dados_imagem, 14)
 
     prints_obs = [imagens[i].dados for i in v.get("observacoes_prints", []) if i in imagens]
     if v["observacoes"] or prints_obs:
