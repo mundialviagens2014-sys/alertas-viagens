@@ -935,12 +935,24 @@ def reenviar(db: Session, mensagem: MensagemCompradorMilhas, onde: str | None = 
 
 def enfileirar(db: Session, comprador: CompradorMilhas, texto: str, onde: str, por: str) -> MensagemCompradorMilhas:
     """Mensagem escrita no MVO: fica "enviando" até o robô mandar (em segundos). No grupo, vai em resposta à última
-    mensagem do comprador lá."""
+    mensagem do comprador lá. Responder já conta como atender: o cartão sai de "Querem comprar"."""
     grupo, responde_a = destino_no_grupo(db, comprador) if onde == "grupo" else (None, None)
     mensagem = anotar(db, comprador, "agencia", texto, onde=onde, grupo=grupo, responde_a=responde_a,
                       situacao="pendente", enviado_por=por)
+    atender_quem_respondeu(db, comprador, f"{por} · respondeu pelo MVO" if por else "respondeu pelo MVO")
     db.commit()
     return mensagem
+
+
+def atender_quem_respondeu(db: Session, comprador: CompradorMilhas, por: str) -> int:
+    """A agência respondeu o comprador (pelo MVO ou pelo Telegram no celular): os cartões dele em "Querem comprar"
+    passam a atendidos, com quem respondeu. Devolve quantos."""
+    abertos = db.scalars(select(InteressadoMilhas).where(InteressadoMilhas.autor_id == comprador.autor_id,
+                                                         InteressadoMilhas.situacao == "novo")).all()
+    for interessado in abertos:
+        interessado.situacao, interessado.atendido_por = "atendido", (por or "")[:120] or None
+        interessado.atualizado_em = datetime.now()
+    return len(abertos)
 
 
 def pendentes(db: Session) -> list[MensagemCompradorMilhas]:

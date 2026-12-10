@@ -756,6 +756,63 @@ def test_conversa_com_o_comprador_pelo_mvo(db, site):
         assert emissor.post("/venda-milhas/conversas/10/enviar", data={"texto": "x"}).status_code == 403
 
 
+def test_responder_o_comprador_conta_como_atendido(db, site):
+    """Respondeu pelo MVO ou pelo Telegram no celular: o cartão sai de "Querem comprar" como atendido, com quem
+    respondeu. Se o comprador escreve depois da resposta, o cartão continua esperando."""
+    from app.models_mvo import InteressadoMilhas
+
+    _estoque(db)
+    db.add(GrupoCompradores(identificador="@compradores", nome="Balcão"))
+    db.commit()
+    vm.salvar(db, {"ligado": "1"})
+    falso = TelegramFalso()
+    ana = Pessoa(10, "Ana", "Souza", "anamilhas", access_hash=555)
+    falso.grupos["@compradores"] = [Msg(1, "bom dia", 11)]
+    _rodada(db, falso)
+    falso.grupos["@compradores"].append(Msg(2, "Smiles\n100k\n1 CPF\nR$ 16", 10, autor=ana))
+    _rodada(db, falso)
+    falso.grupos["@compradores"].append(Msg(3, "vamos, me chama", 10, reply_to_msg_id=1001, autor=ana))
+    _rodada(db, falso)
+    cartao = db.query(InteressadoMilhas).filter_by(autor_id=10).one()
+    assert cartao.situacao == "novo" and vm.para_o_menu(db) >= 1
+
+    # pelo MVO: na hora de mandar, já conta como atendido (com o nome de quem respondeu)
+    site.post("/venda-milhas/conversas/10/enviar", data={"texto": "Pode emitir!", "onde": "privado"},
+              headers={"x-requested-with": "fetch"})
+    db.expire_all()
+    cartao = db.get(InteressadoMilhas, cartao.id)
+    assert (cartao.situacao, cartao.atendido_por) == ("atendido", "Administrador · respondeu pelo MVO")
+    assert "Atendido · Administrador · respondeu pelo MVO" in site.get("/venda-milhas").text
+    _rodada(db, falso)  # o robô manda; nada volta para "novo"
+    assert db.get(InteressadoMilhas, cartao.id).situacao == "atendido"
+
+    # pelo celular: a Bia chama no privado e a agência responde no Telegram do celular
+    bia = Pessoa(20, "Bia", "Lima", "bialima", access_hash=777)
+    depois = datetime.now(timezone.utc) + timedelta(seconds=5)
+    falso.privado[20] = [Msg(3001, "oi, quero comprar 50k smiles", 20, date=depois, autor=bia)]
+    falso.dialogos = [Dialogo(bia, depois)]
+    _rodada(db, falso)
+    cartao_bia = db.query(InteressadoMilhas).filter_by(autor_id=20).one()
+    assert cartao_bia.situacao == "novo"
+    mais_tarde = depois + timedelta(seconds=5)
+    falso.privado[20].append(Msg(3002, "Oi Bia! Fica R$ 19,04 o milheiro", 999, out=True, date=mais_tarde))
+    falso.dialogos = [Dialogo(bia, mais_tarde)]
+    _rodada(db, falso)
+    db.expire_all()
+    cartao_bia = db.get(InteressadoMilhas, cartao_bia.id)
+    assert (cartao_bia.situacao, cartao_bia.atendido_por) == ("atendido", "respondeu pelo Telegram")
+
+    # o Caio escreve e a agência responde, mas ele manda outra mensagem depois: o cartão continua esperando
+    caio = Pessoa(30, "Caio", "Reis", "caioreis", access_hash=888)
+    ainda = mais_tarde + timedelta(seconds=5)
+    falso.privado[30] = [Msg(4001, "tem latam? quero 80k", 30, date=ainda, autor=caio),
+                         Msg(4002, "Tem sim, já te passo", 999, out=True, date=ainda),
+                         Msg(4003, "e o valor?", 30, date=ainda, autor=caio)]
+    falso.dialogos = [Dialogo(caio, ainda)]
+    _rodada(db, falso)
+    assert db.query(InteressadoMilhas).filter_by(autor_id=30).one().situacao == "novo"
+
+
 def test_milhas_a_venda_digitadas(db, site):
     """Na tabela dá para mudar a quantidade de milhas que o robô vende (vazio: o estoque do sistema)."""
     _estoque(db)

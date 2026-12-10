@@ -317,16 +317,22 @@ async def _privado(db: Session, client, dialogos, precos: dict, eu_id: int, resu
         em_conversa = bool(conhecido and conhecido.conversa)
         comprador = vm.comprador_de(db, pessoa.id, _nome(pessoa), getattr(pessoa, "username", None),
                                     getattr(pessoa, "access_hash", None), conta=conta)
+        respondeu = False
         for m in recentes:  # o que ele escreveu e o que a agência respondeu pelo celular (o que saiu do MVO já está)
             saiu = getattr(m, "out", False)
-            vm.anotar(db, comprador, "agencia" if saiu else "comprador", _texto(m), onde="privado", telegram_id=m.id,
-                      enviado_por="pelo Telegram" if saiu else None, quando=_local(m.date))
+            nova = vm.anotar(db, comprador, "agencia" if saiu else "comprador", _texto(m), onde="privado",
+                             telegram_id=m.id, enviado_por="pelo Telegram" if saiu else None, quando=_local(m.date))
+            respondeu = respondeu or (saiu and nova is not None)
         db.commit()
         # conversa que já estava aberta no MVO (e o cartão já foi atendido): aparece como mensagem nova, não cartão
         if texto and (not em_conversa or vm.interessado_aberto(db, pessoa.id)):
             vm.registrar_interessado(db, "privado", pessoa.id, _nome(pessoa), getattr(pessoa, "username", None), texto,
                                      programas=vm.programas_citados(texto, list(precos)))
             resumo["interessados"] += 1
+        # a agência respondeu pelo celular e a última palavra é dela: conta como atendido
+        if respondeu and recentes and getattr(recentes[-1], "out", False):
+            vm.atender_quem_respondeu(db, comprador, "respondeu pelo Telegram")
+            db.commit()
 
 
 async def rodada(db: Session, client, agora: datetime | None = None, so_envios: bool = False, conta: int = 1) -> dict:
