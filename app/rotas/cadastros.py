@@ -625,7 +625,7 @@ def excluir_compra(compra_id: int, request: Request, db: Session = Depends(get_d
 
 @rotas.get("/contas", response_class=HTMLResponse)
 def lista_contas(request: Request, q: str = "", programa: str = "", ver: str = "ativas", pessoal: Inteiro = 0,
-                 ordem: str = "programa", limite: Inteiro = 300, formato: str = "", db: Session = Depends(get_db),
+                 ordem: str = "programa", limite: Inteiro = 100, formato: str = "", db: Session = Depends(get_db),
                  usuario: Usuario = Depends(pode_ver)):
     ordens = {"programa": (ContaPrograma.programa, Colaborador.nome), "colaborador": (Colaborador.nome, ContaPrograma.programa),
               "saldo": (ContaPrograma.saldo.desc(), Colaborador.nome), "recentes": (ContaPrograma.criado_em.desc(),)}

@@ -11,7 +11,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import case, func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from ..models import ProgramaMilhas
@@ -415,25 +415,26 @@ def quem_pode_emitir(db: Session, promos, limite: int = 3) -> dict[int, dict]:
 
 
 def resumo_por_programa(db: Session) -> list[dict]:
-    """Pontos e valor em estoque por programa (contas ativas, fora de uso pessoal)."""
-    contas = db.scalars(
-        select(ContaPrograma).join(Colaborador)
+    """Pontos e valor em estoque por programa (contas ativas, fora de uso pessoal). A soma é feita no banco: carregar
+    conta por conta deixava o início do Manager lento com muitas contas."""
+    saldo = func.coalesce(ContaPrograma.saldo, 0)
+    livre = saldo - func.coalesce(ContaPrograma.saldo_reservado, 0)
+    linhas = db.execute(
+        select(ContaPrograma.programa, func.count(ContaPrograma.id),
+               func.sum(case((saldo > 0, 1), else_=0)), func.sum(case((saldo > 0, saldo), else_=0)),
+               func.sum(case((livre > 0, livre), else_=0)), func.sum(func.coalesce(ContaPrograma.saldo_futuro, 0)),
+               func.sum(func.coalesce(ContaPrograma.custo_total, 0.0)))
+        .join(Colaborador)
         .where(ContaPrograma.ativa.is_(True), Colaborador.ativo.is_(True), ContaPrograma.uso_pessoal.is_(False))
+        .group_by(ContaPrograma.programa)
     ).all()
-    grupos: dict[str, dict] = {}
-    for c in contas:
-        g = grupos.setdefault(c.programa, {"programa": c.programa, "contas": 0, "com_saldo": 0, "pontos": 0,
-                                           "disponivel": 0, "futuro": 0, "custo": 0.0})
-        g["contas"] += 1
-        g["com_saldo"] += 1 if (c.saldo or 0) > 0 else 0
-        g["pontos"] += max(c.saldo or 0, 0)
-        g["disponivel"] += c.disponivel
-        g["futuro"] += c.saldo_futuro or 0
-        g["custo"] += c.custo_total or 0.0
-    for g in grupos.values():
-        g["custo"] = round(g["custo"], 2)
-        g["custo_medio"] = round(g["custo"] / g["pontos"] * 1000, 2) if g["pontos"] > 0 and g["custo"] else None
-    return sorted(grupos.values(), key=lambda r: -r["pontos"])
+    grupos = []
+    for programa, contas, com_saldo, pontos, disponivel, futuro, custo in linhas:
+        pontos, custo = int(pontos or 0), round(float(custo or 0.0), 2)
+        grupos.append({"programa": programa, "contas": contas, "com_saldo": int(com_saldo or 0), "pontos": pontos,
+                       "disponivel": int(disponivel or 0), "futuro": int(futuro or 0), "custo": custo,
+                       "custo_medio": round(custo / pontos * 1000, 2) if pontos > 0 and custo else None})
+    return sorted(grupos, key=lambda r: -r["pontos"])
 
 
 # ---------------------------------------------------------------- registro de acessos
