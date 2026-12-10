@@ -2259,13 +2259,14 @@ form.filtros .faixa-filtro input:focus { background: var(--papel-2) !important; 
 /* ---------------------------------------------------------------- Assistente do MVO: botão no canto inferior direito (10/12)
    No celular ele já mora na barra de cima do app ("Pergunte ao MVO"); aqui é o do computador. */
 .assistente { position: fixed; right: 1.1rem; bottom: 1.1rem; z-index: 75; }
-.assistente-botao { width: 3.25rem; height: 3.25rem; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; cursor: pointer;
-  background: var(--noite); color: #fff; box-shadow: 0 10px 24px -8px rgba(11, 31, 75, .55), 0 2px 6px rgba(11, 31, 75, .2);
-  transition: transform .18s var(--rapido), background-color .15s; }
-.assistente-botao:hover { background: var(--azul); transform: translateY(-2px); }
+/* o botão é a própria logo do assistente (o quadrado azul com o avião), sem moldura */
+.assistente-botao { width: 3.5rem; height: 3.5rem; display: grid; place-items: center; padding: 0; border: 0; border-radius: 30%; cursor: pointer;
+  background: none; transition: transform .18s var(--rapido), filter .15s; filter: drop-shadow(0 8px 12px rgba(11, 31, 75, .38)); }
+.assistente-botao img { width: 100%; height: 100%; display: block; }
+.assistente-botao:hover { transform: translateY(-2px) scale(1.04); filter: drop-shadow(0 10px 16px rgba(11, 31, 75, .5)); }
 .assistente-botao:active { transform: scale(.96); }
-.assistente-botao svg { width: 24px; height: 24px; fill: var(--laranja); stroke: var(--laranja); stroke-width: 1; stroke-linejoin: round; }
-.assistente.aberto .assistente-botao { background: var(--azul); }
+.assistente.aberto .assistente-botao { transform: scale(.94); }
+[data-tema="escuro"] .assistente-botao { filter: drop-shadow(0 6px 12px rgba(0, 0, 0, .6)); }
 .assistente-painel { position: absolute; right: 0; bottom: calc(100% + .7rem); width: min(390px, calc(100vw - 2rem)); height: min(560px, calc(100vh - 7rem));
   display: flex; flex-direction: column; overflow: hidden; background: var(--papel); border: 1px solid var(--linha-forte); border-radius: var(--raio);
   box-shadow: 0 24px 60px -18px rgba(11, 31, 75, .45), 0 4px 14px rgba(11, 31, 75, .12); animation: assistente-sobe .2s var(--rapido); }
@@ -2275,7 +2276,7 @@ form.filtros .faixa-filtro input:focus { background: var(--papel-2) !important; 
 .assistente-painel > header div { flex: 1; min-width: 0; display: grid; line-height: 1.25; }
 .assistente-painel > header b { font-family: var(--fonte-titulo, inherit); font-size: .95rem; }
 .assistente-painel > header small { font-size: .74rem; color: #b9c7e4; }
-.assistente-marca svg { width: 22px; height: 22px; fill: var(--laranja); stroke: var(--laranja); stroke-width: 1; stroke-linejoin: round; display: block; }
+.assistente-marca { width: 30px; height: 30px; flex: none; display: block; }
 .assistente-painel > header button { width: 2rem; height: 2rem; display: grid; place-items: center; padding: 0; border: 0; border-radius: 8px; background: none; color: #c9d5ee; cursor: pointer; }
 .assistente-painel > header button:hover { background: rgba(255, 255, 255, .12); color: #fff; }
 .assistente-painel > header button svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }

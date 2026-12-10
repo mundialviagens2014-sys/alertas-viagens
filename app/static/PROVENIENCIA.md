@@ -33,10 +33,12 @@
   enviada pela agência ou baixada do Pexels (licença do Pexels: uso comercial grátis; o crédito do fotógrafo fica guardado
   e vai na legenda, se a agência deixar ligado). Sem foto, o fundo é desenhado com as cores da marca.
 
-## Logo do MVO (10/12/2026)
-- Logo nova do MVO (quadrado azul em degradê com o avião), enviada pela agência em `MVOLOGO.pdf` (vetor guardado em
-  `app/logo-mvo.svg`). Dela saem: `app/logo-mvo.png`, `app/icone-192.png`, `app/icone-512.png`,
-  `app/icone-maskable-*.png` (fundo branco, marca a 62%), `icone-180.png` (fundo branco), `favicon.png`,
-  `favicon-32.png` e `app/aviso-badge.png` (silhueta branca). O avião é um recorte no vetor; nas imagens ele vai
-  preenchido de branco por dentro do contorno, como no PDF.
+## Logo do MVO e do assistente (10/12/2026)
+- Enviadas pela agência em PDF (vetor). **MVO**: o losango azul em degradê com a estrela (`MVOLOGOASSISTENTE.pdf`;
+  a agência decidiu usar esta como a logo do MVO) → `app/logo-mvo.png`, `app/icone-192.png`, `app/icone-512.png`,
+  `app/icone-maskable-*.png` (fundo branco, marca a 70%), `icone-180.png` (fundo branco), `favicon.png`,
+  `favicon-32.png`, `app/aviso-badge.png` (silhueta branca); a versão negativa (losango branco, estrela azul:
+  `MVOLOGOASSISTENTE-negativo.pdf`) → `app/logo-mvo-negativo.png`, usada em fundo escuro (barra lateral e login).
+- **Assistente**: o quadrado azul com o avião (`MVOLOGO.pdf`) → `app/assistente.png` (o botão do canto e o cabeçalho da
+  conversa). Vetores em `app/*.svg`. Os recortes (estrela, avião) vão preenchidos de branco nas imagens, como no PDF.
 - A logo da agência (Mundial Viagens: `logo.png`, `logo-claro.png`, `icone.png`) não mudou.

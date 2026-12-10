@@ -3,7 +3,7 @@
 <div class="assistente" data-assistente>
   <section class="assistente-painel" id="assistente-painel" role="dialog" aria-label="Assistente do MVO" hidden>
     <header>
-      <span class="assistente-marca" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg></span>
+      <img class="assistente-marca" src="/static/app/assistente.png?v={{ versao }}" alt="" width="30" height="30">
       <div><b>Assistente do MVO</b><small>Pergunte um dado ou peça para abrir uma página</small></div>
       <button type="button" class="assistente-limpar" data-limpar title="Apagar a conversa" aria-label="Apagar a conversa"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg></button>
       <button type="button" class="assistente-fechar" data-fechar aria-label="Fechar o assistente"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
@@ -23,7 +23,7 @@
     <p class="assistente-nota">Só consulta e navega: não envia, não apaga e não muda nada. Atalho: Ctrl + K.</p>
   </section>
   <button type="button" class="assistente-botao" data-abrir aria-expanded="false" aria-controls="assistente-painel" title="Assistente do MVO (Ctrl + K)">
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg>
+    <img src="/static/app/assistente.png?v={{ versao }}" alt="" width="56" height="56">
     <span class="sr-only">Abrir o assistente do MVO</span>
   </button>
 </div>

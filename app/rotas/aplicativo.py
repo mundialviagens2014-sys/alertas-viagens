@@ -163,7 +163,7 @@ self.addEventListener("notificationclick", (e) => {
 def service_worker():
     v = _versao_estaticos()
     essenciais = ["/offline", f"/static/estilo.css?v={v}", f"/static/movimento.js?v={v}",
-                  f"/static/logo-claro.png?v={v}", f"/static/app/logo-mvo.png?v={v}", f"/static/app-movel.css?v={v}",
+                  f"/static/logo-claro.png?v={v}", f"/static/app/logo-mvo-negativo.png?v={v}", f"/static/app-movel.css?v={v}",
                   f"/static/app-movel.js?v={v}", "/static/app/icone-192.png", "/static/favicon.png"]
     essenciais += [f"/static/fontes/{f}" for f in FONTES_ESSENCIAIS]
     corpo = SERVICE_WORKER.replace("__VERSAO__", v).replace("__ESSENCIAIS__", json.dumps(essenciais))
