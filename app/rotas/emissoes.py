@@ -599,7 +599,7 @@ async def alterar_emissao(emissao_id: int, request: Request, db: Session = Depen
             campos.update(emissor_id=emissor.id, emissor_nome=emissor.nome)
     if "vendedor_id" in form:
         vendedor = db.get(Usuario, ler_inteiro(form.get("vendedor_id"))) if ler_inteiro(form.get("vendedor_id")) else None
-        quem_emite = campos.get("emissor_id", emissao.emissor_id)
+        quem_emite = campos.get("emissor_id", e.emissor_id)
         if vendedor and vendedor.id != quem_emite:
             campos.update(vendedor_id=vendedor.id, vendedor_nome=vendedor.nome)
         else:
