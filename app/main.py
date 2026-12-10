@@ -1753,7 +1753,7 @@ def salvar_modelo(request: Request, texto: str = Form(...), db: Session = Depend
     modelo.texto = texto.replace("\r\n", "\n")
     db.commit()
     avisar(request, "Modelo de mensagem salvo.")
-    return voltar("/configuracoes")
+    return voltar("/configuracoes#mensagem")
 
 
 @app.post("/configuracoes/google-flights")
@@ -1855,7 +1855,7 @@ def trocar_senha(request: Request, atual: str = Form(...), nova: str = Form(...)
         else:
             request.session.pop("senha_fraca", None)
             avisar(request, "Senha alterada.")
-    return voltar("/configuracoes")
+    return voltar("/configuracoes#senha")
 
 
 # ---------------------------------------------------------------- API para integrações

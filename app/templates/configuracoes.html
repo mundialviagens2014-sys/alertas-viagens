@@ -1,6 +1,30 @@
 {% extends "base.html" %}
 {% block titulo %}Configurações{% endblock %}
 {% block conteudo %}
+{#- cada assunto é uma linha que abre no lugar (details); os que têm tela própria levam direto para ela -#}
+{% macro bloco(id, icone, titulo, resumo, estado="") -%}
+<details class="config-item" id="{{ id }}">
+  <summary class="config-cabeca">
+    <span class="config-icone" aria-hidden="true"><svg><use href="#i-{{ icone }}"/></svg></span>
+    <span class="config-titulo"><b>{{ titulo }}</b><small>{{ resumo }}</small></span>
+    {%- if estado|trim %}<span class="config-estado">{{ estado|trim }}</span>{% endif %}
+    <svg class="config-seta" aria-hidden="true"><use href="#i-chevron-down"/></svg>
+  </summary>
+  <div class="config-corpo">
+{{ caller() }}
+  </div>
+</details>
+{%- endmacro %}
+{% macro atalho(id, href, icone, titulo, resumo, estado="") -%}
+<div class="config-item" id="{{ id }}">
+  <a class="config-cabeca" href="{{ href }}">
+    <span class="config-icone" aria-hidden="true"><svg><use href="#i-{{ icone }}"/></svg></span>
+    <span class="config-titulo"><b>{{ titulo }}</b><small>{{ resumo }}</small></span>
+    {%- if estado|trim %}<span class="config-estado">{{ estado|trim }}</span>{% endif %}
+    <svg class="config-seta" aria-hidden="true"><use href="#i-arrow-right"/></svg>
+  </a>
+</div>
+{%- endmacro %}
 <div class="topo">
   <div>
     <h1>Configurações</h1>
@@ -8,64 +32,60 @@
   </div>
 </div>
 
+<div class="config-grupos">
 {% if pode(usuario, "configurar") %}
-<div class="grade-2">
-  <form class="cartao" method="post" action="/configuracoes/mensagem">
-    <h2>Modelo da mensagem</h2>
-    <textarea name="texto" style="min-height:300px; font-family:var(--mono); font-size:.85rem">{{ modelo.texto }}</textarea>
+<section class="config-grupo" aria-labelledby="g-mensagens">
+  <h2 class="subtitulo-secao" id="g-mensagens">Mensagens aos clientes</h2>
+  <div class="config-lista">
+  {% call bloco("mensagem", "message-square-text", "Modelo da mensagem", "O texto de cada promoção que vai para o cliente no WhatsApp.") %}
+    <div class="grade-2">
+      <form method="post" action="/configuracoes/mensagem">
+        <textarea id="texto_modelo" name="texto" class="config-texto" aria-label="Texto da mensagem" style="min-height:300px">{{ modelo.texto }}</textarea>
     <p class="ajuda">Variáveis: <code>{nome_sobrenome}</code> (ex.: Maria Oliveira) <code>{nome}</code> (nome completo) <code>{primeiro_nome}</code> <code>{origem}</code> <code>{destino}</code>
       <code>{valor}</code> <code>{preco}</code> <code>{milhas}</code> <code>{programa}</code> <code>{datas}</code> <code>{tipo_viagem}</code> <code>{tipo_linha}</code> <code>{companhia}</code>
       <code>{companhia_linha}</code> <code>{link}</code> (link da oferta na fonte) <code>{agencia}</code>. Use *texto* para negrito no WhatsApp. <code>{valor}</code> é o preço em reais (promoções em milhas são convertidas pelo
       preço B2C geral do milheiro na <a href="/precos">Lista de preços</a>).
       O link da <a href="#pagina-cliente">página do cliente</a> vai no fim da mensagem; para escolher o lugar, use <code>{pagina_linha}</code> (a linha pronta) ou <code>{pagina}</code> (só o endereço).
       Em hotel, pacote ou cruzeiro, <code>{origem} → {destino}</code> vira o nome da oferta (<code>{trecho}</code>); também existem <code>{titulo}</code>, <code>{lugar}</code>, <code>{resumo}</code> e <code>{tipo}</code>.</p>
-    <div class="acoes"><button class="btn primario">Salvar modelo</button></div>
-  </form>
-  <div class="cartao">
-    <h2>Prévia</h2>
-    <div class="previa">{{ previa }}</div>
-  </div>
-</div>
-
-<div class="grade-2" id="confirmacao">
-  <form class="cartao" method="post" action="/configuracoes/confirmacao">
-    <h2>Confirmação do cadastro</h2>
+        <div class="acoes"><button class="btn primario">Salvar modelo</button></div>
+      </form>
+      <div class="config-previa"><h3 class="subtitulo-secao">Prévia</h3><div class="previa">{{ previa }}</div></div>
+    </div>
+  {% endcall %}
+  {% call bloco("confirmacao", "user-check", "Confirmação do cadastro", "Boas-vindas com os destinos e as datas que a pessoa escolheu no formulário.") %}
+    <div class="grade-2">
+      <form method="post" action="/configuracoes/confirmacao">
     <p class="pequeno muted" style="margin-top:0">Para quem se cadastra pelo formulário: a mensagem entra no topo da Fila de envio,
       pronta para mandar no WhatsApp.</p>
-    <textarea name="texto" style="min-height:260px; font-family:var(--mono); font-size:.85rem">{{ confirmacao.texto }}</textarea>
+    <textarea name="texto" class="config-texto" aria-label="Texto da confirmação" style="min-height:260px">{{ confirmacao.texto }}</textarea>
     <p class="ajuda">Variáveis: <code>{nome_sobrenome}</code> <code>{nome}</code> <code>{primeiro_nome}</code> <code>{trechos}</code> (cada trecho
       com destino, datas e preço máximo) <code>{destinos}</code> (ex.: Lisboa e Paris) <code>{datas}</code> (ex.: março a junho de 2027)
       <code>{origem}</code> <code>{destino}</code> <code>{agencia}</code>. Exemplo de frase: “vamos buscar as promoções de {datas} para {destinos}”.
       Use *texto* para negrito no WhatsApp. O link da página do cliente vai no fim; para escolher o lugar, use <code>{pagina_linha}</code> ou <code>{pagina}</code>.</p>
     <div class="acoes"><button class="btn primario">Salvar mensagem</button>
       <button class="btn fantasma" name="restaurar" value="1" onclick="return confirm('Voltar ao texto sugerido? O texto atual será substituído.')">Voltar ao texto sugerido</button></div>
-  </form>
-  <div class="cartao">
-    <h2>Prévia</h2>
-    <div class="previa">{{ previa_confirmacao }}</div>
-  </div>
-</div>
-
-<div class="grade-2" id="pergunta-trechos">
-  <form class="cartao" method="post" action="/configuracoes/pergunta">
-    <h2>Pergunta de trechos</h2>
+      </form>
+      <div class="config-previa"><h3 class="subtitulo-secao">Prévia</h3><div class="previa">{{ previa_confirmacao }}</div></div>
+    </div>
+  {% endcall %}
+  {% call bloco("pergunta-trechos", "message-circle-question", "Pergunta de trechos", "Pergunta de onde a pessoa sai e para onde quer viajar.") %}
+    <div class="grade-2">
+      <form method="post" action="/configuracoes/pergunta">
     <p class="pequeno muted" style="margin-top:0">Vai no lugar da confirmação para quem se cadastrou pelo formulário sem nenhum
       trecho reconhecido: pergunta de onde sai e para onde quer viajar.</p>
-    <textarea name="texto" style="min-height:220px; font-family:var(--mono); font-size:.85rem">{{ pergunta.texto }}</textarea>
+    <textarea name="texto" class="config-texto" aria-label="Texto da pergunta" style="min-height:220px">{{ pergunta.texto }}</textarea>
     <p class="ajuda">Variáveis: <code>{primeiro_nome}</code> <code>{nome_sobrenome}</code> <code>{nome}</code> <code>{agencia}</code>.
       Use *texto* para negrito no WhatsApp.</p>
     <div class="acoes"><button class="btn primario">Salvar mensagem</button>
       <button class="btn fantasma" name="restaurar" value="1" onclick="return confirm('Voltar ao texto sugerido? O texto atual será substituído.')">Voltar ao texto sugerido</button></div>
-  </form>
-  <div class="cartao">
-    <h2>Prévia</h2>
-    <div class="previa">{{ previa_pergunta }}</div>
-  </div>
-</div>
-
-<div class="grade-2" id="pagina-cliente">
-  <form class="cartao" method="post" action="/configuracoes/pagina">
-    <h2>Página do cliente</h2>
+      </form>
+      <div class="config-previa"><h3 class="subtitulo-secao">Prévia</h3><div class="previa">{{ previa_pergunta }}</div></div>
+    </div>
+  {% endcall %}
+  {% set estado_pagina %}{% if link_ligado %}<span class="etiqueta ok">link nas mensagens</span>{% else %}<span class="etiqueta off">sem link</span>{% endif %}{% endset %}
+  {% call bloco("pagina-cliente", "globe", "Página do cliente", "O link da página de cada cliente, o WhatsApp do botão e a mensagem com o link.", estado_pagina) %}
+    <div class="grade-2">
+      <form method="post" action="/configuracoes/pagina">
     <p class="pequeno muted" style="margin-top:0">Cada cliente tem uma página só dele, num endereço secreto, com as promoções
       vigentes que combinam com os trechos dele. A página mostra só o primeiro nome e as promoções: nada de telefone,
       fonte, links de terceiros ou valores internos. O link pode ser trocado na página de cada cliente.</p>
@@ -77,225 +97,226 @@
         <p class="ajuda">Para o botão “Quero esta promoção” da página, que abre uma conversa com a agência já com a promoção escrita.
           Vazio: a página pede para o cliente responder a mensagem que recebeu.</p></div>
       <div><label for="texto_pagina">Mensagem com o link (Fila de envio → Por cliente)</label>
-        <textarea id="texto_pagina" name="texto" style="min-height:220px; font-family:var(--mono); font-size:.85rem">{{ pagina_modelo.texto }}</textarea>
+        <textarea id="texto_pagina" name="texto" class="config-texto" style="min-height:220px">{{ pagina_modelo.texto }}</textarea>
         <p class="ajuda">Variáveis: <code>{nome_sobrenome}</code> <code>{nome}</code> <code>{primeiro_nome}</code> <code>{quantidade}</code> (ex.: 3 promoções)
           <code>{resumo}</code> (um trecho por linha, com o menor preço) <code>{pagina}</code> (o link) <code>{agencia}</code>.</p></div>
     </div>
     <div class="acoes" style="margin-top:1rem"><button class="btn primario">Salvar</button>
       <button class="btn fantasma" name="restaurar" value="1" data-confirmar="Voltar a mensagem com o link ao texto sugerido?">Voltar ao texto sugerido</button></div>
-  </form>
-  <div class="cartao">
-    <h2>Prévia</h2>
-    <div class="previa">{{ previa_pagina }}</div>
+      </form>
+      <div class="config-previa"><h3 class="subtitulo-secao">Prévia</h3><div class="previa">{{ previa_pagina }}</div></div>
+    </div>
+  {% endcall %}
   </div>
-</div>
+</section>
+{% endif %}
+
+{% if pode(usuario, "configurar") or pode(usuario, "custos") %}
+<section class="config-grupo" aria-labelledby="g-conexoes">
+  <h2 class="subtitulo-secao" id="g-conexoes">Conexões e robôs</h2>
+  <div class="config-lista">
+  {% if pode(usuario, "configurar") %}
+  {% set estado_api %}{% if api_whatsapp_pronta() %}<span class="etiqueta ok">configurada</span>{% else %}<span class="etiqueta off">não configurada</span>{% endif %}{% endset %}
+  {{ atalho("whatsapp-api", "/configuracoes/whatsapp", "message-circle", "WhatsApp automático (API oficial da Meta)",
+            "Promoções e confirmações saem sozinhas; as respostas dos clientes chegam no sistema.", estado_api) }}
+  {{ atalho("instagram", "/configuracoes/instagram", "camera", "Instagram",
+            "Artes das promoções no feed e no story, sozinhas ou depois da sua aprovação.") }}
+  {% if google %}
+  {% set estado_google %}<span class="etiqueta {{ 'ok' if google_agenda.ligada else 'off' }}">{{ 'busca sozinha' if google_agenda.ligada else 'só na fila' }}</span><span class="config-uso">{{ google.usadas_mes }} de {{ google.limite }} no mês</span>{% endset %}
+  {% call bloco("google-flights", "plane", "Google Flights (SerpApi)", "Busca ofertas para os destinos que os clientes pediram.", estado_google) %}
+    <p class="pequeno muted" style="margin:0 0 .8rem">A SerpApi conta toda busca feita, com ou sem promoção. Para gastar pouco, o MVO faz
+      <b>uma busca "Explorar" por cidade de origem</b> dos clientes (preços para vários destinos de uma vez) e só confere no
+      Google Flights o destino que algum cliente pediu, no período dele e até o preço máximo. Entra no sistema só o que o Google
+      marca como preço baixo. O limite do mês é dividido pelos dias que faltam.</p>
+    <div class="numeros colunas-4" style="margin-bottom:.9rem">
+      <div class="numero"><b>{{ google.usadas_mes }}</b><span>buscas usadas no mês</span></div>
+      <div class="numero"><b>{{ google.restantes_mes }}</b><span>restantes no mês</span></div>
+      <div class="numero"><b>{{ google.usadas_hoje }} / {{ google.cota_hoje }}</b><span>hoje (usadas / cota)</span></div>
+      <div class="numero"><b>{{ google.limite }}</b><span>limite por mês</span></div>
+    </div>
+    {% if google_ultima and not google_ultima.erro %}
+    <p class="pequeno" style="margin:0 0 .8rem">Última rodada ({{ google_ultima.em }}): {{ google_ultima.buscas or 0 }} buscas ·
+      {{ google_ultima.exploradas or 0 }} explorar · {{ google_ultima.candidatas or 0 }} destinos de clientes encontrados ·
+      {{ (google_ultima.confirmacoes or 0) + (google_ultima.diretas or 0) }} conferidos · {{ google_ultima.criadas or 0 }} promoções novas
+      {% if google_ultima.sem_cota %}· <b>sem cota nesta rodada</b>{% endif %}</p>
+    {% endif %}
+    <form method="post" action="/configuracoes/google-flights" class="coleta-google">
+      <h3 class="subtitulo-secao" style="margin-top:0">Coleta automática</h3>
+      <label class="opcao" style="margin-bottom:.9rem"><input type="checkbox" name="auto" value="1" {{ 'checked' if google_agenda.ligada }}>
+        <span><strong>Buscar ofertas sozinho</strong>
+          <small>Desligado, só busca quando alguém clica em “Buscar no Google Flights” na fila.</small></span></label>
+      <div class="grade-campos">
+        <div><label for="a_cada">Buscar a cada</label>
+          <div class="campo-junto">
+            <input id="a_cada" name="a_cada" type="text" inputmode="numeric" value="{{ google_agenda.a_cada }}">
+            <select name="unidade" aria-label="Unidade">
+              {% for u in ["minutos", "horas", "dias"] %}<option value="{{ u }}" {{ 'selected' if google_agenda.unidade == u }}>{{ u }}</option>{% endfor %}
+            </select>
+          </div>
+          <p class="ajuda">Mínimo de 15 minutos.</p></div>
+        <div><label for="por_rodada">Buscas por rodada</label>
+          <input id="por_rodada" name="por_rodada" type="text" inputmode="numeric" value="{{ google_agenda.por_rodada or '' }}" placeholder="automático">
+          <p class="ajuda">Vazio: o MVO divide o limite do mês pelas rodadas.</p></div>
+        <div><label>Só neste horário</label>
+          <div class="campo-junto">
+            <input name="inicio" type="time" value="{{ google_agenda.inicio.strftime('%H:%M') if google_agenda.inicio else '' }}" aria-label="Das">
+            <span class="muted pequeno">às</span>
+            <input name="fim" type="time" value="{{ google_agenda.fim.strftime('%H:%M') if google_agenda.fim else '' }}" aria-label="Até">
+          </div>
+          <p class="ajuda">Vazio: o dia todo.</p></div>
+        <div><label for="limite_mes">Limite de buscas por mês</label>
+          <input id="limite_mes" name="limite_mes" type="text" inputmode="numeric" value="{{ google.limite }}">
+          <p class="ajuda">Teto de segurança. O plano gratuito tem 250. 0 desliga as buscas.</p></div>
+      </div>
+      <p class="nota{{ ' alerta-cota' if google_estimativa.estoura }}">Com isso: <b>{{ "%g"|format(google_estimativa.rodadas_dia|round(1)) }} rodada(s) por dia</b>
+        de <b>{{ google_estimativa.por_rodada }} busca(s)</b> ≈ <b>{{ "%g"|format(google_estimativa.dia|round(1)) }} por dia</b>
+        e <b>~{{ google_estimativa.mes }} no mês</b>.
+        {% if google_estimativa.estoura %}Passa do limite de {{ google.limite }}: quando chegar nele, as buscas param até o mês virar.{% endif %}
+        {% if google_agenda.ultima %}Última rodada: {{ google_agenda.ultima[8:10] }}/{{ google_agenda.ultima[5:7] }} às {{ google_agenda.ultima[11:16] }}.{% endif %}</p>
+      <div class="acoes"><button class="btn primario">Salvar</button></div>
+    </form>
+  {% endcall %}
+  {% endif %}
+  {% endif %}
+  {% if pode(usuario, "custos") %}
+  {{ atalho("venda-milhas", "/venda-milhas#precos", "hand-coins", "Venda de milhas no Telegram",
+            "O robô responde quem pede milhas nos grupos: margem, mensagem, grupos e limites.") }}
+  {% endif %}
+  {% if pode(usuario, "configurar") %}
+  {% set estado_email %}<span class="etiqueta {{ 'ok' if email_pronto else 'off' }}">{{ 'ligado' if email_pronto else 'desligado' }}</span>{% endset %}
+  {% call bloco("email", "mail", "E-mail · Esqueci minha senha", "Chave da Brevo e remetente do link para criar uma senha nova.", estado_email) %}
+    <form method="post" action="/configuracoes/email">
+    <p class="ajuda" style="margin-top:0">Quem esquecer a senha pede um link na tela de login e cria uma senha nova sozinho. O e-mail sai pela
+      <b>Brevo</b> (plano gratuito, 300 e-mails por dia): o servidor gratuito do Render não deixa mandar e-mail de outro jeito.</p>
+    <ol class="passos compacto">
+      <li>Crie uma conta grátis em <b>brevo.com</b>.</li>
+      <li>Em <b>Configurações → Remetentes</b>, adicione o e-mail que vai mandar os links (ex.: o da agência) e confirme pelo e-mail que a Brevo envia.</li>
+      <li>Em <b>Configurações → SMTP e API → Chaves de API</b>, gere uma chave e cole aqui.</li>
+      <li>Cadastre o e-mail de cada pessoa em <b>Equipe e acessos</b> (ou cada um em “Meu acesso”, aqui embaixo).</li>
+    </ol>
+    <div class="grade-campos" style="margin-top:1rem">
+      <div><label for="email-chave">Chave da API da Brevo</label>
+        <input id="email-chave" name="chave" type="password" autocomplete="new-password" placeholder="{{ 'guardada · deixe em branco para manter' if email_pronto else 'xkeysib-…' }}"></div>
+      <div><label for="email-remetente">E-mail remetente (confirmado na Brevo)</label>
+        <input id="email-remetente" name="remetente" type="email" value="{{ email_conf.remetente }}" placeholder="contato@mundialviagens.com"></div>
+      <div><label for="email-nome">Nome do remetente</label>
+        <input id="email-nome" name="nome" type="text" value="{{ email_conf.nome }}" maxlength="80"></div>
+      <div><label for="email-teste">Mandar teste para</label>
+        <input id="email-teste" name="teste" type="email" value="{{ usuario.email or '' }}" placeholder="seu e-mail">
+        <p class="ajuda">Opcional: ao salvar, manda um e-mail de teste.</p></div>
+    </div>
+    <div class="acoes" style="margin-top:1rem">
+      <button class="btn primario">Salvar</button>
+      {% if email_pronto %}<button class="btn perigo" name="apagar" value="1" data-confirmar="Apagar a chave da Brevo? O “Esqueci minha senha” para de enviar até colocar outra.">Apagar chave</button>{% endif %}
+    </div>
+    </form>
+  {% endcall %}
+  {% set estado_bilhetes %}<span class="etiqueta {{ email_bilhetes.cor }}">{{ email_bilhetes.texto }}</span>{% endset %}
+  {% call bloco("email-bilhetes", "ticket", "Bilhetes por e-mail", "O script do Gmail que manda os e-mails da LATAM, GOL/Smiles e Azul para o MVO.", estado_bilhetes) %}
+    <p class="ajuda" style="margin-top:0">O bilhete sai sozinho do e-mail de confirmação da companhia, sem ninguém clicar: um script no Gmail da agência
+      manda para o MVO os e-mails da LATAM, GOL/Smiles e Azul a cada 5 minutos, e o bilhete aparece pronto em <a href="/bilhetes">Bilhetes</a>,
+      ligado à emissão pelo localizador. Promoções e outros e-mails são descartados.</p>
+    <ol class="passos compacto">
+      <li><b>Na emissão:</b> no site da companhia, coloque o e-mail da agência (o Gmail abaixo) como e-mail de contato da reserva.
+        Se o site aceitar dois, deixe também o do cliente.</li>
+      <li>Clique em <b>Gerar o script</b> e siga os passos da tela seguinte (uma vez só, uns 3 minutos).</li>
+    </ol>
+    {% if email_bilhetes.ultimo %}<p class="nota">Último bilhete pelo e-mail: <b>{{ email_bilhetes.ultimo.localizador }}</b>
+      ({{ email_bilhetes.ultimo.companhia }}) em {{ email_bilhetes.ultimo.em.strftime('%d/%m %H:%M') }}.</p>{% endif %}
+    <form method="post" action="/configuracoes/email-bilhetes" class="acoes" style="margin-top:1rem">
+      <button class="btn primario" name="acao" value="gerar" {% if email_bilhetes.configurado %}data-confirmar="Gerar um script novo? O script atual do Gmail para de funcionar até você colar o novo."{% endif %}>{{ 'Gerar script novo' if email_bilhetes.configurado else 'Gerar o script' }}</button>
+      {% if email_bilhetes.configurado %}<button class="btn perigo" name="acao" value="desligar" data-confirmar="Desligar os bilhetes por e-mail?">Desligar</button>{% endif %}
+    </form>
+  {% endcall %}
+  {% set estado_robo %}{% include "mvo/_robo_status.html" %}{% endset %}
+  {% call bloco("robo", "bot", "Robô de reservas · Bilhetes", "O token do robô que lê a reserva no site da companhia e monta o bilhete.", estado_robo) %}
+    <p class="ajuda" style="margin-top:0">O robô roda na nuvem do GitHub (grátis): pega os pedidos de <a href="/bilhetes">Bilhetes</a>, abre o site da
+      LATAM, GOL ou Azul num Chrome de lá, lê a reserva e devolve para o MVO montar o bilhete. Nada instalado na agência.</p>
+    <ol class="passos compacto">
+      <li>Clique em <b>Gerar token do robô</b> (abaixo) e copie o token.</li>
+      <li>No GitHub, abra o repositório do MVO → <b>Settings → Secrets and variables → Actions → New repository secret</b> e crie
+        dois segredos: <code>MVO_URL</code> = <code>{{ request.base_url|string|trim('/') }}</code> e <code>ROBO_TOKEN</code> = o token.</li>
+      <li>Pronto: o robô passa a cada 10 minutos. Para ele atender <b>na hora</b>, crie no GitHub um token
+        (<b>Settings → Developer settings → Fine-grained tokens</b>, só este repositório, permissão <b>Contents: Read and write</b>)
+        e cole no Render como <code>GITHUB_TOKEN_ROBO</code>.</li>
+    </ol>
+    <p class="nota">Se o site da companhia pedir captcha ou bloquear o acesso, o robô não tenta passar: marca o pedido como
+      “Precisa de uma pessoa”. Quer rodar num computador da agência em vez da nuvem? <a href="/configuracoes/robo.zip">Baixe o robô</a> (instruções dentro).</p>
+    <form method="post" action="/configuracoes/robo" class="acoes" style="margin-top:1rem">
+      <button class="btn primario" name="acao" value="gerar" {% if robo.configurado %}data-confirmar="Gerar um token novo? O robô para de funcionar até você trocar o segredo ROBO_TOKEN no GitHub."{% endif %}>{{ 'Gerar token novo' if robo.configurado else 'Gerar token do robô' }}</button>
+      {% if robo.configurado %}<button class="btn perigo" name="acao" value="desligar" data-confirmar="Apagar o token? O robô para de receber pedidos.">Apagar token</button>{% endif %}
+    </form>
+  {% endcall %}
+  {% set estado_pc %}<span class="etiqueta {{ 'ok' if computador_pronto() else 'off' }}">{{ 'configurado' if computador_pronto() else 'não configurado' }}</span>{% endset %}
+  {{ atalho("computador", "/configuracoes/computador", "monitor", "Computador virtual",
+            "Navegador na nuvem com endereço fixo, para entrar nas contas dos programas sem pedir código.", estado_pc) }}
+  {% endif %}
+  </div>
+</section>
 {% endif %}
 
 {% if papel_de(usuario) == "admin" %}
-<div class="cartao" id="relatorios" style="display:flex; justify-content:space-between; gap:1rem; align-items:center; flex-wrap:wrap">
-  <div>
-    <h2 style="margin-bottom:.25rem">Relatórios <span class="etiqueta off">só administrador</span></h2>
-    <p class="pequeno muted" style="margin:0">Vendas por semana e por mês, gasto com o WhatsApp, clientes, promoções, milhas, CPFs e funil —
-      e a planilha com os dados brutos de todas as tabelas, para análise fora do sistema.</p>
+<section class="config-grupo" aria-labelledby="g-admin">
+  <h2 class="subtitulo-secao" id="g-admin">Administração</h2>
+  <div class="config-lista">
+  {{ atalho("relatorios", "/relatorios", "chart-column", "Relatórios",
+            "Vendas por semana e por mês, gasto com o WhatsApp, funil e a planilha com os dados brutos.",
+            '<span class="etiqueta off">só administrador</span>'|safe) }}
   </div>
-  <a class="btn primario" href="/relatorios">Abrir relatórios →</a>
-</div>
+</section>
 {% endif %}
 
-{% if pode(usuario, "configurar") and google %}
-<div class="cartao" id="google-flights">
-  <h2 style="margin-bottom:.25rem">Google Flights (SerpApi)</h2>
-  <p class="pequeno muted" style="margin:0 0 .8rem">A SerpApi conta toda busca feita, com ou sem promoção. Para gastar pouco, o MVO faz
-    <b>uma busca "Explorar" por cidade de origem</b> dos clientes (preços para vários destinos de uma vez) e só confere no
-    Google Flights o destino que algum cliente pediu, no período dele e até o preço máximo. Entra no sistema só o que o Google
-    marca como preço baixo. O limite do mês é dividido pelos dias que faltam.</p>
-  <div class="numeros colunas-4" style="margin-bottom:.9rem">
-    <div class="numero"><b>{{ google.usadas_mes }}</b><span>buscas usadas no mês</span></div>
-    <div class="numero"><b>{{ google.restantes_mes }}</b><span>restantes no mês</span></div>
-    <div class="numero"><b>{{ google.usadas_hoje }} / {{ google.cota_hoje }}</b><span>hoje (usadas / cota)</span></div>
-    <div class="numero"><b>{{ google.limite }}</b><span>limite por mês</span></div>
-  </div>
-  {% if google_ultima and not google_ultima.erro %}
-  <p class="pequeno" style="margin:0 0 .8rem">Última rodada ({{ google_ultima.em }}): {{ google_ultima.buscas or 0 }} buscas ·
-    {{ google_ultima.exploradas or 0 }} explorar · {{ google_ultima.candidatas or 0 }} destinos de clientes encontrados ·
-    {{ (google_ultima.confirmacoes or 0) + (google_ultima.diretas or 0) }} conferidos · {{ google_ultima.criadas or 0 }} promoções novas
-    {% if google_ultima.sem_cota %}· <b>sem cota nesta rodada</b>{% endif %}</p>
-  {% endif %}
-  <form method="post" action="/configuracoes/google-flights" class="coleta-google">
-    <h3 class="subtitulo-secao" style="margin-top:0">Coleta automática</h3>
-    <label class="opcao" style="margin-bottom:.9rem"><input type="checkbox" name="auto" value="1" {{ 'checked' if google_agenda.ligada }}>
-      <span><strong>Buscar ofertas sozinho</strong>
-        <small>Desligado, só busca quando alguém clica em “Buscar no Google Flights” na fila.</small></span></label>
-    <div class="grade-campos">
-      <div><label for="a_cada">Buscar a cada</label>
-        <div class="campo-junto">
-          <input id="a_cada" name="a_cada" type="text" inputmode="numeric" value="{{ google_agenda.a_cada }}">
-          <select name="unidade" aria-label="Unidade">
-            {% for u in ["minutos", "horas", "dias"] %}<option value="{{ u }}" {{ 'selected' if google_agenda.unidade == u }}>{{ u }}</option>{% endfor %}
-          </select>
-        </div>
-        <p class="ajuda">Mínimo de 15 minutos.</p></div>
-      <div><label for="por_rodada">Buscas por rodada</label>
-        <input id="por_rodada" name="por_rodada" type="text" inputmode="numeric" value="{{ google_agenda.por_rodada or '' }}" placeholder="automático">
-        <p class="ajuda">Vazio: o MVO divide o limite do mês pelas rodadas.</p></div>
-      <div><label>Só neste horário</label>
-        <div class="campo-junto">
-          <input name="inicio" type="time" value="{{ google_agenda.inicio.strftime('%H:%M') if google_agenda.inicio else '' }}" aria-label="Das">
-          <span class="muted pequeno">às</span>
-          <input name="fim" type="time" value="{{ google_agenda.fim.strftime('%H:%M') if google_agenda.fim else '' }}" aria-label="Até">
-        </div>
-        <p class="ajuda">Vazio: o dia todo.</p></div>
-      <div><label for="limite_mes">Limite de buscas por mês</label>
-        <input id="limite_mes" name="limite_mes" type="text" inputmode="numeric" value="{{ google.limite }}">
-        <p class="ajuda">Teto de segurança. O plano gratuito tem 250. 0 desliga as buscas.</p></div>
-    </div>
-    <p class="nota{{ ' alerta-cota' if google_estimativa.estoura }}">Com isso: <b>{{ "%g"|format(google_estimativa.rodadas_dia|round(1)) }} rodada(s) por dia</b>
-      de <b>{{ google_estimativa.por_rodada }} busca(s)</b> ≈ <b>{{ "%g"|format(google_estimativa.dia|round(1)) }} por dia</b>
-      e <b>~{{ google_estimativa.mes }} no mês</b>.
-      {% if google_estimativa.estoura %}Passa do limite de {{ google.limite }}: quando chegar nele, as buscas param até o mês virar.{% endif %}
-      {% if google_agenda.ultima %}Última rodada: {{ google_agenda.ultima[8:10] }}/{{ google_agenda.ultima[5:7] }} às {{ google_agenda.ultima[11:16] }}.{% endif %}</p>
-    <div class="acoes"><button class="btn primario">Salvar</button></div>
-  </form>
-</div>
-{% endif %}
-
-{% if pode(usuario, "configurar") %}
-<div class="cartao" id="whatsapp-api" style="display:flex; justify-content:space-between; gap:1rem; align-items:center; flex-wrap:wrap">
-  <div>
-    <h2 style="margin-bottom:.25rem">WhatsApp automático (API oficial da Meta)</h2>
-    <p class="pequeno muted" style="margin:0">O número que fala com os clientes, na API da Meta: promoções e confirmações saem sozinhas com modelo aprovado,
-      e as respostas dos clientes aparecem no sistema. Token, IDs e modelos ficam em uma tela própria.
-      {% if api_whatsapp_pronta() %}<span class="etiqueta ok">configurada</span>{% else %}<span class="etiqueta off">não configurada</span>{% endif %}</p>
-  </div>
-  <a class="btn primario" href="/configuracoes/whatsapp">Abrir →</a>
-</div>
-
-<div class="cartao" id="instagram" style="display:flex; justify-content:space-between; gap:1rem; align-items:center; flex-wrap:wrap">
-  <div>
-    <h2 style="margin-bottom:.25rem">Instagram</h2>
-    <p class="pequeno muted" style="margin:0">As promoções viram artes com a foto do destino (feed e story) e saem no Instagram da agência
-      pela API oficial, sozinhas nos horários escolhidos ou depois da sua aprovação. Conta, fotos do Pexels, horários e legenda.</p>
-  </div>
-  <a class="btn primario" href="/configuracoes/instagram">Abrir →</a>
-</div>
-{% endif %}
-
-{% if pode(usuario, "custos") %}
-<div class="cartao" id="venda-milhas" style="display:flex; justify-content:space-between; gap:1rem; align-items:center; flex-wrap:wrap">
-  <div>
-    <h2 style="margin-bottom:.25rem">Venda de milhas no Telegram</h2>
-    <p class="pequeno muted" style="margin:0">O robô responde quem pede milhas nos grupos de compradores com o preço de cada programa
-      (custo médio + margem, 12% no começo) e avisa no Manager quem quer comprar. Margem, mensagem, grupos e limites.</p>
-  </div>
-  <a class="btn primario" href="/venda-milhas#precos">Abrir →</a>
-</div>
-{% endif %}
-
-{% if pode(usuario, "configurar") %}
-<form class="cartao" id="email" method="post" action="/configuracoes/email">
-  <div style="display:flex; align-items:center; justify-content:space-between; gap:.6rem; flex-wrap:wrap"><h2 style="margin:0">E-mail · Esqueci minha senha</h2>
-    {% if email_pronto %}<span class="etiqueta ok">ligado</span>{% else %}<span class="etiqueta off">desligado</span>{% endif %}</div>
-  <p class="ajuda">Quem esquecer a senha pede um link na tela de login e cria uma senha nova sozinho. O e-mail sai pela
-    <b>Brevo</b> (plano gratuito, 300 e-mails por dia): o servidor gratuito do Render não deixa mandar e-mail de outro jeito.</p>
-  <ol class="passos compacto">
-    <li>Crie uma conta grátis em <b>brevo.com</b>.</li>
-    <li>Em <b>Configurações → Remetentes</b>, adicione o e-mail que vai mandar os links (ex.: o da agência) e confirme pelo e-mail que a Brevo envia.</li>
-    <li>Em <b>Configurações → SMTP e API → Chaves de API</b>, gere uma chave e cole aqui.</li>
-    <li>Cadastre o e-mail de cada pessoa em <b>Equipe e acessos</b> (ou cada um em “Meu acesso”, aqui embaixo).</li>
-  </ol>
-  <div class="grade-campos" style="margin-top:1rem">
-    <div><label for="email-chave">Chave da API da Brevo</label>
-      <input id="email-chave" name="chave" type="password" autocomplete="new-password" placeholder="{{ 'guardada · deixe em branco para manter' if email_pronto else 'xkeysib-…' }}"></div>
-    <div><label for="email-remetente">E-mail remetente (confirmado na Brevo)</label>
-      <input id="email-remetente" name="remetente" type="email" value="{{ email_conf.remetente }}" placeholder="contato@mundialviagens.com"></div>
-    <div><label for="email-nome">Nome do remetente</label>
-      <input id="email-nome" name="nome" type="text" value="{{ email_conf.nome }}" maxlength="80"></div>
-    <div><label for="email-teste">Mandar teste para</label>
-      <input id="email-teste" name="teste" type="email" value="{{ usuario.email or '' }}" placeholder="seu e-mail">
-      <p class="ajuda">Opcional: ao salvar, manda um e-mail de teste.</p></div>
-  </div>
-  <div class="acoes" style="margin-top:1rem">
-    <button class="btn primario">Salvar</button>
-    {% if email_pronto %}<button class="btn perigo" name="apagar" value="1" data-confirmar="Apagar a chave da Brevo? O “Esqueci minha senha” para de enviar até colocar outra.">Apagar chave</button>{% endif %}
-  </div>
-</form>
-{% endif %}
-
-{% if pode(usuario, "configurar") %}
-<div class="cartao" id="email-bilhetes">
-  <div style="display:flex; align-items:center; justify-content:space-between; gap:.6rem; flex-wrap:wrap"><h2 style="margin:0">Bilhetes por e-mail</h2>
-    <span class="etiqueta {{ email_bilhetes.cor }}">{{ email_bilhetes.texto }}</span></div>
-  <p class="ajuda">O bilhete sai sozinho do e-mail de confirmação da companhia, sem ninguém clicar: um script no Gmail da agência
-    manda para o MVO os e-mails da LATAM, GOL/Smiles e Azul a cada 5 minutos, e o bilhete aparece pronto em <a href="/bilhetes">Bilhetes</a>,
-    ligado à emissão pelo localizador. Promoções e outros e-mails são descartados.</p>
-  <ol class="passos compacto">
-    <li><b>Na emissão:</b> no site da companhia, coloque o e-mail da agência (o Gmail abaixo) como e-mail de contato da reserva.
-      Se o site aceitar dois, deixe também o do cliente.</li>
-    <li>Clique em <b>Gerar o script</b> e siga os passos da tela seguinte (uma vez só, uns 3 minutos).</li>
-  </ol>
-  {% if email_bilhetes.ultimo %}<p class="nota">Último bilhete pelo e-mail: <b>{{ email_bilhetes.ultimo.localizador }}</b>
-    ({{ email_bilhetes.ultimo.companhia }}) em {{ email_bilhetes.ultimo.em.strftime('%d/%m %H:%M') }}.</p>{% endif %}
-  <form method="post" action="/configuracoes/email-bilhetes" class="acoes" style="margin-top:1rem">
-    <button class="btn primario" name="acao" value="gerar" {% if email_bilhetes.configurado %}data-confirmar="Gerar um script novo? O script atual do Gmail para de funcionar até você colar o novo."{% endif %}>{{ 'Gerar script novo' if email_bilhetes.configurado else 'Gerar o script' }}</button>
-    {% if email_bilhetes.configurado %}<button class="btn perigo" name="acao" value="desligar" data-confirmar="Desligar os bilhetes por e-mail?">Desligar</button>{% endif %}
-  </form>
-</div>
-{% endif %}
-
-{% if pode(usuario, "configurar") %}
-<div class="cartao" id="robo">
-  <div style="display:flex; align-items:center; justify-content:space-between; gap:.6rem; flex-wrap:wrap"><h2 style="margin:0">Robô de reservas · Bilhetes</h2>
-    {% include "mvo/_robo_status.html" %}</div>
-  <p class="ajuda">O robô roda na nuvem do GitHub (grátis): pega os pedidos de <a href="/bilhetes">Bilhetes</a>, abre o site da
-    LATAM, GOL ou Azul num Chrome de lá, lê a reserva e devolve para o MVO montar o bilhete. Nada instalado na agência.</p>
-  <ol class="passos compacto">
-    <li>Clique em <b>Gerar token do robô</b> (abaixo) e copie o token.</li>
-    <li>No GitHub, abra o repositório do MVO → <b>Settings → Secrets and variables → Actions → New repository secret</b> e crie
-      dois segredos: <code>MVO_URL</code> = <code>{{ request.base_url|string|trim('/') }}</code> e <code>ROBO_TOKEN</code> = o token.</li>
-    <li>Pronto: o robô passa a cada 10 minutos. Para ele atender <b>na hora</b>, crie no GitHub um token
-      (<b>Settings → Developer settings → Fine-grained tokens</b>, só este repositório, permissão <b>Contents: Read and write</b>)
-      e cole no Render como <code>GITHUB_TOKEN_ROBO</code>.</li>
-  </ol>
-  <p class="nota">Se o site da companhia pedir captcha ou bloquear o acesso, o robô não tenta passar: marca o pedido como
-    “Precisa de uma pessoa”. Quer rodar num computador da agência em vez da nuvem? <a href="/configuracoes/robo.zip">Baixe o robô</a> (instruções dentro).</p>
-  <form method="post" action="/configuracoes/robo" class="acoes" style="margin-top:1rem">
-    <button class="btn primario" name="acao" value="gerar" {% if robo.configurado %}data-confirmar="Gerar um token novo? O robô para de funcionar até você trocar o segredo ROBO_TOKEN no GitHub."{% endif %}>{{ 'Gerar token novo' if robo.configurado else 'Gerar token do robô' }}</button>
-    {% if robo.configurado %}<button class="btn perigo" name="acao" value="desligar" data-confirmar="Apagar o token? O robô para de receber pedidos.">Apagar token</button>{% endif %}
-  </form>
-</div>
-{% endif %}
-
-{% if pode(usuario, "configurar") %}
-<div class="cartao" id="computador" style="display:flex; align-items:center; justify-content:space-between; gap:1rem; flex-wrap:wrap">
-  <div style="flex:1 1 320px">
-    <h2 style="margin:0 0 .25rem">Computador virtual <span class="etiqueta {{ 'ok' if computador_pronto() else 'off' }}">{{ 'configurado' if computador_pronto() else 'não configurado' }}</span></h2>
-    <p class="ajuda" style="margin:0">Um navegador na nuvem (Oracle, grátis) com endereço fixo, aberto de dentro do MVO, para entrar nas
-      contas dos programas sempre pelo mesmo “computador” e parar de receber o pedido de código a cada login.</p>
-  </div>
-  <a class="btn primario" href="/configuracoes/computador">Abrir →</a>
-</div>
-{% endif %}
-
-<div class="grade-2">
-  <form class="cartao" method="post" action="/configuracoes/senha">
-    <h2>Minha senha</h2>
-    <div style="display:grid; gap:1rem">
-      <div><label for="atual">Senha atual</label><input id="atual" name="atual" type="password" required autocomplete="current-password"></div>
-      <div><label for="nova">Nova senha</label><input id="nova" name="nova" type="password" minlength="6" required autocomplete="new-password"></div>
-      <div class="acoes"><button class="btn">Trocar senha</button></div>
-    </div>
-  </form>
-  <div class="cartao">
-    <h2>Meu acesso</h2>
-    <p style="margin-top:0">{{ usuario.nome }} · <span class="etiqueta {{ papel_de(usuario) }}">{{ nome_papel(usuario) }}</span></p>
-    <p class="pequeno muted">{{ papeis[papel_de(usuario)].descricao }}</p>
-    <form method="post" action="/configuracoes/meu-email" style="display:grid; gap:.6rem; margin:.8rem 0">
-      <div><label for="meu-email">Meu e-mail</label>
-        <div class="campo-junto"><input id="meu-email" name="email" type="email" value="{{ usuario.email or '' }}" placeholder="voce@exemplo.com" autocomplete="email">
-        <button class="btn">Salvar</button></div>
-        <p class="ajuda">Para receber o link de “Esqueci minha senha”.</p></div>
+<section class="config-grupo" aria-labelledby="g-conta">
+  <h2 class="subtitulo-secao" id="g-conta">Minha conta</h2>
+  <div class="config-lista">
+  {% call bloco("senha", "key-round", "Minha senha", "Trocar a senha de entrada no MVO.") %}
+    <form method="post" action="/configuracoes/senha" class="config-estreito">
+      <div style="display:grid; gap:1rem">
+        <div><label for="atual">Senha atual</label><input id="atual" name="atual" type="password" required autocomplete="current-password"></div>
+        <div><label for="nova">Nova senha</label><input id="nova" name="nova" type="password" minlength="6" required autocomplete="new-password"></div>
+        <div class="acoes"><button class="btn">Trocar senha</button></div>
+      </div>
     </form>
-    {% if pode(usuario, "usuarios") %}<a class="btn mini" href="/equipe">Equipe e acessos →</a>{% endif %}
+  {% endcall %}
+  {% set estado_acesso %}<span class="etiqueta {{ papel_de(usuario) }}">{{ nome_papel(usuario) }}</span>{% endset %}
+  {% call bloco("meu-acesso", "circle-user", "Meu acesso", usuario.nome ~ " · e-mail para recuperar a senha", estado_acesso) %}
+    <div class="config-estreito">
+      <p class="pequeno muted">{{ papeis[papel_de(usuario)].descricao }}</p>
+      <form method="post" action="/configuracoes/meu-email" style="display:grid; gap:.6rem; margin:.8rem 0">
+        <div><label for="meu-email">Meu e-mail</label>
+          <div class="campo-junto"><input id="meu-email" name="email" type="email" value="{{ usuario.email or '' }}" placeholder="voce@exemplo.com" autocomplete="email">
+          <button class="btn">Salvar</button></div>
+          <p class="ajuda">Para receber o link de “Esqueci minha senha”.</p></div>
+      </form>
+      {% if pode(usuario, "usuarios") %}<a class="btn mini" href="/equipe">Equipe e acessos →</a>{% endif %}
+    </div>
+  {% endcall %}
   </div>
+</section>
 </div>
+
+<script>
+// abre o bloco do endereço (#confirmacao, #robo…): depois de salvar, a tela volta com ele aberto
+(function () {
+  const quieto = matchMedia('(prefers-reduced-motion: reduce)');
+  function abrir(alvo, rolar) {
+    const bloco = alvo && alvo.closest('.config-item');
+    if (!bloco) return;
+    if (bloco.tagName === 'DETAILS') bloco.open = true;
+    if (rolar) requestAnimationFrame(() => bloco.scrollIntoView({ block: 'start', behavior: rolar === 'suave' && !quieto.matches ? 'smooth' : 'auto' }));
+  }
+  function doEndereco(rolar) {
+    if (location.hash.length > 1) abrir(document.getElementById(decodeURIComponent(location.hash.slice(1))), rolar);
+  }
+  addEventListener('hashchange', () => doEndereco('suave'));
+  // com um bloco no endereço, a tela vai até ele (sem a rolagem antiga do navegador por cima)
+  if (location.hash.length > 1 && 'scrollRestoration' in history) history.scrollRestoration = 'manual';
+  doEndereco('direto');
+  // o endereço acompanha o último bloco aberto: recarregar ou voltar mantém aberto
+  document.querySelectorAll('details.config-item').forEach((d) => d.addEventListener('toggle', () => {
+    if (d.open) history.replaceState(history.state, '', '#' + d.id);
+    else if (location.hash === '#' + d.id) history.replaceState(history.state, '', location.pathname + location.search);
+  }));
+})();
+</script>
 {% endblock %}

@@ -173,7 +173,7 @@ def salvar_meu_email(request: Request, email: str = Form(""), db: Session = Depe
         usuario.email = limpo or None
         db.commit()
         avisar(request, "E-mail salvo." if limpo else "E-mail apagado.")
-    return voltar("/configuracoes")
+    return voltar("/configuracoes#meu-acesso")
 
 
 # ---------------------------------------------------------------- Configurações → E-mail
