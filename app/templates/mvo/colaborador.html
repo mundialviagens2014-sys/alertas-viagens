@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_mil.html" import campo_mil %}
 {% from "_macros.html" import rota_emissao %}
 {% import "mvo/_campos.html" as campos %}
 {% block titulo %}{{ col.nome }}{% endblock %}
@@ -65,9 +66,9 @@
             <div data-so-login><label for="senha">Senha do programa</label><input id="senha" name="senha" type="password" autocomplete="new-password"></div>
             <div data-so-login><label for="token">Token para conciliação</label><input id="token" name="token" type="password" autocomplete="off" placeholder="opcional"></div>
             {% endif %}
-            <div><label for="saldo">Saldo atual (pontos)</label><input id="saldo" name="saldo" type="text" inputmode="numeric" placeholder="ex.: 45.000"></div>
+            <div><label for="saldo">Saldo atual (pontos)</label>{{ campo_mil("saldo", id="saldo", exemplo="45,3") }}</div>
             {% if ve_custo %}<div><label for="custo_milheiro">Custo do milheiro (R$)</label><input id="custo_milheiro" name="custo_milheiro" type="text" inputmode="decimal" placeholder="ex.: 17,50"></div>{% endif %}
-            <div><label for="saldo_reservado">Reservado pelo colaborador</label><input id="saldo_reservado" name="saldo_reservado" type="text" inputmode="numeric" placeholder="pontos que ele guarda para si"></div>
+            <div><label for="saldo_reservado">Reservado pelo colaborador</label>{{ campo_mil("saldo_reservado", id="saldo_reservado", exemplo="5", vazio="pontos que ele guarda para si") }}</div>
           </div>
           <label class="campo-check" style="margin-top:.8rem"><input type="checkbox" name="uso_pessoal" value="true"><span>Conta de uso pessoal (não aparece na disponibilidade)</span></label>
           <div style="margin-top:.8rem"><label for="obs-conta">Observações</label><input id="obs-conta" name="observacoes" type="text"></div>

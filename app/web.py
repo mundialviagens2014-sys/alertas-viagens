@@ -20,6 +20,7 @@ from .database import SessionLocal, get_db
 from .models import TIPOS_PROMOCAO, Cliente, ConfirmacaoCadastro, Match, Promocao, Usuario
 from .models_mvo import FORMAS_EMISSAO, TIPOS_LANCAMENTO
 from .mvo.contas import formatar_cpf, formatar_pontos
+from .mvo.mil import campo_mil, dica_mil, eco_mil, em_mil, ler_mil  # noqa: F401  (ler_mil: as rotas importam daqui)
 from .permissoes import PAPEIS, PERMISSOES, nome_papel, papel_de, pode, pode_algum
 from .servicos import (
     TIPOS_VIAGEM,
@@ -93,6 +94,9 @@ templates.env.filters.update(
     dinheiro=_dinheiro,
     milheiro=_preco_milheiro,
     pontos=formatar_pontos,
+    mil=campo_mil,  # o valor de um campo de milhas, sempre em mil (ver mvo/mil.py e static/mil.js)
+    em_mil=em_mil,
+    eco_mil=eco_mil,
     cpf=formatar_cpf,
     valor=formatar_valor,
     detalhe_milhas=detalhe_milhas,
@@ -300,6 +304,7 @@ def url_filtro(request: Request, **mudancas) -> str:
 
 templates.env.globals.update(
     link_planilha=link_planilha,
+    dica_mil=dica_mil,  # "em mil: 24,5 = 24.500 pontos" (campos de milhas, _mil.html)
     url_filtro=url_filtro,
     periodos=PERIODOS,
     versao=_versao_estaticos(),

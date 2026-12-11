@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block titulo %}Novo lançamento{% endblock %}
+{% from "_mil.html" import campo_mil %}
 {% block conteudo %}
 {% set ve_custo = pode(usuario, "custos") %}
 <div class="topo">
@@ -27,7 +28,7 @@
             <select id="tipo" name="tipo">
               {% for t in tipos %}<option value="{{ t }}" data-custo="{{ 1 if t in tipos_com_custo else 0 }}" {{ 'selected' if t == tipo }}>{{ tipos_lancamento[t].nome }}</option>{% endfor %}
             </select></div>
-          <div><label for="pontos">Pontos *</label><input id="pontos" name="pontos" type="text" inputmode="numeric" required placeholder="ex.: 10.000"></div>
+          <div><label for="pontos">Pontos *</label>{{ campo_mil("pontos", id="pontos", exemplo="10,5", extra="required") }}</div>
           <div><label for="data">Data em que entra/sai</label><input id="data" name="data_efetivacao" type="date" value="{{ hoje_iso }}"></div>
         </div>
         <p class="ajuda">Data futura = os pontos entram no saldo nesse dia (ex.: bônus de transferência que cai depois).</p>
@@ -76,7 +77,7 @@
     document.querySelectorAll('[data-so-custo]').forEach(el => el.style.display = comCusto ? '' : 'none');
     const conta = $('conta').selectedOptions[0];
     const saldo = conta && conta.value ? Number(conta.dataset.saldo) : null;
-    const p = num($('pontos').value) || 0;
+    const p = MVO.lerMil($('pontos').value) || 0;
     const sinal = SAIDAS.includes($('tipo').value) ? -1 : 1;
     r('saldo', saldo === null ? '—' : pts(saldo));
     r('mov', p ? (sinal > 0 ? '+' : '−') + pts(p) : '—');

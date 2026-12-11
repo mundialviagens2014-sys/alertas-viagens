@@ -24,7 +24,7 @@ def test_ler_print_preenche_os_campos_sem_gravar(db, monkeypatch):
     assert r.status_code == 200
     j = r.json()
     c = j["campos"]
-    assert (c["origem"], c["destino"], c["tipo_viagem"], c["pontos"]) == ("GRU", "FOR", "ida_volta", "88500")
+    assert (c["origem"], c["destino"], c["tipo_viagem"], c["pontos"]) == ("GRU", "FOR", "ida_volta", "88,5")  # em mil
     assert c["preco_venda"] == "1460,25" and c["taxa_embarque"] == "95,71" and c["taxa_bagagem"] == ""
     assert c["data_emissao"] == "2026-11-04" and c["programa"] == "SMILES"
     assert "G39178" in c["observacao"] and "SIMPLES" in c["observacao"]

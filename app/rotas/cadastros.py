@@ -34,6 +34,7 @@ from ..mvo.emissoes import so_as_visiveis
 from ..mvo.contas import ErroMVO, cancelar_lancamento, formatar_pontos, lancar, registrar, so_digitos
 from ..permissoes import pode
 from ..servicos import normalizar_telefone
+from ..mvo.mil import ler_mil
 from ..web import (
     Inteiro,
     avisar,
@@ -413,7 +414,7 @@ def sincronizar_lancamento_da_compra(db: Session, compra: CompraExterna, usuario
 
 
 def _dados_compra(form) -> dict:
-    pontos = ler_inteiro(form.get("pontos"))
+    pontos = ler_mil(form.get("pontos"))
     valor, milheiro = ler_numero(form.get("valor")), ler_numero(form.get("preco_milheiro"))
     if valor is None and milheiro is not None and pontos:
         valor = round(pontos / 1000 * milheiro, 2)

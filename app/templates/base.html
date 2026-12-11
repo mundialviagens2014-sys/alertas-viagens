@@ -61,6 +61,8 @@
   {# a página nova só aparece (e a troca animada só começa) depois de lida inteira: o destaque do menu já está no
      lugar e a animação não disputa o navegador com a leitura de listas grandes #}
   {% if usuario %}<link rel="expect" href="#pagina-lida" blocking="render">{% endif %}
+  {# campos de milhas e pontos, sempre em mil: sem "defer", porque os scripts das telas já usam MVO.lerMil ao abrir #}
+  <script src="/static/mil.js?v={{ versao }}"></script>
   <script src="/static/movimento.js?v={{ versao }}" defer></script>
   <script src="/static/app-movel.js?v={{ versao }}" defer></script>
   {% if usuario %}

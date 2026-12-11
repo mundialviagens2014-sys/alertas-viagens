@@ -44,6 +44,7 @@ from ..mvo.exclusoes import excluir_colaborador, excluir_conta, excluir_forneced
 from ..permissoes import pode
 from ..programas import parece_programa
 from ..servicos import formatar_telefone, normalizar_telefone
+from ..mvo.mil import ler_mil
 from ..web import (
     Inteiro,
     avisar,
@@ -357,11 +358,14 @@ def criar_conta_do_formulario(request: Request, db: Session, usuario: Usuario, c
         return "O programa precisa ser o nome (ex.: Smiles), não um número."
     if any(c.programa == programa for c in col.contas):
         return f"{col.nome} já tem conta {programa}."
+    for campo, nome in (("saldo", "o saldo"), ("saldo_reservado", "o reservado")):
+        if (form.get(campo) or "").strip() and ler_mil(form.get(campo)) is None:
+            return f"Não entendi {nome}: escreva em mil (ex.: 45,3 = 45.300 pontos)."
     if not db.scalar(select(ProgramaMilhas).where(ProgramaMilhas.nome == programa)):
         db.add(ProgramaMilhas(nome=programa, personalizado=True))
     conta = ContaPrograma(colaborador=col, programa=programa, numero=ler_texto(form.get("numero"), 40),
                           uso_pessoal=form.get("uso_pessoal") == "true",
-                          saldo_reservado=max(ler_inteiro(form.get("saldo_reservado")) or 0, 0),
+                          saldo_reservado=max(ler_mil(form.get("saldo_reservado")) or 0, 0),
                           observacoes=_texto(form.get("observacoes")),
                           email_programa=ler_texto(form.get("email_programa"), 160),
                           codigo_conta=ler_texto(form.get("codigo_conta"), 60))
@@ -371,7 +375,7 @@ def criar_conta_do_formulario(request: Request, db: Session, usuario: Usuario, c
         conta.token_cripto = cifrar((form.get("token") or "").strip() or None)
     db.add(conta)
     db.flush()
-    pontos = ler_inteiro(form.get("saldo"))
+    pontos = ler_mil(form.get("saldo"))
     if pontos and pontos > 0:
         custo = ler_numero(form.get("custo_milheiro")) if pode(usuario, "custos") else None
         lancar(db, conta, "saldo_inicial", pontos, preco_milheiro=custo,
@@ -433,7 +437,7 @@ async def editar_conta(conta_id: int, request: Request, db: Session = Depends(ge
     conta = _conta_ou_404(db, conta_id)
     form = await request.form()
     conta.numero = ler_texto(form.get("numero"), 40)
-    conta.saldo_reservado = max(ler_inteiro(form.get("saldo_reservado")) or 0, 0)
+    conta.saldo_reservado = max(ler_mil(form.get("saldo_reservado")) or 0, 0)
     conta.uso_pessoal, conta.ativa = form.get("uso_pessoal") == "true", form.get("ativa") == "true"
     conta.observacoes = _texto(form.get("observacoes"))
     conta.data_conciliacao = ler_data(form.get("data_conciliacao"))
@@ -597,7 +601,7 @@ def criar_lancamento(
     if tipo not in tipos_permitidos(usuario):
         avisar(request, "Você não pode lançar esse tipo de movimento.", "erro")
         return voltar(destino)
-    qtd = ler_inteiro(pontos)
+    qtd = ler_mil(pontos)
     total, milheiro = ler_numero(valor), ler_numero(preco_milheiro)
     if tipo in TIPOS_COM_CUSTO and tipo != "saldo_inicial" and total is None and milheiro is None:
         avisar(request, "Informe quanto foi pago (valor total ou preço do milheiro).", "erro")
@@ -651,13 +655,13 @@ def criar_transferencia(
     db: Session = Depends(get_db), usuario: Usuario = Depends(pode_operar),
 ):
     origem, destino = _conta_ou_404(db, origem_id), _conta_ou_404(db, destino_id)
-    qtd = ler_inteiro(pontos) or 0
+    qtd = ler_mil(pontos) or 0
     if qtd > origem.saldo:
         avisar(request, f"A conta de origem tem {formatar_pontos(origem.saldo)} pontos.", "erro")
         return voltar(f"/transferencias/nova?origem={origem.id}&destino={destino.id}")
     try:
         saida, entrada = transferir(db, origem, destino, qtd, bonus_pct=ler_numero(bonus) or 0.0,
-                                    pontos_recebidos=ler_inteiro(recebidos) or None,
+                                    pontos_recebidos=ler_mil(recebidos) or None,
                                     data_efetivacao=ler_data(data_transferencia), data_credito=ler_data(data_credito),
                                     observacao=_texto(observacao), usuario=usuario.nome)
     except ErroMVO as erro:

@@ -66,6 +66,7 @@ from ..mvo.exclusoes import excluir_emissao
 from ..mvo.precos import sugerir_preco
 from ..permissoes import pode
 from ..servicos import preco_reais
+from ..mvo.mil import em_mil, ler_mil
 from ..web import (Inteiro, SemPermissao, avisar, checar_exportar, exigir, ip_de, ler_data, ler_inteiro, ler_numero,
                    render, voltar)
 from .pedidos import marcar_emitido, valores_do_pedido
@@ -91,17 +92,6 @@ def _credencial(cifrado: str | None) -> str | None:
         return "ilegível: digite de novo na conta"
 
 
-def ler_pontos(texto: str) -> int | None:
-    """'10k', '10 mil', '1,5kk', '10.000' ou '10000' → pontos; vazio ou inválido → None."""
-    from ..mvo.venda_milhas import ler_milhas
-
-    texto = (texto or "").strip()
-    if not texto:
-        return None
-    lidos = ler_milhas(texto)
-    return lidos if lidos is not None else ler_inteiro(texto)
-
-
 def _faixa(de: str, ate: str, ler=ler_numero) -> Faixa:
     minimo, maximo = ler(de), ler(ate)
     return Faixa(None if minimo is None else max(minimo, 0), None if maximo is None else max(maximo, 0))
@@ -116,7 +106,7 @@ def tela_disponibilidade(request: Request, programa: str = "", pontos: str = "",
     ve_custo = pode(usuario, "custos")
     if not cpfs.strip() and passageiros > 0:  # endereço antigo: "Passageiros" virou "CPFs livres a partir de"
         cpfs = str(passageiros)
-    faixas = {"disponivel": _faixa(pontos, pontos_ate, ler_pontos), "cpfs": _faixa(cpfs, cpfs_ate),
+    faixas = {"disponivel": _faixa(pontos, pontos_ate, ler_mil), "cpfs": _faixa(cpfs, cpfs_ate),
               "emissoes": _faixa(emissoes, emissoes_ate)}
     if ve_custo:  # quem não vê custos não filtra por eles (o filtro mostraria o custo de cada conta)
         faixas.update(custo=_faixa(custo, custo_ate), margem=_faixa(margem, margem_ate))
@@ -525,7 +515,7 @@ async def salvar_emissao(request: Request, db: Session = Depends(get_db), usuari
         v["programa"] = _texto(v["programa"]) or compra.programa
         if ler_numero(v["outros_custos"]) is None:
             from ..mvo.emissoes import custo_pela_compra
-            custo = custo_pela_compra(compra, ler_inteiro(v["pontos"]))
+            custo = custo_pela_compra(compra, ler_mil(v["pontos"]))
             v["outros_custos"] = str(custo).replace(".", ",") if custo is not None else v["outros_custos"]
     # quem só cuida das próprias emissões precisa estar nela: como quem emitiu ou como um dos vendedores
     if not ve_todas(usuario) and emissor.id != usuario.id and usuario.id not in v["vendedor_ids"]:
@@ -534,7 +524,7 @@ async def salvar_emissao(request: Request, db: Session = Depends(get_db), usuari
         return _tela_emissao(request, db, usuario, v, passageiros, status_code=400)
     # faltar ponto na conta não barra a emissão: a agência usa os pontos assim mesmo e a conta fica negativa.
     # O alerta é montado antes (com o saldo de agora) e aparece depois de registrar
-    alerta = alerta_de_saldo(db, conta, ler_inteiro(v["pontos"])) if forma == "programa_proprio" else None
+    alerta = alerta_de_saldo(db, conta, ler_mil(v["pontos"])) if forma == "programa_proprio" else None
     try:
         emissao = criar_emissao(
             db, forma=forma, conta=conta,
@@ -544,7 +534,7 @@ async def salvar_emissao(request: Request, db: Session = Depends(get_db), usuari
             tipo_viagem=v["tipo_viagem"], data_ida=ler_data(v["data_ida"]), data_volta=ler_data(v["data_volta"]),
             hora_ida=v["hora_ida"], hora_volta=v["hora_volta"], observacao_voo=v["observacao_voo"],
             compra_externa_id=compra.id if compra else None,
-            pontos=ler_inteiro(v["pontos"]), preco_venda=ler_numero(v["preco_venda"]),
+            pontos=ler_mil(v["pontos"]), preco_venda=ler_numero(v["preco_venda"]),
             taxa_embarque=ler_numero(v["taxa_embarque"]), taxa_bagagem=ler_numero(v["taxa_bagagem"]),
             outros_custos=ler_numero(v["outros_custos"]), passageiros=passageiros,
             qtd_passageiros=ler_inteiro(v["qtd_passageiros"]), cliente_id=cliente_id, cliente_nome=cliente_nome,
@@ -632,7 +622,8 @@ def campos_da_leitura(db: Session, d: dict) -> dict:
             n = float(d.get(chave) or 0)
         except (TypeError, ValueError):
             return ""
-        return "" if not n else (str(int(n)) if chave == "pontos" else f"{n:.2f}".replace(".", ","))
+        # os pontos vão para o campo como todo campo de milhas: em mil (267008 → "267,008")
+        return "" if not n else (em_mil(int(n)) if chave == "pontos" else f"{n:.2f}".replace(".", ","))
 
     campos = {
         "data_emissao": texto("data_pedido"), "programa": texto("programa").upper(), "companhia": texto("companhia").upper(),

@@ -92,6 +92,7 @@ from .web import (
     exigir_uma,
     ip_de,
     ler_data,
+    ler_mil,
     ler_numero,
     render,
     usuario_atual,
@@ -1588,7 +1589,7 @@ def salvar_promocao(
     passagem = tipo == "passagem"
     cod_o, cod_d = aeroportos.resolver(origem), aeroportos.resolver(destino)
     cod_lugar = aeroportos.resolver(lugar) if lugar.strip() else None
-    m = _numero(milhas)
+    m = ler_mil(milhas)  # como todo campo de milhas: em mil (24,5 = 24.500)
     dados = PromocaoExtraida(
         tipo=tipo,
         origem=(cod_o or origem) if passagem else None,
@@ -1596,7 +1597,7 @@ def salvar_promocao(
         titulo=None if passagem else (titulo.strip() or None),
         lugar=None if passagem else (lugar.strip() or None),
         resumo=resumo.strip() or None,
-        preco=_numero(preco), milhas=int(m) if m else None,
+        preco=_numero(preco), milhas=m or None,
         data_inicio=_data(inicio), data_fim=_data(fim) or _data(inicio),
         companhia=companhia.strip() or None, link=link.strip() or None, confianca=1.0,  # conferida pela equipe
         programa=programa.strip() or None,

@@ -1,0 +1,9 @@
+{# Campo de milhas ou pontos: sempre em mil (100 = 100.000 · 24,5 = 24.500 · 267,008 = 267.008), com a palavra "mil"
+   dentro do campo e o número completo embaixo para conferir. A conta é de static/mil.js (na tela) e de
+   app/mvo/mil.py (no servidor). valor: os pontos do sistema (inteiro) ou o que a pessoa escreveu.
+   extra: atributos soltos do <input> (ex.: 'required', 'disabled'). vazio: o texto cinza do campo vazio. #}
+{% macro campo_mil(nome, valor=none, id="", unidade="pontos", exemplo="24,5", extra="", vazio="") -%}
+{% set dica = dica_mil(unidade, exemplo) -%}
+<span class="campo-mil"><input {% if id %}id="{{ id }}" aria-describedby="{{ id }}-eco" {% endif %}name="{{ nome }}" type="text" inputmode="decimal" autocomplete="off" data-mil="{{ unidade }}" value="{{ valor|mil }}" placeholder="{{ vazio or ('ex.: ' ~ exemplo) }}" {{ extra|safe }}><span class="campo-mil-sufixo" aria-hidden="true">mil</span></span>
+<small class="campo-mil-eco" {% if id %}id="{{ id }}-eco" {% endif %}data-mil-eco data-dica="{{ dica }}">{{ valor|eco_mil(unidade) or dica }}</small>
+{%- endmacro %}

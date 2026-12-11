@@ -162,7 +162,7 @@ def test_lancamento_transferencia_e_emissao_pelo_site(db, equipe):
     assert db.get(ContaPrograma, conta.id).saldo == 40_000
 
     # o Emissor não lança nada nas contas (lançamento é com Gestor e Administrador)
-    r = equipe["emissor"].post("/lancamentos/novo", data={"conta_id": conta.id, "tipo": "compra", "pontos": "1000", "valor": "10"})
+    r = equipe["emissor"].post("/lancamentos/novo", data={"conta_id": conta.id, "tipo": "compra", "pontos": "1", "valor": "10"})
     assert r.status_code == 403
     for pagina in ("/lancamentos", "/lancamentos/novo", "/transferencias/nova", "/fornecedores", "/colaboradores",
                    f"/colaboradores/{conta.colaborador_id}", "/disponibilidade?programa=Smiles&pontos=10000&passageiros=2",
@@ -194,7 +194,7 @@ def test_fila_mostra_quem_pode_emitir_e_leva_para_a_emissao(db, equipe):
 
     m = db.query(Match).one()
     tela = equipe["emissor"].get(f"/emissoes/nova?match={m.id}").text
-    assert 'value="NAT"' in tela and 'value="REC"' in tela and 'value="Maria Oliveira"' in tela and 'value="10.000"' in tela
+    assert 'value="NAT"' in tela and 'value="REC"' in tela and 'value="Maria Oliveira"' in tela and 'data-mil="pontos" value="10"' in tela
 
 
 def test_disponibilidade_filtros_de_maior_e_menor(db, equipe):

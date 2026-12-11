@@ -29,12 +29,13 @@
 {% endif %}
 
 {# filtros de maior e menor (de … até), como no Manager antigo; o título das colunas também ordena #}
-{% macro faixa(rotulo, nome, dica_de="de", dica_ate="até", modo="numeric") -%}
+{# mil: filtro de pontos, escrito em mil como todo campo de milhas (10 = 10.000); o número completo aparece no balão #}
+{% macro faixa(rotulo, nome, dica_de="de", dica_ate="até", modo="numeric", mil=false) -%}
 <div class="faixa-filtro" role="group" aria-labelledby="faixa-{{ nome }}">
   <span class="faixa-rotulo" id="faixa-{{ nome }}">{{ rotulo }}</span>
-  <input type="text" name="{{ nome }}" value="{{ valores[nome] }}" inputmode="{{ modo }}" placeholder="{{ dica_de }}" aria-label="{{ rotulo }}: a partir de" autocomplete="off">
+  <input type="text" name="{{ nome }}" value="{{ valores[nome]|mil if mil else valores[nome] }}" inputmode="{{ 'decimal' if mil else modo }}" placeholder="{{ dica_de }}" aria-label="{{ rotulo }}: a partir de" autocomplete="off"{{ ' data-mil="pontos"'|safe if mil }}>
   <span class="faixa-sep" aria-hidden="true">–</span>
-  <input type="text" name="{{ nome }}_ate" value="{{ valores[nome ~ '_ate'] }}" inputmode="{{ modo }}" placeholder="{{ dica_ate }}" aria-label="{{ rotulo }}: até" autocomplete="off">
+  <input type="text" name="{{ nome }}_ate" value="{{ valores[nome ~ '_ate']|mil if mil else valores[nome ~ '_ate'] }}" inputmode="{{ 'decimal' if mil else modo }}" placeholder="{{ dica_ate }}" aria-label="{{ rotulo }}: até" autocomplete="off"{{ ' data-mil="pontos"'|safe if mil }}>
 </div>
 {%- endmacro %}
 <form class="filtros filtros-disponibilidade" method="get" action="/disponibilidade">
@@ -44,7 +45,7 @@
   <select name="ordem" aria-label="Ordenar">
     {% for chave, nome in ordens.items() %}<option value="{{ chave }}" {{ 'selected' if chave == ordem }}>{{ nome }}</option>{% endfor %}</select>
   <span class="quebra-filtros" aria-hidden="true"></span>
-  {{ faixa("Disponível", "pontos") }}
+  {{ faixa("Disponível (mil)", "pontos", mil=true) }}
   {{ faixa("CPFs livres", "cpfs") }}
   {{ faixa("Emissões", "emissoes") }}
   {% if ve_custo %}{{ faixa("Custo / mil", "custo", modo="decimal") }}
@@ -95,7 +96,7 @@
 </div>
 <p class="ajuda">CPFs livres: quantos passageiros novos a conta ainda pode emitir no período do programa (ano civil ou últimos 12 meses, em
   <a href="/programas">Tipos de programa</a>). Passageiro já emitido pela conta no período não ocupa outro CPF.
-  Filtros de maior e menor: preencha só o “de” (a partir de), só o “até” ou os dois; pontos aceitam 10k, 500 mil ou 1,5kk.
+  Filtros de maior e menor: preencha só o “de” (a partir de), só o “até” ou os dois; “Disponível” é em mil, como todo campo de milhas: 10 = 10.000; 24,5 = 24.500.
   Clique no título de uma coluna para ordenar do maior para o menor; de novo, do menor para o maior.</p>
 {% else %}
 <div class="vazio"><b>Nenhuma conta atende a essa busca</b>

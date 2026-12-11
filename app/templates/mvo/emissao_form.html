@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block titulo %}Registrar emissão{% endblock %}
+{% from "_mil.html" import campo_mil %}
 {% block conteudo %}
 {% include "_aeroportos.html" %}
 {% set ve_custo = pode(usuario, "custos") %}
@@ -126,7 +127,7 @@
         </div>
         <h3 class="subtitulo-secao" style="margin-top:1.1rem">Valores da passagem</h3>
         <div class="campos">
-          <div><label for="pontos">Pontos</label><input id="pontos" name="pontos" type="text" inputmode="numeric" value="{{ v.pontos|campo }}" placeholder="ex.: 24.000"></div>
+          <div><label for="pontos">Pontos</label>{{ campo_mil("pontos", v.pontos, id="pontos") }}</div>
           <div><label for="preco_venda">Valor Passagem (R$)</label><input id="preco_venda" name="preco_venda" type="text" inputmode="decimal" value="{{ v.preco_venda|campo }}" placeholder="calculado pelas milhas e pela companhia">
             <div class="ajuda" id="sugestao" hidden><span data-sugestao></span> <button type="button" class="btn mini" id="usar-sugestao">Usar</button></div></div>
           <div><label for="taxa_embarque">Taxa Embarque (R$)</label><input id="taxa_embarque" name="taxa_embarque" type="text" inputmode="decimal" value="{{ v.taxa_embarque|campo }}"></div>
@@ -249,7 +250,7 @@
     }
     const campo = $('outros_custos'), valor = Number(o.dataset.valor), pontosCompra = Number(o.dataset.pontos);
     if (!campo || !valor || (campo.value.trim() && !custoDaCompra)) return;   // custo digitado à mão não é trocado
-    const usados = num($('pontos').value) || 0;
+    const usados = MVO.lerMil($('pontos').value) || 0;
     const custo = usados && pontosCompra ? usados * valor / pontosCompra : valor;
     campo.value = custo.toFixed(2).replace('.', ','); custoDaCompra = true;
   }
@@ -281,7 +282,7 @@
   function atualizar() {
     const forma = (form.querySelector('[name=forma]:checked') || {}).value || 'programa_proprio';
     form.querySelectorAll('[data-forma]').forEach(el => el.style.display = el.dataset.forma.split(' ').includes(forma) ? '' : 'none');
-    const pontos = num($('pontos').value) || 0;
+    const pontos = MVO.lerMil($('pontos').value) || 0;
     const venda = num($('preco_venda').value), taxas = (num($('taxa_embarque').value) || 0) + (num($('taxa_bagagem').value) || 0);
     const outros = ($('outros_custos') ? (num($('outros_custos').value) || 0) : 0) + ($('taxa_cartao') ? (num($('taxa_cartao').value) || 0) : 0);
     const passageiros = [...form.querySelectorAll('[name=passageiro_nome]')].filter(i => i.value.trim()).length;
@@ -355,7 +356,8 @@
       if (c.tipo_viagem !== undefined) { const r = form.querySelector(`[name=tipo_viagem][value="${c.tipo_viagem}"]`); if (r) r.checked = true; }
       if (j.agencia_id) { preencher('agencia_id', j.agencia_id); ajustarVendedor(); }
       if (j.emissor_id) preencher('emissor_id', j.emissor_id);
-      const pontos = num(c.pontos) || 0;
+      MVO.conferirMil($('pontos'));   // os pontos lidos do print chegam em mil, como todo campo de milhas
+      const pontos = MVO.lerMil(c.pontos) || 0;
       let avisos = [];
       if (pontos) {
         const prop = form.querySelector('[name=forma][value=programa_proprio]'); if (prop) prop.checked = true;
@@ -413,7 +415,7 @@
     return $('programa').value.trim();
   }
   async function sugerir() {
-    const caixa = $('sugestao'), programa = programaEscolhido(), pontos = num($('pontos').value);
+    const caixa = $('sugestao'), programa = programaEscolhido(), pontos = MVO.lerMil($('pontos').value);
     if ((!programa && !$('companhia').value.trim()) || !pontos) { caixa.hidden = true; return; }
     const q = new URLSearchParams({ programa, pontos: String(pontos), agencia: $('agencia_id').value || '0', companhia: $('companhia').value });
     try {

@@ -161,7 +161,7 @@ def test_compra_externa_entra_na_conta_quando_recebida(db, equipe):
     assert (db.get(ContaPrograma, conta.id).saldo, db.get(CompraExterna, compra.id).lancamento_id) == (0, None)
 
     # conta de outro programa: recusa
-    r = adm.post("/compras-externas/nova", data={"programa": "LATAM Pass", "pontos": "1000", "valor": "30",
+    r = adm.post("/compras-externas/nova", data={"programa": "LATAM Pass", "pontos": "1", "valor": "30",
                                                  "conta_id": conta.id, "status": "pendente"})
     assert r.status_code == 400 and "é do Smiles" in r.text
     # emissor (sem custos) não registra compra

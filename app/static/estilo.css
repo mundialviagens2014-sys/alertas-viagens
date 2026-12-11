@@ -2394,3 +2394,29 @@ body:has(.assistente) .aviso-pilha { bottom: 5rem; }
 .periodo-linha { display: flex; flex-wrap: wrap; gap: .5rem .6rem; align-items: center; }
 .periodo-linha input[type="date"] { max-width: 170px; }
 @media (prefers-reduced-motion: reduce) { .meta-trilho i { transition: none; } }
+
+/* ---------------------------------------------------------------- campos de milhas e pontos: sempre em mil (11/12)
+   Um padrão só em todas as telas: 100 = 100.000 · 24,5 = 24.500 · 267,008 = 267.008. A palavra "mil" fica dentro do
+   campo, à direita, e o número completo aparece embaixo para conferir; nos campos apertados das tabelas e dos
+   filtros ele aparece num balão enquanto o campo está em uso. A conta é de static/mil.js e de app/mvo/mil.py. */
+.campo-mil { position: relative; display: block; }
+.campo-mil > input { padding-right: 2.6rem; font-variant-numeric: tabular-nums; }
+.campo-mil-sufixo { position: absolute; top: 50%; right: .7rem; transform: translateY(-50%); font-size: .78rem; font-weight: 600;
+  color: var(--tinta-2); pointer-events: none; }
+.campo-mil-eco { display: block; margin-top: .3rem; min-height: 1.2rem; font-size: .8rem; font-weight: 400; line-height: 1.5;
+  color: var(--tinta-2); font-variant-numeric: tabular-nums; }
+.campo-mil-eco b { font-weight: 600; color: var(--tinta); }
+.campo-mil-eco.erro { color: var(--erro); }
+input[data-mil][aria-invalid="true"] { border-color: var(--erro); }
+/* "Eram 6.000? Usar 6": quem digitou 6000 pelo costume antigo conserta com um toque */
+.mil-usar { display: inline-block; margin-left: .3rem; padding: .1rem 0; border: 0; background: none; font: inherit; font-weight: 600;
+  color: var(--azul-texto); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.mil-usar:hover { color: var(--laranja-texto); }
+.mil-balao { position: fixed; z-index: 300; max-width: calc(100vw - 16px); padding: .35rem .65rem; border-radius: var(--raio-pequeno);
+  background: var(--noite); color: #dfe7f5; font-size: .8rem; line-height: 1.5; font-variant-numeric: tabular-nums; white-space: nowrap;
+  border: 1px solid rgba(255, 255, 255, .14); box-shadow: var(--sombra-md); }
+.mil-balao b { font-weight: 600; color: #fff; }
+.mil-balao.erro { background: var(--erro); color: #fff; white-space: normal; }
+.mil-balao .mil-usar { color: #ffc9a6; }
+.mil-balao .mil-usar:hover { color: #fff; }
+@media (max-width: 900px) { .mil-usar { padding: .45rem 0; } }

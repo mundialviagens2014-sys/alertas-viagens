@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block titulo %}Nova promoção{% endblock %}
+{% from "_mil.html" import campo_mil %}
 {% block conteudo %}
 {% include "_aeroportos.html" %}
 <datalist id="lista-programas">{% for n in nomes_programas() %}<option value="{{ n }}">{% endfor %}</datalist>
@@ -98,8 +99,7 @@
         <p class="pequeno muted" style="margin:.9rem 0 .6rem; font-weight:700">ou, se for em milhas:</p>
         <div class="campos">
           <div><label for="milhas">Milhas</label>
-            <input id="milhas" name="milhas" type="text" inputmode="numeric" placeholder="ex.: 24.000"
-                   value="{{ '{:,}'.format(d.milhas).replace(',', '.') if d and d.milhas else '' }}"></div>
+            {{ campo_mil("milhas", d.milhas if d and d.milhas else none, id="milhas", unidade="milhas", exemplo="24") }}</div>
           <div><label for="programa">Programa de milhas</label>
             <input id="programa" name="programa" list="lista-programas" placeholder="ex.: Smiles" value="{{ d.programa if d and d.programa else '' }}"></div>
         </div>
@@ -186,7 +186,7 @@
     set('titulo', $('titulo').value.trim() || '———');
     if (passagem) set('cidades', o || d ? `${nome(o) || '?'} → ${nome(d) || '?'}` : ' ');
     else set('cidades', $('lugar').value.trim() || ' ');
-    const preco = num($('preco').value), milhas = num($('milhas').value), prog = $('programa').value.trim();
+    const preco = num($('preco').value), milhas = MVO.lerMil($('milhas').value), prog = $('programa').value.trim();
     const tabela = PROGRAMAS[prog];
     let valor = '—', detalhe = '', ajuda = 'Milhas são convertidas em reais pelo preço B2C do milheiro na Lista de preços.';
     if (preco) { valor = reais(preco); }

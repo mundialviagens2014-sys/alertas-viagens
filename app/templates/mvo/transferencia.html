@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block titulo %}Transferência entre contas{% endblock %}
+{% from "_mil.html" import campo_mil %}
 {% block conteudo %}
 <div class="topo">
   <div>
@@ -26,11 +27,11 @@
       <section class="cartao">
         <h2>3. Pontos</h2>
         <div class="campos">
-          <div><label for="pontos">Pontos enviados *</label><input id="pontos" name="pontos" type="text" inputmode="numeric" required placeholder="ex.: 20.000"></div>
+          <div><label for="pontos">Pontos enviados *</label>{{ campo_mil("pontos", id="pontos", exemplo="20", extra="required") }}</div>
           <div><label for="bonus">Bônus (%)</label><input id="bonus" name="bonus" type="text" inputmode="decimal" placeholder="ex.: 100"></div>
-          <div><label for="recebidos">Pontos recebidos</label><input id="recebidos" name="recebidos" type="text" inputmode="numeric" placeholder="calculado pelo bônus"></div>
+          <div><label for="recebidos">Pontos recebidos</label>{{ campo_mil("recebidos", id="recebidos", exemplo="40", vazio="calculado pelo bônus") }}</div>
         </div>
-        <p class="ajuda">Se a paridade não for 1 para 1, digite direto os pontos recebidos.</p>
+        <p class="ajuda">Se a paridade não for 1 para 1, digite direto os pontos recebidos (também em mil).</p>
       </section>
       <section class="cartao">
         <h2>4. Datas</h2>
@@ -64,9 +65,9 @@
   const r = (k, v) => document.querySelector(`[data-r="${k}"]`).textContent = v;
   function saldo(sel) { const o = $(sel).selectedOptions[0]; return o && o.value ? Number(o.dataset.saldo) : null; }
   function atualizar() {
-    const p = num($('pontos').value) || 0, bonus = num($('bonus').value) || 0;
-    const recebidos = num($('recebidos').value) || Math.round(p * (1 + bonus / 100));
-    $('recebidos').placeholder = p ? pts(Math.round(p * (1 + bonus / 100))) : 'calculado pelo bônus';
+    const p = MVO.lerMil($('pontos').value) || 0, bonus = num($('bonus').value) || 0;
+    const recebidos = MVO.lerMil($('recebidos').value) || Math.round(p * (1 + bonus / 100));
+    $('recebidos').placeholder = p ? MVO.emMil(Math.round(p * (1 + bonus / 100))) : 'calculado pelo bônus';
     r('saem', p ? '−' + pts(p) : '—');
     r('entram', p ? '+' + pts(recebidos) : '—');
     const so = saldo('origem'), sd = saldo('destino');

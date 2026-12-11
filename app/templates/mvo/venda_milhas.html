@@ -134,11 +134,11 @@
           <label class="vm-valor"><span>R$</span><input class="vm-margem" type="number" step="0.01" min="0" name="preco_programa"
             aria-label="Preço de venda de {{ p.programa }} (R$ o milheiro)" value="{{ preco_valor }}" placeholder="digite" {{ "disabled" if not pode_mudar }}></label>
           <div class="pequeno muted vm-modo">{{ "preço fixo" if p.preco_fixo else ("custo + margem" if p.preco else "sem custo: digite o preço") }}</div></td>
-        <td class="num"><span class="vm-campo-mil"><input class="vm-margem vm-milhas" name="quantidade_programa" inputmode="decimal" autocomplete="off"
+        <td class="num"><span class="vm-campo-mil"><input class="vm-margem vm-milhas" name="quantidade_programa" inputmode="decimal" autocomplete="off" data-mil="milhas"
             aria-label="Milhas à venda de {{ p.programa }}, em mil (vazio: o estoque do sistema)"
             value="{{ em_mil(p.quantidade_fixa) }}" placeholder="{{ em_mil(p.estoque_sistema) }}" {{ "disabled" if not pode_mudar }}></span>
           <div class="pequeno muted">{{ "digitado" if p.quantidade_fixa is not none else "do sistema" }}{% if p.quantidade_fixa is not none %} · sistema: {{ milheiros(p.estoque_sistema) }}{% endif %}</div></td>
-        <td class="num"><span class="vm-campo-mil"><input class="vm-margem vm-milhas" name="maximo_programa" inputmode="decimal" autocomplete="off"
+        <td class="num"><span class="vm-campo-mil"><input class="vm-margem vm-milhas" name="maximo_programa" inputmode="decimal" autocomplete="off" data-mil="milhas"
             aria-label="Máximo de milhas por pedido de {{ p.programa }}, em mil (vazio: sem limite)"
             value="{{ em_mil(p.maximo_pedido) }}" placeholder="—" {{ "disabled" if not pode_mudar }}></span>
           <div class="pequeno muted">{{ "acima: sem resposta" if p.maximo_pedido is not none else "sem limite" }}</div></td>
@@ -155,8 +155,8 @@
             <div class="vm-faixas-cabeca" aria-hidden="true"><span>A partir de (mil)</span><span>Até (mil)</span><span>Preço (R$)</span></div>
             <div data-faixa-linhas>{% for de, ate, pr in [("10", "20", "27,00"), ("21", "29", "26,50"), ("30", "49", "26,00"), ("50", "70", "25,50"), ("71", "99", "25,00"), ("100", "", "24,50")] %}
               <div class="vm-faixa-linha">
-                <span class="vm-campo-mil"><input name="faixa_de" form="faixas-{{ i }}" inputmode="decimal" placeholder="{{ de }}" aria-label="{{ p.programa }}, faixa {{ loop.index }}: a partir de (mil milhas)" {{ "disabled" if not pode_mudar }}><span>mil</span></span>
-                <span class="vm-campo-mil"><input name="faixa_ate" form="faixas-{{ i }}" inputmode="decimal" placeholder="{{ ate or 'ou mais' }}" aria-label="{{ p.programa }}, faixa {{ loop.index }}: até (mil milhas; vazio = ou mais)" {{ "disabled" if not pode_mudar }}><span>mil</span></span>
+                <span class="vm-campo-mil"><input name="faixa_de" form="faixas-{{ i }}" inputmode="decimal" autocomplete="off" data-mil="milhas" placeholder="{{ de }}" aria-label="{{ p.programa }}, faixa {{ loop.index }}: a partir de (mil milhas)" {{ "disabled" if not pode_mudar }}><span>mil</span></span>
+                <span class="vm-campo-mil"><input name="faixa_ate" form="faixas-{{ i }}" inputmode="decimal" autocomplete="off" data-mil="milhas" placeholder="{{ ate or 'ou mais' }}" aria-label="{{ p.programa }}, faixa {{ loop.index }}: até (mil milhas; vazio = ou mais)" {{ "disabled" if not pode_mudar }}><span>mil</span></span>
                 <span class="vm-campo-real"><span>R$</span><input name="faixa_preco" form="faixas-{{ i }}" inputmode="decimal" placeholder="{{ pr }}" aria-label="{{ p.programa }}, faixa {{ loop.index }}: preço do milheiro (R$)" {{ "disabled" if not pode_mudar }}></span>
                 {% if pode_mudar %}<button type="button" class="btn mini fantasma" data-limpar-faixa aria-label="Limpar esta faixa">×</button>{% endif %}
               </div>{% endfor %}
@@ -188,8 +188,8 @@
                 <div><input name="cpfs_min" form="regra-nova-{{ i }}" inputmode="numeric" placeholder="de" aria-label="CPFs: no mínimo">
                   <input name="cpfs_max" form="regra-nova-{{ i }}" inputmode="numeric" placeholder="até" aria-label="CPFs: no máximo"></div></div>
               <div class="vm-faixa" role="group" aria-label="Milhas, em mil"><span>Milhas (mil)</span>
-                <div><input name="milhas_min" form="regra-nova-{{ i }}" inputmode="decimal" placeholder="de" aria-label="Milhas: no mínimo, em mil">
-                  <input name="milhas_max" form="regra-nova-{{ i }}" inputmode="decimal" placeholder="até" aria-label="Milhas: no máximo, em mil"></div></div>
+                <div><input name="milhas_min" form="regra-nova-{{ i }}" inputmode="decimal" autocomplete="off" data-mil="milhas" placeholder="de" aria-label="Milhas: no mínimo, em mil">
+                  <input name="milhas_max" form="regra-nova-{{ i }}" inputmode="decimal" autocomplete="off" data-mil="milhas" placeholder="até" aria-label="Milhas: no máximo, em mil"></div></div>
               <label>O robô
                 <select name="acao" form="regra-nova-{{ i }}" data-acao-regra><option value="responde">Responde</option><option value="nao_responde">Não responde</option><option value="preco">Muda o preço</option></select></label>
               <label data-preco-regra><span data-preco-rotulo>Com o preço (opcional)</span>
@@ -518,7 +518,7 @@ document.querySelectorAll('[data-faixas-programa]').forEach((bloco) => {
   const todas = JSON.parse(bloco.dataset.faixasPrograma || '{}');
   const corpo = bloco.querySelector('[data-faixa-linhas]');
   const grupo = bloco.querySelector('[data-faixa-grupo]');
-  const mil = (n) => n == null ? '' : (n / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 2 });
+  const mil = (n) => n == null ? '' : MVO.emMil(n);   // o mesmo texto de todo campo de milhas (static/mil.js)
   const real = (v) => Number(v).toFixed(2).replace('.', ',');
   const novaLinha = () => {
     const linha = corpo.firstElementChild.cloneNode(true);

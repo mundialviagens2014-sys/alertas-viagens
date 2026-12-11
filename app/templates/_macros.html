@@ -89,7 +89,7 @@
     {% else %}
     <p class="pequeno muted" style="margin:0">Nenhuma conta {{ emitir.programa }} com {{ emitir.milhas|pontos }} pontos e CPF livre.</p>
     {% endif %}
-    <a class="pequeno" href="/disponibilidade?programa={{ emitir.programa|urlencode }}&pontos={{ emitir.milhas }}&passageiros=1">Ver disponibilidade →</a>
+    <a class="pequeno" href="/disponibilidade?programa={{ emitir.programa|urlencode }}&pontos={{ emitir.milhas|mil|urlencode }}&passageiros=1">Ver disponibilidade →</a>
   </div>
   {% endif %}
   {% if acoes %}<div class="acoes acoes-canhoto">{% endif %}

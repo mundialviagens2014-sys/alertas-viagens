@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block titulo %}{{ cad.titulo }}{% endblock %}
+{% from "_mil.html" import campo_mil %}
 {% macro mostrar(c, item) %}
   {%- set v = item[c.nome] -%}
   {%- if c.tipo == "bool" -%}{% if v %}<span class="mais">✓</span>{% else %}<span class="muted">—</span>{% endif %}
@@ -8,7 +9,7 @@
   {%- elif c.tipo == "agencia" -%}{% if v and agencias_por_id.get(v) %}<a href="/agencias/{{ v }}">{{ agencias_por_id[v].nome }}</a>{% else %}<span class="muted">todas</span>{% endif %}
   {%- elif c.tipo == "dinheiro" -%}{{ v|dinheiro if v is not none else "—" }}
   {%- elif c.tipo == "pct" -%}{{ (v|campo ~ "%") if v else "—" }}
-  {%- elif c.tipo == "inteiro" -%}{{ v|pontos if v else "—" }}
+  {%- elif c.tipo in ("inteiro", "mil") -%}{{ v|pontos if v else "—" }}
   {%- elif c.tipo == "data" -%}{{ v|data if v else "—" }}
   {%- elif c.tipo == "doc" -%}{{ v|cpf if v else "—" }}
   {%- elif c.tipo == "tel" -%}{{ v|telefone if v else "—" }}
@@ -37,6 +38,7 @@
         {% for a in agencias %}<option value="{{ a.id }}" {{ 'selected' if v == a.id }}>{{ a.nome }}</option>{% endfor %}</select>
     {% elif c.tipo in ("dinheiro", "pct") %}<input id="{{ id_campo }}" name="{{ c.nome }}" type="text" inputmode="decimal" value="{{ v|campo if v is not none else '' }}" {{ 'required' if c.obrigatorio }}>
     {% elif c.tipo == "inteiro" %}<input id="{{ id_campo }}" name="{{ c.nome }}" type="text" inputmode="numeric" value="{{ v|campo if v else '' }}">
+    {% elif c.tipo == "mil" %}{{ campo_mil(c.nome, v if v else none, id=id_campo, exemplo="50") }}
     {% elif c.tipo == "data" %}<input id="{{ id_campo }}" name="{{ c.nome }}" type="date" value="{{ v|iso if v else '' }}">
     {% elif c.tipo == "doc" %}<input id="{{ id_campo }}" name="{{ c.nome }}" type="text" inputmode="numeric" value="{{ v|cpf if v else '' }}">
     {% elif c.tipo == "tel" %}<input id="{{ id_campo }}" name="{{ c.nome }}" type="tel" value="{{ v|telefone if v else '' }}">
@@ -105,11 +107,11 @@
 {% if itens %}
 <div class="rolagem">
 <table class="tabela">
-  <thead><tr>{% for c in campos if c.lista %}<th class="{{ 'num' if c.tipo in ('dinheiro', 'pct', 'inteiro') }}">{{ c.titulo_coluna }}</th>{% endfor %}{% if pode_editar %}<th></th>{% endif %}</tr></thead>
+  <thead><tr>{% for c in campos if c.lista %}<th class="{{ 'num' if c.tipo in ('dinheiro', 'pct', 'inteiro', 'mil') }}">{{ c.titulo_coluna }}</th>{% endfor %}{% if pode_editar %}<th></th>{% endif %}</tr></thead>
   <tbody>
   {% for item in itens %}
     <tr style="{{ 'opacity:.55' if item.ativo is defined and item.ativo == false }}">
-      {% for c in campos if c.lista %}<td class="{{ 'num' if c.tipo in ('dinheiro', 'pct', 'inteiro') }}">{{ mostrar(c, item) }}</td>{% endfor %}
+      {% for c in campos if c.lista %}<td class="{{ 'num' if c.tipo in ('dinheiro', 'pct', 'inteiro', 'mil') }}">{{ mostrar(c, item) }}</td>{% endfor %}
       {% if pode_editar %}
       <td class="acoes-linha">
         <details>

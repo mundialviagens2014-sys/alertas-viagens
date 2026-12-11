@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block titulo %}{{ conta.programa }} · {{ conta.colaborador.nome }}{% endblock %}
+{% from "_mil.html" import campo_mil %}
 {% block conteudo %}
 {% set ve_custo = pode(usuario, "custos") %}
 {% set opera = pode(usuario, "milhas_operar") %}
@@ -105,7 +106,7 @@
           <select id="l-tipo" name="tipo">
             {% for t in tipos %}<option value="{{ t }}" data-custo="{{ 1 if tipos_lancamento[t].custo_entrada else 0 }}">{{ tipos_lancamento[t].nome }}</option>{% endfor %}
           </select></div>
-        <div><label for="l-pontos">Pontos *</label><input id="l-pontos" name="pontos" type="text" inputmode="numeric" required placeholder="ex.: 10.000"></div>
+        <div><label for="l-pontos">Pontos *</label>{{ campo_mil("pontos", id="l-pontos", exemplo="10,5", extra="required") }}</div>
         {% if ve_custo %}
         <div data-so-custo><label for="l-valor">Valor pago (R$)</label><input id="l-valor" name="valor" type="text" inputmode="decimal" placeholder="total"></div>
         <div data-so-custo><label for="l-milheiro">ou R$ por milheiro</label><input id="l-milheiro" name="preco_milheiro" type="text" inputmode="decimal" placeholder="ex.: 17,50"></div>
@@ -147,7 +148,7 @@
         <div><label for="d-token">Novo token para conciliação</label><input id="d-token" name="token" type="password" autocomplete="off" placeholder="{{ 'deixe vazio para manter' if conta.token_cripto else 'opcional' }}"></div>
         {% if conta.tem_credenciais %}<label class="campo-check"><input type="checkbox" name="apagar_credenciais" value="true"><span>Apagar login, senha e token salvos</span></label>{% endif %}
         {% endif %}
-        <div><label for="d-res">Pontos reservados pelo colaborador</label><input id="d-res" name="saldo_reservado" type="text" inputmode="numeric" value="{{ conta.saldo_reservado|campo if conta.saldo_reservado else '' }}" {{ bloqueado }}></div>
+        <div><label for="d-res">Pontos reservados pelo colaborador</label>{{ campo_mil("saldo_reservado", conta.saldo_reservado or none, id="d-res", exemplo="5", extra=bloqueado) }}</div>
         <div><label for="d-conc">Última conferência com o extrato</label><input id="d-conc" name="data_conciliacao" type="date" value="{{ conta.data_conciliacao|iso }}" {{ bloqueado }}></div>
         <div><label for="d-obs">Observações</label><textarea id="d-obs" name="observacoes" style="min-height:70px" {{ bloqueado }}>{{ conta.observacoes or '' }}</textarea></div>
         <label class="campo-check"><input type="checkbox" name="uso_pessoal" value="true" {{ 'checked' if conta.uso_pessoal }} {{ bloqueado }}><span>Uso pessoal (fora da disponibilidade)</span></label>

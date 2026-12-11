@@ -29,6 +29,7 @@ from ..mvo.precos import sincronizar_programa
 from ..permissoes import pode
 from ..programas import parece_programa
 from ..servicos import contas_com_numero_no_programa, limpar_cache_programas, normalizar_telefone, recalcular_matches
+from ..mvo.mil import ler_mil
 from ..web import avisar, checar_exportar, exigir, ip_de, ler_data, ler_inteiro, ler_numero, render, voltar
 
 rotas = APIRouter()
@@ -40,7 +41,8 @@ pode_configurar = exigir("milhas_ver", "configurar")
 class Campo:
     nome: str
     rotulo: str
-    tipo: str = "texto"  # texto, textarea, bool, cor, opcoes, programa, agencia, dinheiro, pct, inteiro, data, doc, tel
+    # texto, textarea, bool, cor, opcoes, programa, agencia, dinheiro, pct, inteiro, mil (milhas: sempre em mil), data, doc, tel
+    tipo: str = "texto"
     obrigatorio: bool = False
     opcoes: dict[str, str] | None = None
     lista: bool = True  # aparece como coluna da tabela
@@ -90,7 +92,7 @@ CADASTROS: dict[str, Cadastro] = {c.chave: c for c in [
         [Campo("programa", "Programa", "programa", True), Campo("agencia_id", "Agência", "agencia"),
          Campo("tipo_negocio", "Tipo de negócio", "opcoes", True, TIPOS_NEGOCIO, padrao="B2C", coluna="Tipo",
                mostrar_chave=True),
-         Campo("limite_pontos", "Limite de pontos", "inteiro", ajuda="0 ou vazio = sem limite"),
+         Campo("limite_pontos", "Limite de pontos", "mil", ajuda="0 ou vazio = sem limite"),
          Campo("preco_venda", "Preço de venda (R$ o milheiro)", "dinheiro", True, milheiro=True, coluna="Venda / mil"),
          Campo("preco_compra", "Preço de compra (R$ o milheiro)", "dinheiro", custos=True, milheiro=True,
                coluna="Compra / mil"),
@@ -170,6 +172,8 @@ def _ler(campo: Campo, form) -> object:
         return numero
     if t == "inteiro":
         return ler_inteiro(texto)
+    if t == "mil":
+        return ler_mil(texto)
     if t == "data":
         return ler_data(texto)
     if t == "doc":
@@ -197,7 +201,7 @@ def _coluna_planilha(c: Campo, agencias_por_id: dict) -> Coluna:
             return col_.telefone(v)
         return v
 
-    formato = {"dinheiro": "dinheiro", "pct": "pct", "inteiro": "pontos", "data": "data"}.get(c.tipo, "")
+    formato = {"dinheiro": "dinheiro", "pct": "pct", "inteiro": "pontos", "mil": "pontos", "data": "data"}.get(c.tipo, "")
     return Coluna(c.rotulo, valor, formato)
 
 

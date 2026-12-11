@@ -102,7 +102,7 @@ def test_emissor_registra_e_altera_so_as_dele(db):
             assert site.get(caminho).status_code == 200, caminho
         tela = site.get(f"/emissoes/{do_emissor.id}").text
         assert "<span>custo</span>" not in tela and "<span>lucro" not in tela and "Outros custos" not in tela
-        for caminho, dados in (("/lancamentos/novo", {"conta_id": conta.id, "tipo": "bonus", "pontos": "1000"}),
+        for caminho, dados in (("/lancamentos/novo", {"conta_id": conta.id, "tipo": "bonus", "pontos": "1"}),
                                (f"/agencias/{agencia.id}/editar", {"nome": "X"}),
                                ("/comissoes/metas", {}), ("/comissoes/percentuais", {})):
             assert site.post(caminho, data=dados).status_code == 403, caminho
@@ -136,7 +136,7 @@ def test_gestor_altera_o_manager_mas_emissoes_so_as_dele(db):
         assert "Emissão cancelada." in site.post(f"/emissoes/{da_gestora.id}/cancelar").text
         assert "excluída" in site.post(f"/emissoes/{da_gestora.id}/excluir").text
         # altera as informações do Manager: lançamentos e cadastros
-        r = site.post("/lancamentos/novo", data={"conta_id": conta.id, "tipo": "bonus", "pontos": "1000"})
+        r = site.post("/lancamentos/novo", data={"conta_id": conta.id, "tipo": "bonus", "pontos": "1"})
         assert r.status_code == 200
         assert site.post(f"/agencias/{agencia.id}/editar", data={"nome": "Viaje Bem Turismo"}).status_code == 200
         db.refresh(agencia)

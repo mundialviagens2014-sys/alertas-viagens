@@ -17,6 +17,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..aeroportos import sem_acento
+from .mil import em_mil, ler_mil  # noqa: F401  (o padrão único dos campos de milhas: sempre em mil)
 from ..models_mvo import (
     Colaborador,
     CompradorMilhas,
@@ -96,47 +97,9 @@ def margens(conf: dict) -> dict[str, float]:
     return {str(p): _numero(v, 12, 0, 300) for p, v in lidas.items()} if isinstance(lidas, dict) else {}
 
 
-def ler_milhas(texto) -> int | None:
-    """'300k', '300.000', '300000', '1,5kk' → milhas; vazio ou inválido → None."""
-    texto = str(texto or "").strip().lower().replace(" ", "")
-    if not texto:
-        return None
-    if re.fullmatch(r"\d+", texto):
-        return int(texto)
-    if re.fullmatch(r"\d{1,3}(?:\.\d{3})+", texto):
-        return int(texto.replace(".", ""))
-    achou = QUANTIDADE.fullmatch(texto)
-    if achou:
-        return int(round(_decimal(achou.group(1)) * MULTIPLICADOR[achou.group(2)]))
-    return None
-
-
 def maximos(conf: dict) -> dict[str, int]:
     """O máximo de milhas por pedido de cada programa (pedido maior que isso fica sem resposta)."""
     return quantidades(conf, "maximos")
-
-
-def ler_mil(texto) -> int | None:
-    """Os campos de milhas da tela são em mil (como na planilha: "10-20 K"): '10' → 10.000, '23,68' → 23.680.
-    Quem escreve '10k' ou '10.000' (com o ponto do milhar) também acerta; número de 10.000 para cima já é em milhas."""
-    texto = str(texto or "").strip().lower().replace(" ", "")
-    if not texto:
-        return None
-    if re.search(r"[a-z]", texto) or re.fullmatch(r"\d{1,3}(?:\.\d{3})+", texto):
-        return ler_milhas(texto)
-    if not re.fullmatch(r"\d+(?:[.,]\d+)?", texto):
-        return None
-    valor = _decimal(texto)
-    return int(valor) if valor >= 10_000 else int(round(valor * 1000))
-
-
-def em_mil(pontos: int | None) -> str:
-    """Para os campos em mil: 230000 → '230', 23680 → '23,68', 1500000 → '1.500'."""
-    if pontos is None:
-        return ""
-    k = pontos / 1000
-    texto = f"{k:,.2f}".rstrip("0").rstrip(".") if k % 1 else f"{k:,.0f}"
-    return texto.replace(",", "x").replace(".", ",").replace("x", ".")
 
 
 def quantidades(conf: dict, chave: str = "quantidades") -> dict[str, int]:
