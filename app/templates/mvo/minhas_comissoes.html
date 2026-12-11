@@ -54,9 +54,12 @@
       <td class="pequeno">{{ rota_emissao(e) }}</td>
       <td class="pequeno">{{ e.cliente_nome or "" }}</td>
       <td class="pequeno"><b>{{ i.papel|capitalize }}</b>
+        {% if e.de_agencia %}<div class="muted">{{ e.agencia.nome }}</div>
+        {% else %}
         {% if p and p.dividida %}<div class="muted">{{ p.rotulo }} da venda · com {{ p.com|join(", ") }}</div>{% endif %}
         {% if p and not i.emitiu %}<div class="muted">emitiu: {{ e.emissor_nome or "—" }}</div>{% endif %}
-        {% if not p %}<div class="muted">vendeu: {{ e.vendeu or "—" }}</div>{% endif %}</td>
+        {% if not p %}<div class="muted">vendeu: {{ e.vendeu or "—" }}</div>{% endif %}
+        {% endif %}</td>
       <td class="num">{{ e.preco_venda|dinheiro if e.preco_venda is not none else "—" }}</td>
       <td class="num">{% if p %}<b>{{ p.venda|dinheiro if p.venda is not none else "—" }}</b>{% else %}<span class="muted" title="Você emitiu, mas a venda é de outra pessoa">—</span>{% endif %}</td>
       {% if ve_custo %}<td class="num">{% if p and p.lucro is not none %}<span class="{{ 'mais' if p.lucro >= 0 else 'menos' }}">{{ p.lucro|dinheiro }}</span>{% else %}—{% endif %}</td>{% endif %}

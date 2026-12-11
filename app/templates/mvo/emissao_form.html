@@ -41,19 +41,25 @@
   <div class="grade-2" style="grid-template-columns:minmax(0,1.5fr) minmax(0,1fr)">
     <div>
       <section class="cartao">
-        <h2>1. Quem emitiu e quem vendeu</h2>
+        <h2>1. Quem emitiu e para quem foi a venda</h2>
         <div class="campos">
           <div><label for="data_emissao">Data do pedido</label><input id="data_emissao" name="data_emissao" type="date" value="{{ v.data_emissao or hoje().isoformat() }}"></div>
           <div><label for="emissor_id">Quem emitiu</label>
             <select id="emissor_id" name="emissor_id" data-escolha>
               {% for u in equipe %}<option value="{{ u.id }}" {{ 'selected' if v.emissor_id|string == u.id|string }}>{{ u.nome }}</option>{% endfor %}
             </select>
-            <div class="ajuda">Quem fez a emissão. A comissão é de quem vendeu.</div></div>
-          <div style="grid-column:1/-1"><label>Quem vendeu</label>
+            <div class="ajuda">Quem fez a emissão.</div></div>
+          <div><label for="agencia_id">Venda para</label>
+            <select id="agencia_id" name="agencia_id" data-escolha><option value="">Cliente final (sem agência)</option>
+              {% for a in agencias %}<option value="{{ a.id }}" data-nome="{{ a.nome }}" data-detalhe="{{ a.tipo_negocio or 'B2B' }}" {{ 'selected' if v.agencia_id|string == a.id|string }}>{{ a.nome }} · {{ a.tipo_negocio or "B2B" }}</option>{% endfor %}
+            </select>
+            <div class="ajuda">Agência (B2B) ou franquia (B2F): só existe quem emitiu. Cliente final: marque também quem vendeu. Também define o preço sugerido.</div></div>
+          <div style="grid-column:1/-1" id="quem-vendeu"><label>Quem vendeu <span class="muted" style="font-weight:400">(venda para cliente final)</span></label>
             <div class="marcar-varios">
               {% for u in equipe %}<label><input type="checkbox" name="vendedor_id" value="{{ u.id }}" {{ 'checked' if u.id in (v.vendedor_ids or []) }}> {{ u.nome }}</label>{% endfor %}
             </div>
             <div class="ajuda">Marque uma ou mais pessoas: a comissão vai para quem vendeu e, com mais de uma, é dividida em partes iguais. Sem marcar ninguém, vale quem emitiu.</div></div>
+          <div style="grid-column:1/-1" id="so-emissor" hidden><div class="ajuda" style="margin:0">Emissão para agência: só existe quem emitiu (não há “Quem vendeu”). A comissão fica com quem emitiu.</div></div>
           <div><label for="metodo_pagamento">Pagamento do cliente</label>
             <select id="metodo_pagamento" name="metodo_pagamento" data-escolha>
               <option value="">—</option>
@@ -161,11 +167,6 @@
       <section class="cartao">
         <h2>5. Informações do cliente</h2>
         <div class="campos">
-          <div><label for="agencia_id">Agência que comprou</label>
-            <select id="agencia_id" name="agencia_id" data-escolha><option value="">— cliente direto (B2C) —</option>
-              {% for a in agencias %}<option value="{{ a.id }}" data-nome="{{ a.nome }}" data-detalhe="{{ a.tipo_negocio or 'B2B' }}" {{ 'selected' if v.agencia_id|string == a.id|string }}>{{ a.nome }} · {{ a.tipo_negocio or "B2B" }}</option>{% endfor %}
-            </select>
-            <div class="ajuda">Define o preço sugerido (B2B, B2F ou preço especial da agência).</div></div>
           <div><label for="cliente_nome">Cliente</label><input id="cliente_nome" name="cliente_nome" list="lista-clientes" data-escolha value="{{ v.cliente_nome or '' }}" placeholder="quem comprou"></div>
         </div>
         <div style="margin-top:1rem"><label for="observacao">Observações</label><textarea id="observacao" name="observacao" style="min-height:70px" placeholder="Qualquer detalhe desta emissão: combinado com o cliente, bagagem, assento, pendências…">{{ v.observacao or '' }}</textarea></div>
@@ -247,6 +248,18 @@
     if ($('outros_custos')) $('outros_custos').addEventListener('input', () => { custoDaCompra = false; });
   }
 
+  // venda para agência (B2B ou B2F): só existe quem emitiu. "Quem vendeu" é da venda para cliente final
+  // (sem agência, ou uma "agência" marcada como B2C)
+  function ajustarVendedor() {
+    const o = $('agencia_id').selectedOptions[0];
+    const agencia = !!(o && o.value) && (o.dataset.detalhe || 'B2B') !== 'B2C';
+    $('quem-vendeu').hidden = agencia;
+    $('quem-vendeu').querySelectorAll('input').forEach((i) => { i.disabled = agencia; });
+    $('so-emissor').hidden = !agencia;
+  }
+  ['change', 'input'].forEach((evento) => $('agencia_id').addEventListener(evento, ajustarVendedor));
+  ajustarVendedor();
+
   function atualizar() {
     const forma = (form.querySelector('[name=forma]:checked') || {}).value || 'programa_proprio';
     form.querySelectorAll('[data-forma]').forEach(el => el.style.display = el.dataset.forma.split(' ').includes(forma) ? '' : 'none');
@@ -308,7 +321,7 @@
        'taxa_embarque', 'taxa_bagagem', 'cliente_nome', 'observacao', 'metodo_pagamento', 'programa', 'hora_ida', 'hora_volta'].forEach(k => preencher(k, c[k]));
       if (c.preco_venda) valorAuto = false;   // o valor lido do print vale mais que o calculado
       if (c.tipo_viagem !== undefined) { const r = form.querySelector(`[name=tipo_viagem][value="${c.tipo_viagem}"]`); if (r) r.checked = true; }
-      if (j.agencia_id) preencher('agencia_id', j.agencia_id);
+      if (j.agencia_id) { preencher('agencia_id', j.agencia_id); ajustarVendedor(); }
       if (j.emissor_id) preencher('emissor_id', j.emissor_id);
       const pontos = num(c.pontos) || 0;
       let avisos = [];

@@ -115,6 +115,9 @@ REGRAS: dict[str, list[tuple[str, tuple[str, ...]]]] = {
     # campos com "_" são reconhecidos só para não serem confundidos com outros (não são gravados)
     "emissoes": [
         ("emissor", ("emissor", "emitida por", "emitido por", "usuario emissor")),
+        # quem vendeu (venda para cliente final). Antes de "preco_venda", que também procura "venda"
+        ("vendedores", ("vendedor", "vendido por", "vendida por", "quem vendeu", "usuario vendedor",
+                        "usuario da venda", "responsavel pela venda", "responsavel venda")),
         ("id_manager", ("id emissao", "id da emissao", "id manager", "codigo da emissao", "codigo emissao")),
         ("_cancelamento", ("cancelamento",)),
         ("_cadastro", ("data cadastro", "data de cadastro", "cadastrada em")),
@@ -142,7 +145,7 @@ REGRAS: dict[str, list[tuple[str, tuple[str, ...]]]] = {
         ("taxa_bagagem", ("bagagem",)),
         ("taxa_cartao", ("cartao",)),
         ("_outros", ("consignacao", "investidor", "valor servico", "outro servico", "total cobrado", "lucro",
-                     "metodo recebimento", "vendedor")),
+                     "metodo recebimento")),
         ("custo", ("custo",)),
         ("preco_venda", ("valor venda", "valor de venda", "preco de venda", "preco venda", "venda", "valor")),
         ("metodo_pagamento", ("forma recebimento", "forma de recebimento", "forma de pagamento", "pagamento")),
@@ -174,7 +177,8 @@ NOMES_CAMPOS = {
     "razao_social": "Razão social", "data_fundacao": "Fundação", "site": "Site", "porte": "Porte",
     "consolidadora": "Consolidadora", "token": "Token", "email_programa": "E-mail no programa",
     "codigo_conta": "Código da conta",
-    "emissor": "Emissor (quem emitiu)", "id_manager": "ID no Manager", "tipo_viagem": "Ida/volta", "data_volta": "Data da volta",
+    "emissor": "Emissor (quem emitiu)", "vendedores": "Vendedor (quem vendeu, no cliente final)",
+    "id_manager": "ID no Manager", "tipo_viagem": "Ida/volta", "data_volta": "Data da volta",
     "data_ida": "Data do voo", "data_emissao": "Data da emissão", "localizador": "Localizador",
     "cpf_passageiros": "CPF dos passageiros", "qtd_passageiros": "Qtd de passageiros", "passageiros": "Passageiros",
     "documento_agencia": "CPF/CNPJ da agência", "agencia": "Agência", "cpf_cliente": "CPF do cliente",
@@ -208,10 +212,15 @@ MODELOS = {
     "emissoes": (["ID emissão", "Data emissão", "Localizador", "Tipo", "Situação", "Origem", "Destino", "Data do voo",
                   "Data volta", "Passageiros", "CPF dos passageiros", "Agência", "Cliente", "Programa",
                   "Conta (titular)", "CPF titular", "Pontos usados", "Valor venda (R$)", "Taxa embarque (R$)",
-                  "Custo total (R$)", "Forma recebimento", "Observação"],
+                  "Custo total (R$)", "Forma recebimento", "Emissor", "Vendedor", "Observação"],
+                 # para agência só existe quem emitiu; "Vendedor" é da venda para cliente final (sem agência)
                  [["12901", "05/06/2025 11:33", "UAQKYJ", "Programa próprio", "ATIVA", "GRU", "FOR", "31/07/2025", "",
                    "Maria Souza; José Souza", "529.982.247-25; 111.444.777-35", "Viaje Bem", "", "SMILES",
-                   "Ana Paula Souza", "529.982.247-25", "35000", "1054,18", "62,88", "872,86", "PIX", ""]]),
+                   "Ana Paula Souza", "529.982.247-25", "35000", "1054,18", "62,88", "872,86", "PIX", "Amanda Santos",
+                   "", ""],
+                  ["12902", "06/06/2025 09:10", "BXK9PQ", "Programa próprio", "ATIVA", "FOR", "GRU", "12/08/2025", "",
+                   "Carlos Lima", "111.444.777-35", "", "Carlos Lima", "SMILES", "Ana Paula Souza", "529.982.247-25",
+                   "18000", "640,00", "31,44", "410,00", "PIX", "Amanda Santos", "Janny Vale", ""]]),
 }
 
 _NAO = {"nao", "n", "no", "false", "0", "inativo", "inativa", "bloqueado", "bloqueada", "desativado", "desativada",
@@ -749,7 +758,7 @@ def _analisar_emissoes(db: Session, mapa: dict[str, int], corpo: list[tuple[int,
         if cpf:
             contas_cpf.setdefault((cpf, programa), conta_id)
         contas_nome.setdefault((_chave_nome(nome), programa), conta_id)
-    agencias = db.execute(select(Agencia.id, Agencia.nome, Agencia.documento)).all()
+    agencias = db.execute(select(Agencia.id, Agencia.nome, Agencia.documento, Agencia.tipo_negocio)).all()
     ag_doc = {a.documento: a for a in agencias if a.documento}
     ag_nome = {_chave_nome(a.nome): a for a in agencias}
     cli_doc = dict(db.execute(select(Cliente.documento, Cliente.id).where(Cliente.documento.is_not(None))).all())
@@ -812,6 +821,15 @@ def _analisar_emissoes(db: Session, mapa: dict[str, int], corpo: list[tuple[int,
         agencia = agencia or (ag_nome.get(_chave_nome(nome_ag)) if nome_ag else None)
         d["agencia_id"] = agencia.id if agencia else None
         d["agencia"] = agencia.nome if agencia else (nome_ag or None)
+        # dois tipos de emissão: para agência (B2B ou franquia) só existe quem emitiu; para cliente final (sem
+        # agência, ou "agência" do tipo B2C) existe quem emitiu e quem vendeu
+        para_agencia = (agencia.tipo_negocio or "B2B") != "B2C" if agencia else bool(nome_ag)
+        d["venda_para"] = "agencia" if para_agencia else "cliente_final"
+        vendeu = _nomes_de_pessoas(celula(bruta, "vendedores"))
+        d["vendedor"] = None if para_agencia else _campos_vendedor(vendeu, equipe, d["emissor_id"], d["emissor_nome"])
+        if vendeu and para_agencia and _campos_vendedor(vendeu, equipe, d["emissor_id"], d["emissor_nome"]):
+            item.mensagens.append(f"emissão para agência: o vendedor “{', '.join(vendeu)}” não entra (na agência só "
+                                  "existe quem emitiu)")
 
         if not d["localizador"] and not (d["origem"] or d["destino"]):
             item.acao = "erro"
@@ -860,6 +878,38 @@ def _analisar_emissoes(db: Session, mapa: dict[str, int], corpo: list[tuple[int,
     return itens
 
 
+def _nomes_de_pessoas(valor) -> list[str]:
+    """Os nomes de uma célula com uma ou mais pessoas (separadas por ; , / | + ou linha), sem repetir."""
+    nomes: dict[str, str] = {}
+    for pedaco in re.split(r"[;\n,/|+]", _texto(valor)):
+        nome = " ".join(pedaco.split())[:120]
+        if nome and _chave_nome(nome) not in ("", "-", "n a", "na", "nenhum", "sem vendedor"):
+            nomes.setdefault(_chave_nome(nome), nome)
+    return list(nomes.values())[:10]
+
+
+def _campos_vendedor(nomes: list[str], equipe: list, emissor_id: int | None, emissor_nome: str | None) -> dict | None:
+    """Os campos de "quem vendeu" da emissão a partir dos nomes do Manager; None quando não há vendedor à parte
+    (ninguém, ou só a própria pessoa que emitiu: aí vale quem emitiu, como no registro feito no MVO).
+
+    Os ids só entram quando todos os nomes são de usuários do MVO (a comissão segue os ids). Faltando algum, ficam
+    os nomes: a comissão procura cada um pelo nome, e ligar_emissores completa os ids quando a pessoa ganhar acesso."""
+    if not nomes:
+        return None
+    ids = [_usuario_do_emissor(n, equipe) for n in nomes]
+    if len(nomes) == 1:
+        mesmo_usuario = ids[0] is not None and ids[0] == emissor_id
+        mesmo_nome = bool(emissor_nome) and _chave_nome(nomes[0]) == _chave_nome(emissor_nome)
+        if mesmo_usuario or mesmo_nome:
+            return None
+    texto = ", ".join(nomes)
+    if len(texto) > 120:
+        texto = ", ".join((n.split() or ["?"])[0][:10] for n in nomes)
+    todos = all(ids) and len(set(ids)) == len(ids)
+    return {"vendedor_id": ids[0] if todos else None, "vendedor_nome": texto[:120],
+            "vendedor_ids": ",".join(str(i) for i in ids) if todos else None}
+
+
 def _usuario_do_emissor(nome: str, equipe: list) -> int | None:
     """Quem emitiu no Manager, entre os usuários do MVO (a regra fica em emissoes.usuario_do_nome)."""
     return usuario_do_nome(nome, equipe)
@@ -885,7 +935,7 @@ def _gravar_emissao(db: Session, item: LinhaManager, usuario: str | None) -> Non
     }
     if item.acao == "criar":
         emissao = Emissao(status=d["status"], usuario=usuario, emissor_id=d.get("emissor_id"),
-                          emissor_nome=d.get("emissor_nome") or "Manager", **campos)
+                          emissor_nome=d.get("emissor_nome") or "Manager", **(d.get("vendedor") or {}), **campos)
         emissao.passageiros = [EmissaoPassageiro(nome=n, cpf=c) for n, c in d["passageiros"]]
         db.add(emissao)
         return
@@ -894,8 +944,19 @@ def _gravar_emissao(db: Session, item: LinhaManager, usuario: str | None) -> Non
     # quem emitiu: as emissões trazidas antes ficaram como "Manager"; um emissor posto à mão no MVO não muda
     if d.get("emissor_nome") and emissao.emissor_id is None and emissao.emissor_nome in (None, "", "Manager"):
         emissao.emissor_id, emissao.emissor_nome = d.get("emissor_id"), d["emissor_nome"]
+    # quem vendeu (só no cliente final): completa a emissão que ainda não tem vendedor; o que foi marcado no MVO fica
+    sem_vendedor = not (emissao.vendedor_nome or emissao.vendedor_ids or emissao.vendedor_id)
+    if d.get("vendedor") and sem_vendedor and not _para_agencia(db, emissao.agencia_id):
+        for campo, valor in d["vendedor"].items():
+            setattr(emissao, campo, valor)
     if not emissao.passageiros and d["passageiros"]:
         emissao.passageiros = [EmissaoPassageiro(nome=n, cpf=c) for n, c in d["passageiros"]]
+
+
+def _para_agencia(db: Session, agencia_id: int | None) -> bool:
+    """A emissão é para agência (B2B) ou franquia (B2F)? Nela só existe quem emitiu."""
+    agencia = db.get(Agencia, agencia_id) if agencia_id else None
+    return agencia is not None and (agencia.tipo_negocio or "B2B") != "B2C"
 
 
 # ---------------------------------------------------------------- gravação

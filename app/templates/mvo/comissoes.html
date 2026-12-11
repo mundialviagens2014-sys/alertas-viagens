@@ -83,7 +83,7 @@
           <td class="pequeno">{{ rota_emissao(e) }}</td>
           <td class="pequeno">{{ e.cliente_nome or "" }}</td>
           <td class="pequeno">{% if e.conta %}{{ e.conta.programa }} · {{ e.conta.colaborador.nome }}{% else %}{{ formas_emissao.get(e.forma, e.forma).split(' (')[0] }}{% endif %}</td>
-          <td class="pequeno">{% if e.outro_vendedor %}{{ e.vendedor_nome }}{% else %}<span class="muted">a mesma pessoa</span>{% endif %}</td>
+          <td class="pequeno">{% if e.de_agencia %}<span class="muted">agência: só quem emitiu</span>{% elif e.outro_vendedor %}{{ e.vendedor_nome }}{% else %}<span class="muted">a mesma pessoa</span>{% endif %}</td>
           <td class="num">{{ e.qtd_passageiros or 0 }}</td>
           <td class="num">{{ e.pontos|pontos if e.pontos else "—" }}</td>
           <td class="num">{{ e.preco_venda|dinheiro if e.preco_venda is not none else "—" }}</td>

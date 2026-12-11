@@ -20,7 +20,7 @@
           <span class="ajuda" style="display:block">{% if chave == "pessoas" %}Coluna “Perfil” separa FIDELIZADO (vira colaborador) de CLIENTE (vira cliente dos alertas).
             {% elif chave == "contas" %}Uma linha por conta: colaborador, programa, saldo e, se tiver, custo, login e senha.
             {% elif chave == "agencias" %}Lista de agências do Manager (Programa → Cadastro → Agência), com a franquia.
-            {% elif chave == "emissoes" %}Histórico de emissões, com passageiros, valores e a conta usada. Não desconta pontos: o saldo importado já é o atual.
+            {% elif chave == "emissoes" %}Histórico de emissões, com passageiros, valores, a conta usada, quem emitiu e, na venda para cliente final, quem vendeu (colunas “Emissor” e “Vendedor”). Não desconta pontos: o saldo importado já é o atual.
             {% elif chave == "pedidos" %}Pedidos de emissão do Manager, com passageiros e a emissão que os atendeu.
             {% elif chave == "compras" %}Compras de milhas de fornecedores/consolidadoras. A emissão de balcão ganha o fornecedor.
             {% elif chave == "lancamentos" %}Movimentos das contas no Manager. Entram como histórico: aparecem na conta, mas não mudam o saldo.
@@ -110,6 +110,7 @@
         {% if i.destino == "emissao" %}
           <b>{{ d.localizador or "sem localizador" }}</b> · {{ d.origem or "?" }} → {{ d.destino or "?" }}{% if d.data_emissao %} · {{ d.data_emissao.strftime("%d/%m/%Y") }}{% endif %}{% if d.status == "cancelada" %} · <span class="etiqueta off">cancelada</span>{% endif %}
           <div class="muted">{{ d.programa or formas_emissao.get(d.forma, d.forma) }}{% if d.titular %} · {{ d.titular }}{% endif %}{% if d.pontos %} · {{ d.pontos|pontos }} pts{% endif %}{% if d.preco_venda is not none %} · venda {{ d.preco_venda|dinheiro }}{% endif %}{% if d.passageiros %} · {{ d.passageiros|length }} passageiro(s){% endif %}{% if d.agencia %} · {{ d.agencia }}{% endif %}</div>
+          {% if d.emissor_nome or d.vendedor %}<div class="muted">{{ "agência" if d.venda_para == "agencia" else "cliente final" }}{% if d.emissor_nome %} · emitiu {{ d.emissor_nome }}{% endif %}{% if d.vendedor %} · vendeu {{ d.vendedor.vendedor_nome }}{% endif %}</div>{% endif %}
         {% elif i.destino in ("pedidos", "compras", "lancamentos", "contratos") %}
           <b>nº {{ d.id_manager or "?" }} no Manager</b>{% if d.status %} · {{ d.status }}{% endif %}
           <div class="muted">{% if d.origem or d.destino %}{{ d.origem or "?" }} → {{ d.destino or "?" }} · {% endif %}{% if d.programa %}{{ d.programa }} · {% endif %}{% if d.pontos %}{{ d.pontos|pontos }} pts · {% endif %}{% if d.valor %}{{ d.valor|dinheiro }} · {% endif %}{% if d.tipo %}{{ d.tipo }} · {% endif %}{{ d.observacoes or "" }}</div>

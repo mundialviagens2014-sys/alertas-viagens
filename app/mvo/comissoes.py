@@ -202,7 +202,9 @@ def vendedores_da_emissao(e: Emissao, usuarios: dict, memo: dict | None = None) 
     pela mesma regra do importador (emissoes.usuario_do_nome): a pessoa que tem acesso fica numa linha só, com a
     regra de comissão dela, e não numa linha à parte de "pessoa sem acesso ao sistema"."""
     memo = memo if memo is not None else {}
-    nomes = [n.strip() for n in (e.vendedor_nome or "").split(",")]
+    # emissão para agência: só existe quem emitiu, e é dele a venda. Vendedor é coisa da venda para cliente final
+    para_agencia = e.de_agencia
+    nomes = [] if para_agencia else [n.strip() for n in (e.vendedor_nome or "").split(",")]
     achados: list[tuple[str, int | None, str]] = []
 
     def pelo_nome(nome: str):
@@ -212,7 +214,7 @@ def vendedores_da_emissao(e: Emissao, usuarios: dict, memo: dict | None = None) 
         u = usuarios.get(memo[chave]) if memo[chave] else None
         return (f"u{u.id}", u.id, u.nome) if u else ("n" + chave, None, nome.strip())
 
-    ids = e.ids_vendedores
+    ids = [] if para_agencia else e.ids_vendedores
     for i, numero in enumerate(ids):
         if numero in usuarios:
             achados.append((f"u{numero}", numero, usuarios[numero].nome))
@@ -220,7 +222,7 @@ def vendedores_da_emissao(e: Emissao, usuarios: dict, memo: dict | None = None) 
             achados.append(pelo_nome(nomes[i]))
     if not ids:
         achados = [pelo_nome(n) for n in nomes if n]
-    if not achados:                            # ninguém marcado em "Quem vendeu": vale quem emitiu
+    if not achados:                            # agência, ou ninguém marcado em "Quem vendeu": vale quem emitiu
         if e.emissor_id and e.emissor_id in usuarios:
             achados = [(f"u{e.emissor_id}", e.emissor_id, usuarios[e.emissor_id].nome)]
         elif e.emissor_nome and e.emissor_nome.strip():
@@ -255,6 +257,7 @@ def emissoes_entre(db: Session, inicio: datetime, fim: datetime, completas: bool
     passageiros (telas e planilhas); sem isso vêm só os valores, que é o que as somas e a barra da meta usam."""
     consulta = (select(Emissao).where(Emissao.status == "ativa", Emissao.data_emissao >= inicio, Emissao.data_emissao < fim)
                 .order_by(Emissao.data_emissao, Emissao.id))
+    consulta = consulta.options(selectinload(Emissao.agencia))   # agência ou cliente final decide quem vendeu
     if completas:
         consulta = consulta.options(selectinload(Emissao.conta).selectinload(ContaPrograma.colaborador),
                                     selectinload(Emissao.passageiros))
@@ -457,6 +460,8 @@ class MinhaEmissao:
 
     @property
     def papel(self) -> str:
+        if self.emissao.de_agencia:        # para agência só existe quem emitiu
+            return "emitiu para agência"
         if self.parte and self.emitiu:
             return "vendeu e emitiu"
         return "vendeu" if self.parte else "emitiu"
@@ -494,7 +499,8 @@ def tabelas(linhas: list[LinhaComissao], com_custos: bool = True) -> tuple[list,
            "Venda (R$)", "Taxas (R$)"]
     if com_custos:
         cab += ["Custo (R$)", "Lucro (R$)"]
-    cab += ["Emitida por", "Parte do vendedor (%)", "Dividiu com", "Venda inteira (R$)"]
+    # "Venda para": agência (só existe quem emitiu, e é dele a venda) ou cliente final (quem emitiu e quem vendeu)
+    cab += ["Venda para", "Agência", "Emitida por", "Parte do vendedor (%)", "Dividiu com", "Venda inteira (R$)"]
     emissoes = []
     for l in linhas:
         for p in l.partes:
@@ -504,7 +510,8 @@ def tabelas(linhas: list[LinhaComissao], com_custos: bool = True) -> tuple[list,
                      e.programa or "", conta, p.passageiros, p.pontos, p.venda or 0, p.taxas]
             if com_custos:
                 linha += [p.custo or 0, p.lucro if p.lucro is not None else ""]
-            linha += [e.emissor_nome or "", p.percentual, ", ".join(p.com), e.preco_venda or 0]
+            linha += [e.tipo_venda, e.agencia.nome if e.agencia_id and e.agencia else "",
+                      e.emissor_nome or "", p.percentual, ", ".join(p.com), e.preco_venda or 0]
             emissoes.append(linha)
     return cab_resumo, resumo, cab, emissoes
 

@@ -2,13 +2,13 @@
 import unicodedata
 from datetime import date, datetime
 
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from ..models import Usuario
 from ..parser import _normalizar
 from ..permissoes import pode
-from ..models_mvo import FORMAS_EMISSAO, ContaPrograma, Emissao, EmissaoPassageiro, Lancamento
+from ..models_mvo import FORMAS_EMISSAO, Agencia, ContaPrograma, Emissao, EmissaoPassageiro, Lancamento
 from .contas import (
     ErroMVO,
     cancelar_lancamento,
@@ -271,8 +271,6 @@ def ligar_emissores(db: Session) -> int:
     db.flush()   # o nome que acabou de ser criado ou corrigido precisa estar no banco para a busca abaixo
     sem_usuario = or_(Emissao.emissor_id.is_(None), Emissao.emissor_id.not_in(select(Usuario.id)))
     nomes = db.scalars(select(Emissao.emissor_nome).where(sem_usuario, Emissao.emissor_nome.is_not(None)).distinct()).all()
-    if not nomes:
-        return 0
     equipe = [(uid, unome) for uid, unome in db.execute(select(Usuario.id, Usuario.nome))]
     ligadas = 0
     for nome in nomes:
@@ -280,9 +278,48 @@ def ligar_emissores(db: Session) -> int:
         if uid:
             ligadas += db.execute(update(Emissao).where(sem_usuario, Emissao.emissor_nome == nome)
                                   .values(emissor_id=uid).execution_options(synchronize_session=False)).rowcount or 0
+    ligadas += _ligar_vendedores(db, equipe)
     if ligadas:
         db.expire_all()   # as emissões já carregadas nesta sessão passam a mostrar o usuário novo
     return ligadas
+
+
+def _ligar_vendedores(db: Session, equipe: list) -> int:
+    """O mesmo para quem vendeu: a emissão que guarda só os nomes dos vendedores (vinda do Manager antes de a
+    pessoa ter acesso) ganha os usuários quando todos os nomes são de alguém da equipe. Sem isso a comissão já
+    acha a pessoa pelo nome, mas a emissão não aparece para ela em "as minhas"."""
+    so_nome = (Emissao.vendedor_nome.is_not(None), Emissao.vendedor_ids.is_(None), Emissao.vendedor_id.is_(None))
+    ligadas = 0
+    for texto in db.scalars(select(Emissao.vendedor_nome).where(*so_nome).distinct()).all():
+        nomes = [n.strip() for n in texto.split(",") if n.strip()]
+        ids = [usuario_do_nome(n, equipe) for n in nomes]
+        if nomes and all(ids) and len(set(ids)) == len(ids):
+            ligadas += db.execute(update(Emissao).where(*so_nome, Emissao.vendedor_nome == texto)
+                                  .values(vendedor_id=ids[0], vendedor_ids=",".join(str(i) for i in ids))
+                                  .execution_options(synchronize_session=False)).rowcount or 0
+    return ligadas
+
+
+# ---------------------------------------------------------------- agência ou cliente final
+# Dois tipos de emissão. Para agência (B2B) ou franquia (B2F) só existe quem emitiu. Para cliente final (sem
+# agência, ou com uma "agência" do tipo B2C) existe quem emitiu e quem vendeu. A mesma regra, emissão por emissão,
+# está em Emissao.de_agencia.
+
+VENDAS_PARA = {"agencia": "Agências", "cliente_final": "Cliente final"}
+
+
+def _ids_de_agencias():
+    return select(Agencia.id).where(func.coalesce(Agencia.tipo_negocio, "B2B") != "B2C")
+
+
+def condicao_para_agencia():
+    """Condição SQL: a emissão é para agência ou franquia."""
+    return and_(Emissao.agencia_id.is_not(None), Emissao.agencia_id.in_(_ids_de_agencias()))
+
+
+def condicao_cliente_final():
+    """Condição SQL: a emissão é para cliente final (sem agência, agência apagada ou "agência" B2C)."""
+    return or_(Emissao.agencia_id.is_(None), Emissao.agencia_id.not_in(_ids_de_agencias()))
 
 
 # ---------------------------------------------------------------- de quem é a emissão

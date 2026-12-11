@@ -59,7 +59,8 @@
       <h2>Emissor e pagamento</h2>
       <ul class="resumo-lado">
         <li><span>Quem emitiu</span><b>{{ e.emissor_nome or "—" }}</b></li>
-        <li><span>Quem vendeu</span><b>{{ e.vendeu or "—" }}</b></li>
+        {% if e.de_agencia %}<li><span>Venda para</span><b>Agência (só quem emitiu)</b></li>
+        {% else %}<li><span>Quem vendeu</span><b>{{ e.vendeu or "—" }}</b></li>{% endif %}
         <li><span>Pagamento</span><b>{{ e.metodo_pagamento or "—" }}</b></li>
         <li><span>Conta que recebeu</span><b>{{ e.conta_recebedora or "—" }}</b></li>
         {% if ve_custo %}<li><span>Taxa do cartão</span><b>{{ e.taxa_cartao|dinheiro if e.taxa_cartao else "—" }}</b></li>{% endif %}
@@ -109,16 +110,17 @@
       <div><label>Taxa Bagagem (R$)</label><input name="taxa_bagagem" type="text" inputmode="decimal" value="{{ e.taxa_bagagem|campo }}" {{ bloqueado }}></div>
       {% if ve_custo %}<div><label>Outros custos (R$)</label><input name="outros_custos" type="text" inputmode="decimal" value="{{ e.outros_custos|campo }}" {{ bloqueado }}></div>{% endif %}
       <div style="grid-column:1/-1"><label>Cliente</label><input name="cliente_nome" type="text" value="{{ e.cliente_nome or '' }}" {{ bloqueado }}></div>
-      <div style="grid-column:1/-1"><label>Agência que comprou</label>
-        <select name="agencia_id" data-escolha {{ travado }}><option value="">— cliente direto —</option>
-          {% for a in agencias %}<option value="{{ a.id }}" {{ 'selected' if e.agencia_id == a.id }}>{{ a.nome }}{% if a.ativo == false %} (inativa){% endif %}</option>{% endfor %}
+      <div style="grid-column:1/-1"><label>Venda para</label>
+        <select name="agencia_id" id="agencia-da-emissao" data-escolha {{ travado }}><option value="">Cliente final (sem agência)</option>
+          {% for a in agencias %}<option value="{{ a.id }}" data-tipo="{{ a.tipo_negocio or 'B2B' }}" {{ 'selected' if e.agencia_id == a.id }}>{{ a.nome }} · {{ a.tipo_negocio or "B2B" }}{% if a.ativo == false %} (inativa){% endif %}</option>{% endfor %}
         </select></div>
       <div><label>Quem emitiu</label>
         <select name="emissor_id" data-escolha {{ travado }}>
           {% if not e.emissor_id %}<option value="">{{ e.emissor_nome or "—" }}</option>{% endif %}
           {% for u in equipe %}<option value="{{ u.id }}" {{ 'selected' if e.emissor_id == u.id }}>{{ u.nome }}</option>{% endfor %}
         </select></div>
-      <div style="grid-column:1/-1"><label>Quem vendeu</label>
+      <div style="grid-column:1/-1" id="so-emissor" hidden><div class="ajuda" style="margin:0">Emissão para agência: só existe quem emitiu (não há “Quem vendeu”).</div></div>
+      <div style="grid-column:1/-1" id="quem-vendeu"><label>Quem vendeu <span class="muted" style="font-weight:400">(venda para cliente final)</span></label>
         <input type="hidden" name="vendedores_form" value="1">
         <div class="marcar-varios">
           {% for u in equipe %}<label><input type="checkbox" name="vendedor_id" value="{{ u.id }}" {{ 'checked' if u.id in e.ids_vendedores }} {{ travado }}> {{ u.nome }}</label>{% endfor %}
@@ -142,4 +144,19 @@
     {% endif %}
   </form>
 </div>
+<script>
+  // venda para agência (B2B ou B2F): só existe quem emitiu. "Quem vendeu" é da venda para cliente final
+  (function () {
+    const agencia = document.getElementById('agencia-da-emissao'), bloco = document.getElementById('quem-vendeu');
+    const aviso = document.getElementById('so-emissor');
+    if (!agencia || !bloco) return;
+    function ajustar() {
+      const o = agencia.selectedOptions[0];
+      const paraAgencia = !!(o && o.value) && (o.dataset.tipo || 'B2B') !== 'B2C';
+      bloco.hidden = paraAgencia; aviso.hidden = !paraAgencia;
+    }
+    ['change', 'input'].forEach((evento) => agencia.addEventListener(evento, ajustar));
+    ajustar();
+  })();
+</script>
 {% endblock %}

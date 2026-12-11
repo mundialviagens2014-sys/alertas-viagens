@@ -602,3 +602,83 @@ def test_historico_do_manager_pedidos_compras_lancamentos_contratos(db):
         assert db.query(PedidoEmissao).count() == 3
     finally:
         site.__exit__(None, None, None)
+
+
+def test_vendedor_do_manager_so_no_cliente_final(db):
+    """A planilha de emissões do Manager traz quem emitiu e quem vendeu. Para agência só existe quem emitiu; para
+    cliente final (sem agência, ou "agência" do tipo B2C) entram os dois."""
+    from datetime import datetime
+
+    from app.models_mvo import Agencia, Emissao
+    from app.mvo.comissoes import comissoes_do_mes
+    from app.mvo.emissoes import ligar_emissores
+
+    janny = Usuario(nome="Janny Vale", login="janny", senha_hash=gerar_hash_senha("x"), comissao_pct=10, comissao_base="venda")
+    vitoria = Usuario(nome="Ana Vitória Lima", login="vitoria", senha_hash=gerar_hash_senha("x"), comissao_pct=10,
+                      comissao_base="venda")
+    db.add_all([janny, vitoria, Agencia(nome="Viaje Bem", tipo_negocio="B2B"),
+                Agencia(nome="Alan telegram", tipo_negocio="B2C")])
+    db.flush()
+    # já estavam no MVO: a 1 veio do Manager sem vendedor; a 5 teve o vendedor marcado à mão no MVO
+    db.add(Emissao(id_manager=1, localizador="AAA111", data_emissao=datetime(2025, 6, 5, 9, 0), emissor_id=janny.id,
+                   emissor_nome="Janny Vale", preco_venda=1000.0))
+    db.add(Emissao(id_manager=5, localizador="EEE555", data_emissao=datetime(2025, 6, 5, 9, 0), emissor_id=janny.id,
+                   emissor_nome="Janny Vale", vendedor_id=janny.id, vendedor_ids=f"{janny.id},{vitoria.id}",
+                   vendedor_nome="Janny Vale, Ana Vitória Lima", preco_venda=1000.0))
+    db.commit()
+    linhas = [
+        ["ID emissão", "Data emissão", "Localizador", "Origem", "Destino", "Agência", "Cliente", "Emissor", "Vendedor",
+         "Valor venda (R$)"],
+        [1, "05/06/2025 09:00", "AAA111", "GRU", "FOR", "", "Maria Souza", "Janny Vale", "Ana Vitória", 1000],
+        [2, "05/06/2025 10:00", "BBB222", "GRU", "FOR", "Viaje Bem", "", "Janny Vale", "Ana Vitória", 1000],
+        [3, "05/06/2025 11:00", "CCC333", "GRU", "FOR", "", "José Lima", "Janny Vale", "janny  vale", 1000],
+        [4, "05/06/2025 12:00", "DDD444", "GRU", "FOR", "Alan telegram", "", "Ana Vitória", "Janny Vale; Fulano de Tal", 1000],
+        [5, "05/06/2025 09:00", "EEE555", "GRU", "FOR", "", "Carla Dias", "Janny Vale", "Ana Vitória", 1000],
+        [6, "05/06/2025 13:00", "FFF666", "GRU", "FOR", "Agência Nova", "", "Janny Vale", "Ana Vitória", 1000],
+        [7, "05/06/2025 14:00", "GGG777", "GRU", "FOR", "", "Rui Sá", "Ana Vitória", "", 1000],
+    ]
+    titulos, mapa, corpo = imp.ler(_xlsx(linhas), "e.xlsx", "emissoes")
+    assert titulos[mapa["vendedores"]] == "Vendedor" and titulos[mapa["emissor"]] == "Emissor"
+    assert titulos[mapa["preco_venda"]] == "Valor venda (R$)"      # "Vendedor" não é confundido com o valor da venda
+    itens = imp.analisar(db, "emissoes", mapa, corpo)
+    por_loc = {i.dados["localizador"]: i for i in itens}
+    assert por_loc["BBB222"].dados["venda_para"] == "agencia" and por_loc["AAA111"].dados["venda_para"] == "cliente_final"
+    assert any("na agência só existe quem emitiu" in m for m in por_loc["BBB222"].mensagens)
+    assert not any("vendedor" in m for m in por_loc["AAA111"].mensagens)
+    imp.aplicar(db, "emissoes", itens, usuario="teste")
+    db.commit()
+    e = {x.localizador: x for x in db.query(Emissao)}
+    # cliente final: quem emitiu e quem vendeu (a emissão que já estava no MVO foi completada)
+    assert (e["AAA111"].emissor_id, e["AAA111"].vendedor_id, e["AAA111"].vendedor_ids) == (janny.id, vitoria.id, str(vitoria.id))
+    assert (e["AAA111"].vendeu, e["AAA111"].outro_vendedor, e["AAA111"].tipo_venda) == ("Ana Vitória", True, "Cliente final")
+    # agência: só quem emitiu, mesmo com vendedor na planilha (a conhecida e a que ainda não está no MVO)
+    assert (e["BBB222"].vendedor_id, e["BBB222"].vendedor_nome, e["BBB222"].vendeu, e["BBB222"].tipo_venda) == (None, None, None, "Agência")
+    assert (e["FFF666"].vendedor_id, e["FFF666"].vendedor_nome) == (None, None)
+    # o vendedor é a própria pessoa que emitiu: não há vendedor à parte
+    assert (e["CCC333"].vendedor_id, e["CCC333"].vendedor_nome, e["CCC333"].vendeu) == (None, None, "Janny Vale")
+    # "agência" B2C é cliente final; um dos vendedores não tem acesso ao MVO: ficam os nomes
+    assert (e["DDD444"].vendedor_id, e["DDD444"].vendedor_ids, e["DDD444"].vendedor_nome) == (None, None, "Janny Vale, Fulano de Tal")
+    assert e["DDD444"].tipo_venda == "Cliente final"
+    # o vendedor marcado no MVO não muda; sem vendedor na planilha, vale quem emitiu
+    assert e["EEE555"].vendedor_ids == f"{janny.id},{vitoria.id}"
+    assert (e["GGG777"].vendedor_nome, e["GGG777"].vendeu) == (None, "Ana Vitória")
+
+    # comissões de junho/2025: a venda é de quem vendeu no cliente final e de quem emitiu na agência
+    linhas_c = {l.vendedor_nome: l for l in comissoes_do_mes(db, 2025, 6)}
+    assert linhas_c["Janny Vale"].vendido == 1000 + 1000 + 1000 + 500 + 500      # BBB, FFF, CCC, 1/2 DDD, 1/2 EEE
+    assert linhas_c["Ana Vitória Lima"].vendido == 1000 + 500 + 1000             # AAA, 1/2 EEE, GGG
+    assert linhas_c["Fulano de Tal"].vendido == 500 and linhas_c["Fulano de Tal"].vendedor_id is None
+
+    # a pessoa que só tinha o nome ganha acesso: a emissão passa a apontar para os usuários
+    fulano = Usuario(nome="Fulano de Tal", login="fulano", senha_hash=gerar_hash_senha("x"))
+    db.add(fulano)
+    assert ligar_emissores(db) == 1
+    db.commit()
+    db.refresh(e["DDD444"])
+    assert (e["DDD444"].vendedor_id, e["DDD444"].vendedor_ids) == (janny.id, f"{janny.id},{fulano.id}")
+    # importar de novo não muda nada
+    imp.aplicar(db, "emissoes", imp.analisar(db, "emissoes", mapa, corpo), usuario="teste")
+    db.commit()
+    db.expire_all()
+    assert db.query(Emissao).count() == 7
+    assert (e["AAA111"].vendedor_ids, e["DDD444"].vendedor_ids) == (str(vitoria.id), f"{janny.id},{fulano.id}")

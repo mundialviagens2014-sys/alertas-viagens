@@ -215,8 +215,22 @@ class Emissao(Base):
     )
 
     @property
+    def de_agencia(self) -> bool:
+        """Vendida para uma agência (B2B) ou franquia (B2F): nela só existe quem emitiu. Sem agência, ou com uma
+        "agência" do tipo B2C, é venda para cliente final: tem quem emitiu e quem vendeu."""
+        agencia = self.agencia if self.agencia_id else None
+        return agencia is not None and (agencia.tipo_negocio or "B2B") != "B2C"
+
+    @property
+    def tipo_venda(self) -> str:
+        return "Agência" if self.de_agencia else "Cliente final"
+
+    @property
     def vendeu(self) -> str | None:
-        """Nome de quem vendeu: o vendedor informado ou, sem ele, quem emitiu."""
+        """Nome de quem vendeu. Para agência não existe vendedor; para cliente final é o vendedor informado ou,
+        sem ele, quem emitiu."""
+        if self.de_agencia:
+            return None
         return self.vendedor_nome or self.emissor_nome
 
     @property
@@ -226,8 +240,8 @@ class Emissao(Base):
 
     @property
     def outro_vendedor(self) -> bool:
-        """Uma pessoa emitiu e outra vendeu."""
-        return bool(self.vendedor_nome) and self.vendedor_nome != self.emissor_nome
+        """Uma pessoa emitiu e outra vendeu (só existe na venda para cliente final)."""
+        return not self.de_agencia and bool(self.vendedor_nome) and self.vendedor_nome != self.emissor_nome
 
     @property
     def total(self) -> float:

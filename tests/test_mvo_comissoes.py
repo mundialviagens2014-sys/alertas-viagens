@@ -317,9 +317,11 @@ def test_comissao_e_so_de_quem_vendeu_e_dividida_entre_os_vendedores(db):
     assert [l.vendedor_nome for l in comissoes_do_mes(db, 2026, 10, vendedor_id=bia.id)] == ["Bia Balcao"]
     _, resumo, cab, emissoes = tabelas(list(linhas.values()))
     assert cab[-4:] == ["Emitida por", "Parte do vendedor (%)", "Dividiu com", "Venda inteira (R$)"]
+    assert cab[-6:-4] == ["Venda para", "Agência"]    # os dois tipos de emissão: agência ou cliente final
     assert len(emissoes) == 7                         # 1 + 1 + 2 + 3: a emissão dividida aparece para cada vendedor
     da_bia = next(l for l in emissoes if l[1] == "Bia Balcao")
     assert (da_bia[9], da_bia[-4], da_bia[-3], da_bia[-2], da_bia[-1]) == (500.0, "Caio Emissor", 50, "Julia Vendas", 1000)
+    assert (da_bia[-6], da_bia[-5]) == ("Cliente final", "")
     assert round(sum(l[9] for l in emissoes), 2) == 3000.0   # as partes somam as vendas do mês
 
     adm = _site("admin", "admin123")
@@ -422,12 +424,19 @@ def test_quem_tem_acesso_nao_aparece_como_pessoa_sem_acesso(db):
     assert ligar_emissores(db) == 0                          # nada a fazer na segunda vez
 
     # acesso excluído num banco antigo, sem a trava entre as tabelas: a emissão aponta para um usuário que não existe
-    from sqlalchemy import text
+    # (a trava é desligada e religada na MESMA conexão: pela sessão, o "ON" podia cair em outra conexão do
+    # conjunto e esta voltava sem a trava para os testes seguintes, que contam com o ON DELETE SET NULL)
+    from app.database import engine
     db.commit()
-    db.execute(text("PRAGMA foreign_keys=OFF"))
-    db.execute(text("UPDATE emissoes SET emissor_id = 9999 WHERE id = :id"), {"id": da_ana.id})
-    db.commit()
-    db.execute(text("PRAGMA foreign_keys=ON"))
+    with engine.connect() as conexao:
+        conexao.exec_driver_sql("PRAGMA foreign_keys=OFF")
+        try:
+            conexao.exec_driver_sql("UPDATE emissoes SET emissor_id = 9999 WHERE id = ?", (da_ana.id,))
+            conexao.commit()
+        finally:
+            conexao.rollback()
+            conexao.exec_driver_sql("PRAGMA foreign_keys=ON")
+            assert conexao.exec_driver_sql("PRAGMA foreign_keys").scalar() == 1
     db.refresh(da_ana)
     assert da_ana.emissor_id == 9999
     assert {l.vendedor_nome: l.quantidade for l in comissoes_do_mes(db, 2026, 10)}["Ana Vitória"] == 2

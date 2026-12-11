@@ -179,3 +179,85 @@ def test_administrador_ve_e_altera_tudo_e_atendente_so_os_alertas(db):
             assert atendente.get(caminho).status_code == 403, caminho
     finally:
         atendente.__exit__(None, None, None)
+
+
+def test_agencia_so_tem_quem_emitiu_e_cliente_final_tem_quem_vendeu(db):
+    """Dois tipos de emissão: para agência (B2B/B2F) só existe quem emitiu; para cliente final (sem agência, ou
+    "agência" do tipo B2C) existe quem emitiu e quem vendeu."""
+    from app.mvo.comissoes import comissoes_do_mes
+    edu = _usuario(db, "Edu Emissor", papel="emissor", comissao_pct=10, comissao_base="venda")
+    vera = _usuario(db, "Vera Vendas", papel="emissor", comissao_pct=10, comissao_base="venda")
+    conta = _conta(db, saldo=900_000)
+    parceira, consumidor = Agencia(nome="Viaje Bem", tipo_negocio="B2B"), Agencia(nome="Alan telegram", tipo_negocio="B2C")
+    db.add_all([parceira, consumidor])
+    db.commit()
+    adm = _site("admin", "admin123")
+    try:
+        base = {"forma": "programa_proprio", "conta_id": conta.id, "pontos": "10.000", "preco_venda": "1000",
+                "emissor_id": edu.id, "vendedor_id": vera.id, "passageiro_nome": "Maria", "passageiro_cpf": ""}
+        # para agência: o vendedor marcado não vale, a venda é de quem emitiu
+        adm.post("/emissoes/nova", data={**base, "localizador": "AGE001", "agencia_id": parceira.id})
+        # cliente final sem agência e cliente final cadastrado como "agência" B2C: vale quem vendeu
+        adm.post("/emissoes/nova", data={**base, "localizador": "CLI001"})
+        adm.post("/emissoes/nova", data={**base, "localizador": "CLI002", "agencia_id": consumidor.id})
+        age, cli, b2c = (db.query(Emissao).filter_by(localizador=loc).one() for loc in ("AGE001", "CLI001", "CLI002"))
+        assert (age.de_agencia, age.tipo_venda, age.vendedor_id, age.vendeu, age.outro_vendedor) == (True, "Agência", None, None, False)
+        assert (cli.de_agencia, cli.tipo_venda, cli.vendedor_id, cli.vendeu, cli.outro_vendedor) == (False, "Cliente final", vera.id, "Vera Vendas", True)
+        assert (b2c.de_agencia, b2c.tipo_venda, b2c.vendeu) == (False, "Cliente final", "Vera Vendas")
+
+        hoje = age.data_emissao
+        linhas = {l.vendedor_nome: l for l in comissoes_do_mes(db, hoje.year, hoje.month)}
+        assert (linhas["Edu Emissor"].quantidade, linhas["Edu Emissor"].vendido) == (1, 1000.0)      # a da agência
+        assert (linhas["Vera Vendas"].quantidade, linhas["Vera Vendas"].vendido) == (2, 2000.0)      # as de cliente final
+
+        # telas: a emissão de agência não mostra "Quem vendeu"; a de cliente final mostra
+        tela = adm.get(f"/emissoes/{age.id}").text
+        assert "Agência (só quem emitiu)" in tela and "vendida por" not in tela
+        tela = adm.get(f"/emissoes/{cli.id}").text
+        assert "vendida por <b>Vera Vendas</b>" in tela and "<span>Quem vendeu</span><b>Vera Vendas</b>" in tela
+        lista = adm.get("/emissoes").text
+        assert lista.count("vendeu: Vera Vendas") == 2
+        emissores = adm.get("/comissoes?ver=emissores").text
+        assert "agência: só quem emitiu" in emissores
+        # planilha: a coluna "Venda para" e o vendedor vazio na emissão de agência
+        import csv
+        import io
+        linhas_csv = list(csv.reader(io.StringIO(adm.get("/emissoes?formato=csv").content.decode("utf-8-sig")), delimiter=";"))
+        titulos = linhas_csv[0]
+        por_loc = {l[titulos.index("Localizador")]: l for l in linhas_csv[1:]}
+        assert (por_loc["AGE001"][titulos.index("Venda para")], por_loc["AGE001"][titulos.index("Vendedor")]) == ("Agência", "")
+        assert (por_loc["CLI001"][titulos.index("Venda para")], por_loc["CLI001"][titulos.index("Vendedor")]) == ("Cliente final", "Vera Vendas")
+        assert por_loc["CLI001"][titulos.index("Emissor")] == "Edu Emissor"
+
+        # passar a venda de cliente final para uma agência tira o vendedor; voltar para cliente final aceita de novo
+        adm.post(f"/emissoes/{cli.id}", data={"localizador": "CLI001", "agencia_id": parceira.id, "vendedores_form": "1",
+                                              "vendedor_id": str(vera.id)})
+        db.refresh(cli)
+        assert (cli.agencia_id, cli.vendedor_id, cli.vendedor_ids) == (parceira.id, None, None)
+        adm.post(f"/emissoes/{cli.id}", data={"localizador": "CLI001", "agencia_id": "", "vendedores_form": "1",
+                                              "vendedor_id": str(vera.id)})
+        db.refresh(cli)
+        assert (cli.agencia_id, cli.vendedor_id) == (None, vera.id)
+        # emissão antiga de agência que ficou com vendedor gravado: a lista e a comissão olham só quem emitiu
+        db.query(Emissao).filter_by(localizador="AGE001").update({"vendedor_id": vera.id, "vendedor_ids": str(vera.id),
+                                                                    "vendedor_nome": "Vera Vendas"})
+        db.commit()
+        db.expire_all()
+        assert (age.vendeu, age.outro_vendedor) == (None, False)
+        da_vera = adm.get(f"/emissoes?vendedor={vera.id}").text
+        do_edu = adm.get(f"/emissoes?vendedor={edu.id}").text
+        assert "AGE001" not in da_vera and "CLI002" in da_vera
+        assert "AGE001" in do_edu and "CLI002" not in do_edu
+        linhas = {l.vendedor_nome: l for l in comissoes_do_mes(db, hoje.year, hoje.month)}
+        assert linhas["Edu Emissor"].quantidade >= 1 and all(p.emissao.localizador != "AGE001" for p in linhas["Vera Vendas"].partes)
+        # filtro da lista pelos dois tipos de emissão, e o resumo com quantas são de cada um
+        so_agencias, so_finais = adm.get("/emissoes?venda=agencia").text, adm.get("/emissoes?venda=cliente_final").text
+        assert "AGE001" in so_agencias and "CLI002" not in so_agencias and "CLI001" not in so_agencias
+        assert "AGE001" not in so_finais and "CLI002" in so_finais and "CLI001" in so_finais
+        assert "1 para agência, 2 para cliente final" in adm.get("/emissoes").text
+        assert "agência: só quem emitiu" in so_agencias
+        # o formulário traz o tipo de cada agência para esconder "Quem vendeu" quando é agência
+        form = adm.get("/emissoes/nova").text
+        assert 'id="quem-vendeu"' in form and 'id="so-emissor"' in form and 'data-detalhe="B2C"' in form
+    finally:
+        adm.__exit__(None, None, None)

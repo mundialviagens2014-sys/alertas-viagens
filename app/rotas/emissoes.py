@@ -42,7 +42,10 @@ from ..mvo.contas import (
 )
 from ..mvo.bilhetes import link_da_emissao
 from ..mvo.emissoes import (
+    VENDAS_PARA,
+    condicao_cliente_final,
     condicao_minhas,
+    condicao_para_agencia,
     eh_minha,
     pode_abrir,
     so_as_visiveis,
@@ -172,6 +175,16 @@ def tela_disponibilidade(request: Request, programa: str = "", pontos: str = "",
 # ---------------------------------------------------------------- lista de emissões
 
 
+SEM_VENDEDOR = {"vendedor_id": None, "vendedor_nome": None, "vendedor_ids": None}
+
+
+def venda_para_agencia(db: Session, agencia_id: int | None) -> bool:
+    """A emissão é para uma agência (B2B) ou franquia (B2F)? Nela só existe quem emitiu. Sem agência, ou com uma
+    "agência" do tipo B2C, é venda para cliente final: tem quem emitiu e quem vendeu."""
+    agencia = db.get(Agencia, agencia_id) if agencia_id else None
+    return agencia is not None and (agencia.tipo_negocio or "B2B") != "B2C"
+
+
 def ler_vendedores(db: Session, valores, emissor_id: int | None) -> dict:
     """Campos de quem vendeu (uma ou mais pessoas). Só o próprio emissor, ou ninguém = vazio.
 
@@ -218,23 +231,25 @@ def filtrar_emissor(consulta, emissor: str):
 
 
 def filtrar_vendedor(consulta, vendedor: str):
-    """Emissões que a pessoa vendeu, sozinha ou com outras. Sem vendedor marcado, quem emitiu é quem vendeu
-    (a mesma regra da comissão, em app/mvo/comissoes.py)."""
+    """Emissões que a pessoa vendeu, sozinha ou com outras. Sem vendedor marcado, e em toda emissão para agência
+    (que só tem quem emitiu), quem emitiu é quem vendeu: a mesma regra da comissão, em app/mvo/comissoes.py."""
     if not vendedor:
         return consulta
-    sem_vendedor = and_(Emissao.vendedor_ids.is_(None), Emissao.vendedor_id.is_(None), Emissao.vendedor_nome.is_(None))
+    para_agencia, cliente_final = condicao_para_agencia(), condicao_cliente_final()
+    sem_vendedor = or_(para_agencia, and_(Emissao.vendedor_ids.is_(None), Emissao.vendedor_id.is_(None),
+                                          Emissao.vendedor_nome.is_(None)))
     if vendedor.isdigit():
         numero = int(vendedor)
         ids = Emissao.vendedor_ids   # "3" ou "3,5,12": o número inteiro, em qualquer posição da lista
         na_lista = or_(ids == str(numero), ids.like(f"{numero},%"), ids.like(f"%,{numero}"), ids.like(f"%,{numero},%"))
-        return consulta.where(or_(na_lista, and_(Emissao.vendedor_ids.is_(None), Emissao.vendedor_id == numero),
-                                  and_(sem_vendedor, Emissao.emissor_id == numero)))
+        vendeu = and_(cliente_final, or_(na_lista, and_(Emissao.vendedor_ids.is_(None), Emissao.vendedor_id == numero)))
+        return consulta.where(or_(vendeu, and_(sem_vendedor, Emissao.emissor_id == numero)))
     if vendedor == "-":
         return consulta.where(sem_vendedor, Emissao.emissor_id.is_(None), Emissao.emissor_nome.is_(None))
     if vendedor.startswith("n:"):
         nome = vendedor[2:]
         return consulta.where(or_(and_(sem_vendedor, Emissao.emissor_id.is_(None), Emissao.emissor_nome == nome),
-                                  and_(Emissao.vendedor_ids.is_(None), Emissao.vendedor_id.is_(None),
+                                  and_(cliente_final, Emissao.vendedor_ids.is_(None), Emissao.vendedor_id.is_(None),
                                        Emissao.vendedor_nome == nome)))
     return consulta
 
@@ -263,7 +278,9 @@ def colunas_emissoes(ve_custo: bool) -> list[Coluna]:
                     Coluna("Taxa do cartão", lambda e: e.taxa_cartao, "dinheiro"),
                     Coluna("Custo total", lambda e: e.custo, "dinheiro"), Coluna("Lucro", lambda e: e.lucro, "dinheiro"),
                     Coluna("Lucro %", lambda e: round(e.lucro_pct, 1) if e.lucro_pct is not None else None, "pct")]
-    colunas += [Coluna("Emissor", lambda e: e.emissor_nome), Coluna("Vendedor", lambda e: e.vendeu),
+    # "Vendedor" só existe na venda para cliente final (sem vendedor marcado, foi quem emitiu); para agência fica vazio
+    colunas += [Coluna("Venda para", lambda e: e.tipo_venda),
+                Coluna("Emissor", lambda e: e.emissor_nome), Coluna("Vendedor", lambda e: e.vendeu),
                 Coluna("Pagamento do cliente", lambda e: e.metodo_pagamento),
                 Coluna("Conta que recebeu", lambda e: e.conta_recebedora), Coluna("Conexões", lambda e: e.conexoes),
                 Coluna("Pedido nº", lambda e: e.pedido_id), Coluna("Registrada por", lambda e: e.usuario),
@@ -284,7 +301,7 @@ def _emissao_no_lugar(termo: str):
 @rotas.get("/emissoes", response_class=HTMLResponse)
 def lista_emissoes(request: Request, de: str = "", ate: str = "", q: str = "", programa: str = "", forma: str = "",
                    ver: str = "ativas", mes: str = "", emissor: str = "", vendedor: str = "", agencia: Inteiro = 0,
-                   formato: str = "", de_quem: str = "",
+                   formato: str = "", de_quem: str = "", venda: str = "",
                    db: Session = Depends(get_db), usuario: Usuario = Depends(pode_ver)):
     hoje = date.today()
     if mes:
@@ -318,6 +335,9 @@ def lista_emissoes(request: Request, de: str = "", ate: str = "", q: str = "", p
         [lambda numero: Emissao.passageiros.any(EmissaoPassageiro.cpf.contains(numero, autoescape=True))])
     if agencia:
         consulta = consulta.where(Emissao.agencia_id == agencia)
+    venda = venda if venda in VENDAS_PARA else ""
+    if venda:   # os dois tipos de emissão: para agência (só quem emitiu) e para cliente final (emitiu e vendeu)
+        consulta = consulta.where(condicao_para_agencia() if venda == "agencia" else condicao_cliente_final())
     consulta = filtrar_emissor(consulta, emissor)
     consulta = filtrar_vendedor(consulta, vendedor)
     # de quem: só quem vê as emissões dos colegas (o Administrador) tem a opção "Todas"; os outros ficam nas que
@@ -341,6 +361,7 @@ def lista_emissoes(request: Request, de: str = "", ate: str = "", q: str = "", p
         "custo": round(sum(e.custo or 0 for e in ativas), 2),
         "lucro": round(sum(e.lucro or 0 for e in ativas if e.lucro is not None), 2),
         "sem_venda": sum(1 for e in ativas if e.preco_venda is None),
+        "para_agencias": sum(1 for e in ativas if e.de_agencia),
     }
     # quem vendeu, no período filtrado (para conferir a comissão): a venda de mais de uma pessoa entra dividida
     # o resumo da equipe é de quem vê as comissões de todos; cada pessoa vê a própria meta no topo
@@ -360,7 +381,7 @@ def lista_emissoes(request: Request, de: str = "", ate: str = "", q: str = "", p
                   programa=programa, forma=forma, ver=ver, mes=mes, meses=meses, emissor=emissor, vendedor=vendedor,
                   emissores=opcoes_emissores(db), agencias=agencias, agencia_filtro=agencia,
                   por_vendedor=por_vendedor, de_quem=de_quem, links_de_quem=links_de_quem, ve_equipe=ve_equipe,
-                  todas_liberadas=todas_liberadas,
+                  todas_liberadas=todas_liberadas, venda=venda, vendas_para=VENDAS_PARA,
                   minha_meta=meta_do_usuario(db, usuario), nome_mes_atual=nome_do_mes(hoje.year, hoje.month),
                   dias_restantes=dias_ate_o_fim(hoje.year, hoje.month))
 
@@ -480,6 +501,8 @@ async def salvar_emissao(request: Request, db: Session = Depends(get_db), usuari
     v["vendedor_ids"] = [int(p) for p in (vendeu["vendedor_ids"] or "").split(",") if p]
     agencia_id = ler_inteiro(v["agencia_id"])
     agencia_id = agencia_id if agencia_id and db.get(Agencia, agencia_id) else None
+    if venda_para_agencia(db, agencia_id):   # para agência só existe quem emitiu: o que veio em "Quem vendeu" não vale
+        vendeu, v["vendedor_ids"] = dict(SEM_VENDEDOR), []
     # compra externa vinculada (só em "fornecedor"): dá o fornecedor, o programa e o custo, se não vieram preenchidos
     compra = db.get(CompraExterna, ler_inteiro(v["compra_externa_id"]) or 0) if forma == "fornecedor" else None
     if compra and compra.status == "cancelada":
@@ -493,7 +516,8 @@ async def salvar_emissao(request: Request, db: Session = Depends(get_db), usuari
             v["outros_custos"] = str(custo).replace(".", ",") if custo is not None else v["outros_custos"]
     # quem só cuida das próprias emissões precisa estar nela: como quem emitiu ou como um dos vendedores
     if not ve_todas(usuario) and emissor.id != usuario.id and usuario.id not in v["vendedor_ids"]:
-        avisar(request, "Você registra as suas emissões: ponha o seu nome em “Quem emitiu” ou marque-se em “Quem vendeu”.", "erro")
+        avisar(request, "Você registra as suas emissões: ponha o seu nome em “Quem emitiu” ou, na venda para cliente final, "
+                        "marque-se em “Quem vendeu”.", "erro")
         return _tela_emissao(request, db, usuario, v, passageiros, status_code=400)
     try:
         emissao = criar_emissao(
@@ -692,6 +716,15 @@ async def alterar_emissao(emissao_id: int, request: Request, db: Session = Depen
             campos.update(emissor_id=emissor.id, emissor_nome=emissor.nome)
     if "vendedor_id" in form or "vendedores_form" in form:
         campos.update(ler_vendedores(db, form.getlist("vendedor_id"), campos.get("emissor_id", e.emissor_id)))
+    if "agencia_id" in form:
+        agencia_id = ler_inteiro(form.get("agencia_id"))
+        campos["agencia_id"] = agencia_id if agencia_id and db.get(Agencia, agencia_id) else None
+    para_agencia = venda_para_agencia(db, campos.get("agencia_id", e.agencia_id))
+    if para_agencia:   # para agência só existe quem emitiu
+        campos.update(SEM_VENDEDOR)
+        if not ve_todas(usuario) and campos.get("emissor_id", e.emissor_id) != usuario.id:
+            avisar(request, "Emissão para agência só tem quem emitiu: ela precisa continuar com você em “Quem emitiu”.", "erro")
+            return voltar(f"/emissoes/{e.id}")
     if not ve_todas(usuario):   # a emissão continua sendo de quem alterou: como emissor ou entre os vendedores
         ids = campos["vendedor_ids"] if "vendedor_ids" in campos else e.vendedor_ids
         primeiro = campos["vendedor_id"] if "vendedor_id" in campos else e.vendedor_id
@@ -699,9 +732,6 @@ async def alterar_emissao(emissao_id: int, request: Request, db: Session = Depen
         if campos.get("emissor_id", e.emissor_id) != usuario.id and usuario.id not in vendedores:
             avisar(request, "A emissão precisa continuar com você em “Quem emitiu” ou em “Quem vendeu”.", "erro")
             return voltar(f"/emissoes/{e.id}")
-    if "agencia_id" in form:
-        agencia_id = ler_inteiro(form.get("agencia_id"))
-        campos["agencia_id"] = agencia_id if agencia_id and db.get(Agencia, agencia_id) else None
     if "metodo_pagamento" in form:
         campos.update(metodo_pagamento=_texto(form.get("metodo_pagamento")) or None,
                       conta_recebedora=_texto(form.get("conta_recebedora")) or None,

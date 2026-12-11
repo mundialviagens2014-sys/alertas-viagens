@@ -21,7 +21,7 @@
 {% if minha_meta %}{{ barra_meta(minha_meta, nome_mes_atual, dias_restantes, mostrar_valores=(ve_custo or minha_meta.tipo != "lucro"), link="/comissoes") }}{% endif %}
 
 <div class="numeros">
-  <div class="numero destaque"><b>{{ resumo.emissoes }}</b><span>{{ "suas emissões no período" if de_quem == "minhas" else "emissões no período" }}</span><small>{{ resumo.passageiros }} passageiro(s)</small></div>
+  <div class="numero destaque"><b>{{ resumo.emissoes }}</b><span>{{ "suas emissões no período" if de_quem == "minhas" else "emissões no período" }}</span><small>{{ resumo.passageiros }} passageiro(s){% if resumo.emissoes %} · {{ resumo.para_agencias }} para agência, {{ resumo.emissoes - resumo.para_agencias }} para cliente final{% endif %}</small></div>
   <div class="numero"><b>{{ resumo.pontos|pontos }}</b><span>pontos usados</span></div>
   <div class="numero"><b>{{ resumo.vendido|reais }}</b><span>vendido (sem taxas)</span>
     {% if resumo.sem_venda %}<small>{{ resumo.sem_venda }} sem preço de venda</small>{% endif %}</div>
@@ -60,6 +60,10 @@
     {% for p in programas %}<option {{ 'selected' if p == programa }}>{{ p }}</option>{% endfor %}</select>
   <select name="forma" style="max-width:190px"><option value="">Todas as formas</option>
     {% for chave, nome in formas_emissao.items() %}<option value="{{ chave }}" {{ 'selected' if chave == forma }}>{{ nome.split(' (')[0] }}</option>{% endfor %}</select>
+  <select name="venda" style="max-width:170px" title="Para agência só existe quem emitiu; para cliente final, quem emitiu e quem vendeu">
+    <option value="">Todas as vendas</option>
+    {% for chave, nome in vendas_para.items() %}<option value="{{ chave }}" {{ 'selected' if chave == venda }}>Só {{ nome|lower }}</option>{% endfor %}
+  </select>
   {% if agencias %}
   <select name="agencia" style="max-width:200px"><option value="0">Todas as agências</option>
     {% for a in agencias %}<option value="{{ a.id }}" {{ 'selected' if agencia_filtro == a.id }}>{{ a.nome }}</option>{% endfor %}</select>
@@ -75,14 +79,14 @@
   <span class="pequeno muted" data-periodo>até</span>
   <input type="date" name="ate" value="{{ ate if not mes else '' }}" style="max-width:160px" title="Até" data-periodo>
   <button class="btn">Filtrar</button>
-  {% if mes or emissor or vendedor or programa or forma or q or agencia_filtro or ver != 'ativas' %}<a href="/emissoes">Limpar</a>{% endif %}
+  {% if mes or emissor or vendedor or programa or forma or q or agencia_filtro or venda or ver != 'ativas' %}<a href="/emissoes">Limpar</a>{% endif %}
 </form>
 
 {% if por_vendedor and (por_vendedor|length > 1 or vendedor or emissor) %}
 <div class="cartao">
   <div class="topo" style="margin-bottom:.6rem">
     <div><h2 style="margin:0">Quem vendeu no período</h2>
-      <p class="ajuda" style="margin:.2rem 0 0">A comissão é de quem vendeu. Venda de mais de uma pessoa entra dividida em partes iguais; sem vendedor marcado, vale quem emitiu.</p></div>
+      <p class="ajuda" style="margin:.2rem 0 0">A comissão é de quem vendeu. Venda de mais de uma pessoa entra dividida em partes iguais; sem vendedor marcado, e em toda emissão para agência (que só tem quem emitiu), vale quem emitiu.</p></div>
     {% if ve_custo %}<a class="btn mini" href="/comissoes{{ '?mes=' ~ mes if mes }}">Ver comissões →</a>{% endif %}
   </div>
   <div class="rolagem">
@@ -108,7 +112,7 @@
 {% if emissoes %}
 <div class="rolagem">
 <table class="tabela">
-  <thead><tr><th>Data</th><th>Localizador</th><th>Trecho</th><th>Cliente e passageiros</th><th>Saiu de</th><th>Emitiu e vendeu</th><th class="num">Pontos</th><th class="num">Valor passagem</th>{% if ve_custo %}<th class="num">Lucro</th>{% endif %}</tr></thead>
+  <thead><tr><th>Data</th><th>Localizador</th><th>Trecho</th><th>Cliente e passageiros</th><th>Saiu de</th><th>Quem emitiu e quem vendeu</th><th class="num">Pontos</th><th class="num">Valor passagem</th>{% if ve_custo %}<th class="num">Lucro</th>{% endif %}</tr></thead>
   <tbody>
   {% for e in emissoes %}
     <tr class="{{ 'cancelado' if e.status != 'ativa' }}">
@@ -122,7 +126,10 @@
       <td class="pequeno">{% if e.conta %}<a href="/contas/{{ e.conta.id }}">{{ e.conta.colaborador.nome }}</a><div class="muted">{{ e.conta.programa }}</div>
         {% elif e.fornecedor %}{{ e.fornecedor.nome }}<div class="muted">fornecedor{% if e.programa %} · {{ e.programa }}{% endif %}</div>
         {% else %}<span class="muted">{{ formas_emissao.get(e.forma, e.forma).split(' (')[0] }}</span>{% endif %}</td>
-      <td class="pequeno">{{ e.emissor_nome or "—" }}{% if e.outro_vendedor %}<div class="muted">vendeu: {{ e.vendedor_nome }}</div>{% endif %}</td>
+      <td class="pequeno">{{ e.emissor_nome or "—" }}
+        {% if e.de_agencia %}<div class="muted">agência: só quem emitiu</div>
+        {% elif e.outro_vendedor %}<div class="muted">vendeu: {{ e.vendedor_nome }}</div>
+        {% else %}<div class="muted">cliente final</div>{% endif %}</td>
       <td class="num">{{ e.pontos|pontos if e.pontos else "" }}</td>
       <td class="num">{{ e.preco_venda|dinheiro if e.preco_venda is not none else "—" }}</td>
       {% if ve_custo %}<td class="num">{% if e.lucro is not none %}<span class="{{ 'mais' if e.lucro >= 0 else 'menos' }}">{{ e.lucro|dinheiro }}</span>{% else %}—{% endif %}</td>{% endif %}
