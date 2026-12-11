@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from ..models import Usuario
 from ..models_mvo import ContaPrograma, Emissao
+from .emissoes import usuario_do_nome
 
 BASES = {"lucro": "sobre o lucro", "venda": "sobre a venda", "total": "sobre o valor total", "passagem": "por passagem"}
 # como cada regra aparece na escolha da tela; em "por passagem" o número é um valor em R$ (não %)
@@ -194,14 +195,22 @@ class LinhaComissao:
         return "-" if self.chave == "-" else "n:" + self.vendedor_nome
 
 
-def vendedores_da_emissao(e: Emissao, usuarios: dict) -> list[tuple[str, int | None, str]]:
-    """(chave, id do usuário, nome) de quem vendeu a emissão. Sem vendedor informado, quem emitiu é quem vendeu."""
+def vendedores_da_emissao(e: Emissao, usuarios: dict, memo: dict | None = None) -> list[tuple[str, int | None, str]]:
+    """(chave, id do usuário, nome) de quem vendeu a emissão. Sem vendedor informado, quem emitiu é quem vendeu.
+
+    Nome gravado sem usuário (emissão do Manager, acesso excluído e criado de novo) é procurado entre os usuários
+    pela mesma regra do importador (emissoes.usuario_do_nome): a pessoa que tem acesso fica numa linha só, com a
+    regra de comissão dela, e não numa linha à parte de "pessoa sem acesso ao sistema"."""
+    memo = memo if memo is not None else {}
     nomes = [n.strip() for n in (e.vendedor_nome or "").split(",")]
     achados: list[tuple[str, int | None, str]] = []
 
     def pelo_nome(nome: str):
-        u = next((u for u in usuarios.values() if u.nome.strip().lower() == nome.lower()), None)
-        return (f"u{u.id}", u.id, u.nome) if u else ("n" + nome.lower(), None, nome)
+        chave = nome.strip().lower()
+        if chave not in memo:
+            memo[chave] = usuario_do_nome(nome, [(u.id, u.nome) for u in usuarios.values()])
+        u = usuarios.get(memo[chave]) if memo[chave] else None
+        return (f"u{u.id}", u.id, u.nome) if u else ("n" + chave, None, nome.strip())
 
     ids = e.ids_vendedores
     for i, numero in enumerate(ids):
@@ -215,7 +224,7 @@ def vendedores_da_emissao(e: Emissao, usuarios: dict) -> list[tuple[str, int | N
         if e.emissor_id and e.emissor_id in usuarios:
             achados = [(f"u{e.emissor_id}", e.emissor_id, usuarios[e.emissor_id].nome)]
         elif e.emissor_nome and e.emissor_nome.strip():
-            achados = [("n" + e.emissor_nome.strip().lower(), None, e.emissor_nome.strip())]
+            achados = [pelo_nome(e.emissor_nome)]
         else:
             achados = [("-", None, "Sem vendedor informado")]
     unicos: dict[str, tuple[str, int | None, str]] = {}
@@ -227,8 +236,9 @@ def vendedores_da_emissao(e: Emissao, usuarios: dict) -> list[tuple[str, int | N
 def linhas_por_vendedor(emissoes, usuarios: dict) -> list[LinhaComissao]:
     """Separa as emissões por quem vendeu; a que tem mais de um vendedor entra em cada um, em partes iguais."""
     linhas: dict[str, LinhaComissao] = {}
+    memo: dict = {}
     for e in emissoes:
-        vendedores = vendedores_da_emissao(e, usuarios)
+        vendedores = vendedores_da_emissao(e, usuarios, memo)
         for chave, numero, nome in vendedores:
             linha = linhas.get(chave)
             if linha is None:

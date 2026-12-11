@@ -11,6 +11,7 @@ from ..models import Usuario
 from ..models_mvo import RegistroAcesso
 from ..mvo.comissoes import descrever_regra
 from ..mvo.contas import ACOES_REGISTRO, registrar
+from ..mvo.emissoes import ligar_emissores
 from ..permissoes import PAPEIS, PERMISSOES, nome_papel
 from ..servicos import gerar_hash_senha
 from .senha import email_valido
@@ -43,6 +44,13 @@ def tela_equipe(request: Request, formato: str = "", db: Session = Depends(get_d
     return render(request, "mvo/equipe.html", usuario, usuarios=usuarios, papeis=PAPEIS, permissoes=PERMISSOES)
 
 
+def _aviso_ligadas(quantas: int) -> str:
+    if not quantas:
+        return ""
+    return (f" {quantas} emissão(ões) que estavam só com o nome da pessoa (do Manager ou de um acesso antigo) "
+            "agora contam neste acesso, inclusive nas comissões.")
+
+
 @rotas.post("/equipe/novo")
 def criar_usuario(request: Request, nome: str = Form(...), login: str = Form(...), senha: str = Form(...),
                   papel: str = Form("atendente"), email: str = Form(""), db: Session = Depends(get_db),
@@ -65,8 +73,9 @@ def criar_usuario(request: Request, nome: str = Form(...), login: str = Form(...
         db.flush()
         registrar(db, usuario, "usuario_criado", f"usuario:{novo.id}", f"{nome} ({login}) como {nome_papel(papel)}",
                   ip_de(request))
+        ligadas = ligar_emissores(db)   # emissões que já existiam só com o nome dela passam a contar neste acesso
         db.commit()
-        avisar(request, f"Acesso criado para {nome} como {nome_papel(papel)}.")
+        avisar(request, f"Acesso criado para {nome} como {nome_papel(papel)}." + _aviso_ligadas(ligadas))
     return voltar("/equipe")
 
 
@@ -104,8 +113,9 @@ def alterar_usuario(uid: int, request: Request, nome: str = Form(...), papel: st
     if mudancas:
         registrar(db, usuario, "usuario_alterado", f"usuario:{alvo.id}", f"{alvo.login}: " + "; ".join(mudancas),
                   ip_de(request))
+        ligadas = ligar_emissores(db)   # nome corrigido pode bater com emissões que só tinham o nome
         db.commit()
-        avisar(request, f"Acesso de {alvo.nome} atualizado.")
+        avisar(request, f"Acesso de {alvo.nome} atualizado." + _aviso_ligadas(ligadas))
     return voltar("/equipe")
 
 

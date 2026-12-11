@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 from ..models import ProgramaMilhas, Usuario
 from ..models_mvo import Emissao
 from ..programas import PROGRAMAS_PONTOS
+from .emissoes import ligar_emissores
 from .precos import migrar_precos_antigos
 
 
@@ -16,6 +17,10 @@ def preparar_mvo(db: Session) -> None:
         for e in sem_emissor:
             e.emissor_nome = e.usuario
             e.emissor_id = por_nome.get(e.usuario)
+        db.flush()
+    # emissão que só tem o nome de quem emitiu (importada antes de a pessoa ter acesso, ou de um acesso recriado)
+    # passa a apontar para o usuário dela: senão ela aparece nas comissões como "sem acesso ao sistema"
+    ligar_emissores(db)
     db.execute(update(Usuario).where(Usuario.comissao_base.is_(None)).values(comissao_base="lucro"))
     # preços B2B/B2C/B2F da versão anterior passam para a lista de preços
     migrar_precos_antigos(db)

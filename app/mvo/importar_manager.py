@@ -29,6 +29,7 @@ from ..programas import nome_programa, parece_programa
 from ..servicos import ajustar_nome, limpar_programas_numero, normalizar_telefone
 from . import importar_historico as hist
 from .contas import formatar_pontos, lancar, so_digitos
+from .emissoes import usuario_do_nome
 
 TIPOS = {
     "pessoas": "Colaboradores (fidelizados) e clientes",
@@ -860,20 +861,8 @@ def _analisar_emissoes(db: Session, mapa: dict[str, int], corpo: list[tuple[int,
 
 
 def _usuario_do_emissor(nome: str, equipe: list) -> int | None:
-    """Quem emitiu no Manager, entre os usuários do MVO: mesmo primeiro nome e os nomes do mais curto contidos no
-    mais longo ("Amanda Santos" = "Amanda Ketlen Barros dos Santos"). Só vale se exatamente um usuário bater."""
-    partes = _chave_nome(nome).split()
-    if not partes:
-        return None
-    achados = []
-    for uid, unome in equipe:
-        outras = _chave_nome(unome).split()
-        if not outras or outras[0] != partes[0]:
-            continue
-        curto, longo = sorted((partes, outras), key=len)
-        if set(curto) <= set(longo):
-            achados.append(uid)
-    return achados[0] if len(achados) == 1 else None
+    """Quem emitiu no Manager, entre os usuários do MVO (a regra fica em emissoes.usuario_do_nome)."""
+    return usuario_do_nome(nome, equipe)
 
 
 def _gravar_emissao(db: Session, item: LinhaManager, usuario: str | None) -> None:

@@ -1,9 +1,12 @@
 """Emissões: registrar (descontando pontos e CPFs da conta), editar dados e cancelar."""
+import unicodedata
 from datetime import date, datetime
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
 
+from ..models import Usuario
+from ..parser import _normalizar
 from ..models_mvo import FORMAS_EMISSAO, ContaPrograma, Emissao, EmissaoPassageiro, Lancamento
 from .contas import (
     ErroMVO,
@@ -234,3 +237,48 @@ def custo_pela_compra(compra, pontos: int | None) -> float | None:
     if pontos and compra.pontos:
         return round(pontos * compra.valor / compra.pontos, 2)
     return round(compra.valor, 2)
+
+
+def usuario_do_nome(nome: str | None, equipe) -> int | None:
+    """Qual usuário do MVO é a pessoa deste nome (gravado numa emissão ou vindo do Manager): mesmo primeiro nome e os
+    nomes do mais curto contidos no mais longo ("Amanda Santos" = "Amanda Ketlen Barros dos Santos"), sem ligar para
+    maiúsculas e acentos. Só vale se exatamente um usuário bater. `equipe` = pares (id, nome)."""
+    def palavras(texto) -> list[str]:   # NFC antes: acento digitado "solto" (letra + sinal) conta como a letra acentuada
+        return _normalizar(unicodedata.normalize("NFC", texto or "")).split()
+
+    partes = palavras(nome)
+    if not partes:
+        return None
+    achados = []
+    for uid, unome in equipe:
+        outras = palavras(unome)
+        if not outras or outras[0] != partes[0]:
+            continue
+        curto, longo = sorted((partes, outras), key=len)
+        if set(curto) <= set(longo):
+            achados.append(uid)
+    return achados[0] if len(achados) == 1 else None
+
+
+def ligar_emissores(db: Session) -> int:
+    """Emissões que guardam só o nome de quem emitiu passam a apontar para o usuário dessa pessoa.
+
+    Acontece com emissão importada do Manager antes de a pessoa ter acesso ao MVO e quando o acesso dela é excluído
+    e criado de novo (a emissão fica com o nome e sem usuário, ou apontando para o usuário que não existe mais).
+    Sem a ligação, a pessoa aparece nas comissões como "sem acesso ao sistema", separada do próprio usuário.
+    Devolve quantas emissões foram ligadas; quem chama grava (commit)."""
+    db.flush()   # o nome que acabou de ser criado ou corrigido precisa estar no banco para a busca abaixo
+    sem_usuario = or_(Emissao.emissor_id.is_(None), Emissao.emissor_id.not_in(select(Usuario.id)))
+    nomes = db.scalars(select(Emissao.emissor_nome).where(sem_usuario, Emissao.emissor_nome.is_not(None)).distinct()).all()
+    if not nomes:
+        return 0
+    equipe = [(uid, unome) for uid, unome in db.execute(select(Usuario.id, Usuario.nome))]
+    ligadas = 0
+    for nome in nomes:
+        uid = usuario_do_nome(nome, equipe)
+        if uid:
+            ligadas += db.execute(update(Emissao).where(sem_usuario, Emissao.emissor_nome == nome)
+                                  .values(emissor_id=uid).execution_options(synchronize_session=False)).rowcount or 0
+    if ligadas:
+        db.expire_all()   # as emissões já carregadas nesta sessão passam a mostrar o usuário novo
+    return ligadas

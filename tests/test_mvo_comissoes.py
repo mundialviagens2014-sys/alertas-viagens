@@ -368,3 +368,103 @@ def test_filtro_por_vendedor_nao_confunde_numeros_parecidos(db):
 
     assert {v: achadas(v) for v in ("1", str(emissor.id), "5", "12", "125", "")} == {
         "1": 0, str(emissor.id): 1, "5": 2, "12": 1, "125": 0, "": 3}
+
+
+def test_quem_tem_acesso_nao_aparece_como_pessoa_sem_acesso(db):
+    """Emissão que só guarda o nome de quem emitiu (Manager, acesso recriado) conta no usuário dessa pessoa."""
+    from app.mvo.emissoes import ligar_emissores
+    janny = _usuario(db, "Janny Vale", comissao_pct=10)
+    ana = _usuario(db, "Ana Vitória")
+    conta = _conta(db)
+    out = datetime(2026, 10, 10, 12)
+
+    def so_o_nome(nome, venda=500):
+        e = criar_emissao(db, conta=conta, pontos=10_000, preco_venda=venda, data_emissao=out, forcar=True,
+                          usuario="Importação", emissor_nome=nome)
+        assert e.emissor_id is None
+        return e
+
+    da_janny = [so_o_nome("Janny Vale"), so_o_nome("JANNY  VALE")]
+    da_ana = so_o_nome("Ana Vitoria")                       # sem o acento
+    de_fora = so_o_nome("Hebert Vasconcelos")
+    com_acesso = criar_emissao(db, conta=conta, pontos=10_000, preco_venda=900, data_emissao=out, forcar=True,
+                               usuario="Ana Vitória", emissor_id=ana.id, emissor_nome=ana.nome)
+    db.commit()
+
+    # mesmo antes de ligar no banco, a comissão já junta a pessoa numa linha só, com a regra dela
+    linhas = {l.vendedor_nome: l for l in comissoes_do_mes(db, 2026, 10)}
+    assert set(linhas) == {"Janny Vale", "Ana Vitória", "Hebert Vasconcelos"}
+    assert (linhas["Janny Vale"].vendedor_id, linhas["Janny Vale"].quantidade, linhas["Janny Vale"].comissao) == (janny.id, 2, 60.0)
+    assert (linhas["Ana Vitória"].vendedor_id, linhas["Ana Vitória"].quantidade) == (ana.id, 2)
+    assert linhas["Hebert Vasconcelos"].vendedor_id is None
+
+    # ao iniciar o site, as emissões passam a apontar para o usuário (o nome gravado continua o mesmo)
+    assert ligar_emissores(db) == 3
+    db.commit()
+    for e in da_janny + [da_ana, de_fora, com_acesso]:
+        db.refresh(e)
+    assert [e.emissor_id for e in da_janny] == [janny.id, janny.id] and da_janny[1].emissor_nome == "JANNY  VALE"
+    assert (da_ana.emissor_id, de_fora.emissor_id, com_acesso.emissor_id) == (ana.id, None, ana.id)
+    assert ligar_emissores(db) == 0                          # nada a fazer na segunda vez
+
+    # acesso excluído num banco antigo, sem a trava entre as tabelas: a emissão aponta para um usuário que não existe
+    from sqlalchemy import text
+    db.commit()
+    db.execute(text("PRAGMA foreign_keys=OFF"))
+    db.execute(text("UPDATE emissoes SET emissor_id = 9999 WHERE id = :id"), {"id": da_ana.id})
+    db.commit()
+    db.execute(text("PRAGMA foreign_keys=ON"))
+    db.refresh(da_ana)
+    assert da_ana.emissor_id == 9999
+    assert {l.vendedor_nome: l.quantidade for l in comissoes_do_mes(db, 2026, 10)}["Ana Vitória"] == 2
+    assert ligar_emissores(db) == 1
+    db.commit()
+    db.refresh(da_ana)
+    assert da_ana.emissor_id == ana.id
+
+    adm = _site("admin", "admin123")
+    try:
+        tela = adm.get("/comissoes?mes=2026-10").text
+        assert tela.count("pessoa sem acesso ao sistema") == 1          # só o Hebert, que não tem acesso
+        assert f'name="pct_{janny.id}"' in tela and f'name="pct_{ana.id}"' in tela
+        # os filtros da lista de emissões acham as emissões pelo usuário
+        assert adm.get(f"/emissoes?mes=2026-10&vendedor={janny.id}").text.count('class="codigo"') == 2
+        assert adm.get(f"/emissoes?mes=2026-10&emissor={ana.id}").text.count('class="codigo"') == 2
+    finally:
+        adm.__exit__(None, None, None)
+
+
+def test_criar_o_acesso_liga_as_emissoes_que_so_tinham_o_nome(db):
+    conta = _conta(db)
+    antigas = [criar_emissao(db, conta=conta, pontos=1000, preco_venda=100, forcar=True, usuario="Importação",
+                             emissor_nome="Felype Allyson Silva") for _ in range(2)]
+    duvida = criar_emissao(db, conta=conta, pontos=1000, preco_venda=100, forcar=True, usuario="Importação",
+                           emissor_nome="Ana")
+    db.commit()
+    adm = _site("admin", "admin123")
+    try:
+        r = adm.post("/equipe/novo", data={"nome": "Felype Allyson", "login": "felype", "senha": "senha123", "papel": "gestor"})
+        assert "2 emissão(ões) que estavam só com o nome da pessoa" in r.text
+        felype = db.query(Usuario).filter_by(login="felype").one()
+        for e in antigas:
+            db.refresh(e)
+        assert [e.emissor_id for e in antigas] == [felype.id, felype.id]
+        # duas pessoas com o mesmo primeiro nome: "Ana" sozinho não dá para saber de quem é, fica como está
+        adm.post("/equipe/novo", data={"nome": "Ana Vitória", "login": "anav", "senha": "senha123", "papel": "gestor"})
+        adm.post("/equipe/novo", data={"nome": "Ana Souza", "login": "anas", "senha": "senha123", "papel": "gestor"})
+        db.refresh(duvida)
+        assert duvida.emissor_id is not None       # ligada quando só existia uma Ana
+        # trocar o nome de um acesso também liga o que passa a bater
+        solta = criar_emissao(db, conta=conta, pontos=1000, preco_venda=100, forcar=True, usuario="Importação",
+                              emissor_nome="Janny Vale")
+        db.commit()
+        r = adm.post("/equipe/novo", data={"nome": "Jani", "login": "janny", "senha": "senha123", "papel": "gestor"})
+        janny = db.query(Usuario).filter_by(login="janny").one()
+        db.refresh(solta)
+        assert solta.emissor_id is None
+        r = adm.post(f"/equipe/{janny.id}", data={"nome": "Janny Vale", "papel": "gestor", "ativo": "on", "email": ""})
+        assert "1 emissão(ões) que estavam só com o nome da pessoa" in r.text
+        db.refresh(solta)
+        assert solta.emissor_id == janny.id
+    finally:
+        adm.__exit__(None, None, None)
