@@ -2244,6 +2244,9 @@ form.filtros .faixa-filtro input:focus { background: var(--papel-2) !important; 
 .escolha-vazio { padding: .6rem; font-size: .82rem; color: var(--tinta-2); }
 .escolha-info { margin-top: .3rem; font-size: .78rem; line-height: 1.35; color: var(--tinta-2); font-variant-numeric: tabular-nums; }
 .escolha-info.alerta { color: var(--alerta); font-weight: 600; }
+/* "Venda para" e "Agente" são campos estreitos com nomes compridos (agente + agência): a lista abre mais larga que o campo */
+.escolha:has(#agencia_id) .escolha-lista, .escolha:has(#agencia-da-emissao) .escolha-lista, #campo-agente .escolha-lista {
+  right: auto; width: max(100%, min(24rem, calc(100vw - 3.5rem))); }
 .escolha-info-grupo { display: inline-block; margin-right: .15rem; padding: .08rem .5rem; border-radius: 99px; background: var(--azul-claro);
   color: var(--azul-texto); font-size: .78rem; font-weight: 600; }
 [data-tema="escuro"] .escolha-lista { box-shadow: 0 14px 36px -8px rgba(0, 0, 0, .6); }

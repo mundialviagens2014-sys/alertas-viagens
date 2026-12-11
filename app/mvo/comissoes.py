@@ -511,7 +511,7 @@ def tabelas(linhas: list[LinhaComissao], com_custos: bool = True) -> tuple[list,
             if com_custos:
                 linha += [p.custo or 0, p.lucro if p.lucro is not None else ""]
             linha += [e.tipo_venda, e.agencia.nome if e.agencia_id and e.agencia else "",
-                      (e.agente or "") if e.agencia_id else "",      # quem pediu na agência
+                      e.agente or "",      # quem pediu (quase sempre alguém da agência)
                       e.emissor_nome or "", p.percentual, ", ".join(p.com), e.preco_venda or 0]
             emissoes.append(linha)
     return cab_resumo, resumo, cab, emissoes

@@ -81,7 +81,7 @@
           <td class="pequeno">{{ e.data_emissao|data }}</td>
           <td><a class="codigo" href="/emissoes/{{ e.id }}">{{ e.localizador or "ver" }}</a></td>
           <td class="pequeno">{{ rota_emissao(e) }}</td>
-          <td class="pequeno">{% if e.agencia_id and e.agencia %}{{ e.agencia.nome }}{% if e.agente %}<div class="muted">agente: {{ e.agente }}</div>{% endif %}{% else %}{{ e.cliente_nome or "" }}{% endif %}</td>
+          <td class="pequeno">{% if e.agencia_id and e.agencia %}{{ e.agencia.nome }}{% else %}{{ e.cliente_nome or "" }}{% endif %}{% if e.agente %}<div class="muted">agente: {{ e.agente }}</div>{% endif %}</td>
           <td class="pequeno">{% if e.conta %}{{ e.conta.programa }} · {{ e.conta.colaborador.nome }}{% else %}{{ formas_emissao.get(e.forma, e.forma).split(' (')[0] }}{% endif %}</td>
           <td class="pequeno">{% if e.de_agencia %}<span class="muted">agência: só quem emitiu</span>{% elif e.outro_vendedor %}{{ e.vendedor_nome }}{% else %}<span class="muted">a mesma pessoa</span>{% endif %}</td>
           <td class="num">{{ e.qtd_passageiros or 0 }}</td>
@@ -227,7 +227,7 @@
           <td class="pequeno">{{ e.data_emissao|data }}</td>
           <td><a class="codigo" href="/emissoes/{{ e.id }}">{{ e.localizador or "ver" }}</a></td>
           <td class="pequeno">{{ rota_emissao(e) }}</td>
-          <td class="pequeno">{% if e.agencia_id and e.agencia %}{{ e.agencia.nome }}{% if e.agente %}<div class="muted">agente: {{ e.agente }}</div>{% endif %}{% else %}{{ e.cliente_nome or "" }}{% endif %}</td>
+          <td class="pequeno">{% if e.agencia_id and e.agencia %}{{ e.agencia.nome }}{% else %}{{ e.cliente_nome or "" }}{% endif %}{% if e.agente %}<div class="muted">agente: {{ e.agente }}</div>{% endif %}</td>
           <td class="pequeno">{% if e.conta %}{{ e.conta.programa }} · {{ e.conta.colaborador.nome }}{% else %}{{ formas_emissao.get(e.forma, e.forma).split(' (')[0] }}{% endif %}</td>
           <td class="pequeno">{{ e.emissor_nome or "—" }}</td>
           <td class="pequeno">{% if p.dividida %}<b>{{ p.rotulo }}</b><div class="muted">com {{ p.com|join(", ") }}</div>{% else %}<span class="muted">inteira</span>{% endif %}</td>

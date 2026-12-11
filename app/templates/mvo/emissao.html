@@ -1,7 +1,6 @@
 {% extends "base.html" %}
 {% from "_macros.html" import rota_emissao %}
-{% block titulo %}Emissão {{ e.localizador or e.id }}<script src="/static/escolha.js?v={{ versao }}"></script>
-{% endblock %}
+{% block titulo %}Emissão {{ e.localizador or e.id }}{% endblock %}
 {% block conteudo %}
 {% include "_aeroportos.html" %}
 {% include "mvo/_listas_emissao.html" %}
@@ -63,7 +62,7 @@
         <li><span>Quem emitiu</span><b>{{ e.emissor_nome or "—" }}</b></li>
         {% if e.de_agencia %}<li><span>Venda para</span><b>Agência (só quem emitiu)</b></li>
         {% else %}<li><span>Quem vendeu</span><b>{{ e.vendeu or "—" }}</b></li>{% endif %}
-        {% if e.agencia_id %}<li><span>Agente (quem pediu na agência)</span><b>{{ e.agente or "—" }}</b></li>{% endif %}
+        {% if e.agencia_id or e.agente %}<li><span>Agente (quem pediu)</span><b>{{ e.agente or "—" }}</b></li>{% endif %}
         <li><span>Pagamento</span><b>{{ e.metodo_pagamento or "—" }}</b></li>
         <li><span>Conta que recebeu</span><b>{{ e.conta_recebedora or "—" }}</b></li>
         {% if ve_custo %}<li><span>Taxa do cartão</span><b>{{ e.taxa_cartao|dinheiro if e.taxa_cartao else "—" }}</b></li>{% endif %}
@@ -114,11 +113,11 @@
       {% if ve_custo %}<div><label>Outros custos (R$)</label><input name="outros_custos" type="text" inputmode="decimal" value="{{ e.outros_custos|campo }}" {{ bloqueado }}></div>{% endif %}
       <div style="grid-column:1/-1"><label>Cliente</label><input name="cliente_nome" type="text" value="{{ e.cliente_nome or '' }}" {{ bloqueado }}></div>
       <div style="grid-column:1/-1"><label>Venda para</label>
-        <select name="agencia_id" id="agencia-da-emissao" data-escolha {{ travado }}><option value="">Cliente final (sem agência)</option>
+        <select name="agencia_id" id="agencia-da-emissao" data-escolha {{ travado }}><option value="">Cliente final</option>
           {% for a in agencias %}<option value="{{ a.id }}" data-tipo="{{ a.tipo_negocio or 'B2B' }}" {{ 'selected' if e.agencia_id == a.id }}>{{ a.nome }} · {{ a.tipo_negocio or "B2B" }}{% if a.ativo == false %} (inativa){% endif %}</option>{% endfor %}
         </select></div>
-      <div id="campo-agente" {{ 'hidden' if not e.agencia_id }}><label for="agente-da-emissao">Agente</label>
-        <input id="agente-da-emissao" name="agente" type="text" maxlength="120" list="lista-agentes" autocomplete="off" value="{{ e.agente or '' }}" placeholder="quem pediu na agência" {{ bloqueado }}>
+      <div id="campo-agente"><label for="agente-da-emissao">Agente</label>
+        <input id="agente-da-emissao" name="agente" type="text" maxlength="120" list="lista-agentes" data-escolha autocomplete="off" value="{{ e.agente or '' }}" placeholder="quem pediu" {{ bloqueado }}>
         <datalist id="lista-agentes"></datalist></div>
       <div><label>Quem emitiu</label>
         <select name="emissor_id" data-escolha {{ travado }}>
@@ -150,23 +149,19 @@
     {% endif %}
   </form>
 </div>
-<script type="application/json" id="agentes-por-agencia">{{ agentes|tojson }}</script>
+{# as listas com busca (escolha.js): o <script> estava dentro do título da página e por isso nunca rodava aqui (11/12) #}
+<script src="/static/escolha.js?v={{ versao }}"></script>
+{% with campo_agente="agente-da-emissao", campo_agencia="agencia-da-emissao", lista="lista-agentes" %}{% include "mvo/_agente_lista.html" %}{% endwith %}
 <script>
   // venda para agência (B2B ou B2F): só existe quem emitiu. "Quem vendeu" é da venda para cliente final
   (function () {
     const agencia = document.getElementById('agencia-da-emissao'), bloco = document.getElementById('quem-vendeu');
     const aviso = document.getElementById('so-emissor');
     if (!agencia || !bloco) return;
-    const agentes = JSON.parse(document.getElementById('agentes-por-agencia').textContent || '{}');
-    const campoAgente = document.getElementById('campo-agente'), lista = document.getElementById('lista-agentes');
     function ajustar() {
       const o = agencia.selectedOptions[0];
       const paraAgencia = !!(o && o.value) && (o.dataset.tipo || 'B2B') !== 'B2C';
       bloco.hidden = paraAgencia; aviso.hidden = !paraAgencia;
-      // o agente (quem pediu na agência) só existe quando a venda tem agência
-      const temAgencia = !!(o && o.value);
-      campoAgente.hidden = !temAgencia;
-      lista.replaceChildren(...(temAgencia ? (agentes[o.value] || []) : []).map((nome) => { const op = document.createElement('option'); op.value = nome; return op; }));
     }
     ['change', 'input'].forEach((evento) => agencia.addEventListener(evento, ajustar));
     ajustar();

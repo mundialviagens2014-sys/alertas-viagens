@@ -184,7 +184,7 @@ def descricao_da_emissao(e: Emissao) -> str:
     partes.append(f"{e.qtd_passageiros or 1} passageiro{'s' if (e.qtd_passageiros or 1) != 1 else ''}")
     if e.data_ida:
         partes.append(f"voo em {e.data_ida:%d/%m/%Y}")
-    if e.agencia_id and e.agente:      # quem pediu na agência: a agência sabe de quem é cada passagem
+    if e.agente:      # quem pediu: a agência sabe de quem é cada passagem
         partes.append(f"agente {e.agente}")
     return " · ".join(partes)[:200]
 

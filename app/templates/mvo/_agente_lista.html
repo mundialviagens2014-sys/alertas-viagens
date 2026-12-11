@@ -1,0 +1,32 @@
+{# A lista do campo "Agente" (quem pediu): os agentes já usados, cada um com a agência dele. Com a agência escolhida
+   em "Venda para", só os agentes dela; sem agência, todos, com a agência ao lado. Escolher um agente da lista
+   preenche a agência dele (evento "mvo-escolha" de static/escolha.js). Quem inclui informa: campo_agente (o id do
+   <input>), campo_agencia (o id do <select>) e lista (o id do <datalist>); `agentes` vem da rota. #}
+<script type="application/json" id="agentes-conhecidos">{{ agentes|tojson }}</script>
+<script>
+(() => {
+  const agente = document.getElementById({{ campo_agente|tojson }}), agencia = document.getElementById({{ campo_agencia|tojson }});
+  const lista = document.getElementById({{ lista|tojson }});
+  if (!agente || !agencia || !lista) return;
+  const agentes = JSON.parse(document.getElementById('agentes-conhecidos').textContent || '[]');
+  function listar() {
+    const id = agencia.value;
+    lista.replaceChildren(...agentes.filter((a) => !id || String(a.agencia_id) === id).map((a) => {
+      const op = document.createElement('option');
+      op.value = a.nome;
+      op.dataset.detalhe = id ? '' : (a.agencia || 'sem agência');
+      if (a.agencia_id) op.dataset.agencia = a.agencia_id;
+      return op;
+    }));
+  }
+  ['change', 'input'].forEach((evento) => agencia.addEventListener(evento, listar));
+  agente.addEventListener('mvo-escolha', (e) => {
+    const id = e.detail && e.detail.dados && e.detail.dados.agencia;
+    if (!id || agencia.value === String(id) || agencia.disabled) return;
+    if (![...agencia.options].some((o) => o.value === String(id))) return;   // agência fora da lista (inativa): fica como está
+    agencia.value = String(id);
+    agencia.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  listar();
+})();
+</script>

@@ -56,6 +56,7 @@
       <td class="pequeno"><b>{{ i.papel|capitalize }}</b>
         {% if e.de_agencia %}<div class="muted">{{ e.agencia.nome }}{% if e.agente %} · agente: {{ e.agente }}{% endif %}</div>
         {% else %}
+        {% if e.agente %}<div class="muted">agente: {{ e.agente }}</div>{% endif %}
         {% if p and p.dividida %}<div class="muted">{{ p.rotulo }} da venda · com {{ p.com|join(", ") }}</div>{% endif %}
         {% if p and not i.emitiu %}<div class="muted">emitiu: {{ e.emissor_nome or "—" }}</div>{% endif %}
         {% if not p %}<div class="muted">vendeu: {{ e.vendeu or "—" }}</div>{% endif %}

@@ -44,7 +44,7 @@ from ..mvo.contas import (
 from ..mvo.bilhetes import link_da_emissao
 from ..mvo.emissoes import (
     VENDAS_PARA,
-    agentes_por_agencia,
+    agentes_conhecidos,
     alerta_de_saldo,
     condicao_cliente_final,
     condicao_minhas,
@@ -278,7 +278,7 @@ def colunas_emissoes(ve_custo: bool) -> list[Coluna]:
         Coluna("Nomes dos passageiros", lambda e: [p.nome for p in e.passageiros]),
         Coluna("CPFs dos passageiros", lambda e: [col_.documento(p.cpf) for p in e.passageiros if p.cpf]),
         Coluna("Cliente", lambda e: e.cliente_nome), Coluna("Agência", lambda e: e.agencia.nome if e.agencia else None),
-        Coluna("Agente", lambda e: e.agente if e.agencia_id else None),   # quem pediu na agência
+        Coluna("Agente", lambda e: e.agente),   # quem pediu (quase sempre alguém da agência)
         Coluna("Conta (colaborador)", lambda e: e.conta.colaborador.nome if e.conta else None),
         Coluna("Fornecedor", lambda e: e.fornecedor.nome if e.fornecedor else None),
         Coluna("Pontos", lambda e: e.pontos, "pontos"), Coluna("Preço de venda", lambda e: e.preco_venda, "dinheiro"),
@@ -445,7 +445,7 @@ def _tela_emissao(request: Request, db: Session, usuario: Usuario, v: dict, pass
                       precos=precos, formas=FORMAS_EMISSAO, equipe=equipe, metodos=METODOS_PAGAMENTO,
                       agencias=agencias, pedido=pedido, companhias=opcoes_companhias(db),
                       contas_recebedoras=opcoes_contas_recebedoras(db), todas_as_contas=todas_as_contas,
-                      sem_controle=sem_controle, agentes=agentes_por_agencia(db))
+                      sem_controle=sem_controle, agentes=agentes_conhecidos(db))
     resposta.status_code = status_code
     return resposta
 
@@ -711,7 +711,7 @@ def ver_emissao(emissao_id: int, request: Request, db: Session = Depends(get_db)
 
     return render(request, "mvo/emissao.html", usuario, e=e, equipe=equipe, metodos=METODOS_PAGAMENTO,
                   agencias=agencias, pedido=pedido, link_bilhete=link_da_emissao(e),
-                  cobranca=cobranca_da_emissao(db, e.id), agentes=agentes_por_agencia(db),
+                  cobranca=cobranca_da_emissao(db, e.id), agentes=agentes_conhecidos(db),
                   pode_alterar=pode(usuario, "emitir"), pode_excluir=pode(usuario, "milhas_operar"),
                   companhias=opcoes_companhias(db), contas_recebedoras=opcoes_contas_recebedoras(db))
 
@@ -756,10 +756,8 @@ async def alterar_emissao(emissao_id: int, request: Request, db: Session = Depen
     if "agencia_id" in form:
         agencia_id = ler_inteiro(form.get("agencia_id"))
         campos["agencia_id"] = agencia_id if agencia_id and db.get(Agencia, agencia_id) else None
-    if "agente" in form:
+    if "agente" in form:   # quem pediu: fica o que foi escrito, com agência ou sem
         campos["agente"] = ler_agente(form.get("agente"))
-    if not campos.get("agencia_id", e.agencia_id):   # sem agência não há agente (quem pediu na agência)
-        campos["agente"] = None
     para_agencia = venda_para_agencia(db, campos.get("agencia_id", e.agencia_id))
     if para_agencia:   # para agência só existe quem emitiu
         campos.update(SEM_VENDEDOR)

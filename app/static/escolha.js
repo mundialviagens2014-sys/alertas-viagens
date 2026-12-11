@@ -6,7 +6,8 @@
 // - <input list="id" data-escolha>: texto livre com a lista suspensa (o que for digitado continua valendo).
 //
 // Cada <option> pode ter data-nome (o que aparece no campo e é copiado), data-detalhe (à direita na lista e embaixo
-// do campo) e data-grupo; <optgroup> vira o título do grupo. Quem muda o valor por código (select.value = …, como a
+// do campo) e data-grupo; <optgroup> vira o título do grupo. Ao escolher uma opção da lista, o campo dispara o evento
+// "mvo-escolha" com os dados dela (detail.dados = os data-* da opção). Quem muda o valor por código (select.value = …, como a
 // leitura do print pela IA) é acompanhado sozinho. Teclado: setas, Enter, Esc; Tab confirma a opção destacada.
 (() => {
   const normal = (t) => (t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
@@ -24,7 +25,8 @@
       if (detalhe && valor) detalhe = detalhe.replace(new RegExp('\\s*\\(' + valor.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\)$'), '');
       if (normal(detalhe) === normal(nome)) detalhe = '';
       const grupo = o.dataset.grupo || (o.parentElement && o.parentElement.tagName === 'OPTGROUP' ? o.parentElement.label : '');
-      return { valor, nome, detalhe, grupo, vazio: !datalist && valor === '', busca: normal([valor, nome, detalhe, grupo].join(' ')) };
+      // dados: os data-* da opção, para quem ouve o evento "mvo-escolha" (ex.: a agência do agente escolhido)
+      return { valor, nome, detalhe, grupo, dados: Object.assign({}, o.dataset), vazio: !datalist && valor === '', busca: normal([valor, nome, detalhe, grupo].join(' ')) };
     });
   }
 
@@ -153,8 +155,8 @@
     }
     function ativar(n) {
       lista.querySelector('.ativa')?.classList.remove('ativa');
-      ativo = n;
       const li = n >= 0 ? lista.querySelector(`[data-n="${n}"]`) : null;
+      ativo = li ? n : -1;   // sem opção nessa posição (nada bateu com o que foi digitado): nenhuma fica destacada
       if (!li) { entrada.removeAttribute('aria-activedescendant'); return; }
       li.classList.add('ativa'); entrada.setAttribute('aria-activedescendant', li.id);
       li.scrollIntoView({ block: 'nearest' });
@@ -187,6 +189,8 @@
       avisoAte = 0;
       sincronizar(); fechar();
       if (mudou) avisarMudanca();
+      // qual opção foi escolhida (duas podem ter o mesmo texto): quem precisa dos dados dela ouve este evento
+      campo.dispatchEvent(new CustomEvent('mvo-escolha', { bubbles: true, detail: { valor: it.valor, nome: it.nome, detalhe: it.detalhe, dados: it.dados } }));
     }
     function resolver() {   // saiu do campo ou deu Enter sem opção destacada
       const texto = entrada.value.trim();

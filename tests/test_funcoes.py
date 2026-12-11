@@ -264,14 +264,14 @@ def test_agencia_so_tem_quem_emitiu_e_cliente_final_tem_quem_vendeu(db):
 
 
 def test_agente_quem_pediu_na_agencia(db):
-    """O agente é a pessoa da agência que fez o pedido. Entra ao registrar a emissão e aparece na tela dela, na
-    lista, na planilha, na cobrança e nas comissões. Sem agência não há agente."""
+    """O agente é quem fez o pedido (a pessoa da agência). Entra ao registrar a emissão, numa lista sempre à vista ao
+    lado de "Venda para", e aparece na tela dela, na lista, na planilha, na cobrança e nas comissões."""
     import csv
     import io
 
     from app.models_mvo import Cobranca, PedidoEmissao
     from app.mvo.comissoes import comissoes_do_mes, tabelas
-    from app.mvo.emissoes import agentes_por_agencia
+    from app.mvo.emissoes import agentes_conhecidos, agentes_por_agencia
     from app.rotas.emissoes import campos_da_leitura
     from app.rotas.pedidos import valores_do_pedido
 
@@ -285,17 +285,28 @@ def test_agente_quem_pediu_na_agencia(db):
         base = {"forma": "programa_proprio", "conta_id": conta.id, "pontos": "10.000", "preco_venda": "1000",
                 "emissor_id": edu.id, "passageiro_nome": "Maria", "passageiro_cpf": ""}
         r = adm.post("/emissoes/nova", data={**base, "localizador": "AGT001", "agencia_id": viaje.id, "agente": "  Carla   Souza "})
-        assert "Emissão registrada" in r.text and "<span>Agente (quem pediu na agência)</span><b>Carla Souza</b>" in r.text
-        # venda para cliente final (sem agência): o agente digitado não fica
-        adm.post("/emissoes/nova", data={**base, "localizador": "AGT002", "agente": "Fulano"})
-        com, sem = (db.query(Emissao).filter_by(localizador=loc).one() for loc in ("AGT001", "AGT002"))
-        assert (com.agente, sem.agente) == ("Carla Souza", None)
-        assert "Agente (quem pediu" not in adm.get(f"/emissoes/{sem.id}").text
+        assert "Emissão registrada" in r.text and "<span>Agente (quem pediu)</span><b>Carla Souza</b>" in r.text
+        # sem agência em "Venda para", o agente escrito também fica (antes era apagado); sem agente, a linha não aparece
+        adm.post("/emissoes/nova", data={**base, "localizador": "AGT002", "agente": "Fulano Avulso"})
+        adm.post("/emissoes/nova", data={**base, "localizador": "AGT003"})
+        com, sem, nenhum = (db.query(Emissao).filter_by(localizador=loc).one() for loc in ("AGT001", "AGT002", "AGT003"))
+        assert (com.agente, sem.agente, sem.agencia_id, nenhum.agente) == ("Carla Souza", "Fulano Avulso", None, None)
+        assert "<span>Agente (quem pediu)</span><b>Fulano Avulso</b>" in adm.get(f"/emissoes/{sem.id}").text
+        assert "Agente (quem pediu" not in adm.get(f"/emissoes/{nenhum.id}").text
 
-        # o formulário sugere os agentes já usados naquela agência
+        # a lista do campo "Agente": os já usados, cada um com a agência dele (o de sem agência também entra)
         assert agentes_por_agencia(db) == {viaje.id: ["Carla Souza"]}
+        assert sorted(agentes_conhecidos(db), key=lambda a: a["nome"]) == [
+            {"nome": "Carla Souza", "agencia_id": viaje.id, "agencia": "Viaje Bem"},
+            {"nome": "Fulano Avulso", "agencia_id": None, "agencia": ""}]
         form = adm.get("/emissoes/nova").text
-        assert 'id="campo-agente"' in form and 'id="agentes-por-agencia"' in form and "Carla Souza" in form
+        # o campo fica sempre à vista, ao lado de "Venda para", como lista com busca; escolher um agente preenche a agência
+        assert '<div id="campo-agente"><label for="agente">Agente</label>' in form
+        assert 'name="agente" type="text" maxlength="120" list="lista-agentes" data-escolha' in form
+        assert 'id="agentes-conhecidos"' in form and '"nome": "Carla Souza"' in form and "mvo-escolha" in form
+        assert form.index('for="agencia_id">Venda para') < form.index('for="agente">Agente') < form.index('id="quem-vendeu"')
+        tela = adm.get(f"/emissoes/{com.id}").text
+        assert '<div id="campo-agente"><label for="agente-da-emissao">Agente</label>' in tela and 'id="agentes-conhecidos"' in tela
 
         # lista (com a busca pelo agente) e planilha
         lista = adm.get("/emissoes").text
@@ -306,7 +317,8 @@ def test_agente_quem_pediu_na_agencia(db):
         titulos = linhas_csv[0]
         por_loc = {l[titulos.index("Localizador")]: l for l in linhas_csv[1:]}
         assert titulos.index("Agente") == titulos.index("Agência") + 1
-        assert (por_loc["AGT001"][titulos.index("Agente")], por_loc["AGT002"][titulos.index("Agente")]) == ("Carla Souza", "")
+        coluna = titulos.index("Agente")
+        assert [por_loc[loc][coluna] for loc in ("AGT001", "AGT002", "AGT003")] == ["Carla Souza", "Fulano Avulso", ""]
 
         # comissões: a agência e o agente aparecem junto de quem emitiu; a planilha tem a coluna
         assert "agente: Carla Souza" in adm.get("/comissoes").text
@@ -333,13 +345,16 @@ def test_agente_quem_pediu_na_agencia(db):
         from app.main import app
         assert "agente Carla Souza" in TestClient(app).get(f"/cobranca/{c.token}").text
 
-        # alterar: troca o agente; tirar a agência apaga o agente
+        # alterar: troca o agente; tirar a agência não apaga quem pediu
         adm.post(f"/emissoes/{com.id}", data={"localizador": "AGT001", "agencia_id": viaje.id, "agente": "Rui Lima"})
         db.refresh(com)
         assert com.agente == "Rui Lima"
         adm.post(f"/emissoes/{com.id}", data={"localizador": "AGT001", "agencia_id": "", "agente": "Rui Lima"})
         db.refresh(com)
-        assert (com.agencia_id, com.agente) == (None, None)
+        assert (com.agencia_id, com.agente) == (None, "Rui Lima")
+        adm.post(f"/emissoes/{com.id}", data={"localizador": "AGT001", "agencia_id": "", "agente": ""})
+        db.refresh(com)
+        assert com.agente is None
 
         # pedido de emissão: quem pediu na agência vira o agente da emissão
         pedido = PedidoEmissao(requisitante_nome="Carla Souza", agencia_id=viaje.id, origem="FOR", destino="GRU")
