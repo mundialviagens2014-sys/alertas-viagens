@@ -82,12 +82,13 @@ def test_cada_conta_organiza_o_proprio_menu(db):
 
 def test_permissao_e_itens_novos_valem_mesmo_com_o_menu_organizado(db):
     emissor = Usuario(nome="Emissor", login="emissor", senha_hash="x", papel="emissor")
-    # a conta pôs Comissões (sem permissão de custos) no topo e guardou uma ordem antiga, sem "Lançamentos"
-    menu.guardar(emissor, "manager", ["@inicio", "comissoes", "inicio", "@movimentacao", "pedidos", "emissoes",
-                                      "item-que-nao-existe"], ["comissoes", "inicio", "pedidos", "emissoes"])
+    # a conta pôs Venda de milhas (sem permissão de custos) no topo e guardou uma ordem antiga, sem "Lançamentos"
+    menu.guardar(emissor, "manager", ["@inicio", "venda_milhas", "inicio", "@movimentacao", "pedidos", "emissoes",
+                                      "item-que-nao-existe"], ["venda_milhas", "inicio", "pedidos", "emissoes"])
     secoes = menu.montar("manager", emissor, "painel", pode, {}, {})
     titulos = [i["titulo"] for s in secoes for i in s["itens"]]
-    assert "Comissões" not in titulos  # sem permissão: nunca aparece
+    assert "Venda de milhas" not in titulos  # sem permissão: nunca aparece
+    assert "Comissões" in titulos  # cada pessoa vê a própria meta e as próprias emissões
     assert titulos[:4] == ["Início", "Pedidos de emissão", "Emissões", "Lançamentos"]  # o que faltava, no lugar de sempre
     assert secoes[0]["itens"][0]["ativo"] and "item-que-nao-existe" not in menu.preferencias(emissor)["manager"]["ordem"]
     # uma ordem quebrada (JSON ruim) volta ao menu de sempre

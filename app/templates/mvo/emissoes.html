@@ -1,24 +1,27 @@
 {% extends "base.html" %}
 {% from "_macros.html" import rota_emissao %}
+{% from "mvo/_meta.html" import barra_meta %}
 {% block titulo %}Emissões{% endblock %}
 {% block conteudo %}
 {% set ve_custo = pode(usuario, "custos") %}
 <div class="topo">
   <div>
     <h1>Emissões</h1>
-    <p class="sub">Passagens emitidas: de qual conta saíram os pontos, quem emitiu, para quem, por quanto e o lucro.</p>
+    <p class="sub">{% if todas_liberadas %}Passagens emitidas: de qual conta saíram os pontos, quem emitiu, para quem, por quanto e o lucro.{% else %}As suas emissões: as que você emitiu e as que você vendeu.{% endif %}</p>
   </div>
   <div class="acoes">
     {% include "_exportar.html" %}
-    {% if ve_custo %}<a class="btn" href="/comissoes{{ '?mes=' ~ mes if mes }}">Comissões por vendedor</a>{% endif %}
+    <a class="btn" href="/comissoes{{ '?mes=' ~ mes if mes }}">{{ "Comissões por vendedor" if ve_equipe else "Minhas comissões" }}</a>
     <a class="btn btn-bilhete" href="/bilhetes">Gerar bilhete</a>
     {% if pode(usuario, "configurar", "milhas_operar", "custos") %}<a class="btn" href="/importar-manager?tipo=emissoes">Importar planilha</a>{% endif %}
-    {% if pode(usuario, "milhas_operar") %}<a class="btn primario" href="/emissoes/nova">+ Registrar emissão</a>{% endif %}
+    {% if pode(usuario, "emitir") %}<a class="btn primario" href="/emissoes/nova">+ Registrar emissão</a>{% endif %}
   </div>
 </div>
 
+{% if minha_meta %}{{ barra_meta(minha_meta, nome_mes_atual, dias_restantes, mostrar_valores=(ve_custo or minha_meta.tipo != "lucro"), link="/comissoes") }}{% endif %}
+
 <div class="numeros">
-  <div class="numero destaque"><b>{{ resumo.emissoes }}</b><span>emissões no período</span><small>{{ resumo.passageiros }} passageiro(s)</small></div>
+  <div class="numero destaque"><b>{{ resumo.emissoes }}</b><span>{{ "suas emissões no período" if de_quem == "minhas" else "emissões no período" }}</span><small>{{ resumo.passageiros }} passageiro(s)</small></div>
   <div class="numero"><b>{{ resumo.pontos|pontos }}</b><span>pontos usados</span></div>
   <div class="numero"><b>{{ resumo.vendido|reais }}</b><span>vendido (sem taxas)</span>
     {% if resumo.sem_venda %}<small>{{ resumo.sem_venda }} sem preço de venda</small>{% endif %}</div>
@@ -29,11 +32,19 @@
 </div>
 
 <form class="filtros" method="get" action="/emissoes" id="filtros-emissoes">
+  {% if todas_liberadas %}
+  <nav class="segmentos" aria-label="De quem são as emissões">
+    <a class="{{ 'ativo' if de_quem == 'todas' }}" href="{{ links_de_quem.todas }}">Todas</a>
+    <a class="{{ 'ativo' if de_quem == 'minhas' }}" href="{{ links_de_quem.minhas }}" title="As que você emitiu ou vendeu">Minhas emissões</a>
+  </nav>
+  <input type="hidden" name="de_quem" value="{{ de_quem }}">
+  {% endif %}
   <select name="mes" style="max-width:190px" title="Mês">
     <option value="">{{ "Período escolhido" if (de or ate) and not mes else "Últimos 30 dias" }}</option>
     {% for m in meses %}{% set a, n = m.split("-") %}
     <option value="{{ m }}" {{ 'selected' if m == mes }}>{{ ["", "janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"][n|int] }} de {{ a }}</option>{% endfor %}
   </select>
+  {% if todas_liberadas %}
   <select name="emissor" style="max-width:200px" title="Quem emitiu">
     <option value="">Todos os emissores</option>
     {% for valor, nome in emissores %}<option value="{{ valor }}" {{ 'selected' if valor == emissor }}>{{ nome }}</option>{% endfor %}
@@ -44,6 +55,7 @@
     {% for valor, nome in emissores %}<option value="{{ valor }}" {{ 'selected' if valor == vendedor }}>{{ nome }}</option>{% endfor %}
     <option value="-" {{ 'selected' if vendedor == '-' }}>Sem vendedor informado</option>
   </select>
+  {% endif %}
   <select name="programa" style="max-width:170px"><option value="">Todos os programas</option>
     {% for p in programas %}<option {{ 'selected' if p == programa }}>{{ p }}</option>{% endfor %}</select>
   <select name="forma" style="max-width:190px"><option value="">Todas as formas</option>
@@ -120,7 +132,9 @@
 </table>
 </div>
 {% else %}
-<div class="vazio"><b>Nenhuma emissão nesse período</b>{% if pode(usuario, "milhas_operar") %}<a href="/emissoes/nova">Registrar uma emissão</a>{% endif %}</div>
+<div class="vazio"><b>{{ "Nenhuma emissão sua nesse período" if de_quem == "minhas" else "Nenhuma emissão nesse período" }}</b>
+  {% if de_quem == "minhas" %}Aqui aparecem as que você emitiu ou vendeu.{% if todas_liberadas %} <a href="{{ links_de_quem.todas }}">Ver as de todos</a>{% endif %}{% endif %}
+  {% if pode(usuario, "emitir") %}<a href="/emissoes/nova">Registrar uma emissão</a>{% endif %}</div>
 {% endif %}
 <script>
   // com um mês escolhido, as datas "de/até" ficam de lado

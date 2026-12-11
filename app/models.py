@@ -44,6 +44,10 @@ class Usuario(Base):
     # comissão de quem emite passagens: % sobre o lucro ou sobre a venda das emissões do mês
     comissao_pct: Mapped[float | None] = mapped_column(Float)
     comissao_base: Mapped[str | None] = mapped_column(String(10), default="lucro")
+    # meta do mês, definida pelo administrador em Comissões: o valor e o que ele mede
+    # (vendido, lucro ou emissoes; ver METAS em app/mvo/comissoes.py). Vazio = sem meta
+    meta_valor: Mapped[float | None] = mapped_column(Float)
+    meta_tipo: Mapped[str | None] = mapped_column(String(12))
     # para o "Esqueci minha senha": o link de redefinição vai para este e-mail
     email: Mapped[str | None] = mapped_column(String(160))
     # como a pessoa organizou o menu lateral (ordem e itens escondidos, por sistema; ver app/menu.py)

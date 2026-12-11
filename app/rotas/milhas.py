@@ -24,6 +24,7 @@ from ..models_mvo import (
     Fornecedor,
     Lancamento,
 )
+from ..mvo.emissoes import so_as_visiveis
 from ..mvo.contas import (
     ErroMVO,
     cancelar_lancamento,
@@ -280,8 +281,9 @@ def ver_colaborador(col_id: int, request: Request, db: Session = Depends(get_db)
     cfgs = {p.nome: p for p in db.scalars(select(ProgramaMilhas))}
     sits = situacoes(db, list(col.contas), cfgs)
     desde = datetime.now() - timedelta(days=365)
-    emissoes = db.scalars(
-        select(Emissao).where(Emissao.conta_id.in_([c.id for c in col.contas] or [0]), Emissao.data_emissao >= desde)
+    emissoes = db.scalars(   # quem não vê as emissões dos colegas tem aqui só as próprias
+        so_as_visiveis(select(Emissao).where(Emissao.conta_id.in_([c.id for c in col.contas] or [0]),
+                                             Emissao.data_emissao >= desde), usuario)
         .order_by(Emissao.data_emissao.desc()).limit(30)
     ).all()
     usados = {c.programa for c in col.contas}
@@ -750,7 +752,8 @@ def ver_fornecedor(forn_id: int, request: Request, db: Session = Depends(get_db)
         .order_by(Lancamento.data_efetivacao.desc()).limit(200)
     ).all()
     emissoes = db.scalars(
-        select(Emissao).where(Emissao.fornecedor_id == f.id).order_by(Emissao.data_emissao.desc()).limit(200)
+        so_as_visiveis(select(Emissao).where(Emissao.fornecedor_id == f.id), usuario)
+        .order_by(Emissao.data_emissao.desc()).limit(200)
     ).all()
     return render(request, "mvo/fornecedor.html", usuario, f=f, lancamentos=lancamentos, emissoes=emissoes)
 

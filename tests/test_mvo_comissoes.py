@@ -102,7 +102,21 @@ def test_comissao_do_mes_sem_vendedor_marcado_vale_quem_emitiu(db):
 
     emissor = _site("rafael")
     try:
-        assert emissor.get("/comissoes").status_code == 403  # sem acesso a custos
+        # quem não é Administrador vê a própria página: as emissões dele, nada da equipe
+        tela = emissor.get("/comissoes?mes=2026-10")
+        assert tela.status_code == 200 and "Minhas comissões" in tela.text
+        assert "Julia Vendas" not in tela.text and "Comissões por vendedor" not in tela.text
+        assert tela.text.count('class="codigo"') == 2
+        # ele não vê custos (nem o lucro das vendas dele); a comissão dele, que agora é 15% da venda, ele vê
+        assert "490" not in tela.text and "Lucro (sua parte)" not in tela.text
+        assert "R$ 120,00" in tela.text and "15% sobre a venda" in tela.text
+        # planilhas, percentuais e metas são só do Administrador
+        assert emissor.get("/comissoes/2026-10.xlsx").status_code == 403
+        assert emissor.get("/comissoes/2026-10.zip").status_code == 403
+        assert emissor.post("/comissoes/percentuais", data={f"pct_{rafa.id}": "90"}).status_code == 403
+        assert emissor.post("/comissoes/metas", data={f"meta_{rafa.id}": "1"}).status_code == 403
+        db.refresh(rafa)
+        assert (rafa.comissao_pct, rafa.meta_valor) == (15, None)
     finally:
         emissor.__exit__(None, None, None)
 

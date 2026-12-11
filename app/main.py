@@ -1217,8 +1217,11 @@ def ver_cliente(cliente_id: int, request: Request, db: Session = Depends(get_db)
     site_msg = site if link_nas_mensagens(db) else ""
     emissoes = []
     if pode(usuario, "milhas_ver"):
+        from .mvo.emissoes import so_as_visiveis   # quem não vê as emissões dos colegas tem aqui só as próprias
+
         emissoes = db.scalars(
-            select(Emissao).where(Emissao.cliente_id == cliente_id).order_by(Emissao.data_emissao.desc()).limit(30)
+            so_as_visiveis(select(Emissao).where(Emissao.cliente_id == cliente_id), usuario)
+            .order_by(Emissao.data_emissao.desc()).limit(30)
         ).all()
     # confirmação do cadastro: a que espera envio, a última enviada ou, sem nenhuma, uma com todos os trechos
     conf = _confirmacao_do_cliente(cliente)

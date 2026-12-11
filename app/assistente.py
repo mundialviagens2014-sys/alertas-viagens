@@ -58,7 +58,7 @@ SUGESTOES = ["Quantos clientes estão em conversa?", "Quantas promoções para e
 
 # atalhos que não estão no menu: (id, título, endereço, permissões, outros jeitos de pedir)
 ATALHOS = [
-    ("nova_emissao", "Registrar emissão", "/emissoes/nova", ("milhas_operar",), ("nova emissao", "registrar emissao", "emitir")),
+    ("nova_emissao", "Registrar emissão", "/emissoes/nova", ("milhas_ver", "emitir"), ("nova emissao", "registrar emissao", "emitir")),
     ("novo_pedido", "Novo pedido de emissão", "/pedidos/novo", ("milhas_ver",), ("novo pedido", "pedir emissao")),
     ("nova_proposta", "Nova proposta", "/propostas/nova", (), ("nova proposta", "fazer proposta", "criar proposta")),
     ("novo_cliente", "Novo cliente", "/clientes/novo", (), ("novo cliente", "cadastrar cliente")),

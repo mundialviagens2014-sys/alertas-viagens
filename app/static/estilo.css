@@ -2367,3 +2367,30 @@ body:has(.assistente) .aviso-pilha { bottom: 5rem; }
 @keyframes esq-entrar { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .esqueleto-pagina, .esqueleto-pagina i::after { animation: none; } }
 @media (max-width: 900px) { .esqueleto-pagina { z-index: 4; } }
+
+/* Meta do mês: a barra de progresso com o valor (Início, Emissões e Comissões) e a miniatura das tabelas */
+.meta { background: var(--papel); border: 1px solid var(--linha); border-radius: var(--raio); box-shadow: var(--sombra-xs); padding: .95rem 1.1rem 1rem; margin-bottom: 1.25rem; }
+.meta-topo { display: flex; align-items: flex-end; justify-content: space-between; gap: 1rem; }
+.meta-rotulo { display: block; font-size: .8rem; font-weight: 600; color: var(--tinta-2); }
+.meta-numeros { margin: .2rem 0 0; color: var(--tinta-2); font-size: .92rem; line-height: 1.25; }
+.meta-numeros b { font-family: var(--titulo); font-size: 1.6rem; font-weight: 700; line-height: 1.05; color: var(--forte); letter-spacing: -.02em; font-variant-numeric: tabular-nums; margin-right: .2rem; }
+.meta-pct { font-family: var(--titulo); font-size: 1.15rem; line-height: 1.2; color: var(--azul-texto); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.meta-trilho { height: 10px; border-radius: 99px; background: var(--neutro); overflow: hidden; margin-top: .7rem; }
+.meta-trilho i { display: block; height: 100%; border-radius: 99px; background: linear-gradient(90deg, var(--azul), #4a86e8); transition: width .6s cubic-bezier(.2, .7, .2, 1); }
+.meta.batida .meta-trilho i, .meta-mini.batida .meta-trilho i { background: linear-gradient(90deg, var(--zap), #3dbb78); }
+.meta.batida .meta-pct { color: var(--zap-escuro); }
+.meta-pe { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .3rem 1rem; margin: .6rem 0 0; font-size: .82rem; color: var(--tinta-2); }
+.meta-pe b { color: var(--tinta); font-weight: 600; }
+.meta.batida .meta-pe b { color: var(--zap-escuro); }
+.meta.sem-meta p { margin: .25rem 0 0; }
+.meta-mini { display: flex; align-items: center; gap: .6rem; }
+.meta-mini .meta-trilho { flex: 1; height: 8px; margin: 0; min-width: 90px; }
+.meta-mini span { min-width: 3.4em; text-align: right; font-size: .82rem; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--tinta-2); }
+.meta-mini.batida span { color: var(--zap-escuro); }
+/* definir a meta: o valor e o que ele mede, lado a lado */
+.campo-meta { display: grid; grid-template-columns: 110px minmax(150px, 1fr); gap: .35rem; align-items: center; }
+/* abas de uma página (Comissões: comissões e metas | quem emitiu) */
+.abas-pagina { margin: 0 0 1.1rem; }
+.periodo-linha { display: flex; flex-wrap: wrap; gap: .5rem .6rem; align-items: center; }
+.periodo-linha input[type="date"] { max-width: 170px; }
+@media (prefers-reduced-motion: reduce) { .meta-trilho i { transition: none; } }

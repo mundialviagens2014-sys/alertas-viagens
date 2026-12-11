@@ -1,21 +1,107 @@
 {% extends "base.html" %}
 {% from "_macros.html" import rota_emissao %}
+{% from "mvo/_meta.html" import barra_meta, mini_meta, valor_meta %}
 {% block titulo %}Comissões{% endblock %}
 {% block conteudo %}
 <div class="topo">
   <div>
     <h1>Comissões por vendedor</h1>
-    <p class="sub">Emissões válidas de <b>{{ nome_mes }}</b>: quem vendeu, quanto vendeu, o lucro e a comissão de cada pessoa.
-      A comissão é só de quem vendeu; venda feita por mais de uma pessoa é dividida em partes iguais.</p>
+    <p class="sub">Emissões válidas de <b>{{ nome_mes }}</b>: quem vendeu, quanto vendeu, o lucro, a comissão e a meta de cada pessoa.
+      A comissão é só de quem vendeu; venda feita por mais de uma pessoa é dividida em partes iguais.
+      Só o Administrador vê a equipe inteira: cada pessoa vê a própria meta e as próprias emissões.</p>
   </div>
   <div class="acoes">
-    <a class="btn" href="/comissoes?mes={{ anterior }}">← Mês anterior</a>
-    {% if not eh_atual %}<a class="btn" href="/comissoes?mes={{ proximo }}">Mês seguinte →</a>{% endif %}
+    <a class="btn" href="/comissoes?mes={{ anterior }}">‹ Mês anterior</a>
+    {% if not eh_atual %}<a class="btn" href="/comissoes?mes={{ proximo }}">Mês seguinte ›</a>{% endif %}
     <a class="btn laranja" href="/comissoes/{{ mes }}.xlsx">Baixar planilha</a>
     <a class="btn" href="/comissoes/{{ mes }}.zip" title="O resumo por vendedor e as emissões do mês, em dois arquivos CSV (.zip)">CSV</a>
   </div>
 </div>
 
+{{ barra_meta(minha_meta, nome_mes, dias_restantes) }}
+
+<nav class="segmentos abas-pagina" aria-label="O que ver">
+  <a class="{{ 'ativo' if aba == 'comissoes' }}" href="/comissoes?mes={{ mes }}">Comissões e metas</a>
+  <a class="{{ 'ativo' if aba == 'emissores' }}" href="/comissoes?mes={{ mes }}&ver=emissores">Quem emitiu</a>
+</nav>
+
+{% if aba == "emissores" %}
+{# ---------------------------------------------------------------- quem emitiu, num período #}
+<form class="cartao periodo-linha" method="get" action="/comissoes" style="margin-bottom:1.1rem">
+  <input type="hidden" name="mes" value="{{ mes }}"><input type="hidden" name="ver" value="emissores">
+  <b>Período</b>
+  <input type="date" name="de" value="{{ periodo.de.isoformat() }}" aria-label="Do dia">
+  <span class="muted">até</span>
+  <input type="date" name="ate" value="{{ periodo.ate.isoformat() }}" aria-label="Até o dia">
+  <button class="btn primario">Ver período</button>
+  {% if periodo.proprio %}<a class="btn" href="/comissoes?mes={{ mes }}&ver=emissores">Voltar para {{ nome_mes }} inteiro</a>{% endif %}
+  <span class="ajuda" style="flex-basis:100%; margin:0">Conta a data em que a emissão foi registrada. Sem escolher datas, vale o mês de cima.</span>
+</form>
+
+<div class="numeros">
+  <div class="numero destaque"><b>{{ total_emitidas }}</b><span>emissões feitas</span><small>{{ periodo.de|data }} a {{ periodo.ate|data }}</small></div>
+  <div class="numero"><b>{{ emitiram|length }}</b><span>pessoa(s) emitiram</span></div>
+  <div class="numero"><b>{{ emitiram|sum(attribute="passageiros") }}</b><span>passageiros</span></div>
+  <div class="numero"><b>{{ emitiram|sum(attribute="vendido")|reais }}</b><span>vendido (sem taxas)</span></div>
+</div>
+
+{% if emitiram %}
+<h2>Quantas emissões cada pessoa fez</h2>
+<div class="rolagem">
+<table class="tabela">
+  <thead><tr><th>Quem emitiu</th><th class="num">Emissões</th><th class="num">Passageiros</th><th class="num">Pontos</th><th class="num">Vendido</th><th class="num">Lucro</th><th></th></tr></thead>
+  <tbody>
+  {% for l in emitiram %}
+    <tr>
+      <td><b>{{ l.nome }}</b>{% if not l.usuario_id and l.chave != "-" %}<div class="pequeno muted">pessoa sem acesso ao sistema</div>{% endif %}</td>
+      <td class="num"><b>{{ l.quantidade }}</b></td>
+      <td class="num">{{ l.passageiros }}</td>
+      <td class="num">{{ l.pontos|pontos }}</td>
+      <td class="num">{{ l.vendido|dinheiro }}</td>
+      <td class="num"><span class="{{ 'mais' if l.lucro >= 0 else 'menos' }}">{{ l.lucro|dinheiro }}</span></td>
+      <td class="num"><a class="pequeno" href="/emissoes?de={{ periodo.de.isoformat() }}&ate={{ periodo.ate.isoformat() }}&emissor={{ l.filtro|urlencode }}">Abrir na lista →</a></td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+
+<h2 style="margin-top:1.5rem">Quem emitiu o quê</h2>
+{% for l in emitiram %}
+<details class="cartao trecho" style="padding:0">
+  <summary><span><b>{{ l.nome }}</b> <span class="muted pequeno">{{ l.quantidade }} emissão(ões) · {{ l.passageiros }} passageiro(s)</span></span>
+    <span class="pilula">vendido <b>{{ l.vendido|dinheiro }}</b></span></summary>
+  <div style="padding:1rem 1.1rem">
+    <div class="rolagem">
+    <table class="tabela">
+      <thead><tr><th>Data</th><th>Localizador</th><th>Trecho</th><th>Cliente</th><th>Conta</th><th>Vendeu</th><th class="num">Passageiros</th><th class="num">Pontos</th><th class="num">Venda</th><th class="num">Lucro</th></tr></thead>
+      <tbody>
+      {% for e in l.emissoes|reverse %}
+        <tr>
+          <td class="pequeno">{{ e.data_emissao|data }}</td>
+          <td><a class="codigo" href="/emissoes/{{ e.id }}">{{ e.localizador or "ver" }}</a></td>
+          <td class="pequeno">{{ rota_emissao(e) }}</td>
+          <td class="pequeno">{{ e.cliente_nome or "" }}</td>
+          <td class="pequeno">{% if e.conta %}{{ e.conta.programa }} · {{ e.conta.colaborador.nome }}{% else %}{{ formas_emissao.get(e.forma, e.forma).split(' (')[0] }}{% endif %}</td>
+          <td class="pequeno">{% if e.outro_vendedor %}{{ e.vendedor_nome }}{% else %}<span class="muted">a mesma pessoa</span>{% endif %}</td>
+          <td class="num">{{ e.qtd_passageiros or 0 }}</td>
+          <td class="num">{{ e.pontos|pontos if e.pontos else "—" }}</td>
+          <td class="num">{{ e.preco_venda|dinheiro if e.preco_venda is not none else "—" }}</td>
+          <td class="num">{% if e.lucro is not none %}<span class="{{ 'mais' if e.lucro >= 0 else 'menos' }}">{{ e.lucro|dinheiro }}</span>{% else %}—{% endif %}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    </div>
+  </div>
+</details>
+{% endfor %}
+{% else %}
+<div class="vazio"><b>Nenhuma emissão de {{ periodo.de|data }} a {{ periodo.ate|data }}</b>Escolha outro período ou volte para o mês inteiro.</div>
+{% endif %}
+
+{% else %}
+{# ---------------------------------------------------------------- comissões e metas do mês #}
 <div class="numeros">
   <div class="numero destaque"><b>{{ totais.emissoes }}</b><span>emissões no mês</span><small>{{ totais.passageiros }} passageiro(s){% if totais.divididas %} · {{ totais.divididas }} dividida(s) entre vendedores{% endif %}</small></div>
   <div class="numero"><b>{{ totais.vendido|reais }}</b><span>vendido (sem taxas)</span></div>
@@ -68,6 +154,7 @@
   </div>
   {% endif %}
 </form>
+{% endif %}
 
 {% if pode_definir %}
 {% set ja = linhas|selectattr("vendedor_id")|map(attribute="vendedor_id")|list %}
@@ -95,6 +182,36 @@
 {% endif %}
 {% endif %}
 
+<section class="cartao" id="metas" style="margin-top:1.5rem">
+  <h2>Metas da equipe</h2>
+  <p class="ajuda" style="margin-top:0">A meta é do mês e fica guardada para os próximos. Em reais, conta a parte da pessoa no que ela vendeu, sem as taxas (a mesma
+    conta da comissão); em emissões, quantas ela emitiu. Cada pessoa vê a própria barra no Início, em Emissões e em Comissões. Em branco = sem meta.</p>
+  <form method="post" action="/comissoes/metas">
+    <input type="hidden" name="mes" value="{{ mes }}">
+    <div class="rolagem">
+    <table class="tabela">
+      <thead><tr><th>Pessoa</th><th>Meta do mês</th><th class="num">Feito em {{ nome_mes }}</th><th style="min-width:200px">Progresso</th></tr></thead>
+      <tbody>
+      {% for u in equipe %}{% set mt = metas.get(u.id) %}
+        <tr>
+          <td><b>{{ u.nome }}</b> <span class="etiqueta {{ papel_de(u) }}">{{ nome_papel(u) }}</span></td>
+          <td style="min-width:290px"><div class="campo-meta">
+            <input type="text" inputmode="decimal" name="meta_{{ u.id }}" value="{{ u.meta_valor|campo if u.meta_valor else '' }}" placeholder="sem meta" aria-label="Meta de {{ u.nome }}">
+            <select name="meta_tipo_{{ u.id }}" aria-label="O que a meta de {{ u.nome }} mede">
+              {% for chave, nome in opcoes_meta.items() %}<option value="{{ chave }}" {{ 'selected' if (u.meta_tipo or 'vendido') == chave }}>{{ nome }}</option>{% endfor %}
+            </select></div></td>
+          <td class="num">{% if mt %}{{ valor_meta(mt, mt.feito) }}{% if not mt.em_reais %} {{ mt.unidade }}{% endif %}{% else %}<span class="muted">—</span>{% endif %}</td>
+          <td>{{ mini_meta(mt) }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    </div>
+    <div class="acoes" style="margin-top:.9rem"><button class="btn primario">Salvar metas</button></div>
+  </form>
+</section>
+
+{% if linhas %}
 <h2 style="margin-top:1.5rem">Emissões de cada vendedor</h2>
 {% for l in linhas %}
 <details class="cartao trecho" style="padding:0">
@@ -126,6 +243,7 @@
 {% endfor %}
 {% else %}
 <div class="vazio"><b>Nenhuma emissão em {{ nome_mes }}</b>As emissões registradas no mês aparecem aqui, separadas por quem vendeu.</div>
+{% endif %}
 {% endif %}
 <script>
   // a regra "R$ por passagem" usa um valor em reais; as outras, um percentual

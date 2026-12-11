@@ -73,8 +73,9 @@
           {% if pode_operar %}
             {% if c.link_emissao %}<a class="acao-cartao" href="/emissoes/{{ c.link_emissao }}">Emissão</a>
             {% elif c.link_pedido %}<a class="acao-cartao" href="/pedidos?q={{ cl.nome|urlencode }}">Pedido</a>
-            {% else %}<a class="acao-cartao" href="/pedidos/novo?cliente={{ cl.id }}">Pedido</a><a class="acao-cartao" href="/emissoes/nova?cliente={{ cl.id }}">Emissão</a>{% endif %}
+            {% else %}<a class="acao-cartao" href="/pedidos/novo?cliente={{ cl.id }}">Pedido</a>{% endif %}
           {% endif %}
+          {% if pode(usuario, "milhas_ver", "emitir") and not c.link_emissao and not (pode_operar and c.link_pedido) %}<a class="acao-cartao" href="/emissoes/nova?cliente={{ cl.id }}">Emissão</a>{% endif %}
           {% if c.manual %}<form method="post" action="/crm/automatico" class="inline" data-auto><input type="hidden" name="cliente_id" value="{{ cl.id }}"><button class="acao-cartao" title="Deixar o sistema mover de novo">Automático</button></form>{% endif %}
           <form method="post" action="/crm/remover" class="inline remover-cartao" data-remover><input type="hidden" name="cliente_id" value="{{ cl.id }}"><button class="acao-cartao so-icone perigo" title="Excluir cartão do funil" aria-label="Excluir o cartão de {{ cl.nome }} do funil" data-confirmar="Excluir o cartão de {{ cl.nome }} do funil?&#10;&#10;O cadastro do cliente continua em Clientes. O cartão volta sozinho se acontecer algo novo (promoção enviada, resposta, pedido ou emissão)."><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M5.5 7l1 12a2 2 0 0 0 2 1.8h7a2 2 0 0 0 2-1.8l1-12M9 7V4.5A1.5 1.5 0 0 1 10.5 3h3A1.5 1.5 0 0 1 15 4.5V7"/></svg></button></form>
         </div>

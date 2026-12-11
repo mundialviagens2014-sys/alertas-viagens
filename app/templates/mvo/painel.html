@@ -1,18 +1,21 @@
 {% extends "base.html" %}
 {% from "_macros.html" import rota_emissao %}
+{% from "mvo/_meta.html" import barra_meta %}
 {% block titulo %}Início do Manager{% endblock %}
 {% block conteudo %}
 {% set ve_custo = pode(usuario, "custos") %}
 <div class="topo">
   <div>
     <h1>Manager</h1>
-    <p class="sub">Pontos em estoque em cada programa e o movimento de {{ nome_mes }}.</p>
+    <p class="sub">Pontos em estoque em cada programa e {{ "o movimento" if da_agencia else "as suas emissões" }} de {{ nome_mes }}.</p>
   </div>
   <div class="acoes">
     <a class="btn" href="/disponibilidade">Disponibilidade</a>
-    {% if pode(usuario, "milhas_operar") %}<a class="btn primario" href="/emissoes/nova">+ Registrar emissão</a>{% endif %}
+    {% if pode(usuario, "emitir") %}<a class="btn primario" href="/emissoes/nova">+ Registrar emissão</a>{% endif %}
   </div>
 </div>
+
+{% if minha_meta %}{{ barra_meta(minha_meta, nome_mes, dias_restantes, mostrar_valores=(ve_custo or minha_meta.tipo != "lucro"), link="/comissoes") }}{% endif %}
 
 {% set am = avisos_manager %}
 {% if pedidos or am.contratos_vencidos or am.contratos_vencem or am.compras_receber %}
@@ -24,7 +27,7 @@
       {% for p in pedidos %}
       <li><span><a href="/pedidos/{{ p.id }}"><b>{{ p.nome_requisitante }}</b></a>
           <span class="muted pequeno">{{ rota_emissao(p) }}{% if p.data_ida %} · {{ p.data_ida|data }}{% endif %} · {{ p.qtd_passageiros or 1 }} pax · há {{ p.tempo_aberto(agora) }}</span></span>
-        {% if pode(usuario, "milhas_operar") %}<a class="btn mini primario" href="/emissoes/nova?pedido={{ p.id }}">Emitir</a>{% endif %}</li>
+        {% if pode(usuario, "emitir") %}<a class="btn mini primario" href="/emissoes/nova?pedido={{ p.id }}">Emitir</a>{% endif %}</li>
       {% endfor %}
     </ul>
     {% else %}<p class="muted pequeno">Nenhum pedido aguardando.</p>{% endif %}
@@ -61,20 +64,24 @@
   <a href="/colaboradores">Cadastre os colaboradores</a>{% if pode(usuario, "configurar", "milhas_operar", "custos") %} ou <a href="/importar-manager">importe as planilhas do Manager</a>{% endif %}</div>
 {% endif %}
 
-<h2 style="margin-top:1.5rem">{{ nome_mes|capitalize }}</h2>
+<h2 style="margin-top:1.5rem">{{ nome_mes|capitalize if da_agencia else "Seu mês: " ~ nome_mes }}</h2>
 <div class="numeros">
-  <a class="numero destaque" href="/emissoes?mes={{ mes_atual }}" style="text-decoration:none"><b>{{ mes.emissoes }}</b><span>emissões</span><small>{{ mes.passageiros }} passageiro(s)</small></a>
+  <a class="numero destaque" href="/emissoes?mes={{ mes_atual }}" style="text-decoration:none"><b>{{ mes.emissoes }}</b><span>{{ "emissões" if da_agencia else "suas emissões" }}</span><small>{{ mes.passageiros }} passageiro(s)</small></a>
   <div class="numero"><b>{{ mes.pontos|pontos }}</b><span>pontos usados</span></div>
-  <div class="numero"><b>{{ mes.vendido|reais }}</b><span>vendido (sem taxas)</span></div>
+  <div class="numero"><b>{{ mes.vendido|reais }}</b><span>{{ "vendido (sem taxas)" if da_agencia else "vendido (sua parte, sem taxas)" }}</span></div>
   {% if ve_custo %}
-  <div class="numero"><b class="{{ 'mais' if mes.lucro >= 0 else 'menos' }}">{{ mes.lucro|reais }}</b><span>lucro</span></div>
+  <div class="numero"><b class="{{ 'mais' if mes.lucro >= 0 else 'menos' }}">{{ mes.lucro|reais }}</b><span>{{ "lucro" if da_agencia else "lucro (sua parte)" }}</span></div>
+  {% endif %}
+  {% if mes.comissoes is not none %}
   <a class="numero" href="/comissoes?mes={{ mes_atual }}" style="text-decoration:none"><b>{{ mes.comissoes|reais }}</b><span>comissões do mês</span></a>
+  {% elif mes.minha_comissao is not none %}
+  <a class="numero" href="/comissoes?mes={{ mes_atual }}" style="text-decoration:none"><b>{{ mes.minha_comissao|reais }}</b><span>sua comissão do mês</span></a>
   {% endif %}
 </div>
 
 <div class="grade-2" style="grid-template-columns:minmax(0,1.7fr) minmax(0,1fr)">
   <div class="cartao">
-    <h2>Últimas emissões</h2>
+    <h2>{{ "Últimas emissões" if da_agencia else "Suas últimas emissões" }}</h2>
     {% if ultimas %}
     <div class="rolagem">
     <table class="tabela">
@@ -92,7 +99,7 @@
       </tbody>
     </table>
     </div>
-    {% else %}<p class="muted">Nenhuma emissão registrada ainda.</p>{% endif %}
+    {% else %}<p class="muted">{{ "Nenhuma emissão registrada ainda." if da_agencia else "Você ainda não emitiu nem vendeu nenhuma emissão." }}</p>{% endif %}
   </div>
   <div class="cartao">
     <h2>Pontos a creditar</h2>

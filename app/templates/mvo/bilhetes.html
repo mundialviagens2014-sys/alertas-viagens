@@ -10,7 +10,7 @@
   <div class="acoes">{% include "mvo/_robo_status.html" %}</div>
 </div>
 
-{% if pode(usuario, "milhas_operar") %}
+{% if pode(usuario, "emitir") %}
 <form class="cartao" method="post" action="/bilhetes/print" enctype="multipart/form-data" data-print>
   <h2>Gerar pelos prints da reserva</h2>
   <p class="ajuda">Mande todos os prints da reserva de uma vez (o do código da reserva, os dos voos, o dos passageiros…),

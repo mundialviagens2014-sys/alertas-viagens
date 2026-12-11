@@ -1,0 +1,33 @@
+{# A meta do mês: a barra de quem está vendo (Início, Emissões e Comissões) e a miniatura das tabelas do
+   administrador. `m` é um Meta de app/mvo/comissoes.py; sem meta, a barra não aparece. #}
+{% macro valor_meta(m, valor) -%}
+  {%- if m.em_reais %}{{ valor|reais }}{% else %}{{ valor|numero_curto }}{% endif -%}
+{%- endmacro %}
+
+{% macro barra_meta(m, nome_mes, dias_restantes=None, mostrar_valores=True, link="") %}
+{% if m %}
+<section class="meta{{ ' batida' if m.batida }}" aria-label="Sua meta de {{ nome_mes }}">
+  <div class="meta-topo">
+    <div>
+      <span class="meta-rotulo">Sua meta de {{ nome_mes }}</span>
+      <p class="meta-numeros">{% if mostrar_valores %}<b>{{ valor_meta(m, m.feito) }}</b> de {{ valor_meta(m, m.alvo) }} {{ m.unidade }}{% else %}<b>{{ m.pct|numero_curto }}%</b> da meta de lucro{% endif %}</p>
+    </div>
+    {% if mostrar_valores %}<b class="meta-pct">{{ m.pct|numero_curto }}%</b>{% endif %}
+  </div>
+  <div class="meta-trilho" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ m.barra|round|int }}"
+       aria-label="{{ m.pct|numero_curto }}% da meta"><i style="width:{{ m.barra }}%"></i></div>
+  <p class="meta-pe">
+    <span>{% if m.batida %}<b>Meta batida.</b>{% if mostrar_valores and m.passou %} Passou {{ valor_meta(m, m.passou) }}{{ ' ' ~ m.unidade if not m.em_reais }}.{% endif %}
+      {% else %}{% if mostrar_valores %}Faltam <b>{{ valor_meta(m, m.falta) }}</b>{{ ' ' ~ m.unidade if not m.em_reais }}{% else %}Ainda não bateu a meta{% endif %}{% if dias_restantes %} · {{ "último dia do mês" if dias_restantes == 1 else dias_restantes ~ " dias até o fim do mês" }}{% endif %}{% endif %}</span>
+    {% if link %}<a href="{{ link }}">Ver minhas comissões →</a>{% endif %}
+  </p>
+</section>
+{% endif %}
+{% endmacro %}
+
+{% macro mini_meta(m) %}
+{% if m %}<div class="meta-mini{{ ' batida' if m.batida }}" title="{{ valor_meta(m, m.feito) }} de {{ valor_meta(m, m.alvo) }} {{ m.unidade }}">
+  <div class="meta-trilho" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ m.barra|round|int }}"><i style="width:{{ m.barra }}%"></i></div>
+  <span>{{ m.pct|numero_curto }}%</span></div>
+{% else %}<span class="muted pequeno">sem meta</span>{% endif %}
+{% endmacro %}

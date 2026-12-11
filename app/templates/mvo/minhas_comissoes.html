@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% from "_macros.html" import rota_emissao %}
+{% from "mvo/_meta.html" import barra_meta %}
+{% block titulo %}Minhas comissões{% endblock %}
+{% block conteudo %}
+{# Quem não é Administrador: a própria meta, os próprios números e as próprias emissões (nada dos colegas). #}
+{% set ve_custo = pode(usuario, "custos") %}
+<div class="topo">
+  <div>
+    <h1>Minhas comissões</h1>
+    <p class="sub">Sua meta e as suas emissões de <b>{{ nome_mes }}</b>. A comissão é de quem vendeu; a venda feita junto com outra pessoa
+      conta em partes iguais.</p>
+  </div>
+  <div class="acoes">
+    <a class="btn" href="/comissoes?mes={{ anterior }}">‹ Mês anterior</a>
+    {% if not eh_atual %}<a class="btn" href="/comissoes?mes={{ proximo }}">Mês seguinte ›</a>{% endif %}
+    {% if pode(usuario, "emitir") %}<a class="btn primario" href="/emissoes/nova">+ Registrar emissão</a>{% endif %}
+  </div>
+</div>
+
+{% if minha_meta %}
+{{ barra_meta(minha_meta, nome_mes, dias_restantes, mostrar_valores=(ve_custo or minha_meta.tipo != "lucro")) }}
+{% else %}
+<section class="meta sem-meta"><span class="meta-rotulo">Sua meta de {{ nome_mes }}</span>
+  <p class="muted">O Administrador ainda não definiu a sua meta. Quando definir, a barra aparece aqui, no Início e em Emissões.</p></section>
+{% endif %}
+
+<div class="numeros">
+  <div class="numero destaque"><b>{{ linha.quantidade if linha else 0 }}</b><span>emissões que você vendeu</span>
+    <small>{% if linha and linha.divididas %}{{ linha.divididas }} dividida(s) com colega{% else %}{{ (linha.passageiros if linha else 0)|numero_curto }} passageiro(s){% endif %}</small></div>
+  <div class="numero"><b>{{ (linha.vendido if linha else 0)|reais }}</b><span>vendido (sua parte, sem taxas)</span></div>
+  {% if ve_custo %}{% set lucro = linha.lucro if linha else 0 %}
+  <div class="numero"><b class="{{ 'mais' if lucro >= 0 else 'menos' }}">{{ lucro|reais }}</b><span>lucro (sua parte)</span></div>
+  {% endif %}
+  <div class="numero"><b>{{ comissao|dinheiro if mostra_comissao else "—" }}</b><span>sua comissão</span>
+    <small>{% if mostra_comissao %}{{ regra }}{% elif regra %}{{ regra }}: o Administrador informa o valor{% else %}sem percentual definido{% endif %}</small></div>
+  <div class="numero"><b>{{ emitidas.quantidade if emitidas else 0 }}</b><span>emissões que você emitiu</span>
+    <small>{{ emitidas.passageiros if emitidas else 0 }} passageiro(s)</small></div>
+</div>
+
+<div class="topo" style="margin:1.5rem 0 .6rem">
+  <h2 style="margin:0">Suas emissões de {{ nome_mes }}</h2>
+  <a class="pequeno" href="/emissoes?mes={{ mes }}&de_quem=minhas">Abrir na lista de emissões →</a>
+</div>
+{% if minhas %}
+<div class="rolagem">
+<table class="tabela">
+  <thead><tr><th>Data</th><th>Localizador</th><th>Trecho</th><th>Cliente</th><th>O que você fez</th><th class="num">Venda</th><th class="num">Sua parte</th>{% if ve_custo %}<th class="num">Lucro (sua parte)</th>{% endif %}</tr></thead>
+  <tbody>
+  {% for i in minhas %}{% set e = i.emissao %}{% set p = i.parte %}
+    <tr>
+      <td class="pequeno">{{ e.data_emissao|data }}</td>
+      <td><a class="codigo" href="/emissoes/{{ e.id }}">{{ e.localizador or "ver" }}</a></td>
+      <td class="pequeno">{{ rota_emissao(e) }}</td>
+      <td class="pequeno">{{ e.cliente_nome or "" }}</td>
+      <td class="pequeno"><b>{{ i.papel|capitalize }}</b>
+        {% if p and p.dividida %}<div class="muted">{{ p.rotulo }} da venda · com {{ p.com|join(", ") }}</div>{% endif %}
+        {% if p and not i.emitiu %}<div class="muted">emitiu: {{ e.emissor_nome or "—" }}</div>{% endif %}
+        {% if not p %}<div class="muted">vendeu: {{ e.vendeu or "—" }}</div>{% endif %}</td>
+      <td class="num">{{ e.preco_venda|dinheiro if e.preco_venda is not none else "—" }}</td>
+      <td class="num">{% if p %}<b>{{ p.venda|dinheiro if p.venda is not none else "—" }}</b>{% else %}<span class="muted" title="Você emitiu, mas a venda é de outra pessoa">—</span>{% endif %}</td>
+      {% if ve_custo %}<td class="num">{% if p and p.lucro is not none %}<span class="{{ 'mais' if p.lucro >= 0 else 'menos' }}">{{ p.lucro|dinheiro }}</span>{% else %}—{% endif %}</td>{% endif %}
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% else %}
+<div class="vazio"><b>Nenhuma emissão sua em {{ nome_mes }}</b>As emissões que você vender ou emitir aparecem aqui.
+  {% if pode(usuario, "emitir") %}<a href="/emissoes/nova">Registrar uma emissão</a>{% endif %}</div>
+{% endif %}
+{% endblock %}

@@ -6,35 +6,46 @@ existiam viram Atendente (só alertas); o administrador ajusta em Equipe e acess
 """
 
 PERMISSOES: dict[str, str] = {
-    "alertas": "Alertas: fila de envio, clientes, promoções e histórico",
-    "milhas_ver": "Milhas: ver colaboradores, contas, saldos, emissões e disponibilidade",
-    "milhas_operar": "Milhas: lançar compras, emissões, pedidos e editar contas",
-    "custos": "Ver custos, valores pagos, preços de compra e lucro",
-    "senhas": "Ver login e senha das contas dos colaboradores (fica registrado)",
-    "configurar": "Configurações: programas e preços, grupos do Telegram, formulário, mensagem",
+    "alertas": "Alertas e CRM: fila de envio, clientes, promoções, propostas, hotéis e funil de vendas",
+    "milhas_ver": "Manager: ver contas, saldos, disponibilidade, pedidos, a própria meta e as próprias emissões",
+    "emitir": "Emissões: registrar emissões, gerar bilhetes e alterar as próprias (as que emitiu ou vendeu)",
+    "milhas_operar": "Manager: lançar compras e lançamentos, cuidar de pedidos e editar contas e cadastros",
+    "emissoes_todas": "Emissões de toda a equipe: ver e alterar as dos colegas e ver os números da agência no Início",
+    "custos": "Ver custos, valores pagos, preços de compra e lucro, e usar a Venda de milhas",
+    "senhas": "Ver login e senha das contas dos colaboradores e usar o Computador virtual (fica registrado)",
+    "configurar": "Configurações: programas e preços, grupos do Telegram, WhatsApp, mensagens, importar planilhas",
     "exportar": "Exportar as listas em planilha (fica registrado quem exportou)",
-    "usuarios": "Gerenciar usuários e ver o registro de acessos",
+    "comissoes_equipe": "Comissões, metas e emissões de toda a equipe (os outros veem só as próprias)",
+    "comissoes_definir": "Definir o percentual de comissão e a meta de cada pessoa",
+    "usuarios": "Gerenciar usuários, ver o registro de acessos e os Relatórios",
 }
 
+# O que cada função pode fazer foi decidido pelo dono da agência em 11/12/2026 (ver as notas do projeto):
+# só o Administrador configura, vê as emissões e as comissões dos colegas e define percentuais e metas; o Gestor
+# altera contas, lançamentos, compras e cadastros, mas emissões só as dele; o Emissor registra emissões e altera
+# só as dele, sem ver custos; o Atendente fica só com os Alertas e o CRM.
 PAPEIS: dict[str, dict] = {
     "admin": {
         "nome": "Administrador",
-        "descricao": "Acesso total, inclusive usuários e registro de acessos.",
+        "descricao": "Acesso total: configurações, usuários, relatórios, as emissões e as comissões de toda a equipe, "
+                     "percentuais e metas.",
         "permissoes": set(PERMISSOES),
     },
     "gestor": {
         "nome": "Gestor",
-        "descricao": "Vê e opera tudo (custos, senhas, configurações), menos usuários.",
-        "permissoes": set(PERMISSOES) - {"usuarios"},
+        "descricao": "Opera o Manager (contas, lançamentos, compras, pedidos, cadastros), vê custos e lucro, senhas e "
+                     "exporta. Emissões, comissão e meta: só as dele. Não muda configurações nem usuários.",
+        "permissoes": {"alertas", "milhas_ver", "emitir", "milhas_operar", "custos", "senhas", "exportar"},
     },
     "emissor": {
         "nome": "Emissor",
-        "descricao": "Alertas, disponibilidade e emissões; vê os logins das contas, mas não custos nem lucro.",
-        "permissoes": {"alertas", "milhas_ver", "milhas_operar", "senhas"},
+        "descricao": "Consulta o Manager, registra emissões, gera bilhetes e altera só as emissões dele; vê os logins "
+                     "das contas e exporta. Não vê custos nem lucro e não altera contas, lançamentos ou cadastros.",
+        "permissoes": {"alertas", "milhas_ver", "emitir", "senhas", "exportar"},
     },
     "atendente": {
         "nome": "Atendente",
-        "descricao": "Somente alertas: fila de envio, clientes e promoções.",
+        "descricao": "Somente Alertas e CRM: fila de envio, clientes, promoções, propostas e funil.",
         "permissoes": {"alertas"},
     },
 }

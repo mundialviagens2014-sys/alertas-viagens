@@ -69,7 +69,7 @@
           {% if p.emissao_id %}<div><a href="/emissoes/{{ p.emissao_id }}">ver emissão</a></div>{% endif %}{% endif %}</td>
       <td class="acoes-linha">
         <div style="display:flex; flex-direction:column; gap:.3rem; align-items:stretch">
-          {% if opera and p.status == 'aguardando' %}<a class="btn mini primario" href="/emissoes/nova?pedido={{ p.id }}">Emitir</a>{% endif %}
+          {% if pode(usuario, "emitir") and p.status == 'aguardando' %}<a class="btn mini primario" href="/emissoes/nova?pedido={{ p.id }}">Emitir</a>{% endif %}
           <a class="btn mini" href="/pedidos/{{ p.id }}">{{ "Editar" if opera and p.status == 'aguardando' else "Ver" }}</a>
           {% if opera and p.status == 'aguardando' %}<a class="pequeno" style="text-align:center" href="/disponibilidade?{% if p.programa %}programa={{ p.programa|urlencode }}&{% endif %}passageiros={{ p.qtd_passageiros or 1 }}">contas livres</a>{% endif %}
         </div>

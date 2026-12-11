@@ -30,7 +30,7 @@
     <div class="cartao">
       <div class="topo" style="margin-bottom:.6rem">
         <h2 style="margin:0">Emissões</h2>
-        {% if opera %}<a class="btn mini" href="/emissoes/nova?cliente={{ cliente.id }}">+ Registrar emissão</a>{% endif %}
+        {% if pode(usuario, "emitir") %}<a class="btn mini" href="/emissoes/nova?cliente={{ cliente.id }}">+ Registrar emissão</a>{% endif %}
       </div>
       {% if emissoes %}
       <div class="rolagem">

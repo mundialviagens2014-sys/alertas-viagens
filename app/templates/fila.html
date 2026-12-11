@@ -168,7 +168,7 @@
               {% endif %}
               {% if not c.consentimento %} · <span style="color:var(--erro)">sem consentimento</span>{% endif %}
             </div>
-            {% if pode(usuario, "milhas_operar") %}<a class="pequeno" href="/emissoes/nova?match={{ m.id }}">Registrar emissão →</a>{% endif %}
+            {% if pode(usuario, "milhas_ver", "emitir") %}<a class="pequeno" href="/emissoes/nova?match={{ m.id }}">Registrar emissão →</a>{% endif %}
           </div>
           {{ botoes_envio(item) }}
         </div>

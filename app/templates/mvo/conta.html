@@ -14,8 +14,8 @@
     {% if opera %}
     <a class="btn" href="/lancamentos/novo?conta={{ conta.id }}">+ Lançamento</a>
     <a class="btn" href="/transferencias/nova?origem={{ conta.id }}">Transferir</a>
-    <a class="btn primario" href="/emissoes/nova?conta={{ conta.id }}">Registrar emissão</a>
     {% endif %}
+    {% if pode(usuario, "emitir") %}<a class="btn primario" href="/emissoes/nova?conta={{ conta.id }}">Registrar emissão</a>{% endif %}
   </div>
 </div>
 

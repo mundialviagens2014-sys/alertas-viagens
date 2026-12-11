@@ -1,6 +1,7 @@
 """Emissões (passagens emitidas) e disponibilidade (quem tem pontos e CPF livre para emitir)."""
 from collections import OrderedDict
 from datetime import date, datetime, time, timedelta
+from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse
@@ -25,7 +26,8 @@ from ..models_mvo import (
     Fornecedor,
     PedidoEmissao,
 )
-from ..mvo.comissoes import intervalo_do_mes, ler_mes, linhas_por_vendedor, mes_vizinho
+from ..mvo.comissoes import (dias_ate_o_fim, intervalo_do_mes, ler_mes, linhas_por_vendedor, mes_vizinho, meta_do_usuario,
+                              nome_do_mes)
 from ..mvo.contas import (
     ORDENS_COM_CUSTO,
     ORDENS_DISPONIBILIDADE,
@@ -40,6 +42,11 @@ from ..mvo.contas import (
 )
 from ..mvo.bilhetes import link_da_emissao
 from ..mvo.emissoes import (
+    condicao_minhas,
+    eh_minha,
+    pode_abrir,
+    so_as_visiveis,
+    ve_todas,
     FaltaInformacao,
     cancelar_emissao,
     criar_emissao,
@@ -53,12 +60,14 @@ from ..mvo.exclusoes import excluir_emissao
 from ..mvo.precos import sugerir_preco
 from ..permissoes import pode
 from ..servicos import preco_reais
-from ..web import Inteiro, avisar, checar_exportar, exigir, ip_de, ler_data, ler_inteiro, ler_numero, render, voltar
+from ..web import (Inteiro, SemPermissao, avisar, checar_exportar, exigir, ip_de, ler_data, ler_inteiro, ler_numero,
+                   render, voltar)
 from .pedidos import marcar_emitido, valores_do_pedido
 
 rotas = APIRouter()
 pode_ver = exigir("milhas_ver")
 pode_operar = exigir("milhas_ver", "milhas_operar")
+pode_emitir = exigir("milhas_ver", "emitir")   # registrar emissões e alterar as próprias (Emissor, Gestor, Administrador)
 
 
 def _texto(valor) -> str:
@@ -114,7 +123,9 @@ def tela_disponibilidade(request: Request, programa: str = "", pontos: str = "",
     precos = {p.nome: p for p in db.scalars(select(ProgramaMilhas))}
     if quer_planilha(formato):
         checar_exportar(usuario)
-        com_senhas = pode(usuario, "senhas")
+        # logins e senhas na planilha: só para quem vê as senhas E opera o Manager (Gestor e Administrador). O Emissor
+        # vê a senha de cada conta na tela, mas a planilha dele sai sem elas
+        com_senhas = pode(usuario, "senhas", "milhas_operar")
 
         def preco(campo):
             return lambda l: getattr(precos[l.conta.programa], campo) if l.conta.programa in precos else None
@@ -273,7 +284,7 @@ def _emissao_no_lugar(termo: str):
 @rotas.get("/emissoes", response_class=HTMLResponse)
 def lista_emissoes(request: Request, de: str = "", ate: str = "", q: str = "", programa: str = "", forma: str = "",
                    ver: str = "ativas", mes: str = "", emissor: str = "", vendedor: str = "", agencia: Inteiro = 0,
-                   formato: str = "",
+                   formato: str = "", de_quem: str = "",
                    db: Session = Depends(get_db), usuario: Usuario = Depends(pode_ver)):
     hoje = date.today()
     if mes:
@@ -309,6 +320,13 @@ def lista_emissoes(request: Request, de: str = "", ate: str = "", q: str = "", p
         consulta = consulta.where(Emissao.agencia_id == agencia)
     consulta = filtrar_emissor(consulta, emissor)
     consulta = filtrar_vendedor(consulta, vendedor)
+    # de quem: só quem vê as emissões dos colegas (o Administrador) tem a opção "Todas"; os outros ficam nas que
+    # emitiram ou venderam
+    todas_liberadas = ve_todas(usuario)
+    if not todas_liberadas or de_quem not in ("minhas", "todas"):
+        de_quem = "todas" if todas_liberadas else "minhas"
+    if de_quem == "minhas":
+        consulta = consulta.where(condicao_minhas(usuario.id))
     if quer_planilha(formato):
         checar_exportar(usuario)
         itens = db.scalars(consulta.order_by(Emissao.data_emissao.desc(), Emissao.id.desc())).all()
@@ -325,9 +343,14 @@ def lista_emissoes(request: Request, de: str = "", ate: str = "", q: str = "", p
         "sem_venda": sum(1 for e in ativas if e.preco_venda is None),
     }
     # quem vendeu, no período filtrado (para conferir a comissão): a venda de mais de uma pessoa entra dividida
-    por_vendedor = linhas_por_vendedor(ativas, {u.id: u for u in db.scalars(select(Usuario))})
+    # o resumo da equipe é de quem vê as comissões de todos; cada pessoa vê a própria meta no topo
+    ve_equipe = pode(usuario, "comissoes_equipe")
+    por_vendedor = linhas_por_vendedor(ativas, {u.id: u for u in db.scalars(select(Usuario))}) if ve_equipe else []
     if vendedor:   # filtrando por uma pessoa, o resumo mostra só ela (e não quem dividiu a venda com ela)
         por_vendedor = [l for l in por_vendedor if l.filtro == vendedor]
+    # os links "Minhas emissões | Todas" guardam os filtros que já estão na tela
+    filtros = {k: v for k, v in request.query_params.items() if k not in ("de_quem", "formato") and v}
+    links_de_quem = {valor: "/emissoes?" + urlencode({**filtros, "de_quem": valor}) for valor in ("minhas", "todas")}
     programas = sorted(set(db.scalars(select(Emissao.programa).where(Emissao.programa.is_not(None)).distinct())))
     meses = [mes_vizinho(hoje.year, hoje.month, -i) for i in range(0, 13)]
     agencias = db.scalars(select(Agencia).where(Agencia.id.in_(
@@ -336,7 +359,10 @@ def lista_emissoes(request: Request, de: str = "", ate: str = "", q: str = "", p
                   de=inicio.isoformat() if inicio else "", ate=fim.isoformat() if fim else "", q=q,
                   programa=programa, forma=forma, ver=ver, mes=mes, meses=meses, emissor=emissor, vendedor=vendedor,
                   emissores=opcoes_emissores(db), agencias=agencias, agencia_filtro=agencia,
-                  por_vendedor=por_vendedor)
+                  por_vendedor=por_vendedor, de_quem=de_quem, links_de_quem=links_de_quem, ve_equipe=ve_equipe,
+                  todas_liberadas=todas_liberadas,
+                  minha_meta=meta_do_usuario(db, usuario), nome_mes_atual=nome_do_mes(hoje.year, hoje.month),
+                  dias_restantes=dias_ate_o_fim(hoje.year, hoje.month))
 
 
 # ---------------------------------------------------------------- nova emissão
@@ -385,7 +411,7 @@ def _tela_emissao(request: Request, db: Session, usuario: Usuario, v: dict, pass
 @rotas.get("/emissoes/nova", response_class=HTMLResponse)
 def nova_emissao(request: Request, conta: Inteiro = 0, match: Inteiro = 0, promocao: Inteiro = 0, cliente: Inteiro = 0,
                  pedido: Inteiro = 0, agencia: Inteiro = 0, db: Session = Depends(get_db),
-                 usuario: Usuario = Depends(pode_operar)):
+                 usuario: Usuario = Depends(pode_emitir)):
     v: dict = {"forma": "programa_proprio", "data_emissao": date.today().isoformat(), "emissor_id": usuario.id}
     if agencia and db.get(Agencia, agencia):
         v["agencia_id"] = agencia
@@ -421,7 +447,7 @@ def nova_emissao(request: Request, conta: Inteiro = 0, match: Inteiro = 0, promo
 
 
 @rotas.post("/emissoes/nova")
-async def salvar_emissao(request: Request, db: Session = Depends(get_db), usuario: Usuario = Depends(pode_operar)):
+async def salvar_emissao(request: Request, db: Session = Depends(get_db), usuario: Usuario = Depends(pode_emitir)):
     form = await request.form()
     v = {k: form.get(k) for k in (
         "forma", "conta_id", "fornecedor_id", "programa", "companhia", "localizador", "origem", "destino",
@@ -465,6 +491,10 @@ async def salvar_emissao(request: Request, db: Session = Depends(get_db), usuari
             from ..mvo.emissoes import custo_pela_compra
             custo = custo_pela_compra(compra, ler_inteiro(v["pontos"]))
             v["outros_custos"] = str(custo).replace(".", ",") if custo is not None else v["outros_custos"]
+    # quem só cuida das próprias emissões precisa estar nela: como quem emitiu ou como um dos vendedores
+    if not ve_todas(usuario) and emissor.id != usuario.id and usuario.id not in v["vendedor_ids"]:
+        avisar(request, "Você registra as suas emissões: ponha o seu nome em “Quem emitiu” ou marque-se em “Quem vendeu”.", "erro")
+        return _tela_emissao(request, db, usuario, v, passageiros, status_code=400)
     try:
         emissao = criar_emissao(
             db, forma=forma, conta=conta,
@@ -507,7 +537,7 @@ async def salvar_emissao(request: Request, db: Session = Depends(get_db), usuari
 
 @rotas.post("/emissoes/ler-imagem")
 async def ler_imagem_emissao(request: Request, imagem: UploadFile = File(...), db: Session = Depends(get_db),
-                             usuario: Usuario = Depends(pode_operar)):
+                             usuario: Usuario = Depends(pode_emitir)):
     """Lê o print de um pedido de emissão com a IA e devolve os campos para o formulário (nada é gravado aqui:
     a equipe confere e clica em Registrar emissão)."""
     import logging
@@ -613,20 +643,26 @@ def ver_emissao(emissao_id: int, request: Request, db: Session = Depends(get_db)
     e = db.get(Emissao, emissao_id)
     if not e:
         raise HTTPException(404)
+    if not pode_abrir(usuario, e):
+        avisar(request, "Essa emissão é de outra pessoa: você vê as que emitiu ou vendeu.", "erro")
+        return voltar("/emissoes")
     equipe = db.scalars(select(Usuario).order_by(Usuario.ativo.desc(), Usuario.nome)).all()
     agencias = db.scalars(select(Agencia).order_by(Agencia.ativo.desc(), Agencia.nome)).all()
     pedido = db.get(PedidoEmissao, e.pedido_id) if e.pedido_id else None
     return render(request, "mvo/emissao.html", usuario, e=e, equipe=equipe, metodos=METODOS_PAGAMENTO,
                   agencias=agencias, pedido=pedido, link_bilhete=link_da_emissao(e),
+                  pode_alterar=pode(usuario, "emitir"), pode_excluir=pode(usuario, "milhas_operar"),
                   companhias=opcoes_companhias(db), contas_recebedoras=opcoes_contas_recebedoras(db))
 
 
 @rotas.post("/emissoes/{emissao_id}")
 async def alterar_emissao(emissao_id: int, request: Request, db: Session = Depends(get_db),
-                          usuario: Usuario = Depends(pode_operar)):
+                          usuario: Usuario = Depends(pode_emitir)):
     e = db.get(Emissao, emissao_id)
     if not e:
         raise HTTPException(404)
+    if not pode_abrir(usuario, e):
+        raise SemPermissao(("emissoes_todas",))
     form = await request.form()
     localizador = _texto(form.get("localizador")).upper() or None
     if localizador and localizador != e.localizador and db.scalar(
@@ -656,6 +692,13 @@ async def alterar_emissao(emissao_id: int, request: Request, db: Session = Depen
             campos.update(emissor_id=emissor.id, emissor_nome=emissor.nome)
     if "vendedor_id" in form or "vendedores_form" in form:
         campos.update(ler_vendedores(db, form.getlist("vendedor_id"), campos.get("emissor_id", e.emissor_id)))
+    if not ve_todas(usuario):   # a emissão continua sendo de quem alterou: como emissor ou entre os vendedores
+        ids = campos["vendedor_ids"] if "vendedor_ids" in campos else e.vendedor_ids
+        primeiro = campos["vendedor_id"] if "vendedor_id" in campos else e.vendedor_id
+        vendedores = [int(p) for p in (ids or "").split(",") if p.strip().isdigit()] or ([primeiro] if primeiro else [])
+        if campos.get("emissor_id", e.emissor_id) != usuario.id and usuario.id not in vendedores:
+            avisar(request, "A emissão precisa continuar com você em “Quem emitiu” ou em “Quem vendeu”.", "erro")
+            return voltar(f"/emissoes/{e.id}")
     if "agencia_id" in form:
         agencia_id = ler_inteiro(form.get("agencia_id"))
         campos["agencia_id"] = agencia_id if agencia_id and db.get(Agencia, agencia_id) else None
@@ -671,10 +714,12 @@ async def alterar_emissao(emissao_id: int, request: Request, db: Session = Depen
 
 
 @rotas.post("/emissoes/{emissao_id}/cancelar")
-def cancelar(emissao_id: int, request: Request, db: Session = Depends(get_db), usuario: Usuario = Depends(pode_operar)):
+def cancelar(emissao_id: int, request: Request, db: Session = Depends(get_db), usuario: Usuario = Depends(pode_emitir)):
     e = db.get(Emissao, emissao_id)
     if not e:
         raise HTTPException(404)
+    if not pode_abrir(usuario, e):
+        raise SemPermissao(("emissoes_todas",))
     if e.status != "ativa":
         avisar(request, "Esta emissão já está cancelada.", "erro")
         return voltar(f"/emissoes/{e.id}")
@@ -691,6 +736,8 @@ def apagar_emissao(emissao_id: int, request: Request, db: Session = Depends(get_
     e = db.get(Emissao, emissao_id)
     if not e:
         raise HTTPException(404)
+    if not pode_abrir(usuario, e):
+        raise SemPermissao(("emissoes_todas",))
     descricao = f"Emissão {e.localizador or e.id} {e.rota}".strip()
     try:
         excluir_emissao(db, e)

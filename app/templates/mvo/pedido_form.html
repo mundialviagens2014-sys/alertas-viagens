@@ -17,7 +17,7 @@
   <div class="acoes">
     <a class="btn" href="/pedidos">← Pedidos</a>
     {% if pedido and pedido.emissao_id %}<a class="btn" href="/emissoes/{{ pedido.emissao_id }}">Ver emissão</a>{% endif %}
-    {% if pedido and editavel %}<a class="btn primario" href="/emissoes/nova?pedido={{ pedido.id }}">Emitir</a>{% endif %}
+    {% if pedido and pedido.status == 'aguardando' and pode(usuario, "emitir") %}<a class="btn primario" href="/emissoes/nova?pedido={{ pedido.id }}">Emitir</a>{% endif %}
   </div>
 </div>
 

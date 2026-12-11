@@ -83,10 +83,12 @@
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="8" r="4"/><path d="M2.5 21a7.5 7.5 0 0 1 15 0M19 8v6M16 11h6"/></svg>
       <b>Novo cliente</b><small>Com o trecho que ele procura</small></a>
     {% endif %}
-    {% if opera %}
+    {% if pode(usuario, "milhas_ver", "emitir") %}
     <a href="/emissoes/nova" style="--tom: #4ade80">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v2a2 2 0 0 0 0 4v2a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-2a2 2 0 0 0 0-4z"/><path d="M14 5v12" stroke-dasharray="2 2.5"/></svg>
       <b>Registrar emissão</b><small>Passagem emitida e lucro</small></a>
+    {% endif %}
+    {% if opera %}
     <a href="/pedidos/novo" style="--tom: #c084fc">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4h8l1 2h2a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h2z"/><path d="M8 12h8M8 16h5"/></svg>
       <b>Pedido de emissão</b><small>O que a agência pediu</small></a>

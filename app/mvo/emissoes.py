@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from ..models import Usuario
 from ..parser import _normalizar
+from ..permissoes import pode
 from ..models_mvo import FORMAS_EMISSAO, ContaPrograma, Emissao, EmissaoPassageiro, Lancamento
 from .contas import (
     ErroMVO,
@@ -282,3 +283,34 @@ def ligar_emissores(db: Session) -> int:
     if ligadas:
         db.expire_all()   # as emissões já carregadas nesta sessão passam a mostrar o usuário novo
     return ligadas
+
+
+# ---------------------------------------------------------------- de quem é a emissão
+# Só quem tem a permissão "emissoes_todas" (o Administrador) vê e altera as emissões dos colegas. Os outros veem
+# as próprias: as que emitiram e as que venderam (sozinhos ou junto com alguém).
+
+
+def ve_todas(usuario) -> bool:
+    return pode(usuario, "emissoes_todas")
+
+
+def condicao_minhas(usuario_id: int):
+    """Condição SQL: as emissões que a pessoa emitiu ou vendeu."""
+    ids, n = Emissao.vendedor_ids, usuario_id
+    vendeu = or_(ids == str(n), ids.like(f"{n},%"), ids.like(f"%,{n}"), ids.like(f"%,{n},%"),
+                 (ids.is_(None)) & (Emissao.vendedor_id == n))
+    return or_(Emissao.emissor_id == n, vendeu)
+
+
+def so_as_visiveis(consulta, usuario):
+    """A consulta de emissões como a pessoa pode ver: inteira para quem vê as de todos; senão, só as dela."""
+    return consulta if ve_todas(usuario) else consulta.where(condicao_minhas(usuario.id))
+
+
+def eh_minha(emissao: Emissao, usuario) -> bool:
+    return bool(usuario) and (emissao.emissor_id == usuario.id or usuario.id in emissao.ids_vendedores)
+
+
+def pode_abrir(usuario, emissao: Emissao) -> bool:
+    """A pessoa pode ver (e, tendo a permissão de emitir, alterar) esta emissão."""
+    return ve_todas(usuario) or eh_minha(emissao, usuario)

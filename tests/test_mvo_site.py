@@ -161,9 +161,9 @@ def test_lancamento_transferencia_e_emissao_pelo_site(db, equipe):
     db.expire_all()
     assert db.get(ContaPrograma, conta.id).saldo == 40_000
 
-    # emissor não lança compra (é entrada com custo)
+    # o Emissor não lança nada nas contas (lançamento é com Gestor e Administrador)
     r = equipe["emissor"].post("/lancamentos/novo", data={"conta_id": conta.id, "tipo": "compra", "pontos": "1000", "valor": "10"})
-    assert "não pode lançar" in r.text
+    assert r.status_code == 403
     for pagina in ("/lancamentos", "/lancamentos/novo", "/transferencias/nova", "/fornecedores", "/colaboradores",
                    f"/colaboradores/{conta.colaborador_id}", "/disponibilidade?programa=Smiles&pontos=10000&passageiros=2",
                    "/emissoes/nova", f"/emissoes/{e.id}", "/equipe/registro"):

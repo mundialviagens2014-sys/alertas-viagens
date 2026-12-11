@@ -30,6 +30,7 @@ from ..models_mvo import (
     PedidoEmissao,
     PrecoPrograma,
 )
+from ..mvo.emissoes import so_as_visiveis
 from ..mvo.contas import ErroMVO, cancelar_lancamento, formatar_pontos, lancar, registrar, so_digitos
 from ..permissoes import pode
 from ..servicos import normalizar_telefone
@@ -132,8 +133,8 @@ def lista_agencias(request: Request, q: str = "", ver: str = "ativas", tipo: str
          Agencia.bairro, Agencia.site, Agencia.perfil, Agencia.observacoes],
         [Agencia.documento, Agencia.telefone, Agencia.telefone2])
     desde = datetime.now() - timedelta(days=365)
-    com_emissao = select(Emissao.agencia_id).where(Emissao.status == "ativa", Emissao.agencia_id.is_not(None),
-                                                   Emissao.data_emissao >= desde)
+    com_emissao = so_as_visiveis(select(Emissao.agencia_id).where(
+        Emissao.status == "ativa", Emissao.agencia_id.is_not(None), Emissao.data_emissao >= desde), usuario)
     if emissoes == "com":
         consulta = consulta.where(Agencia.id.in_(com_emissao))
     elif emissoes == "sem":
@@ -148,10 +149,10 @@ def lista_agencias(request: Request, q: str = "", ver: str = "ativas", tipo: str
         consulta = consulta.where(Agencia.estado == estado)
     consulta = consulta.order_by(Agencia.criado_em.desc() if ordem == "recentes" else Agencia.nome)
     agencias = db.scalars(consulta).all()
-    vendas = {aid: (n, v) for aid, n, v in db.execute(
-        select(Emissao.agencia_id, func.count(Emissao.id), func.sum(Emissao.preco_venda))
-        .where(Emissao.status == "ativa", Emissao.agencia_id.is_not(None), Emissao.data_emissao >= desde)
-        .group_by(Emissao.agencia_id))}
+    vendas = {aid: (n, v) for aid, n, v in db.execute(     # quem não vê as emissões dos colegas conta só as próprias
+        so_as_visiveis(select(Emissao.agencia_id, func.count(Emissao.id), func.sum(Emissao.preco_venda))
+                       .where(Emissao.status == "ativa", Emissao.agencia_id.is_not(None), Emissao.data_emissao >= desde),
+                       usuario).group_by(Emissao.agencia_id))}
     if ordem == "vendas":
         agencias = sorted(agencias, key=lambda a: (-vendas.get(a.id, (0, 0))[0], -(vendas.get(a.id, (0, 0))[1] or 0)))
     if quer_planilha(formato):
@@ -221,9 +222,10 @@ def _agencia_ou_404(db: Session, agencia_id: int) -> Agencia:
 def ver_agencia(agencia_id: int, request: Request, db: Session = Depends(get_db), usuario: Usuario = Depends(pode_ver)):
     ag = _agencia_ou_404(db, agencia_id)
     emissoes = db.scalars(
-        select(Emissao).where(Emissao.agencia_id == ag.id).options(selectinload(Emissao.passageiros))
-        .order_by(Emissao.data_emissao.desc()).limit(50)).all()
-    ativas = db.scalars(select(Emissao).where(Emissao.agencia_id == ag.id, Emissao.status == "ativa")).all()
+        so_as_visiveis(select(Emissao).where(Emissao.agencia_id == ag.id), usuario)
+        .options(selectinload(Emissao.passageiros)).order_by(Emissao.data_emissao.desc()).limit(50)).all()
+    ativas = db.scalars(so_as_visiveis(select(Emissao).where(Emissao.agencia_id == ag.id, Emissao.status == "ativa"),
+                                       usuario)).all()
     precos = db.scalars(select(PrecoPrograma).where(PrecoPrograma.agencia_id == ag.id)
                         .order_by(PrecoPrograma.programa, PrecoPrograma.tipo_negocio)).all()
     markups = db.scalars(select(Markup).where(Markup.agencia_id == ag.id).order_by(Markup.alvo, Markup.nome)).all()

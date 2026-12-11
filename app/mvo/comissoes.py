@@ -250,15 +250,24 @@ def linhas_por_vendedor(emissoes, usuarios: dict) -> list[LinhaComissao]:
     return sorted(linhas.values(), key=lambda l: (l.chave == "-", -l.vendido, l.vendedor_nome))
 
 
+def emissoes_entre(db: Session, inicio: datetime, fim: datetime, completas: bool = True) -> list[Emissao]:
+    """Emissões válidas com data de emissão em [inicio, fim). `completas` já traz a conta, o titular e os
+    passageiros (telas e planilhas); sem isso vêm só os valores, que é o que as somas e a barra da meta usam."""
+    consulta = (select(Emissao).where(Emissao.status == "ativa", Emissao.data_emissao >= inicio, Emissao.data_emissao < fim)
+                .order_by(Emissao.data_emissao, Emissao.id))
+    if completas:
+        consulta = consulta.options(selectinload(Emissao.conta).selectinload(ContaPrograma.colaborador),
+                                    selectinload(Emissao.passageiros))
+    return list(db.scalars(consulta))
+
+
+def usuarios_por_id(db: Session) -> dict:
+    return {u.id: u for u in db.scalars(select(Usuario))}
+
+
 def comissoes_do_mes(db: Session, ano: int, mes: int, vendedor_id: int | None = None) -> list[LinhaComissao]:
     inicio, fim = intervalo_do_mes(ano, mes)
-    consulta = (
-        select(Emissao).where(Emissao.status == "ativa", Emissao.data_emissao >= inicio, Emissao.data_emissao < fim)
-        .options(selectinload(Emissao.conta).selectinload(ContaPrograma.colaborador), selectinload(Emissao.passageiros))
-        .order_by(Emissao.data_emissao, Emissao.id)
-    )
-    usuarios = {u.id: u for u in db.scalars(select(Usuario))}
-    linhas = linhas_por_vendedor(db.scalars(consulta), usuarios)
+    linhas = linhas_por_vendedor(emissoes_entre(db, inicio, fim), usuarios_por_id(db))
     return [l for l in linhas if l.vendedor_id == vendedor_id] if vendedor_id else linhas
 
 
@@ -274,6 +283,197 @@ def totais(linhas: list[LinhaComissao]) -> dict:
         "comissao": round(sum(l.comissao or 0 for l in linhas), 2),
         "divididas": len(divididas),
     }
+
+
+# ---------------------------------------------------------------- quem emitiu
+
+
+@dataclass
+class LinhaEmissor:
+    """Uma pessoa e as emissões que ela emitiu no período (inteiras: emitir não se divide)."""
+    chave: str
+    usuario_id: int | None
+    nome: str
+    emissoes: list[Emissao] = field(default_factory=list)
+
+    @property
+    def quantidade(self) -> int:
+        return len(self.emissoes)
+
+    @property
+    def passageiros(self) -> int:
+        return sum(e.qtd_passageiros or 0 for e in self.emissoes)
+
+    @property
+    def pontos(self) -> int:
+        return sum(e.pontos or 0 for e in self.emissoes if e.forma == "programa_proprio")
+
+    @property
+    def vendido(self) -> float:
+        return round(sum(e.preco_venda or 0 for e in self.emissoes), 2)
+
+    @property
+    def lucro(self) -> float:
+        return round(sum(e.lucro or 0 for e in self.emissoes if e.lucro is not None), 2)
+
+    @property
+    def filtro(self) -> str:
+        """Valor do filtro "emissor" da lista de emissões que mostra as emissões desta linha."""
+        if self.usuario_id:
+            return str(self.usuario_id)
+        return "-" if self.chave == "-" else "n:" + self.nome
+
+
+def linhas_por_emissor(emissoes, usuarios: dict) -> list[LinhaEmissor]:
+    """Separa as emissões por quem emitiu. Nome sem usuário é procurado na equipe pela regra de sempre
+    (emissoes.usuario_do_nome), para a pessoa que tem acesso ficar numa linha só."""
+    linhas: dict[str, LinhaEmissor] = {}
+    memo: dict = {}
+    equipe = [(u.id, u.nome) for u in usuarios.values()]
+    for e in emissoes:
+        nome = (e.emissor_nome or "").strip()
+        numero = e.emissor_id if e.emissor_id in usuarios else None
+        if numero is None and nome:
+            if nome.lower() not in memo:
+                memo[nome.lower()] = usuario_do_nome(nome, equipe)
+            numero = memo[nome.lower()]
+        if numero:
+            chave, rotulo = f"u{numero}", usuarios[numero].nome
+        elif nome:
+            chave, rotulo = "n" + nome.lower(), nome
+        else:
+            chave, rotulo = "-", "Sem emissor informado"
+        linha = linhas.get(chave)
+        if linha is None:
+            linha = linhas[chave] = LinhaEmissor(chave, numero, rotulo)
+        linha.emissoes.append(e)
+    return sorted(linhas.values(), key=lambda l: (l.chave == "-", -l.quantidade, l.nome))
+
+
+# ---------------------------------------------------------------- metas
+
+# o que a meta mede. Em reais: a parte da pessoa no que ela vendeu (a mesma conta da comissão).
+# Em emissões: quantas ela emitiu
+METAS = {"vendido": "R$ vendidos", "lucro": "R$ de lucro", "emissoes": "emissões feitas"}
+OPCOES_META = {"vendido": "R$ vendidos", "lucro": "R$ de lucro", "emissoes": "emissões feitas"}
+
+
+@dataclass
+class Meta:
+    """A meta do mês de uma pessoa e quanto ela já fez."""
+    tipo: str
+    alvo: float
+    feito: float
+
+    @property
+    def em_reais(self) -> bool:
+        return self.tipo != "emissoes"
+
+    @property
+    def pct(self) -> float:
+        return round(self.feito / self.alvo * 100, 1) if self.alvo else 0.0
+
+    @property
+    def barra(self) -> float:
+        """Largura da barra (0 a 100): passar da meta não estoura o trilho."""
+        return max(0.0, min(self.pct, 100.0))
+
+    @property
+    def batida(self) -> bool:
+        return self.feito >= self.alvo
+
+    @property
+    def falta(self) -> float:
+        return round(max(self.alvo - self.feito, 0), 2)
+
+    @property
+    def passou(self) -> float:
+        return round(max(self.feito - self.alvo, 0), 2)
+
+    @property
+    def nome(self) -> str:
+        return METAS.get(self.tipo, METAS["vendido"])
+
+    @property
+    def unidade(self) -> str:
+        """Como a meta se lê depois do número: "R$ 30.000 vendidos", "40 emissões"."""
+        return {"vendido": "vendidos", "lucro": "de lucro", "emissoes": "emissões"}.get(self.tipo, "vendidos")
+
+
+def meta_de(u, linha: LinhaComissao | None, emitidas: int = 0) -> Meta | None:
+    """A meta de um usuário com o que ele fez: `linha` é a linha dele nas vendas, `emitidas` quantas emitiu."""
+    if u is None or not u.meta_valor or u.meta_valor <= 0:
+        return None
+    tipo = u.meta_tipo if u.meta_tipo in METAS else "vendido"
+    feito = {"vendido": linha.vendido if linha else 0.0, "lucro": linha.lucro if linha else 0.0,
+             "emissoes": float(emitidas)}[tipo]
+    return Meta(tipo, float(u.meta_valor), feito)
+
+
+def metas_da_equipe(usuarios: dict, vendas: list[LinhaComissao], emitidas: list[LinhaEmissor]) -> dict:
+    """{id do usuário: Meta} de quem tem meta definida."""
+    por_venda = {l.vendedor_id: l for l in vendas if l.vendedor_id}
+    por_emissao = {l.usuario_id: l.quantidade for l in emitidas if l.usuario_id}
+    metas = {}
+    for u in usuarios.values():
+        meta = meta_de(u, por_venda.get(u.id), por_emissao.get(u.id, 0))
+        if meta:
+            metas[u.id] = meta
+    return metas
+
+
+def meta_do_usuario(db: Session, usuario, ano: int | None = None, mes: int | None = None) -> Meta | None:
+    """A meta do mês de uma pessoa e quanto ela já fez (a barra do Início, de Emissões e de Comissões).
+    Sem meta definida, nem consulta o banco."""
+    if usuario is None or not getattr(usuario, "meta_valor", None) or usuario.meta_valor <= 0:
+        return None
+    hoje = date.today()
+    inicio, fim = intervalo_do_mes(ano or hoje.year, mes or hoje.month)
+    emissoes = emissoes_entre(db, inicio, fim, completas=False)
+    usuarios = usuarios_por_id(db)
+    linha = next((l for l in linhas_por_vendedor(emissoes, usuarios) if l.vendedor_id == usuario.id), None)
+    emitidas = next((l.quantidade for l in linhas_por_emissor(emissoes, usuarios) if l.usuario_id == usuario.id), 0)
+    return meta_de(usuario, linha, emitidas)
+
+
+def dias_ate_o_fim(ano: int, mes: int) -> int | None:
+    """Dias que faltam no mês, contando hoje; None se não for o mês corrente."""
+    hoje = date.today()
+    if (ano, mes) != (hoje.year, hoje.month):
+        return None
+    proximo = date(ano + mes // 12, mes % 12 + 1, 1)
+    return (proximo - hoje).days
+
+
+# ---------------------------------------------------------------- as emissões de uma pessoa
+
+
+@dataclass
+class MinhaEmissao:
+    """Uma emissão vista por uma pessoa: o que ela fez nela (vendeu, emitiu ou os dois) e a parte dela na venda."""
+    emissao: Emissao
+    parte: Parte | None = None     # vendeu: a parte dela (inteira ou 1/N)
+    emitiu: bool = False
+
+    @property
+    def papel(self) -> str:
+        if self.parte and self.emitiu:
+            return "vendeu e emitiu"
+        return "vendeu" if self.parte else "emitiu"
+
+
+def emissoes_da_pessoa(linha: LinhaComissao | None, emitidas: LinhaEmissor | None) -> list[MinhaEmissao]:
+    """As emissões em que a pessoa vendeu ou emitiu, da mais nova para a mais antiga."""
+    itens: dict[int, MinhaEmissao] = {}
+    for p in (linha.partes if linha else []):
+        itens[id(p.emissao)] = MinhaEmissao(p.emissao, parte=p)
+    for e in (emitidas.emissoes if emitidas else []):
+        item = itens.get(id(e))
+        if item:
+            item.emitiu = True
+        else:
+            itens[id(e)] = MinhaEmissao(e, emitiu=True)
+    return sorted(itens.values(), key=lambda i: (i.emissao.data_emissao, i.emissao.id or 0), reverse=True)
 
 
 def tabelas(linhas: list[LinhaComissao], com_custos: bool = True) -> tuple[list, list, list, list]:

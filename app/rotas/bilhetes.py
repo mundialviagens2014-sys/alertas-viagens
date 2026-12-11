@@ -21,7 +21,7 @@ from ..web import avisar, exigir, ip_de, render, voltar
 
 rotas = APIRouter()
 pode_ver = exigir("milhas_ver")
-pode_operar = exigir("milhas_ver", "milhas_operar")
+pode_operar = exigir("milhas_ver", "emitir")   # gerar bilhete faz parte de emitir
 pode_configurar = exigir("configurar")
 
 

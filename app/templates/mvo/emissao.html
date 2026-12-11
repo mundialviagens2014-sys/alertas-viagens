@@ -6,7 +6,7 @@
 {% include "_aeroportos.html" %}
 {% include "mvo/_listas_emissao.html" %}
 {% set ve_custo = pode(usuario, "custos") %}
-{% set opera = pode(usuario, "milhas_operar") and e.status == "ativa" %}
+{% set opera = pode_alterar and e.status == "ativa" %}
 <div class="topo">
   <div>
     <h1>Emissão <span class="codigo">{{ e.localizador or "sem localizador" }}</span></h1>
@@ -74,7 +74,7 @@
       <button class="btn perigo">Cancelar emissão</button>
     </form>
     {% endif %}
-    {% if pode(usuario, "milhas_operar") and e.status != "ativa" %}
+    {% if pode_excluir and e.status != "ativa" %}
     <form class="cartao" method="post" action="/emissoes/{{ e.id }}/excluir"
           onsubmit="return confirm('Excluir de vez esta emissão cancelada? Ela some da lista de emissões.')">
       <h2>Excluir emissão</h2>

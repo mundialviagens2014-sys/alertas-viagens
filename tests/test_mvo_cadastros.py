@@ -79,7 +79,10 @@ def test_agencias(db, equipe):
     db.add(Emissao(forma="pagante", agencia_id=ag.id, preco_venda=900))
     db.commit()
     assert "desmarque" in adm.post(f"/agencias/{ag.id}/excluir").text
-    assert equipe["emissor"].post(f"/agencias/{ag.id}/editar", data={"nome": "X"}).status_code == 200  # emissor opera
+    # cadastro é com Gestor e Administrador: o Emissor consulta, mas não altera
+    assert equipe["emissor"].post(f"/agencias/{ag.id}/editar", data={"nome": "X"}).status_code == 403
+    assert equipe["emissor"].get(f"/agencias/{ag.id}").status_code == 200
+    assert equipe["gestora"].post(f"/agencias/{ag.id}/editar", data={"nome": "Viaje Bem"}).status_code == 200
     vazia = Agencia(nome="Sem uso")
     db.add(vazia)
     db.commit()
@@ -102,8 +105,10 @@ def test_contratos(db, equipe):
     assert "Ana Souza" in lista and "R$ 750,00" in lista
     assert "R$ 750,00" not in emissor.get("/contratos").text  # emissor não vê valores
 
-    # emissor edita sem apagar o valor que não vê
-    emissor.post(f"/contratos/{k.id}", data={"tipo": "OURO", "status": "ativo", "data_vencimento": vence})
+    # o Emissor não altera contratos (cadastro é com Gestor e Administrador)
+    assert emissor.post(f"/contratos/{k.id}", data={"tipo": "PRATA", "status": "ativo", "data_vencimento": vence}).status_code == 403
+    equipe["gestora"].post(f"/contratos/{k.id}", data={"tipo": "OURO", "status": "ativo", "data_vencimento": vence,
+                                                       "valor_resgate": "750,00"})
     db.expire_all()
     k = db.get(Contrato, k.id)
     assert (k.tipo, k.valor_resgate) == ("OURO", 750.0)

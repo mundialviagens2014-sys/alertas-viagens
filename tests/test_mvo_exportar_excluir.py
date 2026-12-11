@@ -116,11 +116,12 @@ def test_exportar_colaboradores_e_contas(db, equipe):
     assert b"SenhaSecreta" not in resposta.content and b"ana.login" not in resposta.content
     assert db.query(RegistroAcesso).filter_by(acao="exportacao").order_by(RegistroAcesso.id.desc()).first(
     ).detalhe == "Programas (contas): 1 linha(s) em CSV"
-    assert emissor.get("/colaboradores?formato=csv").status_code == 403
-
-    # emissor e atendente não exportam (nem veem o botão)
-    assert "Exportar planilha" not in emissor.get("/colaboradores").text
-    assert emissor.get("/colaboradores?formato=xlsx").status_code == 403
+    # o Emissor também exporta (decisão de 11/12/2026); o Atendente não
+    assert emissor.get("/colaboradores?formato=csv").status_code == 200
+    assert "Exportar planilha" in emissor.get("/colaboradores").text
+    assert emissor.get("/colaboradores?formato=xlsx").status_code == 200
+    # mas a planilha da Disponibilidade só sai com logins e senhas para quem também opera o Manager
+    assert b"SenhaSecreta" not in emissor.get("/disponibilidade?formato=csv").content
     assert equipe["atendente"].get("/clientes?formato=xlsx").status_code == 403
     assert _planilha(equipe["gestora"].get("/colaboradores?formato=xlsx"))[1][0] == "Ana Souza"
 

@@ -11,9 +11,9 @@
     <p class="sub">Quem tem pontos e CPF livre para emitir. Em cada busca, a conta de menor custo aparece primeiro.</p>
   </div>
   <div class="acoes">
-    {% if pode(usuario, "senhas") %}{% set exportar_dica = "Baixar esta lista em Excel, com os filtros aplicados e os logins e senhas das contas (fica registrado)" %}{% endif %}
+    {% if pode(usuario, "senhas", "milhas_operar") %}{% set exportar_dica = "Baixar esta lista em Excel, com os filtros aplicados e os logins e senhas das contas (fica registrado)" %}{% endif %}
     {% include "_exportar.html" %}
-    {% if opera %}<a class="btn primario" href="/emissoes/nova">+ Registrar emissão</a>{% endif %}
+    {% if pode(usuario, "emitir") %}<a class="btn primario" href="/emissoes/nova">+ Registrar emissão</a>{% endif %}
   </div>
 </div>
 
@@ -87,7 +87,7 @@
         {% if cfg and cfg.preco_b2f %}<div class="pequeno muted">B2F {{ "%.2f"|format(cfg.preco_b2f)|replace(".", ",") }}</div>{% endif %}</td>
       {% if ve_custo %}<td class="num">{% if l.preco_b2c and l.custo_medio %}{% set m = l.preco_b2c - l.custo_medio %}<span class="{{ 'mais' if m >= 0 else 'menos' }}">{{ m|dinheiro }}</span>
         {% if minimo %}<div class="pequeno muted">{{ (m * minimo / 1000)|dinheiro }} em {{ minimo|pontos }}</div>{% endif %}{% else %}—{% endif %}</td>{% endif %}
-      <td class="acoes-linha">{% if opera and c.disponivel > 0 %}<a class="btn mini" href="/emissoes/nova?conta={{ c.id }}">Emitir</a>{% endif %}</td>
+      <td class="acoes-linha">{% if pode(usuario, "emitir") and c.disponivel > 0 %}<a class="btn mini" href="/emissoes/nova?conta={{ c.id }}">Emitir</a>{% endif %}</td>
     </tr>
   {% endfor %}
   </tbody>
