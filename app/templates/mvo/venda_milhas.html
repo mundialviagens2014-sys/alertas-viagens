@@ -270,7 +270,8 @@
   <label class="campo-check" style="margin-top:1rem"><input form="precos" type="checkbox" name="nao_baixar_oferta" value="1" {{ "checked" if conf.nao_baixar_oferta != "0" }} {{ "disabled" if not pode_mudar }}>
     <span><b>Nunca responder abaixo do valor que o comprador oferece</b><br>
     <small class="muted">Se o comprador escreve quanto paga (ex.: “R$ 28”) e é mais que o nosso preço (ex.: 26,50), o robô responde com o valor dele: 28,00.
-      Se ele oferece menos, responde com o nosso preço. Valor acima de 1,5 vez o nosso preço é ignorado (costuma ser leitura errada, como o valor total).</small></span></label>
+      Se ele oferece menos, responde com o nosso preço. Valor acima de 1,5 vez o nosso preço é ignorado (costuma ser leitura errada, como o valor total).
+      Cada grupo pode ter a regra dele: em <b>Grupos</b>, clique em “Preço neste grupo”.</small></span></label>
   <details class="vm-limites" style="margin-top:1rem">
     <summary class="pequeno">Limites (para a conta não ser tratada como spam)</summary>
     <div class="grade-campos" style="margin-top:.6rem">
@@ -345,10 +346,14 @@
             <select name="arredondar">{% for valor, nome in arredondar.items() %}<option value="{{ valor }}" {{ "selected" if (g.arredondar or "cima") == valor }}>{{ nome }}</option>{% endfor %}</select></label>
           <label>Ajuste no preço (R$, pode ser negativo)
             <input name="ajuste" type="number" step="0.01" min="-100" max="100" value="{{ '%.2f'|format(g.ajuste_preco) if g.ajuste_preco else '' }}" placeholder="0,00"></label>
+          <label>Valor que o comprador oferece
+            <select name="oferta">{% for valor, nome in oferta_no_grupo.items() %}<option value="{{ valor }}" {{ "selected" if modo_oferta(g) == valor }}>{{ nome }}{{ (" (hoje: " ~ ("nunca abaixo" if conf.nao_baixar_oferta != "0" else "pode ficar abaixo") ~ ")") if valor == "geral" }}</option>{% endfor %}</select></label>
           <button class="btn mini primario">Salvar</button>
           {% if a_venda %}<p class="pequeno muted vm-prec-ex" data-precos='{{ a_venda[:3]|map(attribute="preco")|list|tojson }}' data-nomes='{{ a_venda[:3]|map(attribute="programa")|list|tojson }}'>
             Neste grupo: {% for pv in a_venda[:3] %}{{ pv.programa }} R$ {{ dinheiro(pv.preco) }} → <b>R$ {{ dinheiro(preco_no_grupo(pv.preco, g)) }}</b>{{ " · " if not loop.last }}{% endfor %}</p>{% endif %}
-          <p class="pequeno muted vm-prec-ex2">Vazio: o preço da tabela, sem mudança. Ex.: grupo que só aceita de R$ 0,25 em R$ 0,25 → 12,20 vira 12,25 (para cima).</p>
+          <p class="pequeno muted vm-prec-ex2">Vazio: o preço da tabela, sem mudança. Ex.: grupo que só aceita de R$ 0,25 em R$ 0,25 → 12,20 vira 12,25 (para cima).
+            Grupo que proíbe mandar valor menor que o do comprador: escolha <b>Nunca responder abaixo</b>. Se ele pede “Smiles 100k 18,00” e o nosso é 16,50, o robô responde 18,00;
+            se o valor dele passa de 1,5 vez o nosso (costuma ser leitura errada), o robô não responde e anota em “Pedidos que o robô viu”.</p>
         </form>
         <form method="post" action="/venda-milhas/grupos/{{ g.id }}/emissao" class="vm-prec-form vm-emissao-form">
           <b class="vm-prec-titulo">Depois de emitir para o comprador</b>

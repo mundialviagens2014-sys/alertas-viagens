@@ -427,8 +427,31 @@ def preco_no_grupo(valor: float, grupo: GrupoCompradores | None) -> float:
     return round(max(valor, 0), 2)
 
 
+# o valor que o comprador oferece, grupo a grupo (GrupoCompradores.oferta_minima)
+OFERTA_NO_GRUPO = {
+    "geral": "Igual à opção geral da tabela",
+    "sempre": "Nunca responder abaixo do valor do comprador (regra do grupo)",
+    "livre": "Pode responder abaixo do valor do comprador",
+}
+
+
+def modo_oferta(grupo: GrupoCompradores | None) -> str:
+    modo = getattr(grupo, "oferta_minima", None) or "geral"
+    return modo if modo in OFERTA_NO_GRUPO else "geral"
+
+
+def respeita_oferta(conf: dict, grupo: GrupoCompradores | None = None) -> bool:
+    """Responde no mínimo com o valor que o comprador oferece? O grupo pode exigir ("sempre", a regra dele) ou
+    liberar ("livre"); sem escolha no grupo, vale a opção geral."""
+    modo = modo_oferta(grupo)
+    if modo == "geral":
+        return nao_baixar_oferta(conf)
+    return modo == "sempre"
+
+
 def descrever_precificacao(grupo: GrupoCompradores) -> str:
-    """'de R$ 0,25 em R$ 0,25, para cima · + R$ 0,50' (vazio: o preço da tabela, sem mudança)."""
+    """'de R$ 0,25 em R$ 0,25, para cima · + R$ 0,50 · nunca abaixo do valor do comprador' (vazio: o preço da
+    tabela, sem mudança)."""
     partes = []
     if grupo.passo_preco:
         partes.append(f"de R$ {dinheiro(grupo.passo_preco)} em R$ {dinheiro(grupo.passo_preco)}, "
@@ -436,6 +459,10 @@ def descrever_precificacao(grupo: GrupoCompradores) -> str:
     if grupo.ajuste_preco:
         sinal = "+" if grupo.ajuste_preco > 0 else "−"
         partes.append(f"{sinal} R$ {dinheiro(abs(grupo.ajuste_preco))}")
+    if modo_oferta(grupo) == "sempre":
+        partes.append("nunca abaixo do valor do comprador")
+    elif modo_oferta(grupo) == "livre":
+        partes.append("pode ficar abaixo do valor do comprador")
     return " · ".join(partes)
 
 
@@ -446,16 +473,32 @@ def valor_da_resposta(p: Preco, conf: dict, grupo: GrupoCompradores | None = Non
                       oferta: float | None = None) -> tuple[float, str | None]:
     """O valor do milheiro que vai na resposta e, quando o valor do comprador entrou na conta, uma nota para
     "Pedidos que o robô viu". O nosso preço segue a precificação do grupo. Com "Nunca responder abaixo do valor do
-    comprador" ligado: o comprador disse quanto paga (ex.: R$ 28) e é mais que o nosso preço (R$ 26,50)? Responde com
+    comprador" ligado (na opção geral ou como regra do grupo, respeita_oferta): o comprador disse quanto paga (ex.: R$ 28) e é mais que o nosso preço (R$ 26,50)? Responde com
     o valor dele, exatamente como ele escreveu. Oferta acima de 1,5× o nosso preço não vale (costuma ser leitura
     errada): responde com o nosso e anota."""
     nosso = preco_no_grupo(p.preco, grupo)
-    if not oferta or not nao_baixar_oferta(conf) or oferta <= nosso:
+    if not oferta or not respeita_oferta(conf, grupo) or oferta <= nosso:
         return nosso, None
     if oferta > nosso * OFERTA_MAXIMA:
         return nosso, (f"{p.programa}: o comprador escreveu R$ {dinheiro(oferta)}, muito acima do nosso preço "
                        f"(R$ {dinheiro(nosso)}): pode ser leitura errada, respondeu com o nosso")
     return round(oferta, 2), f"{p.programa}: pelo valor do comprador (o nosso era R$ {dinheiro(nosso)})"
+
+
+def motivo_da_oferta(precos: list[Preco], conf: dict, grupo: GrupoCompradores | None = None,
+                     oferta: float | None = None) -> str | None:
+    """No grupo cuja regra proíbe responder abaixo do valor do comprador: se ele escreveu um valor muito acima do
+    nosso (mais de 1,5×, costuma ser leitura errada), o robô não responde, porque responder com o nosso preço
+    quebraria a regra e responder com o valor dele pode ser um erro. Fica em "Pedidos que o robô viu"."""
+    if not oferta or modo_oferta(grupo) != "sempre":
+        return None
+    for p in precos:
+        nosso = preco_no_grupo(p.preco, grupo) if p.preco else 0
+        if nosso and oferta > nosso * OFERTA_MAXIMA:
+            return (f"o comprador escreveu R$ {dinheiro(oferta)} ({p.programa}), muito acima do nosso preço "
+                    f"(R$ {dinheiro(nosso)}): pode ser leitura errada, e o grupo não deixa responder abaixo do "
+                    f"valor dele")[:200]
+    return None
 
 
 def notas_da_resposta(precos: list[Preco], conf: dict, grupo: GrupoCompradores | None = None,

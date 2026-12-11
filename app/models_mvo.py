@@ -700,6 +700,9 @@ class GrupoCompradores(Base):
     ajuste_preco: Mapped[float | None] = mapped_column(Float)  # R$ somados ao preço neste grupo (pode ser negativo)
     passo_preco: Mapped[float | None] = mapped_column(Float)  # o preço vira múltiplo disto (ex.: 0,25)
     arredondar: Mapped[str | None] = mapped_column(String(8))  # cima (padrão), baixo, proximo
+    # o valor que o comprador oferece: alguns grupos proíbem responder abaixo dele. Vazio ("geral"): segue a opção
+    # geral "Nunca responder abaixo do valor do comprador"; "sempre": regra do grupo; "livre": pode responder abaixo
+    oferta_minima: Mapped[str | None] = mapped_column(String(8))
     # alguns grupos pedem que, depois de emitir, o pedido do comprador seja respondido ("Emitido para @fulano")
     avisar_emissao: Mapped[bool] = mapped_column(Boolean, default=False)
     mensagem_emissao: Mapped[str | None] = mapped_column(String(300))  # vazio: "Emitido para {comprador}"

@@ -1270,6 +1270,57 @@ def test_nunca_responde_abaixo_do_valor_do_comprador(db, site):
     assert falso.enviadas[-1] == ("@compradores", "19,04", 9)
 
 
+def test_regra_do_grupo_nunca_abaixo_do_valor_do_comprador(db, site):
+    """11/12: "em alguns grupos os compradores enviam um valor e não podemos mandar um valor menor por regras do
+    grupo": cada grupo pode exigir (mesmo com a opção geral desligada) ou liberar."""
+    _estoque(db)  # Smiles R$ 19,04; LATAM R$ 28,00
+    db.add_all([GrupoCompradores(identificador="@rigido"), GrupoCompradores(identificador="@livre"),
+                GrupoCompradores(identificador="@comum")])
+    db.commit()
+    vm.salvar(db, {"ligado": "1", "fora": "Azul Fidelidade", "nao_baixar_oferta": "0"})  # geral: pode baixar
+    rigido, livre = (db.query(GrupoCompradores).filter_by(identificador=i).one() for i in ("@rigido", "@livre"))
+
+    # a tela do grupo salva a regra e ela aparece no botão "Preço neste grupo"
+    site.post(f"/venda-milhas/grupos/{rigido.id}/precificacao", data={"passo": "", "arredondar": "cima",
+                                                                       "ajuste": "", "oferta": "sempre"})
+    site.post(f"/venda-milhas/grupos/{livre.id}/precificacao", data={"passo": "", "arredondar": "cima",
+                                                                      "ajuste": "", "oferta": "livre"})
+    db.refresh(rigido), db.refresh(livre)
+    assert rigido.oferta_minima == "sempre" and livre.oferta_minima == "livre"
+    assert vm.descrever_precificacao(rigido) == "nunca abaixo do valor do comprador"
+    tela = site.get("/venda-milhas").text
+    assert "nunca abaixo do valor do comprador" in tela and 'name="oferta"' in tela
+    assert vm.respeita_oferta({"nao_baixar_oferta": "0"}, rigido)
+    assert not vm.respeita_oferta({"nao_baixar_oferta": "1"}, livre)
+    assert not vm.respeita_oferta({"nao_baixar_oferta": "0"}, None)
+
+    falso = TelegramFalso()
+    for g in ("@rigido", "@livre", "@comum"):
+        falso.grupos[g] = [Msg(1, "bom dia", 9)]
+    _rodada(db, falso)  # 1ª leitura: só marca onde parou
+    falso.grupos["@rigido"] += [Msg(2, "Smiles\n100K\n1 CPF\nR$ 21", 10, autor=Pessoa(10, "Ana")),
+                                Msg(3, "Smiles\n100K\n1 CPF\nR$ 250", 11, autor=Pessoa(11, "Bia"))]
+    falso.grupos["@comum"].append(Msg(4, "Smiles\n100K\n1 CPF\nR$ 21", 12, autor=Pessoa(12, "Caio")))
+    _rodada(db, falso)
+    respostas = {msg: texto for _, texto, msg in falso.enviadas}
+    assert respostas[2] == "21,00"  # regra do grupo: vai o valor dele, mesmo com a opção geral desligada
+    assert 3 not in respostas  # 250 parece leitura errada: no grupo rígido, não responde (nem com o nosso)
+    assert respostas[4] == "19,04"  # grupo sem regra própria: segue a geral (desligada)
+    pulada = db.query(RespostaVendaMilhas).filter_by(mensagem_id=3).one()
+    assert pulada.situacao == "pulada" and "não deixa responder abaixo" in pulada.motivo
+
+    # com a geral ligada, o grupo liberado ainda responde com o nosso preço
+    vm.salvar(db, {"nao_baixar_oferta": "1"})
+    falso.grupos["@livre"].append(Msg(5, "Smiles\n100K\n1 CPF\nR$ 21", 13, autor=Pessoa(13, "Dudu")))
+    _rodada(db, falso)
+    assert falso.enviadas[-1] == ("@livre", "19,04", 5)
+
+    # "geral" de novo: apaga a regra do grupo
+    site.post(f"/venda-milhas/grupos/{rigido.id}/precificacao", data={"oferta": "geral"})
+    db.refresh(rigido)
+    assert rigido.oferta_minima is None and vm.descrever_precificacao(rigido) == ""
+
+
 def test_emitido_responde_o_pedido_no_grupo(db, site):
     """10/12: "em certos grupos, depois de emitir para o comprador, é preciso responder a mensagem com 'emitido para
     @comprador'"."""

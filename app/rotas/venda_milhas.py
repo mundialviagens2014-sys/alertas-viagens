@@ -79,6 +79,7 @@ def tela(request: Request, buscar: Inteiro = 0, abrir: str = "", db: Session = D
                   dias_ligados=vm.dias(conf), horario=vm.descrever_horario(conf), semana=_semana(conf), painel=vm.painel(db),
                   milheiros=vm.milheiros, em_mil=vm.em_mil, descrever_faixa=vm.descrever_faixa, a_venda=a_venda, preco_no_grupo=vm.preco_no_grupo,
                   descrever_precificacao=vm.descrever_precificacao, arredondar=vm.ARREDONDAR,
+                  oferta_no_grupo=vm.OFERTA_NO_GRUPO, modo_oferta=vm.modo_oferta,
                   com_conversa={c.autor_id for c in vm.conversas(db, todas=True)},
                   pedem_emitido=vm.grupos_que_pedem_emitido(db, [i.autor_id for i in [*novos, *vistos]]),
                   conversas_novas=len(vm.nao_lidas(db)),
@@ -237,8 +238,10 @@ def excluir_grupo(grupo_id: int, request: Request, db: Session = Depends(get_db)
 
 @rotas.post("/venda-milhas/grupos/{grupo_id}/precificacao")
 def precificar_grupo(grupo_id: int, request: Request, passo: str = Form(""), arredondar: str = Form("cima"),
-                     ajuste: str = Form(""), db: Session = Depends(get_db), usuario: Usuario = Depends(pode_mudar)):
-    """A precificação do grupo: soma um ajuste em R$ e arredonda para o múltiplo que o grupo aceita (ex.: 0,25)."""
+                     ajuste: str = Form(""), oferta: str = Form("geral"), db: Session = Depends(get_db),
+                     usuario: Usuario = Depends(pode_mudar)):
+    """A precificação do grupo: soma um ajuste em R$ e arredonda para o múltiplo que o grupo aceita (ex.: 0,25); e se
+    o grupo proíbe responder abaixo do valor que o comprador oferece."""
     grupo = db.get(GrupoCompradores, grupo_id)
     if grupo is None:
         return voltar("/venda-milhas#grupos")
@@ -246,6 +249,7 @@ def precificar_grupo(grupo_id: int, request: Request, passo: str = Form(""), arr
     grupo.passo_preco = round(min(valor_passo, 100), 2) if valor_passo and valor_passo >= 0.01 else None
     grupo.arredondar = arredondar if arredondar in vm.ARREDONDAR else "cima"
     grupo.ajuste_preco = round(max(min(valor_ajuste, 100), -100), 2) if valor_ajuste else None
+    grupo.oferta_minima = oferta if oferta in ("sempre", "livre") else None
     descricao = vm.descrever_precificacao(grupo) or "igual à tabela"
     registrar(db, usuario, "venda_milhas", None,
               f"Venda de milhas: precificação do grupo {grupo.nome or grupo.identificador}: {descricao}", ip_de(request))

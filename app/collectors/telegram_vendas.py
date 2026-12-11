@@ -235,6 +235,9 @@ async def _grupo(db: Session, client, grupo: GrupoCompradores, conf: dict, preco
         especiais = {}
         if not motivo:  # as personalizações (ex.: Azul só com "azul viagens", LATAM só até 2 CPFs)
             programas, especiais, motivo = vm.aplicar_regras(regras, texto, pedido, programas, grupo)
+        escolhidos = [] if motivo else [vm.com_preco_da_regra(precos[p], especiais) for p in programas]
+        if not motivo:  # o grupo proíbe responder abaixo do valor do comprador e o valor dele parece errado
+            motivo = vm.motivo_da_oferta(escolhidos, conf, grupo, pedido.oferta)
         motivo = motivo or vm.motivo_para_pular(db, grupo.id, conf, agora)
         if motivo:
             registro.situacao, registro.motivo = "pulada", motivo
@@ -242,7 +245,6 @@ async def _grupo(db: Session, client, grupo: GrupoCompradores, conf: dict, preco
             db.add(registro)
             db.commit()
             continue
-        escolhidos = [vm.com_preco_da_regra(precos[p], especiais) for p in programas]
         # o comprador disse quanto paga e é mais que o nosso preço: responde com o valor dele (nunca abaixo)
         registro.resposta = vm.montar_resposta(escolhidos, conf, grupo, pedido.oferta)
         registro.motivo = vm.notas_da_resposta(escolhidos, conf, grupo, pedido.oferta)
