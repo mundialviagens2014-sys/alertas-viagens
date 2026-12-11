@@ -68,7 +68,7 @@ ATALHOS = [
     ("bilhetes", "Gerar bilhete", "/bilhetes", ("milhas_ver",), ("bilhete", "bilhetes", "gerar bilhete")),
     ("computador", "Computador virtual", "/computador", ("milhas_ver",), ("computador virtual", "computador")),
     ("conversas_milhas", "Conversas com compradores", "/venda-milhas/conversas", ("custos",), ("conversas", "compradores")),
-    ("relatorios", "Relatórios", "/relatorios", ("usuarios",), ("relatorio", "relatorios")),
+    ("relatorios", "Relatórios", "/relatorios", ("relatorios",), ("relatorio", "relatorios")),
     ("senha", "Minha senha", "/configuracoes#senha", (), ("senha", "trocar senha", "mudar senha")),
     ("organizar_menu", "Organizar menu", "/menu", (), ("organizar menu",)),
 ]

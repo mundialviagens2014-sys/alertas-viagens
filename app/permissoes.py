@@ -17,25 +17,28 @@ PERMISSOES: dict[str, str] = {
     "exportar": "Exportar as listas em planilha (fica registrado quem exportou)",
     "comissoes_equipe": "Comissões, metas e emissões de toda a equipe (os outros veem só as próprias)",
     "comissoes_definir": "Definir o percentual de comissão e a meta de cada pessoa",
-    "usuarios": "Gerenciar usuários, ver o registro de acessos e os Relatórios",
+    "usuarios": "Equipe e acessos: criar e alterar usuários e ver o registro de acessos",
+    "relatorios": "Relatórios, dados brutos e o resumo da agência na barra da direita (telas largas)",
 }
 
-# O que cada função pode fazer foi decidido pelo dono da agência em 11/12/2026 (ver as notas do projeto):
-# só o Administrador configura, vê as emissões e as comissões dos colegas e define percentuais e metas; o Gestor
-# altera contas, lançamentos, compras e cadastros, mas emissões só as dele; o Emissor registra emissões e altera
-# só as dele, sem ver custos; o Atendente fica só com os Alertas e o CRM.
+# O que cada função pode fazer foi decidido pelo dono da agência (ver as notas do projeto). Em 11/12/2026, à tarde:
+# "os gestores têm todas as funções que os adms têm, menos alterar as configurações e poder ver os relatórios e
+# essa barra lateral" — o Gestor passou a ver e alterar as emissões e comissões de toda a equipe, definir
+# percentuais e metas e cuidar da Equipe (sem mexer em Administradores). O Emissor registra emissões e altera só
+# as dele, sem ver custos; o Atendente fica só com os Alertas e o CRM.
 PAPEIS: dict[str, dict] = {
     "admin": {
         "nome": "Administrador",
-        "descricao": "Acesso total: configurações, usuários, relatórios, as emissões e as comissões de toda a equipe, "
-                     "percentuais e metas.",
+        "descricao": "Acesso total: configurações, usuários, relatórios e o resumo da barra da direita, as emissões e "
+                     "as comissões de toda a equipe, percentuais e metas.",
         "permissoes": set(PERMISSOES),
     },
     "gestor": {
         "nome": "Gestor",
-        "descricao": "Opera o Manager (contas, lançamentos, compras, pedidos, cadastros), vê custos e lucro, senhas e "
-                     "exporta. Emissões, comissão e meta: só as dele. Não muda configurações nem usuários.",
-        "permissoes": {"alertas", "milhas_ver", "emitir", "milhas_operar", "custos", "senhas", "exportar"},
+        "descricao": "Tudo o que o Administrador faz (emissões e comissões de toda a equipe, metas, Equipe e acessos), "
+                     "menos mudar as Configurações e ver os Relatórios e o resumo da barra da direita. Não cria nem "
+                     "altera Administradores.",
+        "permissoes": set(PERMISSOES) - {"configurar", "relatorios"},
     },
     "emissor": {
         "nome": "Emissor",

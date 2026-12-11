@@ -1,5 +1,6 @@
 """Meta do mês de cada pessoa, a visão do Administrador nas comissões (equipe, metas, quem emitiu) e a de cada um
 (a própria meta e as próprias emissões); a lista de emissões abre nas emissões da pessoa."""
+import pytest
 from datetime import date, datetime, timedelta
 
 from app.models import Usuario
@@ -7,6 +8,18 @@ from app.models_mvo import Emissao
 from app.mvo.comissoes import Meta, comissoes_do_mes, meta_do_usuario
 from app.mvo.emissoes import criar_emissao
 from tests.test_mvo_comissoes import _conta, _site, _usuario
+
+# Desde a tarde de 11/12 o Gestor vê a equipe toda. Estes testes conferem a tela de quem vê só o que é seu e
+# também vê custos: usam um Gestor "à moda antiga" (sem as permissões da equipe) para isso.
+SO_AS_PROPRIAS = {"alertas", "milhas_ver", "emitir", "milhas_operar", "custos", "senhas", "exportar"}
+
+
+@pytest.fixture
+def gestor_so_as_proprias(monkeypatch):
+    from app.permissoes import PAPEIS
+
+    monkeypatch.setitem(PAPEIS["gestor"], "permissoes", SO_AS_PROPRIAS)
+
 
 HOJE = datetime.now().replace(hour=12, minute=0, second=0, microsecond=0)
 MES = f"{HOJE.year:04d}-{HOJE.month:02d}"
@@ -106,7 +119,7 @@ def test_administrador_define_as_metas_e_ve_a_equipe(db):
         adm.__exit__(None, None, None)
 
 
-def test_cada_pessoa_ve_a_propria_meta_e_as_proprias_emissoes(db):
+def test_cada_pessoa_ve_a_propria_meta_e_as_proprias_emissoes(db, gestor_so_as_proprias):
     amanda, felype, caio, _ = _equipe(db)
     amanda.meta_valor, amanda.meta_tipo = 5200, "vendido"
     caio.meta_valor, caio.meta_tipo = 1000, "lucro"       # meta de lucro para quem não vê custos: só o percentual
@@ -154,14 +167,14 @@ def test_cada_pessoa_ve_a_propria_meta_e_as_proprias_emissoes(db):
         # ele emitiu a AMA002 (a venda é da Amanda): aparece como "emitiu", sem parte na venda nem lucro
         assert "AMA002" in tela and "Emitiu" in tela and "vendeu: Amanda Barros" in tela and "AMA001" not in tela
         assert "da meta de lucro" in tela and "R$ 1.000" not in tela and "Lucro (sua parte)" not in tela
-        assert "10% sobre o lucro: o Administrador informa o valor" in tela
+        assert "10% sobre o lucro: o Administrador ou o Gestor informa o valor" in tela
         assert "sua comissão do mês" not in emissor.get("/manager").text
         assert "da meta de lucro" in emissor.get("/manager").text
     finally:
         emissor.__exit__(None, None, None)
 
 
-def test_emissoes_mostra_so_as_da_pessoa_para_quem_nao_ve_as_dos_colegas(db):
+def test_emissoes_mostra_so_as_da_pessoa_para_quem_nao_ve_as_dos_colegas(db, gestor_so_as_proprias):
     amanda, felype, caio, _ = _equipe(db)
 
     def localizadores(texto):

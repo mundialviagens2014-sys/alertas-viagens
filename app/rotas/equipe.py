@@ -12,7 +12,7 @@ from ..models_mvo import RegistroAcesso
 from ..mvo.comissoes import descrever_regra
 from ..mvo.contas import ACOES_REGISTRO, registrar
 from ..mvo.emissoes import ligar_emissores
-from ..permissoes import PAPEIS, PERMISSOES, nome_papel
+from ..permissoes import PAPEIS, PERMISSOES, nome_papel, papel_de
 from ..servicos import gerar_hash_senha
 from .senha import email_valido
 from ..web import Inteiro, avisar, checar_exportar, exigir, ip_de, render, voltar
@@ -28,6 +28,23 @@ def _admins_ativos(db: Session, exceto: int | None = None) -> int:
     return db.scalar(consulta) or 0
 
 
+def _eh_admin(usuario) -> bool:
+    return papel_de(usuario) == "admin"
+
+
+def papeis_que_pode_dar(usuario) -> dict:
+    """O Gestor cuida da Equipe, mas não cria Administrador (senão viraria um e veria as Configurações)."""
+    return PAPEIS if _eh_admin(usuario) else {k: v for k, v in PAPEIS.items() if k != "admin"}
+
+
+def _protegido(usuario, alvo) -> bool:
+    """Conta de Administrador só o Administrador altera, bloqueia, troca a senha ou exclui."""
+    return alvo.papel == "admin" and not _eh_admin(usuario)
+
+
+AVISO_ADMIN = "Só um Administrador cria ou altera o acesso de um Administrador."
+
+
 @rotas.get("/equipe", response_class=HTMLResponse)
 def tela_equipe(request: Request, formato: str = "", db: Session = Depends(get_db),
                 usuario: Usuario = Depends(pode_usuarios)):
@@ -41,7 +58,8 @@ def tela_equipe(request: Request, formato: str = "", db: Session = Depends(get_d
             Coluna("Regra da comissão", lambda u: descrever_regra(u.comissao_pct, u.comissao_base or "lucro") or "sem comissão"),
         ]
         return exportar(request, db, usuario, "Equipe", colunas, usuarios)
-    return render(request, "mvo/equipe.html", usuario, usuarios=usuarios, papeis=PAPEIS, permissoes=PERMISSOES)
+    return render(request, "mvo/equipe.html", usuario, usuarios=usuarios, papeis=PAPEIS, permissoes=PERMISSOES,
+                  papeis_dar=papeis_que_pode_dar(usuario), eh_admin=_eh_admin(usuario))
 
 
 def _aviso_ligadas(quantas: int) -> str:
@@ -61,6 +79,8 @@ def criar_usuario(request: Request, nome: str = Form(...), login: str = Form(...
         avisar(request, "Esse e-mail não parece certo.", "erro")
     elif papel not in PAPEIS:
         avisar(request, "Escolha o nível de acesso.", "erro")
+    elif papel not in papeis_que_pode_dar(usuario):
+        avisar(request, AVISO_ADMIN, "erro")
     elif len(senha) < 6:
         avisar(request, "A senha precisa ter pelo menos 6 caracteres.", "erro")
     elif not nome or not login:
@@ -88,6 +108,9 @@ def alterar_usuario(uid: int, request: Request, nome: str = Form(...), papel: st
         raise HTTPException(404)
     if papel not in PAPEIS:
         avisar(request, "Nível de acesso inválido.", "erro")
+        return voltar("/equipe")
+    if _protegido(usuario, alvo) or papel not in papeis_que_pode_dar(usuario):
+        avisar(request, AVISO_ADMIN, "erro")
         return voltar("/equipe")
     deixa_de_ser_admin = alvo.papel == "admin" and (papel != "admin" or not ativo)
     if deixa_de_ser_admin and not _admins_ativos(db, exceto=alvo.id):
@@ -128,6 +151,9 @@ def excluir_usuario(uid: int, request: Request, db: Session = Depends(get_db),
     if alvo.id == usuario.id:
         avisar(request, "Você não pode excluir o seu próprio acesso.", "erro")
         return voltar("/equipe")
+    if _protegido(usuario, alvo):
+        avisar(request, AVISO_ADMIN, "erro")
+        return voltar("/equipe")
     if alvo.papel == "admin" and alvo.ativo and not _admins_ativos(db, exceto=alvo.id):
         avisar(request, "O sistema precisa de pelo menos um Administrador ativo.", "erro")
         return voltar("/equipe")
@@ -145,7 +171,9 @@ def redefinir_senha(uid: int, request: Request, senha: str = Form(...), db: Sess
     alvo = db.get(Usuario, uid)
     if not alvo:
         raise HTTPException(404)
-    if len(senha) < 6:
+    if _protegido(usuario, alvo):
+        avisar(request, AVISO_ADMIN, "erro")
+    elif len(senha) < 6:
         avisar(request, "A senha precisa ter pelo menos 6 caracteres.", "erro")
     else:
         alvo.senha_hash = gerar_hash_senha(senha)

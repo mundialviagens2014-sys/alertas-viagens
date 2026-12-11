@@ -65,7 +65,8 @@ def test_niveis_de_acesso(db, equipe):
     assert emissor.get(f"/programas/{smiles.id}").status_code == 200
     assert emissor.post(f"/programas/{smiles.id}", data={"limite_cpfs": "1"}).status_code == 403
     assert emissor.get("/equipe").status_code == 403
-    assert equipe["gestora"].get("/equipe").status_code == 403
+    assert equipe["gestora"].get("/equipe").status_code == 200        # o Gestor cuida da Equipe (11/12, à tarde)
+    assert equipe["gestora"].get("/relatorios").status_code == 403    # mas não vê relatórios
 
     # administrador cria acesso com nível e não consegue ficar sem nenhum administrador
     r = adm.post("/equipe/novo", data={"nome": "Nova", "login": "nova", "senha": "123456", "papel": "emissor"})

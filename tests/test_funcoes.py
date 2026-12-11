@@ -1,6 +1,6 @@
-"""O que cada função pode fazer, como o dono da agência decidiu em 11/12/2026:
-- só o Administrador configura, vê as emissões e as comissões dos colegas, define percentuais e metas;
-- o Gestor altera contas, lançamentos, compras e cadastros, mas emissões só as dele;
+"""O que cada função pode fazer, como o dono da agência decidiu em 11/12/2026 (revisto à tarde):
+- só o Administrador configura e vê os Relatórios e o resumo da barra da direita;
+- o Gestor faz todo o resto do Administrador (emissões e comissões da equipe, metas, Equipe), sem mexer em Administradores;
 - o Emissor registra emissões e altera só as dele, sem ver custos e sem mexer em contas;
 - o Atendente fica só com os Alertas e o CRM."""
 from datetime import datetime
@@ -16,12 +16,13 @@ AGORA = datetime.now().replace(hour=12, minute=0, second=0, microsecond=0)
 
 def test_o_que_cada_funcao_pode():
     assert PAPEIS["admin"]["permissoes"] == set(PERMISSOES)
-    assert PAPEIS["gestor"]["permissoes"] == {"alertas", "milhas_ver", "emitir", "milhas_operar", "custos", "senhas", "exportar"}
+    assert PAPEIS["gestor"]["permissoes"] == set(PERMISSOES) - {"configurar", "relatorios"}
     assert PAPEIS["emissor"]["permissoes"] == {"alertas", "milhas_ver", "emitir", "senhas", "exportar"}
     assert PAPEIS["atendente"]["permissoes"] == {"alertas"}
-    so_do_admin = {"configurar", "usuarios", "emissoes_todas", "comissoes_equipe", "comissoes_definir"}
     for papel in ("gestor", "emissor", "atendente"):
-        assert not PAPEIS[papel]["permissoes"] & so_do_admin, papel
+        assert not PAPEIS[papel]["permissoes"] & {"configurar", "relatorios"}, papel
+    for papel in ("emissor", "atendente"):
+        assert not PAPEIS[papel]["permissoes"] & {"usuarios", "emissoes_todas", "comissoes_equipe", "comissoes_definir"}
 
 
 def _cenario(db):
@@ -53,7 +54,8 @@ def _cenario(db):
 def test_emissor_registra_e_altera_so_as_dele(db):
     gestora, emissor, colega, conta, agencia, da_gestora, do_emissor, da_colega, vendida = _cenario(db)
     assert eh_minha(do_emissor, emissor) and eh_minha(vendida, emissor) and not eh_minha(da_colega, emissor)
-    assert pode_abrir(db.query(Usuario).filter_by(login="admin").one(), da_colega) and not pode_abrir(gestora, da_colega)
+    assert pode_abrir(db.query(Usuario).filter_by(login="admin").one(), da_colega) and pode_abrir(gestora, da_colega)
+    assert not pode_abrir(emissor, da_colega)
     site = _site("edu")
     try:
         # registra uma emissão nova (ele é quem emitiu)
@@ -119,41 +121,59 @@ def test_emissor_registra_e_altera_so_as_dele(db):
         site.__exit__(None, None, None)
 
 
-def test_gestor_altera_o_manager_mas_emissoes_so_as_dele(db):
+def test_gestor_faz_tudo_menos_configurar_relatorios_e_mexer_no_administrador(db):
     gestora, emissor, colega, conta, agencia, da_gestora, do_emissor, da_colega, vendida = _cenario(db)
+    admin = db.query(Usuario).filter_by(login="admin").one()
     site = _site("gabi")
     try:
+        # vê e altera as emissões de toda a equipe
         lista = site.get("/emissoes").text
-        assert ">GES001<" in lista and ">EMI001<" not in lista and ">COL001<" not in lista and 'name="de_quem"' not in lista
-        assert "Essa emissão é de outra pessoa" in site.get(f"/emissoes/{do_emissor.id}").text
-        assert site.post(f"/emissoes/{do_emissor.id}", data={"localizador": "EMI001"}).status_code == 403
-        assert site.post(f"/emissoes/{do_emissor.id}/cancelar").status_code == 403
-        assert site.post(f"/emissoes/{do_emissor.id}/excluir").status_code == 403
-        # as dela: vê com custo e lucro, altera, cancela e exclui
-        tela = site.get(f"/emissoes/{da_gestora.id}").text
-        assert "<span>custo</span>" in tela and "<span>lucro" in tela and "GES001" in tela
-        assert "Emissão salva." in site.post(f"/emissoes/{da_gestora.id}", data={"localizador": "GES001", "cliente_nome": "Outro"}).text
-        assert "Emissão cancelada." in site.post(f"/emissoes/{da_gestora.id}/cancelar").text
-        assert "excluída" in site.post(f"/emissoes/{da_gestora.id}/excluir").text
+        assert all(f">{loc}<" in lista for loc in ("GES001", "EMI001", "COL001", "COL002"))
+        assert "Emissão salva." in site.post(f"/emissoes/{do_emissor.id}", data={"localizador": "EMI001", "cliente_nome": "Outro"}).text
+        tela = site.get(f"/emissoes/{da_colega.id}").text
+        assert "<span>custo</span>" in tela and "<span>lucro" in tela
+        assert "Emissão cancelada." in site.post(f"/emissoes/{da_colega.id}/cancelar").text
         # altera as informações do Manager: lançamentos e cadastros
-        r = site.post("/lancamentos/novo", data={"conta_id": conta.id, "tipo": "bonus", "pontos": "1"})
-        assert r.status_code == 200
+        assert site.post("/lancamentos/novo", data={"conta_id": conta.id, "tipo": "bonus", "pontos": "1"}).status_code == 200
         assert site.post(f"/agencias/{agencia.id}/editar", data={"nome": "Viaje Bem Turismo"}).status_code == 200
         db.refresh(agencia)
         assert agencia.nome == "Viaje Bem Turismo"
-        for caminho in ("/manager", "/venda-milhas", "/lancamentos/novo", "/comissoes", "/contas?formato=csv"):
+        for caminho in ("/manager", "/venda-milhas", "/lancamentos/novo", "/comissoes", "/contas?formato=csv", "/equipe",
+                        "/equipe/registro", f"/comissoes/{AGORA:%Y-%m}.xlsx"):
             assert site.get(caminho).status_code == 200, caminho
-        # não configura, não gerencia usuários, não vê relatórios nem as comissões da equipe
-        for caminho in ("/programas/novo", "/equipe", "/relatorios", "/importar-manager", f"/comissoes/{AGORA:%Y-%m}.zip"):
-            assert site.get(caminho).status_code == 403, caminho
-        assert "Sua senha e seu nível de acesso" in site.get("/configuracoes").text   # só a própria senha
         comissoes = site.get("/comissoes").text
-        assert "Minhas comissões" in comissoes and "Edu Emissor" not in comissoes and "Metas da equipe" not in comissoes
-        # o Início é dela: nada das emissões dos colegas, nem os totais da agência
+        assert "Edu Emissor" in comissoes
         inicio = site.get("/manager").text
-        assert "Seu mês" in inicio and "EMI001" not in inicio and "COL001" not in inicio
+        assert "COL001" in inicio
+        # não configura, não vê relatórios nem o resumo da barra da direita
+        for caminho in ("/programas/novo", "/relatorios", "/relatorios/dados-brutos.xlsx", "/painel-admin", "/importar-manager"):
+            assert site.get(caminho).status_code == 403, caminho
+        assert 'id="painel-admin"' not in inicio
+        assert 'href="/relatorios"' not in site.get("/configuracoes").text
+
+        # Equipe: cria e altera Emissor/Atendente/Gestor, mas não cria nem mexe em Administrador
+        equipe = site.get("/equipe").text
+        assert '<option value="admin"' not in equipe and "só o Administrador altera" in equipe
+        site.post("/equipe/novo", data={"nome": "Novo", "login": "novo", "senha": "senha123", "papel": "admin"})
+        assert db.query(Usuario).filter_by(login="novo").first() is None
+        site.post("/equipe/novo", data={"nome": "Nova", "login": "nova", "senha": "senha123", "papel": "emissor"})
+        nova = db.query(Usuario).filter_by(login="nova").one()
+        site.post(f"/equipe/{nova.id}", data={"nome": "Nova", "papel": "admin", "ativo": "true"})
+        site.post(f"/equipe/{gestora.id}", data={"nome": gestora.nome, "papel": "admin", "ativo": "true"})
+        site.post(f"/equipe/{admin.id}", data={"nome": "Trocado", "papel": "atendente"})
+        site.post(f"/equipe/{admin.id}/senha", data={"senha": "outra123"})
+        site.post(f"/equipe/{admin.id}/excluir")
+        db.expire_all()
+        assert db.get(Usuario, nova.id).papel == "emissor" and db.get(Usuario, gestora.id).papel == "gestor"
+        adm = db.get(Usuario, admin.id)
+        assert adm is not None and adm.papel == "admin" and adm.ativo and adm.nome != "Trocado"
+        site.post(f"/equipe/{nova.id}", data={"nome": "Nova", "papel": "gestor", "ativo": "true"})
+        db.expire_all()
+        assert db.get(Usuario, nova.id).papel == "gestor"
     finally:
         site.__exit__(None, None, None)
+    with __import__("fastapi.testclient", fromlist=["TestClient"]).TestClient(__import__("app.main", fromlist=["app"]).app) as s:
+        assert s.post("/login", data={"login": "admin", "senha": "admin123"}).status_code == 200   # a senha não mudou
 
 
 def test_administrador_ve_e_altera_tudo_e_atendente_so_os_alertas(db):

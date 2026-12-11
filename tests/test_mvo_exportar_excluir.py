@@ -303,5 +303,7 @@ def test_excluir_fornecedor_cliente_pedido_emissao_e_acesso(db, equipe):
     assert "Acesso de Emissor excluído" in adm.post(f"/equipe/{emissor_id}/excluir").text
     db.expunge_all()
     assert db.query(Usuario).filter_by(login="emissor").count() == 0
-    assert equipe["gestora"].post(f"/equipe/{admin.id}/excluir").status_code == 403
+    # o Gestor cuida da Equipe, mas não exclui o Administrador
+    assert "Só um Administrador" in equipe["gestora"].post(f"/equipe/{admin.id}/excluir").text
+    assert db.query(Usuario).filter_by(login="admin").count() == 1
     assert {r.acao for r in db.query(RegistroAcesso)} >= {"exclusao"}

@@ -33,7 +33,7 @@
   <div class="numero"><b class="{{ 'mais' if lucro >= 0 else 'menos' }}">{{ lucro|reais }}</b><span>lucro (sua parte)</span></div>
   {% endif %}
   <div class="numero"><b>{{ comissao|dinheiro if mostra_comissao else "—" }}</b><span>sua comissão</span>
-    <small>{% if mostra_comissao %}{{ regra }}{% elif regra %}{{ regra }}: o Administrador informa o valor{% else %}sem percentual definido{% endif %}</small></div>
+    <small>{% if mostra_comissao %}{{ regra }}{% elif regra %}{{ regra }}: o Administrador ou o Gestor informa o valor{% else %}sem percentual definido{% endif %}</small></div>
   <div class="numero"><b>{{ emitidas.quantidade if emitidas else 0 }}</b><span>emissões que você emitiu</span>
     <small>{{ emitidas.passageiros if emitidas else 0 }} passageiro(s)</small></div>
 </div>

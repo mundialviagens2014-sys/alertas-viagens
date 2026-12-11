@@ -227,7 +227,7 @@
     {% for a in avisos %}<div class="aviso {{ a.tipo }}">{{ a.texto }}</div>{% endfor %}
     {% block conteudo %}{% endblock %}
   </main>
-  {% if papel_de(usuario) == "admin" and pagina not in ("crm", "relatorios") %}
+  {% if pode(usuario, "relatorios") and pagina not in ("crm", "relatorios") %}
   {# resumo do administrador: só nas telas largas, carregado depois da página #}
   <aside class="painel-admin" id="painel-admin" hidden aria-label="Resumo do administrador"></aside>
   <script>

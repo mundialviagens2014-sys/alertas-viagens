@@ -12,10 +12,10 @@ from ..database import get_db
 from ..exportar import XLSX, ZIP
 from ..models import Usuario
 from ..mvo.contas import registrar
-from ..web import exigir_admin, ip_de, ler_data, render
+from ..web import exigir, ip_de, ler_data, render
 
 rotas = APIRouter()
-so_admin = exigir_admin()
+so_admin = exigir("relatorios")   # só o Administrador (o Gestor não vê relatórios nem o resumo lateral)
 CORES_INTENCAO = {"interesse": graficos.VERDE, "duvida": "#9a6700", "recusa": graficos.VERMELHO, "sair": "#475569",
                   "outro": graficos.AZUL_MEDIO}
 

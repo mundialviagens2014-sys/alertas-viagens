@@ -26,6 +26,9 @@
             {% if not u.ativo %}<span class="etiqueta off">bloqueado</span>{% endif %}</td>
           <td class="pequeno">{{ u.ultimo_acesso|datahora_ano or "—" }}</td>
           <td class="acoes-linha">
+            {% if u.papel == "admin" and not eh_admin %}
+            <span class="muted pequeno" title="Só um Administrador altera o acesso de um Administrador">só o Administrador altera</span>
+            {% else %}
             <details>
               <summary class="btn mini">Alterar</summary>
               <form method="post" action="/equipe/{{ u.id }}" style="display:grid; gap:.6rem; margin-top:.6rem; text-align:left; min-width:230px">
@@ -33,7 +36,7 @@
                 <div><label>E-mail</label><input type="email" name="email" value="{{ u.email or '' }}" placeholder="para o “Esqueci minha senha”"></div>
                 <div><label>Nível de acesso</label>
                   <select name="papel">
-                    {% for chave, p in papeis.items() %}<option value="{{ chave }}" {{ 'selected' if papel_de(u) == chave }}>{{ p.nome }}</option>{% endfor %}
+                    {% for chave, p in papeis_dar.items() %}<option value="{{ chave }}" {{ 'selected' if papel_de(u) == chave }}>{{ p.nome }}</option>{% endfor %}
                   </select></div>
                 <label class="campo-check"><input type="checkbox" name="ativo" value="true" {{ 'checked' if u.ativo }}><span>Acesso liberado</span></label>
                 <button class="btn primario mini">Salvar</button>
@@ -48,6 +51,7 @@
               </form>
               {% endif %}
             </details>
+            {% endif %}
           </td>
         </tr>
       {% endfor %}
@@ -65,7 +69,7 @@
       <div><label for="u-senha">Senha</label><input id="u-senha" name="senha" type="password" minlength="6" required autocomplete="new-password"></div>
       <div><label for="u-papel">Nível de acesso</label>
         <select id="u-papel" name="papel">
-          {% for chave, p in papeis.items() %}<option value="{{ chave }}" {{ 'selected' if chave == 'atendente' }}>{{ p.nome }} — {{ p.descricao }}</option>{% endfor %}
+          {% for chave, p in papeis_dar.items() %}<option value="{{ chave }}" {{ 'selected' if chave == 'atendente' }}>{{ p.nome }} — {{ p.descricao }}</option>{% endfor %}
         </select></div>
       <div class="acoes"><button class="btn primario">Criar acesso</button></div>
     </div>

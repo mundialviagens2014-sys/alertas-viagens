@@ -266,7 +266,7 @@
 </section>
 {% endif %}
 
-{% if papel_de(usuario) == "admin" %}
+{% if pode(usuario, "relatorios") %}
 <section class="config-grupo" aria-labelledby="g-admin">
   <h2 class="subtitulo-secao" id="g-admin">Administração</h2>
   <div class="config-lista">
