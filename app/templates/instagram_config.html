@@ -84,14 +84,17 @@
   <details {{ "open" if not canva_conf.client_id }}>
     <summary><b>Como ligar (uma vez, uns 10 minutos)</b></summary>
     <ol class="passos-canva">
-      <li>Na conta do Canva da agência, ligue a <b>verificação em duas etapas</b> (Configurações da conta → Login e segurança). O Canva exige isso para criar a integração.</li>
-      <li>Abra <a href="https://www.canva.com/developers/integrations/connect-api" target="_blank" rel="noopener">canva.com/developers</a> →
-        <b>Your integrations</b> → <b>Create an integration</b>. Escolha <b>Public</b>, aceite os termos e dê um nome (ex.: MVO).
-        Ela fica em rascunho: só a conta da agência usa, e <b>não precisa enviar para análise</b>.</li>
-      <li>Em <b>Scopes</b>, marque: {% for e in canva_escopos %}<code>{{ e }}</code>{{ ", " if not loop.last }}{% endfor %}.</li>
-      <li>Em <b>Authentication</b> → <b>Add Authentication</b>, cole o endereço de volta:
+      <li>Na conta do Canva da agência, ligue a <b>verificação em duas etapas</b> (Configurações da conta → Login e segurança).</li>
+      <li>Abra <a href="https://www.canva.com/developers/apps" target="_blank" rel="noopener">canva.com/developers/apps</a> (<b>Your apps</b>) e clique em <b>Create an app</b>.
+        Nome: <b>MVO</b> (até 18 letras). Em <b>Who can use your app?</b> escolha <b>Anyone on Canva</b>, aceite os termos e clique em <b>Create app</b>.
+        O app fica em rascunho: só a conta da agência usa, e <b>não precisa enviar para análise</b> nem pagar nada.</li>
+      <li>No menu da esquerda, abra <b>Outside Canva</b> e clique em <b>Start integrating</b>. Aparecem <b>Configuration</b> e <b>Redirect URLs</b>.</li>
+      <li>Em <b>Outside Canva → Configuration</b>: deixe <b>Canva REST APIs</b> ligado (em <i>Integration methods</i>) e, em <b>Scopes</b>, marque
+        <b>asset</b> (Read e Write), <b>design:content</b> (Read e Write), <b>design:meta</b> (Read) e <b>profile</b> (Read).</li>
+      <li>Em <b>Outside Canva → Redirect URLs</b>, no <b>URL 1</b>, cole:
         <span class="campo-junto" style="margin-top:.35rem"><input value="{{ canva_retorno }}" readonly aria-label="Endereço de volta do Canva"><button type="button" class="btn mini" data-copiar="{{ canva_retorno }}">Copiar</button></span></li>
-      <li>Em <b>Configuration</b>, copie o <b>Client ID</b> e clique em <b>Generate secret</b>. Cole os dois aqui embaixo e clique em <b>Conectar ao Canva</b>.</li>
+      <li>De volta em <b>Outside Canva → Configuration</b>, em <b>Credentials</b>: copie o <b>Client ID</b> e clique em <b>Generate secret</b> (aparece uma vez só).
+        Cole os dois aqui embaixo e clique em <b>Conectar ao Canva</b>.</li>
     </ol>
   </details>
   {% endif %}
