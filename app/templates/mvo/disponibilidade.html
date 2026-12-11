@@ -5,10 +5,24 @@
 {% set ve_custo = pode(usuario, "custos") %}
 {% set cores = cores_classificacoes() %}
 {% set opera = pode(usuario, "milhas_operar") %}
+{% set ve_senha = pode(usuario, "senhas") %}
+{% set emite = pode(usuario, "emitir") %}
+{# o olho: mostra o login e a senha da conta ali mesmo, sem abrir a conta (fica registrado, como na tela da conta) #}
+{# apagado: na lista por conta, a conta sem login salvo mostra o olho riscado; vaga: na visão por colaborador ela só
+   guarda o lugar do botão, para os números ficarem alinhados um embaixo do outro #}
+{% macro olho(c, apagado=false, vaga=false) -%}
+{% if ve_senha %}{% if c.tem_credenciais -%}
+<button type="button" class="olho" data-olho="/contas/{{ c.id }}/credenciais" data-olho-titulo="{{ c.colaborador.nome }} · {{ c.programa }}" aria-expanded="false" aria-label="Mostrar o login e a senha de {{ c.programa }} de {{ c.colaborador.nome }}" title="Mostrar login e senha"><svg class="icone" aria-hidden="true"><use href="#i-eye"/></svg></button>
+{%- elif apagado -%}
+<span class="olho sem-login" title="Nenhum login salvo nesta conta: cadastre em Dados da conta"><svg class="icone" aria-hidden="true"><use href="#i-eye-off"/></svg></span>
+{%- elif vaga -%}
+<span class="olho vaga" aria-hidden="true"></span>
+{%- endif %}{% endif %}
+{%- endmacro %}
 <div class="topo">
   <div>
     <h1>Disponibilidade</h1>
-    <p class="sub">Quem tem pontos e CPF livre para emitir. Em cada busca, a conta de menor custo aparece primeiro.</p>
+    <p class="sub">Quem tem pontos e CPF livre para emitir. {{ "Uma linha por colaborador, com os pontos dele em cada programa." if ver == "colaborador" else "Em cada busca, a conta de menor custo aparece primeiro." }}</p>
   </div>
   <div class="acoes">
     {% if pode(usuario, "senhas", "milhas_operar") %}{% set exportar_dica = "Baixar esta lista em Excel, com os filtros aplicados e os logins e senhas das contas (fica registrado)" %}{% endif %}
@@ -17,9 +31,13 @@
   </div>
 </div>
 
-{% if resumo %}
-<div class="numeros">
-  {% for r in resumo[:6] %}
+{# os quadros do topo: todos os programas com pontos (antes só os 6 maiores apareciam) #}
+{% set quadros = resumo|selectattr("pontos", "gt", 0)|list %}
+{# com mais de 6, as fileiras ficam do mesmo tamanho (8 quadros = 4 + 4, e não 7 + 1) #}
+{% set fileiras = (quadros|length + 6) // 7 %}
+{% if quadros %}
+<div class="numeros{{ ' muitos' if quadros|length > 6 }}"{% if quadros|length > 6 %} style="--por-fileira: {{ (quadros|length + fileiras - 1) // fileiras }}"{% endif %}>
+  {% for r in quadros %}
   <a class="numero {{ 'destaque' if r.programa == programa }}" href="/disponibilidade?programa={{ r.programa|urlencode }}" style="text-decoration:none">
     <b>{{ r.disponivel|pontos }}</b><span>{{ r.programa }} · {{ r.com_saldo }} conta(s) com saldo</span>
     {% if ve_custo and r.custo_medio %}<small>custo médio {{ r.custo_medio|milheiro }}/mil</small>{% endif %}
@@ -42,8 +60,9 @@
   <select name="programa" aria-label="Programa"><option value="">Todos os programas</option>
     {% for p in programas %}<option {{ 'selected' if p == programa }}>{{ p }}</option>{% endfor %}</select>
   <input type="search" name="q" value="{{ q }}" placeholder="Colaborador, CPF ou número da conta" aria-label="Buscar">
-  <select name="ordem" aria-label="Ordenar">
-    {% for chave, nome in ordens.items() %}<option value="{{ chave }}" {{ 'selected' if chave == ordem }}>{{ nome }}</option>{% endfor %}</select>
+  {% if ver == "colaborador" %}{% if por %}<input type="hidden" name="por" value="{{ por }}">{% endif %}
+  {% else %}<select name="ordem" aria-label="Ordenar">
+    {% for chave, nome in ordens.items() %}<option value="{{ chave }}" {{ 'selected' if chave == ordem }}>{{ nome }}</option>{% endfor %}</select>{% endif %}
   <span class="quebra-filtros" aria-hidden="true"></span>
   {{ faixa("Disponível (mil)", "pontos", mil=true) }}
   {{ faixa("CPFs livres", "cpfs") }}
@@ -55,9 +74,46 @@
   {% if filtrando %}<a href="/disponibilidade">Limpar</a>{% endif %}
   <button class="btn">Buscar</button>
 </form>
-{% if linhas %}<p class="contagem-lista pequeno muted"><b>{{ linhas|length }}</b> conta{{ 's' if linhas|length != 1 }} · <b>{{ total_pontos|pontos }}</b> pontos disponíveis{% if ordem %} · {{ ordens[ordem]|lower }}{% endif %}</p>{% endif %}
+<div class="disp-barra">
+  <nav class="segmentos" aria-label="Como ver a lista">
+    <a class="{{ 'ativo' if ver == 'conta' }}" href="{{ url_filtro(request, ver='conta', por=none) }}" {% if ver == 'conta' %}aria-current="page"{% endif %} title="Uma conta por linha, com CPFs livres, custo e margem">Por conta</a>
+    <a class="{{ 'ativo' if ver == 'colaborador' }}" href="{{ url_filtro(request, ver='colaborador', ordem=none) }}" {% if ver == 'colaborador' %}aria-current="page"{% endif %} title="Uma pessoa por linha, com os pontos dela em cada programa">Por colaborador</a>
+  </nav>
+  {% if linhas %}<p class="contagem-lista pequeno muted">{% if ver == "colaborador" %}<b>{{ pessoas|length }}</b> colaborador{{ 'es' if pessoas|length != 1 }} · {% endif %}<b>{{ linhas|length }}</b> conta{{ 's' if linhas|length != 1 }} · <b>{{ total_pontos|pontos }}</b> pontos disponíveis{% if ordem and ver == "conta" %} · {{ ordens[ordem]|lower }}{% endif %}</p>{% endif %}
+</div>
 
-{% if linhas %}
+{% if linhas and ver == "colaborador" %}
+{# ---------------------------------------------------------------- por colaborador: uma pessoa por linha, um programa por coluna #}
+{% macro coluna(rotulo, chave, num=true) -%}
+<th class="{{ 'num ' if num }}ordenavel"{% if por == chave %} aria-sort="{{ 'ascending' if chave == 'nome' else 'descending' }}"{% endif %}><a href="{{ url_filtro(request, por=chave or none) }}" data-direcao="{{ ('asc' if chave == 'nome' else 'desc') if por == chave else '' }}" title="Ordenar por {{ rotulo }}">{{ rotulo }}</a></th>
+{%- endmacro %}
+<div class="rolagem">
+<table class="tabela disp-matriz{{ ' com-olho' if ve_senha }}">
+  {# o total fica logo depois do nome: com muitos programas a tabela desliza para o lado e ele continua à vista #}
+  <thead><tr>{{ coluna("Colaborador", "nome", false) }}{{ coluna("Total", "") }}{% for p in colunas %}{{ coluna(p, p) }}{% endfor %}</tr></thead>
+  <tbody>
+  {% for l in pessoas %}
+    <tr>
+      <td><a href="/colaboradores/{{ l.colaborador.id }}"><b>{{ l.colaborador.nome }}</b></a>
+        <div class="muted pequeno"><span style="white-space:nowrap">{{ l.colaborador.cpf|cpf }}</span>{% if l.colaborador.classificacao %} {{ campos.classificacao(l.colaborador.classificacao, cores) }}{% endif %}</div></td>
+      <td class="num disp-total"><b>{{ l.total|pontos }}</b></td>
+      {% for p in colunas %}
+      {% set contas = l.contas.get(p, []) %}
+      <td class="num{{ ' vazia' if not contas }}">{% for c in contas %}
+        <span class="disp-celula{{ ' fora' if c.id not in servem }}">
+          {%- set numero %}{% if c.negativa %}<span class="menos" title="A conta foi usada além do que tinha">{{ c.saldo|pontos }}</span>{% else %}{{ c.disponivel|pontos }}{% endif %}{% endset -%}
+          {% if emite %}<a href="/emissoes/nova?conta={{ c.id }}" title="Emitir com os pontos {{ p }} de {{ l.colaborador.nome }}">{{ numero }}</a>{% else %}<a href="/contas/{{ c.id }}" title="Abrir a conta {{ p }} de {{ l.colaborador.nome }}">{{ numero }}</a>{% endif %}
+          {%- if c.uso_pessoal %} <span class="etiqueta">pessoal</span>{% endif %}{{ olho(c, vaga=true) }}</span>
+        {% else %}<span class="disp-celula"><span class="muted" aria-label="sem conta">—</span>{% if ve_senha %}<span class="olho vaga" aria-hidden="true"></span>{% endif %}</span>{% endfor %}</td>
+      {% endfor %}
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+<p class="ajuda">Cada número são os pontos disponíveis daquela pessoa naquele programa. {% if emite %}Clique no número para registrar uma emissão por aquela conta: a conta e o programa já vão escolhidos. {% endif %}{% if ve_senha %}O olho ao lado mostra o login e a senha da conta ali mesmo (cada visualização fica registrada com o seu nome). {% endif %}
+  Os números mais apagados são de contas que ficaram fora dos filtros (por exemplo, sem saldo). Clique no nome de um programa para ver primeiro quem tem mais pontos nele.</p>
+{% elif linhas %}
 <div class="rolagem">
 <table class="tabela">
   {# clicar no título ordena pela coluna: a primeira vez do maior para o menor (o nome, de A a Z), a segunda ao contrário #}
@@ -88,7 +144,7 @@
         {% if cfg and cfg.preco_b2f %}<div class="pequeno muted">B2F {{ "%.2f"|format(cfg.preco_b2f)|replace(".", ",") }}</div>{% endif %}</td>
       {% if ve_custo %}<td class="num">{% if l.preco_b2c and l.custo_medio %}{% set m = l.preco_b2c - l.custo_medio %}<span class="{{ 'mais' if m >= 0 else 'menos' }}">{{ m|dinheiro }}</span>
         {% if minimo %}<div class="pequeno muted">{{ (m * minimo / 1000)|dinheiro }} em {{ minimo|pontos }}</div>{% endif %}{% else %}—{% endif %}</td>{% endif %}
-      <td class="acoes-linha">{% if pode(usuario, "emitir") %}<a class="btn mini{{ ' fantasma' if c.disponivel <= 0 }}" href="/emissoes/nova?conta={{ c.id }}" {% if c.disponivel <= 0 %}title="Sem pontos no sistema: a emissão é registrada assim mesmo e a conta fica negativa"{% endif %}>Emitir</a>{% endif %}</td>
+      <td class="acoes-linha">{{ olho(c, apagado=true) }}{% if emite %}<a class="btn mini{{ ' fantasma' if c.disponivel <= 0 }}" href="/emissoes/nova?conta={{ c.id }}" {% if c.disponivel <= 0 %}title="Sem pontos no sistema: a emissão é registrada assim mesmo e a conta fica negativa"{% endif %}>Emitir</a>{% endif %}</td>
     </tr>
   {% endfor %}
   </tbody>
@@ -97,9 +153,85 @@
 <p class="ajuda">CPFs livres: quantos passageiros novos a conta ainda pode emitir no período do programa (ano civil ou últimos 12 meses, em
   <a href="/programas">Tipos de programa</a>). Passageiro já emitido pela conta no período não ocupa outro CPF.
   Filtros de maior e menor: preencha só o “de” (a partir de), só o “até” ou os dois; “Disponível” é em mil, como todo campo de milhas: 10 = 10.000; 24,5 = 24.500.
-  Clique no título de uma coluna para ordenar do maior para o menor; de novo, do menor para o maior.</p>
+  Clique no título de uma coluna para ordenar do maior para o menor; de novo, do menor para o maior.
+  {% if ve_senha %}O olho ao lado do “Emitir” mostra o login e a senha da conta ali mesmo (cada visualização fica registrada com o seu nome).{% endif %}</p>
 {% else %}
 <div class="vazio"><b>Nenhuma conta atende a essa busca</b>
   {% if filtrando %}Tente afrouxar os filtros de maior e menor ou <a href="/disponibilidade">limpe a busca</a>.{% else %}<a href="/colaboradores">Cadastre os colaboradores e as contas</a>{% endif %}</div>
+{% endif %}
+{% if ve_senha %}
+<script>
+// O olho: login e senha da conta num quadro ao lado do botão, sem sair da lista. O pedido é o mesmo da tela da
+// conta (fica registrado no servidor com o nome de quem viu) e o quadro some sozinho em 1 minuto.
+(() => {
+  let aberto = null, relogio = null;
+  const icone = (botao, nome) => botao.querySelector('use').setAttribute('href', '#i-' + nome);
+  function fechar() {
+    if (!aberto) return;
+    clearTimeout(relogio);
+    aberto.caixa.remove();
+    aberto.botao.setAttribute('aria-expanded', 'false');
+    icone(aberto.botao, 'eye');
+    aberto = null;
+  }
+  function posicionar() {
+    if (!aberto) return;
+    const r = aberto.botao.getBoundingClientRect(), c = aberto.caixa;
+    const x = Math.max(8, Math.min(r.right - c.offsetWidth, innerWidth - c.offsetWidth - 8));
+    const cabeEmbaixo = r.bottom + 6 + c.offsetHeight <= innerHeight;
+    c.style.left = x + 'px';
+    c.style.top = (cabeEmbaixo ? r.bottom + 6 : Math.max(8, r.top - c.offsetHeight - 6)) + 'px';
+  }
+  function linha(caixa, rotulo, valor) {
+    const r = document.createElement('span'); r.className = 'rotulo'; r.textContent = rotulo;
+    const v = document.createElement('span'); v.className = 'segredo'; v.textContent = valor || '(vazio)';
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'btn mini'; b.textContent = 'Copiar';
+    b.dataset.copiar = valor || ''; b.disabled = !valor;
+    caixa.append(r, v, b);
+  }
+  function abrir(botao, dados, erro) {
+    const caixa = document.createElement('div');
+    caixa.className = 'olho-caixa'; caixa.setAttribute('role', 'dialog'); caixa.setAttribute('aria-label', 'Login e senha de ' + botao.dataset.olhoTitulo);
+    const topo = document.createElement('div'); topo.className = 'olho-topo';
+    const titulo = document.createElement('b'); titulo.textContent = botao.dataset.olhoTitulo;
+    const x = document.createElement('button'); x.type = 'button'; x.className = 'olho-fechar'; x.setAttribute('aria-label', 'Fechar'); x.textContent = '×';
+    x.addEventListener('click', () => { const b = botao; fechar(); b.focus(); });
+    topo.append(titulo, x); caixa.append(topo);
+    if (erro) { const p = document.createElement('p'); p.className = 'olho-erro'; p.textContent = erro; caixa.append(p); }
+    else {
+      const cofre = document.createElement('div'); cofre.className = 'cofre';
+      linha(cofre, 'Login', dados.login); linha(cofre, 'Senha', dados.senha);
+      if (dados.token) linha(cofre, 'Token', dados.token);
+      const nota = document.createElement('p'); nota.className = 'olho-nota'; nota.textContent = 'Fica registrado com o seu nome. Some em 1 minuto.';
+      caixa.append(cofre, nota);
+    }
+    document.body.append(caixa);
+    aberto = { botao, caixa };
+    botao.setAttribute('aria-expanded', 'true'); icone(botao, 'eye-off');
+    posicionar();
+    relogio = setTimeout(fechar, 60000);
+  }
+  document.addEventListener('click', async (e) => {
+    const botao = e.target.closest('button[data-olho]');
+    if (!botao) { if (aberto && !e.target.closest('.olho-caixa')) fechar(); return; }
+    e.preventDefault();
+    const mesmo = aberto && aberto.botao === botao;
+    fechar();
+    if (mesmo || botao.disabled) return;
+    botao.disabled = true;
+    try {
+      const r = await fetch(botao.dataset.olho, { method: 'POST', headers: { 'X-Requested-With': 'fetch' } });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.erro || 'Não foi possível mostrar o login e a senha.');
+      abrir(botao, j);
+    } catch (erro) { abrir(botao, null, erro.message || 'Não foi possível mostrar o login e a senha.'); }
+    finally { botao.disabled = false; }
+  });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && aberto) { const b = aberto.botao; fechar(); b.focus(); } });
+  addEventListener('scroll', posicionar, true);
+  addEventListener('resize', posicionar);
+  addEventListener('pagehide', fechar);
+})();
+</script>
 {% endif %}
 {% endblock %}

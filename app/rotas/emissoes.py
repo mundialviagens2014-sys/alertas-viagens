@@ -37,6 +37,7 @@ from ..mvo.contas import (
     filtrar_disponibilidade,
     formatar_pontos,
     ordenar_disponibilidade,
+    por_colaborador,
     registrar,
     resumo_por_programa,
 )
@@ -92,6 +93,10 @@ def _credencial(cifrado: str | None) -> str | None:
         return "ilegível: digite de novo na conta"
 
 
+VISOES_DISPONIBILIDADE = ("conta", "colaborador")
+COOKIE_VISAO = "disp_ver"  # a visão da Disponibilidade usada por último neste aparelho
+
+
 def _faixa(de: str, ate: str, ler=ler_numero) -> Faixa:
     minimo, maximo = ler(de), ler(ate)
     return Faixa(None if minimo is None else max(minimo, 0), None if maximo is None else max(maximo, 0))
@@ -102,8 +107,14 @@ def tela_disponibilidade(request: Request, programa: str = "", pontos: str = "",
                          passageiros: Inteiro = 0, cpfs: str = "", cpfs_ate: str = "", emissoes: str = "",
                          emissoes_ate: str = "", custo: str = "", custo_ate: str = "", margem: str = "",
                          margem_ate: str = "", ordem: str = "", q: str = "", pessoal: Inteiro = 0, zeradas: Inteiro = 0,
-                         formato: str = "", db: Session = Depends(get_db), usuario: Usuario = Depends(pode_ver)):
+                         formato: str = "", ver: str = "", por: str = "", db: Session = Depends(get_db),
+                         usuario: Usuario = Depends(pode_ver)):
     ve_custo = pode(usuario, "custos")
+    # "por conta" (uma conta por linha) ou "por colaborador" (uma pessoa por linha, os programas lado a lado): a
+    # tela abre do jeito que a pessoa usou por último neste aparelho
+    pedido = ver if ver in VISOES_DISPONIBILIDADE else ""
+    ver = pedido or request.cookies.get(COOKIE_VISAO, "")
+    ver = ver if ver in VISOES_DISPONIBILIDADE else "conta"
     if not cpfs.strip() and passageiros > 0:  # endereço antigo: "Passageiros" virou "CPFs livres a partir de"
         cpfs = str(passageiros)
     faixas = {"disponivel": _faixa(pontos, pontos_ate, ler_mil), "cpfs": _faixa(cpfs, cpfs_ate),
@@ -155,15 +166,22 @@ def tela_disponibilidade(request: Request, programa: str = "", pontos: str = "",
                         nota="com logins e senhas" if com_senhas else "")
     resumo = resumo_por_programa(db)
     programas = [r["programa"] for r in resumo]
+    colunas, pessoas = (por_colaborador(db, linhas, incluir_pessoal=bool(pessoal), por=por)
+                        if ver == "colaborador" else ([], []))
     valores = {"pontos": pontos, "pontos_ate": pontos_ate, "cpfs": cpfs, "cpfs_ate": cpfs_ate, "emissoes": emissoes,
                "emissoes_ate": emissoes_ate, "custo": custo, "custo_ate": custo_ate, "margem": margem,
                "margem_ate": margem_ate}
     ordens = {k: v for k, v in ORDENS_DISPONIBILIDADE.items() if ve_custo or k not in ORDENS_COM_CUSTO}
     filtrando = bool(programa or q or pessoal or zeradas or ordem or any(not f.vazia for f in faixas.values()))
-    return render(request, "mvo/disponibilidade.html", usuario, linhas=linhas, resumo=resumo, programas=programas,
-                  programa=programa, minimo=minimo, valores=valores, ordem=ordem, ordens=ordens, q=q, pessoal=pessoal,
-                  zeradas=zeradas, precos=precos, filtrando=filtrando,
-                  total_pontos=sum(max(l.conta.disponivel, 0) for l in linhas))
+    resposta = render(request, "mvo/disponibilidade.html", usuario, linhas=linhas, resumo=resumo, programas=programas,
+                      programa=programa, minimo=minimo, valores=valores, ordem=ordem, ordens=ordens, q=q, pessoal=pessoal,
+                      zeradas=zeradas, precos=precos, filtrando=filtrando, ver=ver, por=por, colunas=colunas,
+                      pessoas=pessoas, servem={l.conta.id for l in linhas},
+                      total_pontos=sum(max(l.conta.disponivel, 0) for l in linhas))
+    if pedido:
+        resposta.set_cookie(COOKIE_VISAO, pedido, max_age=365 * 24 * 3600, httponly=True, samesite="lax",
+                            secure=request.url.scheme == "https")
+    return resposta
 
 
 # ---------------------------------------------------------------- lista de emissões
@@ -562,7 +580,9 @@ async def salvar_emissao(request: Request, db: Session = Depends(get_db), usuari
         registrar(db, usuario, "emissao_alem_do_saldo", f"conta:{emissao.conta_id}", alerta[:250], ip_de(request))
     pedido = marcar_emitido(db, emissao.pedido_id, emissao.id, usuario)
     db.commit()
-    avisar(request, "Emissão registrada" + (f": {formatar_pontos(emissao.pontos)} pontos descontados da conta."
+    # a confirmação diz de quem e de qual programa saíram os pontos (para ninguém descobrir depois que foi a conta errada)
+    avisar(request, "Emissão registrada" + (f": {formatar_pontos(emissao.pontos)} pontos descontados de "
+                                            f"{emissao.conta.colaborador.nome} ({emissao.conta.programa})."
                                             if emissao.conta else ".")
            + (f" Pedido nº {pedido.id} marcado como emitido." if pedido else ""))
     if alerta:

@@ -89,8 +89,12 @@
       return porDetalhe.length === 1 ? porDetalhe[0] : null;
     };
 
-    function mostrarInfo(texto, alerta) {
-      info.textContent = texto || ''; info.hidden = !texto; info.classList.toggle('alerta', !!alerta);
+    // o grupo da opção escolhida (na conta da emissão, o programa) vai em destaque: é ele que diz de onde saem os pontos
+    function mostrarInfo(texto, alerta, grupo) {
+      info.replaceChildren();
+      if (grupo) { const g = document.createElement('b'); g.className = 'escolha-info-grupo'; g.textContent = grupo; info.append(g); }
+      if (texto) info.append(document.createTextNode((grupo ? ' ' : '') + texto));
+      info.hidden = !texto && !grupo; info.classList.toggle('alerta', !!alerta);
     }
     function sincronizar() {
       const it = escolhido();
@@ -103,7 +107,7 @@
       botao.hidden = campo.disabled || (!fechada && campo.readOnly);
       caixa.classList.toggle('so-leitura', campo.disabled || entrada.readOnly);
       if (Date.now() < avisoAte) return;
-      mostrarInfo(it ? [fechada ? it.grupo : '', it.detalhe].filter(Boolean).join(' · ') : '');
+      mostrarInfo(it ? it.detalhe : '', false, it && fechada ? it.grupo : '');
     }
     function avisar(texto) { avisoAte = Date.now() + 5000; mostrarInfo(texto, true); setTimeout(() => { if (Date.now() >= avisoAte) sincronizar(); }, 5100); }
 

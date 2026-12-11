@@ -329,14 +329,23 @@
     } else el.value = valor;
     el.classList.add('preenchido-ia');
   }
+  const mesmoPrograma = (a, b) => normal(a) === normal(b) || normal(a).includes(normal(b)) || normal(b).includes(normal(a));
+  let contaDoPrint = null;   // a conta que um print sugeriu e ninguém mexeu: só essa um novo print pode trocar
+  $('conta').addEventListener('input', () => { contaDoPrint = null; });   // a pessoa escolheu: passa a ser dela
   function escolherConta(programa, pontos) {
-    // sugere a conta do programa lido com pontos suficientes (a lista já vem do menor custo para o maior)
+    // A conta que a pessoa escolheu (pelo "Emitir" da Disponibilidade ou na lista) nunca é trocada pelo print:
+    // era assim que uma emissão com os pontos de um programa acabava descontada de outra conta (11/12).
+    const atual = $('conta').selectedOptions[0];
+    if (atual && atual.value && atual.value !== contaDoPrint) {
+      return !programa || mesmoPrograma(atual.dataset.programa, programa) ? 'mantida' : 'outro';
+    }
+    // sem conta escolhida: sugere a do programa lido com pontos suficientes (a lista já vem do menor custo para o maior)
     if (!programa) return false;
     for (const g of $('conta').querySelectorAll('optgroup')) {
-      if (normal(g.label) !== normal(programa) && !normal(g.label).includes(normal(programa)) && !normal(programa).includes(normal(g.label))) continue;
+      if (!mesmoPrograma(g.label, programa)) continue;
       const suficiente = [...g.querySelectorAll('option')].find(o => !pontos || Number(o.dataset.disponivel) >= pontos);
       const op = suficiente || g.querySelector('option');
-      if (op) { $('conta').value = op.value; $('conta').classList.add('preenchido-ia'); return suficiente ? 'ok' : 'falta'; }
+      if (op) { $('conta').value = op.value; contaDoPrint = op.value; $('conta').classList.add('preenchido-ia'); return suficiente ? 'ok' : 'falta'; }
     }
     return '';
   }
@@ -362,9 +371,13 @@
       if (pontos) {
         const prop = form.querySelector('[name=forma][value=programa_proprio]'); if (prop) prop.checked = true;
         const conta = escolherConta(c.programa, pontos);
-        if (!conta) avisos.push(`escolha a conta usada (${c.programa || 'programa não lido'})`);
+        const escolhida = $('conta').selectedOptions[0];
+        const qual = escolhida && escolhida.value ? `${escolhida.dataset.nome} · ${escolhida.dataset.programa}` : '';
+        if (conta === 'mantida') avisos.push(`a conta que você escolheu foi mantida (${qual})`);
+        else if (conta === 'outro') avisos.push(`ATENÇÃO: o print fala em ${c.programa}, mas a conta escolhida é ${qual}. A conta não foi trocada: confira de onde saíram os pontos`);
+        else if (!conta) avisos.push(`escolha a conta usada (${c.programa || 'programa não lido'})`);
         else if (conta === 'falta') avisos.push(`nenhuma conta ${c.programa} tem ${pts(pontos)} pontos no sistema: escolha a conta certa`);
-        else avisos.push('confira se a conta sugerida é a que emitiu');
+        else avisos.push(`confira se a conta sugerida (${qual}) é a que emitiu`);
       }
       if (j.passageiros && j.passageiros.length) {
         $('passageiros').replaceChildren();

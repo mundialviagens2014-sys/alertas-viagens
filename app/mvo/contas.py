@@ -507,6 +507,63 @@ def quem_pode_emitir(db: Session, promos, limite: int = 3) -> dict[int, dict]:
     return saida
 
 
+@dataclass
+class LinhaColaborador:
+    """Uma pessoa e a conta dela em cada programa: a Disponibilidade "por colaborador"."""
+    colaborador: Colaborador
+    contas: dict[str, list[ContaPrograma]]  # programa → contas (quase sempre uma só)
+    total: int  # pontos disponíveis, somando os programas
+
+    def disponivel(self, programa: str) -> int:
+        return sum(max(c.disponivel, 0) for c in self.contas.get(programa, []))
+
+
+def por_colaborador(db: Session, linhas: list[LinhaDisponibilidade], *, incluir_pessoal: bool = False,
+                    por: str = "") -> tuple[list[str], list[LinhaColaborador]]:
+    """A Disponibilidade com uma linha por colaborador e uma coluna por programa.
+
+    Entram os colaboradores das contas que passaram nos filtros (`linhas`), cada um com TODAS as contas ativas
+    dele, inclusive as zeradas: é para ver de uma vez o que a pessoa tem em cada programa (quem chama esmaece as
+    que não passaram no filtro). Colunas: do programa com mais pontos para o com menos. Linhas: quem tem mais
+    pontos primeiro; `por` = "nome" ordena pelo nome e `por` = um programa, por quem tem mais pontos nele."""
+    ids = {l.conta.colaborador_id for l in linhas}
+    if not ids:
+        return [], []
+    consulta = (select(ContaPrograma).where(ContaPrograma.ativa.is_(True))
+                .options(selectinload(ContaPrograma.colaborador)))
+    if not incluir_pessoal:
+        consulta = consulta.where(ContaPrograma.uso_pessoal.is_(False))
+    if len(ids) <= 500:  # com muita gente, vale mais ler todas as contas do que montar uma lista enorme de ids
+        consulta = consulta.where(ContaPrograma.colaborador_id.in_(ids))
+    pessoas: dict[int, LinhaColaborador] = {}
+    por_programa: dict[str, int] = {}
+    for conta in db.scalars(consulta):
+        if conta.colaborador_id not in ids:
+            continue
+        pessoa = pessoas.setdefault(conta.colaborador_id, LinhaColaborador(conta.colaborador, {}, 0))
+        pessoa.contas.setdefault(conta.programa, []).append(conta)
+        livre = max(conta.disponivel, 0)
+        pessoa.total += livre
+        por_programa[conta.programa] = por_programa.get(conta.programa, 0) + livre
+    for pessoa in pessoas.values():
+        for contas in pessoa.contas.values():
+            contas.sort(key=lambda c: -c.disponivel)
+    programas = sorted(por_programa, key=lambda p: (-por_programa[p], p))
+
+    def nome(l: LinhaColaborador) -> str:
+        return (l.colaborador.nome or "").lower()
+
+    if por == "nome":
+        chave = nome
+    elif por in por_programa:
+        def chave(l: LinhaColaborador):
+            return (por not in l.contas, -l.disponivel(por), nome(l))
+    else:
+        def chave(l: LinhaColaborador):
+            return (-l.total, nome(l))
+    return programas, sorted(pessoas.values(), key=chave)
+
+
 def resumo_por_programa(db: Session) -> list[dict]:
     """Pontos e valor em estoque por programa (contas ativas, fora de uso pessoal). A soma é feita no banco: carregar
     conta por conta deixava o início do Manager lento com muitas contas."""
