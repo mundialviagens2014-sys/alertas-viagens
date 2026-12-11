@@ -132,7 +132,7 @@ def gerar(c: dict, imagens: dict[int, ImagemProposta], agencia: str = "", whatsa
                 r = p.add_run(t["titulo"])
                 r.bold, r.font.color.rgb = True, AZUL
             _paragrafos(doc, t["texto"])
-            mostra_total = t["pessoas"] > 1
+            mostra_total = t["mostra_total"]
             colunas = ["Item", "Valor por pessoa"] + ([t["coluna_total"]] if mostra_total else [])
             tabela = doc.add_table(rows=1, cols=len(colunas))
             tabela.style = "Table Grid"
@@ -164,10 +164,10 @@ def gerar(c: dict, imagens: dict[int, ImagemProposta], agencia: str = "", whatsa
                 p.paragraph_format.space_before = Pt(10)
                 r = p.add_run(f"{t['rotulo_total']}: {t['por_pessoa']}")
                 r.bold, r.font.size, r.font.color.rgb = True, Pt(12.5), NOITE
-                if t["total"] and mostra_total:
+                if t["total"] and mostra_total:   # o total da viagem, logo abaixo do valor por pessoa
                     p = doc.add_paragraph()
                     r = p.add_run(f"{t['coluna_total']}: {t['total']}")
-                    r.font.color.rgb = CINZA
+                    r.bold, r.font.size, r.font.color.rgb = True, Pt(11.5), NOITE
             for anexo in t.get("anexos", []):  # imagens de uma linha (ex.: a cobertura do seguro), com o nome dela
                 figuras = [imagens[i].dados for i in anexo["imagens"] if i in imagens]
                 if figuras:

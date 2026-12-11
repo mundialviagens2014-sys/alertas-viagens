@@ -129,11 +129,11 @@
       {% if t.texto %}<div class="pp-texto">{{ texto(t.texto) }}</div>{% endif %}
       {% if t.linhas %}
       <table>
-        <thead><tr><th>Item</th><th>Por pessoa</th>{% if t.pessoas > 1 %}<th>{{ t.coluna_total }}</th>{% endif %}</tr></thead>
+        <thead><tr><th>Item</th><th>Por pessoa</th>{% if t.mostra_total %}<th>{{ t.coluna_total }}</th>{% endif %}</tr></thead>
         <tbody>
           {% for l in t.linhas %}
-          {% if l.titulo %}<tr class="pp-subtitulo"><td colspan="{{ 3 if t.pessoas > 1 else 2 }}">{{ l.descricao }}</td></tr>{% else %}
-          <tr><td>{{ l.descricao }}</td><td data-rotulo="Por pessoa">{{ l.por_pessoa or "—" }}</td>{% if t.pessoas > 1 %}<td data-rotulo="{{ t.coluna_total }}">{{ l.total or "—" }}</td>{% endif %}</tr>{% endif %}
+          {% if l.titulo %}<tr class="pp-subtitulo"><td colspan="{{ 3 if t.mostra_total else 2 }}">{{ l.descricao }}</td></tr>{% else %}
+          <tr><td>{{ l.descricao }}</td><td data-rotulo="Por pessoa">{{ l.por_pessoa or "—" }}</td>{% if t.mostra_total %}<td data-rotulo="{{ t.coluna_total }}">{{ l.total or "—" }}</td>{% endif %}</tr>{% endif %}
           {% endfor %}
         </tbody>
       </table>
@@ -141,7 +141,7 @@
       {% if t.por_pessoa %}
       <div class="pp-total">
         <span>{{ t.rotulo_total }}</span><b>{{ t.por_pessoa }}</b>
-        {% if t.total and t.pessoas > 1 %}<small>{{ t.coluna_total }}: {{ t.total }}</small>{% endif %}
+        {% if t.total and t.mostra_total %}<div class="pp-total-geral"><span>{{ t.coluna_total }}</span><b>{{ t.total }}</b></div>{% endif %}
       </div>
       {% endif %}
       {% for a in t.anexos %}

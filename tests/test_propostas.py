@@ -703,3 +703,49 @@ def test_textos_sem_limite_de_tamanho(db):
     assert pdf.gerar(sv.conteudo(p), imagens, "Mundial Viagens", "").startswith(b"%PDF")
     assert "L" * 600 in zipfile.ZipFile(io.BytesIO(word.gerar(sv.conteudo(p), imagens, "Mundial Viagens", ""))).read(
         "word/document.xml").decode()
+
+
+def test_total_aparece_quando_as_linhas_tem_as_suas_pessoas(site, db):
+    """A tabela pode estar com 1 pessoa e as linhas dos hotéis com 2: o total que o editor mostra aparece também
+    na página do cliente, no PDF e no Word (antes só aparecia com a tabela para mais de uma pessoa)."""
+    linhas = [("Voo de ida e volta Goiânia Hong Kong", "11.560", "1"),
+              ("Voo de ida São Paulo - Hong Kong | volta Hong Kong - Goiânia", "11.560", "1"),
+              ("Mercure Guangzhou Financial City, 14/04 a 19/04 (apartamento duplo)", "2.915", "2"),
+              ("Pullman Shenzhen Norte, 19/04 a 24/04 (apartamento duplo)", "2.615", "2"),
+              ("Mercure Guangzhou Financial City, 24/04 a 27/04 (apartamento duplo)", "1.430", "2"),
+              ("Novotel Century Hong Kong, 27/04 a 29/04 (apartamento duplo)", "1.420", "2"),
+              ("Seguro Viagem, 12/04 a 30/04", "645", "2")]
+    tabela = {"pessoas": 1, "texto": "Valores em reais (R$).", "rotulo_total": "Valor por pessoa (aéreo + hotel + seguro viagem)",
+              "linhas": [{"descricao": a, "por_pessoa": b, "pessoas": c} for a, b, c in linhas]}
+    c = d.normalizar({"titulo": "Proposta de viagem: Hong Kong", "pessoas": 1, "valores": {"tabelas": [tabela]}})
+    t = d.vista(c)["valores"][0]
+    assert (t["por_pessoa"], t["total"], t["coluna_total"], t["mostra_total"]) == ("R$ 32.145", "R$ 41.170", "Total", True)
+    assert [l["total"] for l in t["linhas"]][:3] == ["R$ 11.560", "R$ 11.560", "R$ 5.830 (para 2 pessoas)"]
+
+    # PDF: a tabela ganha a coluna do total e a faixa escura traz "Total: R$ 41.170"
+    pdf._fontes()
+    grade, _, faixa = pdf._tabela_valores(t, pdf._estilos())
+    assert grade._ncols == 3 and grade._cellvalues[0][2].getPlainText() == "TOTAL"
+    assert [[celula.getPlainText() for celula in linha] for linha in faixa._cellvalues] == [
+        ["Valor por pessoa (aéreo + hotel + seguro viagem)", "R$ 32.145"], ["Total", "R$ 41.170"]]
+    assert pdf.gerar(c, {}, "Mundial Viagens", "").startswith(b"%PDF")
+    # Word
+    documento = zipfile.ZipFile(io.BytesIO(word.gerar(c, {}, "Mundial Viagens", ""))).read("word/document.xml").decode()
+    assert "Total: R$ 41.170" in documento and "R$ 5.830 (para 2 pessoas)" in documento
+    # página do cliente
+    p = sv.criar(db, c, "Administrador")
+    db.commit()
+    pagina = site.get(f"/proposta/{p.token}").text
+    assert "<th>Total</th>" in pagina
+    assert '<div class="pp-total-geral"><span>Total</span><b>R$ 41.170</b></div>' in pagina
+
+    # todas as linhas para 1 pessoa: o total é a própria soma por pessoa e continua sem aparecer
+    for linha in tabela["linhas"]:
+        linha["pessoas"] = "1"
+    t = d.vista(d.normalizar({"valores": {"tabelas": [tabela]}}))["valores"][0]
+    assert (t["mostra_total"], t["total"], t["por_pessoa"]) == (False, "", "R$ 32.145")
+    grade, _, faixa = pdf._tabela_valores(t, pdf._estilos())
+    assert grade._ncols == 2 and len(faixa._cellvalues) == 1
+    # tabela para 4 pessoas com uma linha para 3: continua "Total para 4 pessoas"
+    t = d.vista(_conteudo())["valores"][0]
+    assert (t["mostra_total"], t["coluna_total"], t["total"]) == (True, "Total para 4 pessoas", "R$ 45.850")

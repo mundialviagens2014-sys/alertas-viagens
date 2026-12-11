@@ -112,6 +112,11 @@ a { color: var(--azul); }
 .pp-total span { font-weight: 600; }
 .pp-total b { font-size: 1.45rem; font-weight: 800; font-variant-numeric: tabular-nums; }
 .pp-total small { grid-column: 1 / -1; color: #c9d4ea; font-size: .84rem; }
+/* o total da viagem, em linha própria dentro da faixa (aparece quando não é igual ao valor por pessoa) */
+.pp-total .pp-total-geral { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: baseline; gap: 1rem;
+  margin-top: .35rem; padding-top: .6rem; border-top: 1px solid rgba(255, 255, 255, .2); }
+.pp-total .pp-total-geral span { color: #dbe4f5; }
+.pp-total .pp-total-geral b { font-size: 1.15rem; }
 .pp-obs { font-size: .92rem; }
 .pp-obs h2 { font-size: 1.2rem; }
 

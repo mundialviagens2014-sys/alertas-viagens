@@ -69,8 +69,10 @@ def _estilos() -> dict:
         "total_rot": ParagraphStyle("total_rot", fontName="montserrat-600", fontSize=10.5, leading=14, textColor=colors.white),
         "total_val": ParagraphStyle("total_val", fontName="montserrat-700", fontSize=15, leading=18, textColor=colors.white,
                                     alignment=TA_RIGHT),
-        "total_mais": ParagraphStyle("total_mais", fontName="montserrat-500", fontSize=8.6, leading=11,
-                                     textColor=colors.HexColor("#c9d4ea")),
+        "total_mais": ParagraphStyle("total_mais", fontName="montserrat-600", fontSize=9.6, leading=13,
+                                     textColor=colors.HexColor("#dbe4f5")),
+        "total_mais_val": ParagraphStyle("total_mais_val", fontName="montserrat-700", fontSize=12, leading=15,
+                                         textColor=colors.white, alignment=TA_RIGHT),
     }
 
 
@@ -132,7 +134,7 @@ def _secao(titulo: str, e: dict) -> list:
 
 
 def _tabela_valores(t: dict, e: dict) -> list:
-    mostra_total = t["pessoas"] > 1
+    mostra_total = t["mostra_total"]
     cabeca = [_p("ITEM", e["cabeca"]), _p("POR PESSOA", e["cabeca_dir"])] + \
         ([_p(t["coluna_total"].upper(), e["cabeca_dir"])] if mostra_total else [])
     def vazio(l):   # a linha de título "Serviços adicionais" não tem valores
@@ -150,13 +152,17 @@ def _tabela_valores(t: dict, e: dict) -> list:
     tabela.setStyle(TableStyle(estilo))
     saida = [tabela]
     if t["por_pessoa"]:
-        esquerda = [_p(t["rotulo_total"], e["total_rot"])]
+        # a faixa escura: o valor por pessoa e, quando existe, o total numa linha própria (o mesmo do editor)
+        faixa = [[_p(t["rotulo_total"], e["total_rot"]), _p(t["por_pessoa"], e["total_val"])]]
+        estilo = [("BACKGROUND", (0, 0), (-1, -1), NOITE), ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                  ("TOPPADDING", (0, 0), (-1, -1), 9), ("BOTTOMPADDING", (0, 0), (-1, -1), 10),
+                  ("LEFTPADDING", (0, 0), (-1, -1), 12), ("RIGHTPADDING", (0, 0), (-1, -1), 12)]
         if t["total"] and mostra_total:
-            esquerda.append(_p(f"{t['coluna_total']}: {t['total']}", e["total_mais"]))
-        total = Table([[esquerda, _p(t["por_pessoa"], e["total_val"])]], colWidths=[LARGURA * .62, LARGURA * .38])
-        total.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), NOITE), ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-                                   ("TOPPADDING", (0, 0), (-1, -1), 9), ("BOTTOMPADDING", (0, 0), (-1, -1), 10),
-                                   ("LEFTPADDING", (0, 0), (-1, -1), 12), ("RIGHTPADDING", (0, 0), (-1, -1), 12)]))
+            faixa.append([_p(t["coluna_total"], e["total_mais"]), _p(t["total"], e["total_mais_val"])])
+            estilo += [("LINEABOVE", (0, 1), (-1, 1), .6, colors.HexColor("#3a4d7a")),
+                       ("TOPPADDING", (0, 1), (-1, 1), 7), ("BOTTOMPADDING", (0, 1), (-1, 1), 8)]
+        total = Table(faixa, colWidths=[LARGURA * .62, LARGURA * .38])
+        total.setStyle(TableStyle(estilo))
         saida += [Spacer(1, 8), total]
     return saida
 

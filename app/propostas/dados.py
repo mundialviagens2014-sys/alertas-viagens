@@ -508,12 +508,17 @@ def vista(c: dict) -> dict:
             continue
         soma = contas(t)
         pessoas = t["pessoas"]
+        # O total aparece (coluna e linha do total, na página, no PDF e no Word) sempre que não é igual à soma
+        # por pessoa: tabela para mais de uma pessoa, ou alguma linha com o seu próprio número de pessoas (a
+        # tabela pode estar com 1 pessoa e as linhas dos hotéis com 2). É o mesmo "Total" que o editor mostra.
+        mostra_total = pessoas > 1 or any((l["pessoas"] or pessoas) > 1 for l in linhas if l["por_pessoa"] is not None)
         tabelas.append({
             "titulo": t["titulo"], "texto": paragrafos(t["texto"]), "pessoas": pessoas,
-            "coluna_total": f"Total para {pessoas} pessoa{'s' if pessoas != 1 else ''}",
+            "coluna_total": f"Total para {pessoas} pessoas" if pessoas > 1 else "Total",
+            "mostra_total": mostra_total,
             "linhas": _linhas_da_vista(linhas, t, pessoas) if linhas else [], "anexos": anexos,
             "rotulo_total": t["rotulo_total"], "por_pessoa": dinheiro(soma["por_pessoa"]),
-            "total": dinheiro(soma["total"]) if pessoas > 1 or any(l["pessoas"] for l in linhas) else "",
+            "total": dinheiro(soma["total"]) if mostra_total else "",
         })
     return {
         "titulo": c["titulo"], "cliente": c["cliente"], "apresentacao": paragrafos(c["apresentacao"]),
