@@ -1,0 +1,104 @@
+{% extends "base.html" %}
+{% block titulo %}Contrato nº {{ doc.numero }}{% endblock %}
+{% block conteudo %}
+{% set rascunho = doc.status == "rascunho" %}
+<div class="topo">
+  <div>
+    <p class="sub"><a href="/contratos/documentos">← Contratos feitos</a></p>
+    <h1>Contrato nº {{ doc.numero }} · {{ doc.parte_nome or "sem nome" }}</h1>
+    <p class="sub">{{ tipos.get(doc.tipo, doc.tipo) }} · {{ doc.titulo }} · <span class="etiqueta contrato-{{ doc.status }}">{{ status_doc.get(doc.status, doc.status) }}</span></p>
+  </div>
+  <div class="acoes">
+    <a class="btn" href="/contratos/documentos/{{ doc.id }}/pdf">Baixar PDF</a>
+  </div>
+</div>
+
+{% if doc.status == "aceito" %}
+<div class="cartao contrato-aceite">
+  <h2>Aceito em {{ doc.aceito_em|datahora_ano }}</h2>
+  <p>Por <b>{{ doc.aceito_nome }}</b> · documento {{ doc.aceito_documento|cpf if doc.aceito_documento|length == 11 else doc.aceito_documento }} · IP {{ doc.aceito_ip or "—" }}</p>
+  <p class="muted pequeno">Navegador: {{ doc.aceito_navegador or "—" }}</p>
+  <p class="muted pequeno">Código do texto aceito (SHA-256): <code>{{ doc.impressao }}</code>. O PDF traz o registro do aceite.</p>
+  <div class="acoes"><a class="btn primario" href="/contratos/documentos/{{ doc.id }}/pdf">Baixar o PDF assinado</a>
+    <button class="btn" type="button" data-copiar="{{ link }}">Copiar link</button></div>
+</div>
+{% elif doc.status == "enviado" %}
+<div class="cartao contrato-envio">
+  <h2>Esperando o aceite</h2>
+  <p>O texto está fixo. Mande o link para {{ doc.parte_nome or "a pessoa" }} ler e aceitar (com nome e CPF). {% if doc.visualizacoes %}Já abriu {{ doc.visualizacoes }}× (primeira vez em {{ doc.vista_em|datahora_ano }}).{% else %}Ainda não abriu.{% endif %}</p>
+  <p class="link-contrato"><code>{{ link }}</code></p>
+  <div class="acoes">
+    {% if whatsapp %}<a class="btn primario" href="{{ whatsapp }}" target="_blank" rel="noopener">Mandar pelo WhatsApp</a>{% endif %}
+    <button class="btn" type="button" data-copiar="{{ link }}">Copiar link</button>
+    <button class="btn" type="button" data-copiar="{{ mensagem }}">Copiar a mensagem com o link</button>
+    <a class="btn" href="{{ link }}" target="_blank" rel="noopener">Ver como a pessoa vê</a>
+  </div>
+  <form method="post" action="/contratos/documentos/{{ doc.id }}/rascunho" class="acoes" style="margin-top:.8rem">
+    <button class="btn mini">Voltar para rascunho (mudar o texto)</button>
+  </form>
+</div>
+{% elif doc.status == "cancelado" %}
+<div class="cartao"><b>Contrato cancelado.</b> O link não abre mais.</div>
+{% endif %}
+
+<div class="contrato-editor {{ 'so-leitura' if not rascunho }}">
+  {% if rascunho %}
+  <form class="cartao contrato-campos" method="post" action="/contratos/documentos/{{ doc.id }}" id="form-contrato">
+    <h2>Dados do contrato</h2>
+    {% if not agencia.get('agencia_cnpj') %}<p class="aviso-contrato pequeno">Os dados da agência (razão social, CNPJ, endereço) ainda não foram preenchidos: <a href="/contratos/modelos#agencia">preencher</a>.</p>{% endif %}
+    <div class="campos">
+      <div style="grid-column:1/-1"><label for="titulo">Título</label><input id="titulo" name="titulo" value="{{ doc.titulo }}" maxlength="200"></div>
+      <div><label for="parte_nome">Com quem</label><input id="parte_nome" name="parte_nome" value="{{ doc.parte_nome }}" maxlength="160"></div>
+      <div><label for="parte_telefone">WhatsApp (para mandar o link)</label><input id="parte_telefone" name="parte_telefone" value="{{ doc.parte_telefone|telefone if doc.parte_telefone else '' }}" inputmode="tel"></div>
+    </div>
+    {% if campos %}
+    <h3 style="margin-top:1.1rem">Campos do texto</h3>
+    <p class="muted pequeno">O que ficar em branco sai como uma linha ({{ branco }}) para preencher à mão.</p>
+    <div class="campos">
+      {% for chave, rotulo, valor in campos %}
+      {% if chave.startswith("agencia_") and (loop.first or not loop.previtem[0].startswith("agencia_")) %}
+      <p class="muted pequeno" style="grid-column:1/-1; margin:.4rem 0 0"><b>Da agência</b> · vêm de <a href="/contratos/modelos#agencia">Dados da agência</a>; mudar aqui vale só para este contrato.</p>
+      {% endif %}
+      <div class="{{ 'faltando' if not valor }}" {% if chave in ('endereco', 'passageiros', 'trecho', 'valor_extenso', 'agencia_endereco') %}style="grid-column:1/-1"{% endif %}>
+        <label for="c-{{ chave }}">{{ rotulo[:1]|upper ~ rotulo[1:] }} <span class="muted pequeno">{{ "{" ~ chave ~ "}" }}</span></label>
+        <input id="c-{{ chave }}" name="campo_{{ chave }}" value="{{ valor }}" maxlength="500" autocomplete="off">
+      </div>
+      {% endfor %}
+    </div>
+    {% endif %}
+    <details class="contrato-texto-editar" style="margin-top:1rem">
+      <summary>Mudar o texto só deste contrato</summary>
+      <p class="muted pequeno">Os campos ficam entre chaves, como {nome}. O modelo não muda.</p>
+      <textarea name="texto" rows="18" aria-label="Texto deste contrato">{{ doc.texto }}</textarea>
+    </details>
+    <div class="acoes" style="margin-top:1rem">
+      <button class="btn" name="acao" value="salvar">Salvar e ver</button>
+      <button class="btn primario" name="acao" value="enviar">Gerar link para aceite</button>
+    </div>
+    {% if faltando %}
+    <label class="pequeno" style="display:flex; gap:.4rem; align-items:center; margin-top:.6rem"><input type="checkbox" name="mesmo_assim" value="1" style="width:auto">
+      Enviar mesmo assim ({{ faltando|length }} campo{{ 's' if faltando|length != 1 }} em branco)</label>
+    {% endif %}
+  </form>
+  {% endif %}
+
+  <section class="cartao contrato-previa" aria-label="Como o contrato fica">
+    {% if not (blocos and blocos[0][0] == "titulo") %}<h2>{{ doc.titulo }}</h2>{% endif %}
+    {% for tipo_bloco, conteudo in blocos %}
+    {% if tipo_bloco == "titulo" %}<{{ 'h2' if loop.first else 'h3' }}>{{ conteudo }}</{{ 'h2' if loop.first else 'h3' }}>
+    {% else %}<p>{{ conteudo|e|replace(branco, ('<mark>' ~ branco ~ '</mark>')|safe)|replace("\n", "<br>"|safe) }}</p>{% endif %}
+    {% endfor %}
+  </section>
+</div>
+
+<div class="acoes" style="margin-top:1rem">
+  {% if doc.status != "cancelado" %}
+  <form method="post" action="/contratos/documentos/{{ doc.id }}/cancelar" onsubmit="return confirm('Cancelar este contrato? O link deixa de funcionar.')">
+    <button class="btn mini perigo">Cancelar contrato</button></form>
+  {% endif %}
+  {% if doc.status != "aceito" %}
+  <form method="post" action="/contratos/documentos/{{ doc.id }}/excluir" onsubmit="return confirm('Excluir este contrato?')">
+    <button class="btn mini perigo">Excluir</button></form>
+  {% endif %}
+</div>
+{% endblock %}

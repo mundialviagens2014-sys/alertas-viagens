@@ -18,6 +18,7 @@
     {% if opera %}
     <a class="btn" href="/agencias/{{ ag.id }}/editar">Editar</a>
     <a class="btn" href="/pedidos/novo?agencia={{ ag.id }}">+ Pedido de emissão</a>
+    <a class="btn" href="/contratos/documentos/novo?tipo=agencia&agencia_id={{ ag.id }}">Fazer contrato</a>
     {% endif %}
     {% if pode(usuario, "emitir") %}<a class="btn primario" href="/emissoes/nova?agencia={{ ag.id }}">Registrar emissão</a>{% endif %}
   </div>

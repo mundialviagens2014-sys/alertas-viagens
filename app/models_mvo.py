@@ -942,3 +942,72 @@ class CobrancaItem(Base):
 
     cobranca: Mapped[Cobranca] = relationship(back_populates="itens")
     emissao: Mapped["Emissao | None"] = relationship()
+
+
+# ---------------------------------------------------------------- contratos (documentos) — 11/12/2026
+
+TIPOS_DOCUMENTO_CONTRATO = {"colaborador": "Com colaborador", "cliente": "Com cliente da viagem", "agencia": "Com agência parceira"}
+STATUS_DOCUMENTO_CONTRATO = {"rascunho": "Rascunho", "enviado": "Esperando o aceite", "aceito": "Aceito",
+                             "cancelado": "Cancelado"}
+
+
+class ModeloContrato(Base):
+    """O texto de um tipo de contrato, com os campos entre chaves ({nome}, {cpf}...) que o MVO preenche."""
+
+    __tablename__ = "modelos_contrato"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    nome: Mapped[str] = mapped_column(String(120))
+    tipo: Mapped[str] = mapped_column(String(12), default="cliente", index=True)  # ver TIPOS_DOCUMENTO_CONTRATO
+    texto: Mapped[str] = mapped_column(Text, default="")
+    ativo: Mapped[bool] = mapped_column(Boolean, default=True)
+    criado_por: Mapped[str] = mapped_column(String(80), default="")
+    criado_em: Mapped[datetime] = mapped_column(DateTime, default=agora)
+    atualizado_em: Mapped[datetime] = mapped_column(DateTime, default=agora)
+
+
+class DocumentoContrato(Base):
+    """Um contrato feito pelo MVO a partir de um modelo: os dados preenchidos, o texto e o aceite pelo link.
+
+    Quando vai para aceite, o texto final fica congelado (texto_final) com a impressão digital (SHA-256): o aceite
+    registra nome, CPF, data, hora, IP e navegador de quem aceitou, sobre exatamente aquele texto."""
+
+    __tablename__ = "documentos_contrato"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    token: Mapped[str] = mapped_column(String(40), unique=True, default=novo_token)
+    tipo: Mapped[str] = mapped_column(String(12), default="cliente", index=True)
+    modelo_id: Mapped[int | None] = mapped_column(ForeignKey("modelos_contrato.id", ondelete="SET NULL"))
+    titulo: Mapped[str] = mapped_column(String(200), default="Contrato")
+    parte_nome: Mapped[str] = mapped_column(String(160), default="")   # com quem é o contrato (para as listas)
+    parte_telefone: Mapped[str | None] = mapped_column(String(30))   # para mandar o link pelo WhatsApp
+    texto: Mapped[str] = mapped_column(Text, default="")   # o texto do modelo, com os campos (editável no rascunho)
+    dados: Mapped[str] = mapped_column(Text, default="{}")   # os valores dos campos (JSON)
+    texto_final: Mapped[str | None] = mapped_column(Text)   # congelado ao enviar para aceite
+    impressao: Mapped[str | None] = mapped_column(String(64))   # SHA-256 do texto_final
+    status: Mapped[str] = mapped_column(String(10), default="rascunho", index=True)
+    colaborador_id: Mapped[int | None] = mapped_column(ForeignKey("colaboradores.id", ondelete="SET NULL"), index=True)
+    contrato_id: Mapped[int | None] = mapped_column(ForeignKey("contratos.id", ondelete="SET NULL"))
+    agencia_id: Mapped[int | None] = mapped_column(ForeignKey("agencias.id", ondelete="SET NULL"), index=True)
+    cliente_id: Mapped[int | None] = mapped_column(ForeignKey("clientes.id", ondelete="SET NULL"), index=True)
+    emissao_id: Mapped[int | None] = mapped_column(ForeignKey("emissoes.id", ondelete="SET NULL"), index=True)
+    enviado_em: Mapped[datetime | None] = mapped_column(DateTime)
+    aceito_em: Mapped[datetime | None] = mapped_column(DateTime)
+    aceito_nome: Mapped[str | None] = mapped_column(String(160))
+    aceito_documento: Mapped[str | None] = mapped_column(String(20))   # CPF ou CNPJ de quem aceitou (só dígitos)
+    aceito_ip: Mapped[str | None] = mapped_column(String(60))
+    aceito_navegador: Mapped[str | None] = mapped_column(String(300))
+    vista_em: Mapped[datetime | None] = mapped_column(DateTime)
+    visualizacoes: Mapped[int] = mapped_column(Integer, default=0)
+    criado_por: Mapped[str] = mapped_column(String(80), default="")
+    criado_em: Mapped[datetime] = mapped_column(DateTime, default=agora, index=True)
+    atualizado_em: Mapped[datetime] = mapped_column(DateTime, default=agora)
+
+    modelo: Mapped["ModeloContrato | None"] = relationship()
+    colaborador: Mapped["Colaborador | None"] = relationship()
+    agencia: Mapped["Agencia | None"] = relationship()
+    emissao: Mapped["Emissao | None"] = relationship()
+
+    @property
+    def numero(self) -> str:
+        return f"{self.id:04d}" if self.id else "—"

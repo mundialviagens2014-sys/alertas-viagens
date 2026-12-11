@@ -97,7 +97,7 @@ MENUS: dict[str, tuple[Secao, ...]] = {
             Item("contas", "Programas", "/contas", "award", ("contas", "conta", "conta_form")),
             Item("agencias", "Agências", "/agencias", "building-2", ("agencias", "agencia", "agencia_form")),
             Item("franquias", "Franquias", "/franquias", "store", ("franquias",)),
-            Item("contratos", "Contratos", "/contratos", "file-text", ("contratos",)),
+            Item("contratos", "Contratos", "/contratos", "file-text", ("contratos", "contratos_documentos", "contratos_modelos")),
             Item("compras_externas", "Compras externas", "/compras-externas", "shopping-cart",
                  ("compras_externas", "compra_externa_form")),
             Item("fornecedores", "Fornecedores", "/fornecedores", "truck", ("fornecedores", "fornecedor")),

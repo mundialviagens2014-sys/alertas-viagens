@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% block titulo %}{{ m.nome if m else "Novo modelo" }}{% endblock %}
+{% block conteudo %}
+<div class="topo">
+  <div>
+    <p class="sub"><a href="/contratos/modelos">← Modelos</a></p>
+    <h1>{{ m.nome if m else "Novo modelo de contrato" }}</h1>
+    <p class="sub">Escreva ou cole o texto. Onde vai um dado da pessoa, clique no campo ao lado: ele entra no lugar do cursor.</p>
+  </div>
+</div>
+
+{% if desconhecidos %}
+<div class="cartao aviso-contrato pequeno">
+  Campos que o MVO não conhece (ficam para preencher a cada contrato): {% for c in desconhecidos %}<code>{{ "{" ~ c ~ "}" }}</code>{{ ", " if not loop.last }}{% endfor %}.
+</div>
+{% endif %}
+
+<form method="post" action="/contratos/modelos/{{ m.id if m else 0 }}" class="contrato-modelo">
+  <div class="cartao">
+    <div class="campos">
+      <div><label for="nome">Nome do modelo *</label><input id="nome" name="nome" value="{{ m.nome if m else '' }}" required maxlength="120"></div>
+      <div><label for="tipo">Tipo</label>
+        <select id="tipo" name="tipo">{% for chave, nome in tipos.items() %}<option value="{{ chave }}" {{ 'selected' if tipo == chave }}>{{ nome }}</option>{% endfor %}</select></div>
+    </div>
+    <label for="texto" style="margin-top:1rem">Texto *</label>
+    <textarea id="texto" name="texto" rows="26" required>{{ m.texto if m else '' }}</textarea>
+    <p class="muted pequeno">Uma linha em branco separa os parágrafos. Linha toda em MAIÚSCULAS vira título de cláusula no PDF.</p>
+    <label class="pequeno" style="display:flex; gap:.4rem; align-items:center"><input type="checkbox" name="ativo" value="1" style="width:auto" {{ 'checked' if not m or m.ativo }}> Em uso (aparece em “Fazer contrato”)</label>
+    <div class="acoes" style="margin-top:1rem">
+      <button class="btn primario" name="acao" value="salvar">Salvar modelo</button>
+      {% if m %}<button class="btn mini perigo" name="acao" value="excluir" formnovalidate onclick="return confirm('Excluir este modelo? Os contratos já feitos com ele continuam.')">Excluir</button>{% endif %}
+    </div>
+  </div>
+
+  <aside class="cartao contrato-campos-lista" aria-label="Campos para inserir">
+    <h2>Campos</h2>
+    {% for t, lista in campos.items() %}
+    <div class="campos-do-tipo" data-tipo="{{ t }}" {% if t != tipo %}hidden{% endif %}>
+      {% for chave, rotulo in lista.items() %}
+      <button type="button" class="campo-inserir" data-campo="{{ chave }}" title="{{ rotulo }}"><code>{{ "{" ~ chave ~ "}" }}</code> <span>{{ rotulo }}</span></button>
+      {% endfor %}
+    </div>
+    {% endfor %}
+  </aside>
+</form>
+<script>
+(function () {
+  var texto = document.getElementById('texto'), tipo = document.getElementById('tipo');
+  tipo.addEventListener('change', function () {
+    document.querySelectorAll('.campos-do-tipo').forEach(function (d) { d.hidden = d.dataset.tipo !== tipo.value; });
+  });
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest('.campo-inserir');
+    if (!b) return;
+    var marca = '{' + b.dataset.campo + '}', ini = texto.selectionStart, fim = texto.selectionEnd;
+    texto.setRangeText(marca, ini, fim, 'end');
+    texto.focus();
+  });
+})();
+</script>
+{% endblock %}

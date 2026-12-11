@@ -9,8 +9,9 @@
     <h1>Contratos</h1>
     <p class="sub">Contratos com os colaboradores (fidelizados): tipo, vigência e valor de resgate. Também aparecem na página de cada colaborador.</p>
   </div>
-  <div class="acoes">{% include "_exportar.html" %}</div>
+  <div class="acoes">{% include "_exportar.html" %}<a class="btn primario" href="/contratos/documentos/novo?tipo=colaborador">Fazer contrato</a></div>
 </div>
+{% set aba = "vigencia" %}{% include "mvo/_contratos_abas.html" %}
 
 <div class="numeros">
   <a class="numero {{ 'destaque' if status == 'ativo' and not vencimento }}" href="/contratos?status=ativo" style="text-decoration:none"><b>{{ resumo.ativos }}</b><span>contratos ativos</span></a>

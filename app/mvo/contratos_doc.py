@@ -1,0 +1,446 @@
+"""Contratos feitos pelo MVO (11/12/2026): o texto da agência com os campos preenchidos, o PDF e o aceite pelo link.
+
+Pedido do dono: "adicione no sistema uma parte para fazer contratos" — com colaborador, com cliente da viagem e com
+agência parceira; o texto é o que a agência já usa (Word ou PDF, importado para o modelo); sai em PDF para baixar e
+num link para a pessoa ler e aceitar.
+
+Os modelos têm campos entre chaves: {nome}, {cpf}, {valor_extenso}... O MVO preenche com os dados do cadastro
+(colaborador, agência, emissão, cliente) e da própria agência; campo que o MVO não conhece vira um campo em branco
+para a equipe preencher. Ao enviar para aceite, o texto final fica congelado com a impressão digital (SHA-256).
+"""
+from __future__ import annotations
+
+import hashlib
+import io
+import json
+import re
+from dataclasses import dataclass
+from datetime import date, datetime
+from xml.sax.saxutils import escape
+
+from sqlalchemy.orm import Session
+
+from ..models_mvo import DocumentoContrato
+from ..servicos import gravar_estado, ler_estado
+
+CHAVE_AGENCIA = "contratos:agencia"
+CAMPO = re.compile(r"\{\s*([a-zA-Z_][a-zA-Z0-9_]*)\s*\}")
+BRANCO = "____________________"
+MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro",
+         "novembro", "dezembro"]
+
+# os dados da própria agência (Contratos → Modelos → Dados da agência)
+CAMPOS_AGENCIA = {
+    "agencia_nome": "nome da agência", "agencia_razao_social": "razão social", "agencia_cnpj": "CNPJ",
+    "agencia_endereco": "endereço completo", "agencia_cidade": "cidade", "agencia_estado": "UF",
+    "agencia_telefone": "telefone", "agencia_email": "e-mail", "agencia_responsavel": "quem assina pela agência",
+    "agencia_cpf_responsavel": "CPF de quem assina",
+}
+CAMPOS_COMUNS = {
+    "data_hoje": "data de hoje por extenso (11 de dezembro de 2026)", "data_hoje_curta": "data de hoje (11/12/2026)",
+    "local_data": "cidade e data (Fortaleza, 11 de dezembro de 2026)", "numero_contrato": "número do contrato",
+}
+CAMPOS = {
+    "colaborador": {
+        "nome": "nome completo", "cpf": "CPF", "rg": "RG", "data_nascimento": "nascimento", "telefone": "telefone",
+        "email": "e-mail", "pix": "chave PIX", "endereco": "endereço completo", "cep": "CEP", "cidade": "cidade",
+        "estado": "UF", "programa": "programa (Smiles, LATAM Pass...)", "tipo_contrato": "tipo do contrato",
+        "data_inicio": "início", "data_vencimento": "vencimento", "valor": "valor (R$)", "valor_extenso": "valor por extenso",
+    },
+    "cliente": {
+        "nome": "nome do cliente", "cpf": "CPF ou CNPJ", "rg": "RG", "data_nascimento": "nascimento", "telefone": "telefone",
+        "email": "e-mail", "endereco": "endereço completo", "passageiros": "passageiros", "trecho": "trecho (Fortaleza – Lisboa)",
+        "data_ida": "ida", "data_volta": "volta", "companhia": "companhia aérea", "localizador": "localizador",
+        "valor": "valor (R$)", "valor_extenso": "valor por extenso", "forma_pagamento": "forma de pagamento",
+    },
+    "agencia": {
+        "nome": "nome da agência parceira", "razao_social": "razão social", "cnpj": "CNPJ", "endereco": "endereço completo",
+        "cep": "CEP", "cidade": "cidade", "estado": "UF", "telefone": "telefone", "email": "e-mail",
+        "tipo_negocio": "tipo (B2B ou B2F)", "responsavel": "quem assina pela parceira", "cpf_responsavel": "CPF de quem assina",
+    },
+}
+
+
+def campos_conhecidos(tipo: str) -> dict[str, str]:
+    return {**CAMPOS.get(tipo, {}), **CAMPOS_COMUNS, **CAMPOS_AGENCIA}
+
+
+# ---------------------------------------------------------------- formatos
+
+
+def data_extenso(d: date | datetime | None) -> str:
+    return f"{d.day} de {MESES[d.month - 1]} de {d.year}" if d else ""
+
+
+def data_curta(d: date | datetime | None) -> str:
+    return d.strftime("%d/%m/%Y") if d else ""
+
+
+def reais(valor: float | None) -> str:
+    if valor is None:
+        return ""
+    return "R$ " + f"{valor:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+_UNIDADES = ["zero", "um", "dois", "três", "quatro", "cinco", "seis", "sete", "oito", "nove", "dez", "onze", "doze",
+             "treze", "quatorze", "quinze", "dezesseis", "dezessete", "dezoito", "dezenove"]
+_DEZENAS = ["", "", "vinte", "trinta", "quarenta", "cinquenta", "sessenta", "setenta", "oitenta", "noventa"]
+_CENTENAS = ["", "cento", "duzentos", "trezentos", "quatrocentos", "quinhentos", "seiscentos", "setecentos", "oitocentos",
+             "novecentos"]
+
+
+def _ate_mil(n: int) -> str:
+    if n == 100:
+        return "cem"
+    partes = []
+    c, resto = divmod(n, 100)
+    if c:
+        partes.append(_CENTENAS[c])
+    if resto:
+        if resto < 20:
+            partes.append(_UNIDADES[resto])
+        else:
+            d, u = divmod(resto, 10)
+            partes.append(_DEZENAS[d] + (f" e {_UNIDADES[u]}" if u else ""))
+    return " e ".join(partes)
+
+
+def _inteiro_extenso(n: int) -> str:
+    if n == 0:
+        return "zero"
+    grupos = []
+    for nome_um, nome_varios in (("", ""), ("mil", "mil"), ("milhão", "milhões"), ("bilhão", "bilhões")):
+        n, g = divmod(n, 1000)
+        grupos.append((g, nome_um, nome_varios))
+        if not n:
+            break
+    partes = []
+    for g, um, varios in reversed(grupos):
+        if not g:
+            continue
+        if um == "mil":
+            partes.append("mil" if g == 1 else f"{_ate_mil(g)} mil")
+        elif um:
+            partes.append(f"{_ate_mil(g)} {um if g == 1 else varios}")
+        else:
+            partes.append(_ate_mil(g))
+    # "e" antes do último grupo quando ele é menor que 100 ou centena redonda (mil e quinhentos; dois mil e vinte)
+    ultimo = grupos[0][0]
+    if len(partes) > 1 and ultimo and (ultimo < 100 or ultimo % 100 == 0):
+        return ", ".join(partes[:-1]) + " e " + partes[-1]
+    return ", ".join(partes)
+
+
+def extenso(valor: float | None) -> str:
+    """2389.5 → 'dois mil, trezentos e oitenta e nove reais e cinquenta centavos'."""
+    if valor is None:
+        return ""
+    centavos_total = round(abs(valor) * 100)
+    inteiro, centavos = divmod(centavos_total, 100)
+    partes = []
+    if inteiro:
+        texto = _inteiro_extenso(inteiro)
+        de = " de" if inteiro % 1_000_000 == 0 else ""   # um milhão de reais
+        partes.append(f"{texto}{de} {'real' if inteiro == 1 else 'reais'}")
+    if centavos:
+        partes.append(f"{_inteiro_extenso(centavos)} {'centavo' if centavos == 1 else 'centavos'}")
+    return " e ".join(partes) or "zero reais"
+
+
+def _documento(digitos: str | None) -> str:
+    d = re.sub(r"\D", "", digitos or "")
+    if len(d) == 11:
+        return f"{d[:3]}.{d[3:6]}.{d[6:9]}-{d[9:]}"
+    if len(d) == 14:
+        return f"{d[:2]}.{d[2:5]}.{d[5:8]}/{d[8:12]}-{d[12:]}"
+    return digitos or ""
+
+
+def _endereco(obj) -> str:
+    partes = [getattr(obj, "endereco", None), getattr(obj, "numero", None), getattr(obj, "complemento", None),
+              getattr(obj, "bairro", None)]
+    cidade, uf = getattr(obj, "cidade", None), getattr(obj, "estado", None)
+    if cidade:
+        partes.append(f"{cidade}/{uf}" if uf else cidade)
+    if getattr(obj, "cep", None):
+        partes.append(f"CEP {obj.cep}")
+    return ", ".join(p for p in partes if p)
+
+
+def _telefone(t: str | None) -> str:
+    from ..servicos import formatar_telefone
+
+    return formatar_telefone(t) if t else ""
+
+
+# ---------------------------------------------------------------- dados da própria agência
+
+
+def dados_agencia(db: Session) -> dict[str, str]:
+    from ..config import settings
+
+    try:
+        guardado = json.loads(ler_estado(db, CHAVE_AGENCIA) or "{}")
+    except ValueError:
+        guardado = {}
+    dados = {k: str(guardado.get(k) or "") for k in CAMPOS_AGENCIA}
+    if not dados["agencia_nome"] and settings.agencia_nome != "Agência de Viagens":
+        dados["agencia_nome"] = settings.agencia_nome
+    return dados
+
+
+def salvar_dados_agencia(db: Session, form) -> None:
+    gravar_estado(db, CHAVE_AGENCIA, json.dumps({k: " ".join(str(form.get(k) or "").split())[:200]
+                                                 for k in CAMPOS_AGENCIA}, ensure_ascii=False))
+
+
+# ---------------------------------------------------------------- os valores dos campos
+
+
+def valores_iniciais(db: Session, tipo: str, *, colaborador=None, contrato=None, agencia=None, emissao=None,
+                     cliente=None, hoje: date | None = None) -> dict[str, str]:
+    """O que o MVO já sabe para preencher o contrato (o resto a equipe digita)."""
+    hoje = hoje or date.today()
+    v = dados_agencia(db)
+    v.update(data_hoje=data_extenso(hoje), data_hoje_curta=data_curta(hoje),
+             local_data=", ".join(x for x in (v.get("agencia_cidade"), data_extenso(hoje)) if x))
+    if tipo == "colaborador" and colaborador is not None:
+        c = colaborador
+        v.update(nome=c.nome or "", cpf=_documento(c.cpf), rg=c.rg or "", data_nascimento=data_curta(c.data_nascimento),
+                 telefone=_telefone(c.telefone), email=c.email or "", pix=c.pix or "", endereco=_endereco(c),
+                 cep=c.cep or "", cidade=c.cidade or "", estado=c.estado or "")
+        if contrato is not None:
+            v.update(programa=contrato.programa or "todos os programas", tipo_contrato=contrato.tipo or "",
+                     data_inicio=data_curta(contrato.data_inicio), data_vencimento=data_curta(contrato.data_vencimento),
+                     valor=reais(contrato.valor_resgate), valor_extenso=extenso(contrato.valor_resgate))
+    elif tipo == "agencia" and agencia is not None:
+        a = agencia
+        v.update(nome=a.nome or "", razao_social=a.razao_social or a.nome or "", cnpj=_documento(a.documento),
+                 endereco=_endereco(a), cep=a.cep or "", cidade=a.cidade or "", estado=a.estado or "",
+                 telefone=_telefone(a.telefone), email=a.email_comercial or a.email_financeiro or "",
+                 tipo_negocio=a.tipo_negocio or "B2B")
+    elif tipo == "cliente":
+        if emissao is not None:
+            e = emissao
+            from .. import aeroportos
+
+            trecho = " – ".join(aeroportos.nome_curto(x) or x for x in (e.origem, e.destino) if x)
+            if trecho and e.tipo_viagem == "ida_volta":
+                trecho += " (ida e volta)"
+            total = (e.preco_venda or 0) + (e.taxa_embarque or 0) + (e.taxa_bagagem or 0)
+            v.update(nome=e.cliente_nome or "", passageiros=", ".join(p.nome for p in e.passageiros) or "",
+                     trecho=trecho, data_ida=data_curta(e.data_ida), data_volta=data_curta(e.data_volta),
+                     companhia=e.companhia or "", localizador=e.localizador or "",
+                     valor=reais(total) if total else "", valor_extenso=extenso(total) if total else "",
+                     forma_pagamento=e.metodo_pagamento or "")
+            cliente = cliente or e.cliente
+        if cliente is not None:
+            v.update(nome=v.get("nome") or cliente.nome or "", cpf=_documento(cliente.documento),
+                     telefone=_telefone(cliente.telefone), email=cliente.email or "",
+                     data_nascimento=data_curta(cliente.data_nascimento))
+    return {k: val for k, val in v.items() if val is not None}
+
+
+def campos_do_texto(texto: str) -> list[str]:
+    """Os campos que o texto usa, na ordem em que aparecem (sem repetir)."""
+    return list(dict.fromkeys(m.group(1).lower() for m in CAMPO.finditer(texto or "")))
+
+
+def preencher(texto: str, dados: dict[str, str]) -> str:
+    """Troca {campo} pelo valor; campo sem valor vira uma linha em branco para preencher à mão."""
+    def troca(m: re.Match) -> str:
+        valor = str(dados.get(m.group(1).lower()) or "").strip()
+        return valor or BRANCO
+    return CAMPO.sub(troca, texto or "")
+
+
+def ler_dados(doc: DocumentoContrato) -> dict[str, str]:
+    try:
+        dados = json.loads(doc.dados or "{}")
+    except ValueError:
+        return {}
+    return {str(k): str(v) for k, v in dados.items()} if isinstance(dados, dict) else {}
+
+
+def texto_atual(doc: DocumentoContrato) -> str:
+    """O texto como está: o congelado (depois de enviado) ou o preenchido na hora (rascunho)."""
+    return doc.texto_final if doc.texto_final else preencher(doc.texto, {**ler_dados(doc), "numero_contrato": doc.numero})
+
+
+def faltando(doc: DocumentoContrato) -> list[str]:
+    dados = ler_dados(doc)
+    return [c for c in campos_do_texto(doc.texto) if c != "numero_contrato" and not str(dados.get(c) or "").strip()]
+
+
+def impressao_digital(texto: str) -> str:
+    return hashlib.sha256((texto or "").encode("utf-8")).hexdigest()
+
+
+def enviar(doc: DocumentoContrato) -> None:
+    """Congela o texto (o que a pessoa vai aceitar não muda mais) e marca como esperando o aceite."""
+    doc.texto_final = texto_atual(doc)
+    doc.impressao = impressao_digital(doc.texto_final)
+    doc.status, doc.enviado_em = "enviado", doc.enviado_em or datetime.now()
+
+
+def voltar_para_rascunho(doc: DocumentoContrato) -> None:
+    if doc.status == "enviado":
+        doc.texto_final, doc.impressao, doc.status = None, None, "rascunho"
+
+
+def aceitar(doc: DocumentoContrato, nome: str, documento: str, ip: str | None, navegador: str | None) -> None:
+    doc.aceito_em = datetime.now()
+    doc.aceito_nome = " ".join((nome or "").split())[:160]
+    doc.aceito_documento = re.sub(r"\D", "", documento or "")[:20]
+    doc.aceito_ip = (ip or "")[:60]
+    doc.aceito_navegador = (navegador or "")[:300]
+    doc.status = "aceito"
+
+
+def documento_valido(documento: str) -> bool:
+    """CPF (11 dígitos, com dígitos verificadores) ou CNPJ (14 dígitos)."""
+    d = re.sub(r"\D", "", documento or "")
+    if len(d) == 14:
+        return len(set(d)) > 1
+    if len(d) != 11 or len(set(d)) == 1:
+        return False
+    for posicao in (9, 10):
+        soma = sum(int(d[i]) * (posicao + 1 - i) for i in range(posicao))
+        if (soma * 10 % 11) % 10 != int(d[posicao]):
+            return False
+    return True
+
+
+# ---------------------------------------------------------------- importar o texto da agência (Word ou PDF)
+
+
+def texto_de_arquivo(dados: bytes, nome: str) -> str:
+    """O texto de um .docx, .pdf ou .txt, com um parágrafo por linha e uma linha em branco entre eles."""
+    nome = (nome or "").lower()
+    if nome.endswith(".docx"):
+        from docx import Document
+
+        d = Document(io.BytesIO(dados))
+        blocos = [p.text.strip() for p in d.paragraphs]
+        for tabela in d.tables:
+            for linha in tabela.rows:
+                blocos.append(" | ".join(c.text.strip() for c in linha.cells))
+    elif nome.endswith(".pdf"):
+        from pypdf import PdfReader
+
+        blocos = []
+        for pagina in PdfReader(io.BytesIO(dados)).pages:
+            blocos.extend((pagina.extract_text() or "").split("\n\n"))
+    elif nome.endswith(".txt"):
+        blocos = dados.decode("utf-8", errors="replace").split("\n\n")
+    else:
+        raise ValueError("Envie o contrato em Word (.docx), PDF ou texto (.txt). Arquivo .doc antigo: abra no Word e salve como .docx.")
+    texto = "\n\n".join(" ".join(b.split()) for b in blocos if b and b.strip())
+    if not texto.strip():
+        raise ValueError("Não achei texto no arquivo (PDF escaneado como imagem não dá para ler). Cole o texto no campo.")
+    return texto
+
+
+# ---------------------------------------------------------------- PDF
+
+
+@dataclass
+class Assinaturas:
+    agencia: str
+    parte: str
+
+
+def _eh_titulo(linha: str) -> bool:
+    letras = [c for c in linha if c.isalpha()]
+    return 3 <= len(letras) and all(c.isupper() for c in letras) and len(linha) <= 120
+
+
+def blocos(texto: str) -> list[tuple[str, str]]:
+    """O texto em blocos para mostrar: ("titulo", linha) para linha toda em maiúsculas, ("paragrafo", texto)."""
+    saida = []
+    for bloco in re.split(r"\n\s*\n", (texto or "").strip()):
+        linhas = [linha.strip() for linha in bloco.split("\n") if linha.strip()]
+        if not linhas:
+            continue
+        if len(linhas) == 1 and _eh_titulo(linhas[0]):
+            saida.append(("titulo", linhas[0]))
+        else:
+            saida.append(("paragrafo", "\n".join(linhas)))
+    return saida
+
+
+def comeca_com_titulo(texto: str) -> bool:
+    """O texto já abre com o título (linha em maiúsculas)? Então o título do contrato não se repete em cima."""
+    b = blocos(texto)
+    return bool(b) and b[0][0] == "titulo"
+
+
+def pdf(doc: DocumentoContrato, agencia: dict[str, str]) -> bytes:
+    """O contrato em PDF (A4): título, texto, assinaturas e, quando aceito, o registro do aceite eletrônico."""
+    from reportlab.lib import colors
+    from reportlab.lib.enums import TA_CENTER, TA_JUSTIFY
+    from reportlab.lib.pagesizes import A4
+    from reportlab.lib.styles import ParagraphStyle
+    from reportlab.lib.units import cm
+    from reportlab.platypus import KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+
+    from ..propostas.pdf import _fontes
+
+    _fontes()
+    base = dict(fontName="montserrat-400", fontSize=10.5, leading=15.5, textColor=colors.HexColor("#1b2330"))
+    corpo = ParagraphStyle("corpo", alignment=TA_JUSTIFY, spaceAfter=7, **base)
+    titulo = ParagraphStyle("titulo", **{**base, "fontName": "montserrat-700", "fontSize": 13, "leading": 18},
+                            alignment=TA_CENTER, spaceAfter=14)
+    secao = ParagraphStyle("secao", **{**base, "fontName": "montserrat-700"}, spaceBefore=6, spaceAfter=5)
+    pequeno = ParagraphStyle("pequeno", **{**base, "fontSize": 8.5, "leading": 12, "textColor": colors.HexColor("#4a5568")})
+    centro = ParagraphStyle("centro", parent=pequeno, alignment=TA_CENTER)
+
+    saida = io.BytesIO()
+    nome_agencia = agencia.get("agencia_nome") or "Agência"
+    documento = SimpleDocTemplate(saida, pagesize=A4, leftMargin=2.2 * cm, rightMargin=2.2 * cm, topMargin=2 * cm,
+                                  bottomMargin=2 * cm, title=doc.titulo, author=nome_agencia)
+    texto = texto_atual(doc)
+    partes = [] if comeca_com_titulo(texto) else [Paragraph(escape(doc.titulo.upper()), titulo)]
+    for i, (tipo, conteudo) in enumerate(blocos(texto)):
+        if tipo == "titulo":
+            partes.append(Paragraph(escape(conteudo), titulo if i == 0 else secao))
+        else:
+            # a fonte do PDF não tem a seta: vira travessão
+            partes.append(Paragraph(escape(conteudo.replace("→", "–")).replace("\n", "<br/>"), corpo))
+
+    if doc.status == "aceito" and doc.aceito_em:
+        registro = (f"<b>Aceito eletronicamente</b> por {escape(doc.aceito_nome or '')}"
+                    f" (documento {escape(_documento(doc.aceito_documento))}) em {doc.aceito_em:%d/%m/%Y às %H:%M:%S},"
+                    f" pelo link enviado pela {escape(nome_agencia)}. IP {escape(doc.aceito_ip or '—')}."
+                    f"<br/>Código de verificação do texto (SHA-256): {escape(doc.impressao or '')}")
+        caixa = Table([[Paragraph(registro, pequeno)]], colWidths=[16.6 * cm])
+        caixa.setStyle(TableStyle([("BOX", (0, 0), (-1, -1), 0.8, colors.HexColor("#1b468f")),
+                                   ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#eef3fb")),
+                                   ("LEFTPADDING", (0, 0), (-1, -1), 9), ("RIGHTPADDING", (0, 0), (-1, -1), 9),
+                                   ("TOPPADDING", (0, 0), (-1, -1), 7), ("BOTTOMPADDING", (0, 0), (-1, -1), 7)]))
+        partes += [Spacer(1, 16), KeepTogether([caixa])]
+    else:
+        def linha_assinatura(nome: str, detalhe: str) -> list:
+            return [Paragraph("_" * 42, centro), Paragraph(f"<b>{escape(nome)}</b>", centro), Paragraph(escape(detalhe), centro)]
+
+        dados = ler_dados(doc)
+        quem_agencia = agencia.get("agencia_responsavel") or nome_agencia
+        detalhe_agencia = nome_agencia + (f" · CNPJ {agencia['agencia_cnpj']}" if agencia.get("agencia_cnpj") else "")
+        quem_parte = dados.get("responsavel") if doc.tipo == "agencia" and dados.get("responsavel") else (doc.parte_nome or "Contratante")
+        detalhe_parte = (dados.get("razao_social") or dados.get("nome") or "") if doc.tipo == "agencia" else (
+            f"CPF {dados['cpf']}" if dados.get("cpf") else "")
+        tabela = Table([[linha_assinatura(quem_agencia, detalhe_agencia), linha_assinatura(quem_parte, detalhe_parte)]],
+                       colWidths=[8.3 * cm, 8.3 * cm])
+        tabela.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP")]))
+        partes += [Spacer(1, 40), KeepTogether([tabela])]
+
+    def rodape(canvas, documento_):
+        canvas.saveState()
+        canvas.setFont("montserrat-400", 7.5)
+        canvas.setFillColor(colors.HexColor("#6b7686"))
+        canvas.drawString(2.2 * cm, 1.2 * cm, f"{nome_agencia} · Contrato nº {doc.numero}")
+        canvas.drawRightString(A4[0] - 2.2 * cm, 1.2 * cm, f"Página {documento_.page}")
+        canvas.restoreState()
+
+    documento.build(partes, onFirstPage=rodape, onLaterPages=rodape)
+    return saida.getvalue()

@@ -16,6 +16,7 @@
     {% if link_bilhete %}<a class="btn btn-bilhete" href="{{ link_bilhete }}" title="O robô consulta a reserva no site da companhia e gera o PDF">Gerar bilhete</a>{% endif %}
     {% if cobranca %}<a class="btn" href="/cobrancas/{{ cobranca.id }}" title="Cobrança nº {{ cobranca.numero }}">Cobrança {{ "paga" if cobranca.status == "paga" else ("vencida" if cobranca.vencida else "em aberto") }}</a>
     {% elif pode_alterar and e.status == "ativa" and e.total %}<a class="btn" href="/cobrancas/nova?emissao={{ e.id }}" title="Gera o link de pagamento com o PIX desta venda">Cobrar</a>{% endif %}
+    {% if pode_alterar and e.status == "ativa" %}<a class="btn" href="/contratos/documentos/novo?tipo=cliente&emissao_id={{ e.id }}" title="Contrato com o cliente: trecho, datas, passageiros e valor já preenchidos">Contrato</a>{% endif %}
     <a class="btn" href="/emissoes">← Emissões</a>
   </div>
 </div>

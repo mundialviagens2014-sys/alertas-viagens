@@ -442,6 +442,7 @@ PAGINAS_DO_MODULO = {
                 "colaborador_form", "conta", "contas", "conta_form", "lancamentos", "lancamento_form", "transferencia", "fornecedores",
                 "fornecedor", "importar_manager", "clientes_manager", "cliente_manager", "cliente_manager_form",
                 "comissoes", "pedidos", "pedido_form", "agencias", "agencia", "agencia_form", "contratos",
+                "contratos_documentos", "contratos_modelos",
                 "compras_externas", "compra_externa_form", "programas", "programa_tipo", "markups-programa",
                 "markups-companhia", "grupos-produto", "classificacoes", "consolidadores", "franquias",
                 "venda_milhas", "cobrancas", "cobranca", "cobranca_nova", "cobranca_recebimento"},

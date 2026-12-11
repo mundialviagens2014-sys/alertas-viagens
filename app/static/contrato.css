@@ -1,0 +1,18 @@
+/* Contrato para aceite: a página que a pessoa abre pelo link. Usa a base da proposta e da cobrança. */
+.ct-texto { line-height: 1.65; color: var(--tinta); }
+.ct-texto h2 { margin: 1.4rem 0 .5rem; font-size: .95rem; letter-spacing: .02em; color: var(--noite); }
+.ct-texto h2:first-child { margin-top: 0; }
+.ct-texto p { margin: 0 0 .85rem; text-align: justify; hyphens: auto; overflow-wrap: anywhere; }
+.ct-form { display: grid; gap: .35rem; }
+.ct-form label { margin-top: .6rem; color: var(--tinta-2); font-size: .8rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+.ct-form input[type="text"], .ct-form input:not([type]) { width: 100%; padding: .75rem .85rem; border: 1px solid var(--linha); border-radius: 12px;
+  background: #fff; color: var(--tinta); font: inherit; font-size: 1rem; }
+.ct-form input:focus { outline: 2px solid var(--azul); outline-offset: 1px; }
+.ct-form .ct-check { display: flex; gap: .6rem; align-items: flex-start; margin-top: 1rem; color: var(--tinta); font-size: .95rem; font-weight: 500;
+  letter-spacing: 0; text-transform: none; cursor: pointer; }
+.ct-check input { width: 1.2rem; height: 1.2rem; margin-top: .15rem; flex: none; accent-color: var(--noite); }
+.ct-botao { width: 100%; margin-top: 1rem; border: 0; font: inherit; font-weight: 700; cursor: pointer; }
+.ct-codigo { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .72rem; word-break: break-all; }
+.ct-texto h2.ct-titulo { text-align: center; font-size: 1.02rem; }
+.ct-texto h2 { font-family: inherit; font-weight: 700; }
+@media (max-width: 620px) { .ct-texto p { text-align: left; hyphens: manual; } }

@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% block titulo %}Modelos de contrato{% endblock %}
+{% block conteudo %}
+<div class="topo">
+  <div>
+    <h1>Contratos</h1>
+    <p class="sub">Os textos de cada tipo de contrato. Os campos entre chaves ({nome}, {cpf}, {valor}…) o MVO preenche com os dados do cadastro.</p>
+  </div>
+  <div class="acoes"><a class="btn primario" href="/contratos/modelos/novo">Novo modelo</a></div>
+</div>
+{% set aba = "modelos" %}{% include "mvo/_contratos_abas.html" %}
+
+<div class="cartao">
+  <h2>Importar o contrato de vocês</h2>
+  <p class="muted pequeno">Word (.docx), PDF com texto ou .txt. O texto vira um modelo; depois, na tela do modelo, você troca o nome, o CPF e os outros dados da pessoa pelos campos.</p>
+  <form method="post" action="/contratos/modelos/importar" enctype="multipart/form-data" class="filtros" style="margin:0">
+    <select name="tipo" aria-label="Tipo do contrato" style="max-width:230px">
+      {% for chave, nome in tipos.items() %}<option value="{{ chave }}">{{ nome }}</option>{% endfor %}</select>
+    <input type="file" name="arquivo" accept=".docx,.pdf,.txt" required aria-label="Arquivo do contrato" style="max-width:320px">
+    <button class="btn primario">Importar</button>
+  </form>
+</div>
+
+<div class="cartao">
+  <h2>Modelos</h2>
+  {% if modelos %}
+  <div class="rolagem">
+  <table class="tabela">
+    <thead><tr><th>Modelo</th><th>Tipo</th><th class="num">Contratos feitos</th><th>Situação</th><th></th></tr></thead>
+    <tbody>
+    {% for m in modelos %}
+      <tr style="{{ 'opacity:.6' if not m.ativo }}">
+        <td><a href="/contratos/modelos/{{ m.id }}"><b>{{ m.nome }}</b></a></td>
+        <td class="pequeno">{{ tipos.get(m.tipo, m.tipo) }}</td>
+        <td class="num">{{ usos.get(m.id, 0) }}</td>
+        <td><span class="etiqueta {{ 'ok' if m.ativo else 'off' }}">{{ 'em uso' if m.ativo else 'desligado' }}</span></td>
+        <td class="acoes-linha"><a class="btn mini" href="/contratos/modelos/{{ m.id }}">Editar</a>
+          {% if m.ativo %}<a class="btn mini" href="/contratos/documentos/novo?tipo={{ m.tipo }}&modelo_id={{ m.id }}">Fazer contrato</a>{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}
+  <p>Nenhum modelo ainda. Importe o contrato de vocês acima ou comece pelos exemplos (um de cada tipo, para revisar).</p>
+  {% endif %}
+  <form method="post" action="/contratos/modelos/exemplos" style="margin-top:.8rem">
+    <button class="btn mini">Criar modelos de exemplo</button>
+    <span class="muted pequeno">Textos simples, só para começar: revise antes de usar.</span>
+  </form>
+</div>
+
+<form class="cartao" id="agencia" method="post" action="/contratos/modelos/agencia">
+  <h2>Dados da agência</h2>
+  <p class="muted pequeno">Entram em todos os contratos (campos que começam com {agencia_…}).</p>
+  <div class="campos">
+    {% for chave, rotulo in campos_agencia.items() %}
+    <div {% if chave == 'agencia_endereco' %}style="grid-column:1/-1"{% endif %}>
+      <label for="{{ chave }}">{{ rotulo[:1]|upper ~ rotulo[1:] }}</label>
+      <input id="{{ chave }}" name="{{ chave }}" value="{{ agencia.get(chave, '') }}" maxlength="200"
+        {% if chave == 'agencia_estado' %}style="max-width:6rem"{% endif %}>
+    </div>
+    {% endfor %}
+  </div>
+  <div class="acoes" style="margin-top:1rem"><button class="btn primario">Salvar dados da agência</button></div>
+</form>
+{% endblock %}

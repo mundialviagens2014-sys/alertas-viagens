@@ -80,7 +80,10 @@
     </div>
 
     <div class="cartao" id="contratos">
-      <h2>Contratos</h2>
+      <div class="cartao-topo" style="display:flex; justify-content:space-between; align-items:center; gap:.6rem; flex-wrap:wrap">
+        <h2 style="margin:0">Contratos</h2>
+        {% if opera %}<a class="btn mini" href="/contratos/documentos/novo?tipo=colaborador&colaborador_id={{ col.id }}">Fazer contrato (PDF e aceite)</a>{% endif %}
+      </div>
       {% if contratos %}
       <div class="rolagem">
       <table class="tabela">

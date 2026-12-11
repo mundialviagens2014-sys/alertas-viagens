@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% block titulo %}Fazer contrato{% endblock %}
+{% block conteudo %}
+<div class="topo">
+  <div>
+    <p class="sub"><a href="/contratos/documentos">← Contratos feitos</a></p>
+    <h1>Fazer contrato</h1>
+    <p class="sub">Escolha o tipo, o modelo e com quem é. O MVO preenche o que já sabe; na próxima tela você confere, completa e envia.</p>
+  </div>
+</div>
+
+<nav class="segmentos" aria-label="Tipo de contrato" style="margin-bottom:1rem">
+  {% for chave, nome in tipos.items() %}
+  <a class="{{ 'ativo' if tipo == chave }}" href="/contratos/documentos/novo?tipo={{ chave }}{% if emissao and chave == 'cliente' %}&emissao_id={{ emissao.id }}{% endif %}" {% if tipo == chave %}aria-current="page"{% endif %}>{{ nome }}</a>
+  {% endfor %}
+</nav>
+
+{% set do_tipo = modelos|selectattr("tipo", "equalto", tipo)|list %}
+<form class="cartao" method="post" action="/contratos/documentos/novo" style="max-width:760px">
+  {% if not do_tipo %}
+  <p><b>Ainda não há modelo de contrato {{ tipos[tipo]|lower }}.</b> <a href="/contratos/modelos">Cadastre o texto em Modelos</a> (importe o Word ou PDF de vocês, ou crie a partir do exemplo).</p>
+  {% else %}
+  <div class="campos">
+    <div style="grid-column:1/-1"><label for="modelo">Modelo *</label>
+      <select id="modelo" name="modelo_id" required>
+        {% for m in do_tipo %}<option value="{{ m.id }}" {{ 'selected' if m.id == modelo_id }}>{{ m.nome }}</option>{% endfor %}
+      </select></div>
+
+    {% if tipo == "colaborador" %}
+    <div style="grid-column:1/-1"><label for="colaborador">Colaborador *</label>
+      <select id="colaborador" name="colaborador_id" data-escolha required>
+        <option value="">Escolha…</option>
+        {% for c in colaboradores %}<option value="{{ c.id }}" {{ 'selected' if c.id == colaborador_id }}>{{ c.nome }}</option>{% endfor %}
+      </select></div>
+    {% if contratos %}
+    <div style="grid-column:1/-1"><label for="contrato">Vigência (programa, datas e valor de resgate)</label>
+      <select id="contrato" name="contrato_id">
+        <option value="">Nenhuma (preencho na próxima tela)</option>
+        {% for k in contratos %}<option value="{{ k.id }}" {{ 'selected' if k.id == contrato_id or (not contrato_id and loop.first) }}>{{ k.tipo or "Contrato" }} · {{ k.programa or "todos os programas" }} · {{ k.data_inicio|data or "sem início" }} a {{ k.data_vencimento|data or "sem fim" }}</option>{% endfor %}
+      </select></div>
+    {% elif colaborador_id %}
+    <p class="muted pequeno" style="grid-column:1/-1">Este colaborador não tem vigência cadastrada: programa, datas e valor ficam para preencher na próxima tela.</p>
+    {% else %}
+    <p class="muted pequeno" style="grid-column:1/-1">Depois de escolher, as vigências dele aparecem aqui. <button class="btn mini" formmethod="get" formaction="/contratos/documentos/novo" name="tipo" value="colaborador" formnovalidate>Ver vigências</button></p>
+    {% endif %}
+
+    {% elif tipo == "agencia" %}
+    <div style="grid-column:1/-1"><label for="agencia">Agência parceira *</label>
+      <select id="agencia" name="agencia_id" data-escolha required>
+        <option value="">Escolha…</option>
+        {% for a in agencias %}<option value="{{ a.id }}" {{ 'selected' if a.id == agencia_id }}>{{ a.nome }}</option>{% endfor %}
+      </select></div>
+
+    {% else %}
+    {% if emissao %}
+    <input type="hidden" name="emissao_id" value="{{ emissao.id }}">
+    <div style="grid-column:1/-1" class="resumo-emissao-contrato">
+      <span class="muted pequeno">Da emissão</span>
+      <b>{{ emissao.cliente_nome or "Cliente" }}</b> · {{ emissao.origem|cidade }} → {{ emissao.destino|cidade }}
+      · {{ emissao.data_ida|data }}{% if emissao.localizador %} · {{ emissao.localizador }}{% endif %}
+    </div>
+    {% else %}
+    <div style="grid-column:1/-1"><label for="parte_nome">Nome do cliente *</label>
+      <input id="parte_nome" name="parte_nome" required autocomplete="off" maxlength="160">
+      <p class="muted pequeno">Dica: faça pelo botão “Contrato” na página da emissão; aí trecho, datas, passageiros e valor já vêm preenchidos.</p></div>
+    {% endif %}
+    {% if cliente_id %}<input type="hidden" name="cliente_id" value="{{ cliente_id }}">{% endif %}
+    {% endif %}
+  </div>
+  <div class="acoes" style="margin-top:1rem"><button class="btn primario">Continuar</button></div>
+  {% endif %}
+</form>
+<script src="/static/escolha.js?v={{ versao }}"></script>
+{% endblock %}

@@ -1,0 +1,6 @@
+{# As três partes de Contratos: os contratos com colaboradores (vigência), os contratos feitos pelo MVO e os modelos. #}
+<nav class="segmentos" aria-label="Partes de Contratos" style="margin-bottom:1.1rem">
+  <a class="{{ 'ativo' if aba == 'vigencia' }}" href="/contratos" {% if aba == 'vigencia' %}aria-current="page"{% endif %}>Vigência dos colaboradores</a>
+  <a class="{{ 'ativo' if aba == 'documentos' }}" href="/contratos/documentos" {% if aba == 'documentos' %}aria-current="page"{% endif %}>Contratos feitos</a>
+  <a class="{{ 'ativo' if aba == 'modelos' }}" href="/contratos/modelos" {% if aba == 'modelos' %}aria-current="page"{% endif %}>Modelos</a>
+</nav>

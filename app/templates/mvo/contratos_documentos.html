@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% block titulo %}Contratos feitos{% endblock %}
+{% block conteudo %}
+{% from "_mais.html" import mostrar_mais, id_linha with context %}{% set lim_lista = limite_lista(request) %}
+<div class="topo">
+  <div>
+    <h1>Contratos</h1>
+    <p class="sub">Contratos feitos pelo MVO com o texto de vocês: com colaborador, com cliente da viagem e com agência parceira. Sai em PDF e num link para a pessoa ler e aceitar.</p>
+  </div>
+  <div class="acoes"><a class="btn primario" href="/contratos/documentos/novo">Fazer contrato</a></div>
+</div>
+{% set aba = "documentos" %}{% include "mvo/_contratos_abas.html" %}
+
+{% if not modelos %}
+<div class="cartao aviso-contrato">
+  <b>Primeiro, os modelos.</b> Cadastre o texto de cada tipo de contrato em <a href="/contratos/modelos">Modelos</a>:
+  importe o Word ou PDF que vocês já usam, ou comece pelos modelos de exemplo.
+</div>
+{% elif not agencia_ok %}
+<div class="cartao aviso-contrato">
+  <b>Falta o CNPJ da agência.</b> Preencha os dados da agência em <a href="/contratos/modelos#agencia">Modelos → Dados da agência</a>: eles entram em todos os contratos.
+</div>
+{% endif %}
+
+<div class="numeros">
+  <a class="numero {{ 'destaque' if status == 'enviado' }}" href="/contratos/documentos?status=enviado" style="text-decoration:none"><b>{{ contagem.get('enviado', 0) }}</b><span>esperando o aceite</span></a>
+  <a class="numero {{ 'destaque' if status == 'aceito' }}" href="/contratos/documentos?status=aceito" style="text-decoration:none"><b>{{ contagem.get('aceito', 0) }}</b><span>aceitos</span></a>
+  <a class="numero {{ 'destaque' if status == 'rascunho' }}" href="/contratos/documentos?status=rascunho" style="text-decoration:none"><b>{{ contagem.get('rascunho', 0) }}</b><span>rascunhos</span></a>
+</div>
+
+<form class="filtros" method="get" action="/contratos/documentos">
+  <input type="search" name="q" value="{{ q }}" placeholder="Nome ou título" aria-label="Buscar por nome ou título" style="max-width:240px">
+  <select name="tipo" aria-label="Tipo" style="max-width:220px"><option value="">Todos os tipos</option>
+    {% for chave, nome in tipos.items() %}<option value="{{ chave }}" {{ 'selected' if tipo == chave }}>{{ nome }}</option>{% endfor %}</select>
+  <select name="status" aria-label="Situação" style="max-width:200px"><option value="">Todas as situações</option>
+    {% for chave, nome in status_doc.items() %}<option value="{{ chave }}" {{ 'selected' if status == chave }}>{{ nome }}</option>{% endfor %}</select>
+  <button class="btn">Buscar</button>
+  {% if q or tipo or status %}<a href="/contratos/documentos">Limpar</a>{% endif %}
+</form>
+
+{% if documentos %}
+<div class="rolagem">
+<table class="tabela">
+  <thead><tr><th>Nº</th><th>Com quem</th><th>Contrato</th><th>Situação</th><th>Feito em</th><th></th></tr></thead>
+  <tbody>
+  {% for d in documentos[:lim_lista] %}
+    <tr{{ id_linha(loop) }} style="{{ 'opacity:.6' if d.status == 'cancelado' }}">
+      <td class="pequeno muted">{{ d.numero }}</td>
+      <td><a href="/contratos/documentos/{{ d.id }}"><b>{{ d.parte_nome or "—" }}</b></a>
+        <div class="muted pequeno">{{ tipos.get(d.tipo, d.tipo) }}</div></td>
+      <td>{{ d.titulo }}</td>
+      <td><span class="etiqueta contrato-{{ d.status }}">{{ status_doc.get(d.status, d.status) }}</span>
+        {% if d.status == 'aceito' %}<div class="muted pequeno">{{ d.aceito_em|datahora_ano }}</div>
+        {% elif d.status == 'enviado' %}<div class="muted pequeno">{{ 'aberto ' ~ d.visualizacoes ~ '×' if d.visualizacoes else 'ainda não abriu' }}</div>{% endif %}</td>
+      <td class="pequeno">{{ d.criado_em|data }}<div class="muted">{{ d.criado_por }}</div></td>
+      <td class="acoes-linha"><a class="btn mini" href="/contratos/documentos/{{ d.id }}">Abrir</a>
+        <a class="btn mini" href="/contratos/documentos/{{ d.id }}/pdf">PDF</a></td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{{ mostrar_mais(documentos|length, lim_lista, "documentos") }}
+{% else %}
+<div class="vazio"><b>Nenhum contrato {{ 'encontrado' if q or tipo or status else 'feito ainda' }}</b>
+  Use “Fazer contrato”, acima, ou o botão na página do colaborador, da agência ou da emissão.</div>
+{% endif %}
+{% endblock %}
