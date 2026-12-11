@@ -1,0 +1,11 @@
+{# "Mostrar mais": a lista longa desenha as primeiras linhas (limite_lista) e este link traz mais, com os mesmos
+   filtros. total: quantas linhas a lista tem; limite: quantas foram desenhadas; nome: o que a lista conta. #}
+{% macro mostrar_mais(total, limite, nome="linhas") -%}
+{% if total > limite %}
+<p class="mostrar-mais"><span class="pequeno muted">Mostrando {{ limite }} de {{ total }} {{ nome }}.</span>
+  <a class="btn" href="{{ url_filtro(request, limite=[limite * 3, total]|min) }}#linha-{{ limite + 1 }}" data-sem-pre>Mostrar mais {{ [limite * 2, total - limite]|min }}</a>
+  {% if total > limite * 3 %}<a class="pequeno" href="{{ url_filtro(request, limite=total) }}#linha-{{ limite + 1 }}" data-sem-pre>Mostrar todas</a>{% endif %}</p>
+{% endif %}
+{%- endmacro %}
+{# a linha onde a lista tinha parado ganha um id: depois do "Mostrar mais" a página volta direto para ela #}
+{% macro id_linha(loop) -%}{% if loop.index - 1 in (100, 300, 900, 2700) %} id="linha-{{ loop.index }}"{% endif %}{%- endmacro %}

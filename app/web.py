@@ -293,6 +293,20 @@ FONTES = {"telegram": "Telegram", "whatsapp": "WhatsApp", "google_flights": "Goo
           "api": "API", "site": "Site da agência"}
 
 
+LINHAS_POR_VEZ = 100  # linhas que uma lista longa desenha de cada vez (o resto vem em "Mostrar mais")
+
+
+def limite_lista(request: Request, padrao: int = LINHAS_POR_VEZ) -> int:
+    """Quantas linhas a lista desenha agora: ?limite=… (o "Mostrar mais" multiplica). Os totais e resumos da página
+    continuam contando tudo; só o desenho das linhas para no limite. Desenhar 500 a 1.000 linhas (com o formulário
+    de edição de cada uma) era o que deixava Emissões, Contratos, Agências e Colaboradores lentos (11/12)."""
+    try:
+        valor = int(request.query_params.get("limite") or padrao)
+    except ValueError:
+        valor = padrao
+    return max(20, min(valor, 5000))
+
+
 def url_filtro(request: Request, **mudancas) -> str:
     """Endereço da mesma lista com alguns filtros trocados; os outros filtros continuam valendo."""
     from urllib.parse import urlencode
@@ -303,6 +317,7 @@ def url_filtro(request: Request, **mudancas) -> str:
 
 
 templates.env.globals.update(
+    limite_lista=limite_lista,
     link_planilha=link_planilha,
     dica_mil=dica_mil,  # "em mil: 24,5 = 24.500 pontos" (campos de milhas, _mil.html)
     url_filtro=url_filtro,

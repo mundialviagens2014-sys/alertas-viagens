@@ -2,6 +2,7 @@
 {% import "mvo/_campos.html" as campos %}
 {% block titulo %}Colaboradores{% endblock %}
 {% block conteudo %}
+{% from "_mais.html" import mostrar_mais, id_linha with context %}{% set lim_lista = limite_lista(request) %}
 {% set cores = cores_classificacoes() %}
 <div class="topo">
   <div>
@@ -56,8 +57,8 @@
 <table class="tabela">
   <thead><tr><th>Colaborador</th><th>Contato</th><th>Contas e saldos</th><th class="num">Pontos</th><th>Situação</th></tr></thead>
   <tbody>
-  {% for c in colaboradores %}
-    <tr>
+  {% for c in colaboradores[:lim_lista] %}
+    <tr{{ id_linha(loop) }}>
       <td><a href="/colaboradores/{{ c.id }}"><b>{{ c.nome }}</b></a>
         <div class="muted pequeno">{{ c.cpf|cpf or "sem CPF" }}{% if c.classificacao %} {{ campos.classificacao(c.classificacao, cores) }}{% endif %}{% if c.consolidador %} · {{ c.consolidador }}{% endif %}</div></td>
       <td class="pequeno">{{ c.telefone|telefone if c.telefone else "" }}{% if c.email %}<div class="muted">{{ c.email }}</div>{% endif %}</td>
@@ -74,6 +75,7 @@
   </tbody>
 </table>
 </div>
+{{ mostrar_mais(colaboradores|length, lim_lista, "colaboradores") }}
 {% else %}
 <div class="vazio"><b>Nenhum colaborador {{ 'encontrado' if filtrando else 'cadastrado' }}</b>
   {% if filtrando %}<a href="/colaboradores">Limpar os filtros</a> ·{% endif %}

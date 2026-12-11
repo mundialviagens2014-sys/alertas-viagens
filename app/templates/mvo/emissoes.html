@@ -3,6 +3,7 @@
 {% from "mvo/_meta.html" import barra_meta %}
 {% block titulo %}Emissões{% endblock %}
 {% block conteudo %}
+{% from "_mais.html" import mostrar_mais, id_linha with context %}{% set lim_lista = limite_lista(request) %}
 {% set ve_custo = pode(usuario, "custos") %}
 <div class="topo">
   <div>
@@ -114,8 +115,8 @@
 <table class="tabela">
   <thead><tr><th>Data</th><th>Localizador</th><th>Trecho</th><th>Cliente e passageiros</th><th>Saiu de</th><th>Quem emitiu e quem vendeu</th><th class="num">Pontos</th><th class="num">Valor passagem</th>{% if ve_custo %}<th class="num">Lucro</th>{% endif %}</tr></thead>
   <tbody>
-  {% for e in emissoes %}
-    <tr class="{{ 'cancelado' if e.status != 'ativa' }}">
+  {% for e in emissoes[:lim_lista] %}
+    <tr{{ id_linha(loop) }} class="{{ 'cancelado' if e.status != 'ativa' }}">
       <td class="pequeno" style="white-space:nowrap">{{ e.data_emissao|data }}</td>
       <td><a class="codigo" href="/emissoes/{{ e.id }}">{{ e.localizador or "ver" }}</a>{% if e.status != 'ativa' %}<div><span class="etiqueta off">cancelada</span></div>{% endif %}</td>
       <td class="pequeno">{{ rota_emissao(e) }}{% if e.data_ida %}<div class="muted">{{ e.data_ida|data }}{% if e.data_volta %} a {{ e.data_volta|data }}{% endif %}</div>{% endif %}</td>
@@ -139,6 +140,7 @@
   </tbody>
 </table>
 </div>
+{{ mostrar_mais(emissoes|length, lim_lista, "emissões") }}
 {% else %}
 <div class="vazio"><b>{{ "Nenhuma emissão sua nesse período" if de_quem == "minhas" else "Nenhuma emissão nesse período" }}</b>
   {% if de_quem == "minhas" %}Aqui aparecem as que você emitiu ou vendeu.{% if todas_liberadas %} <a href="{{ links_de_quem.todas }}">Ver as de todos</a>{% endif %}{% endif %}

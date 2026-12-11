@@ -48,6 +48,7 @@
   {% endif %}
 {% endmacro %}
 {% block conteudo %}
+{% from "_mais.html" import mostrar_mais, id_linha with context %}{% set lim_lista = limite_lista(request) %}
 {% set ve_custo = pode(usuario, "custos") %}
 {% set campos = cad.campos|rejectattr("custos")|list if not ve_custo else cad.campos %}
 <div class="topo">
@@ -109,8 +110,8 @@
 <table class="tabela">
   <thead><tr>{% for c in campos if c.lista %}<th class="{{ 'num' if c.tipo in ('dinheiro', 'pct', 'inteiro', 'mil') }}">{{ c.titulo_coluna }}</th>{% endfor %}{% if pode_editar %}<th></th>{% endif %}</tr></thead>
   <tbody>
-  {% for item in itens %}
-    <tr style="{{ 'opacity:.55' if item.ativo is defined and item.ativo == false }}">
+  {% for item in itens[:lim_lista] %}
+    <tr{{ id_linha(loop) }} style="{{ 'opacity:.55' if item.ativo is defined and item.ativo == false }}">
       {% for c in campos if c.lista %}<td class="{{ 'num' if c.tipo in ('dinheiro', 'pct', 'inteiro', 'mil') }}">{{ mostrar(c, item) }}</td>{% endfor %}
       {% if pode_editar %}
       <td class="acoes-linha">
@@ -132,6 +133,7 @@
   </tbody>
 </table>
 </div>
+{{ mostrar_mais(itens|length, lim_lista, "itens") }}
 {% else %}
 <div class="vazio"><b>Nenhum{{ 'a' if cad.feminino }} {{ cad.singular }} cadastrad{{ cad.o }}</b>{% if pode_editar %}Use o botão “Incluir” acima.{% endif %}</div>
 {% endif %}

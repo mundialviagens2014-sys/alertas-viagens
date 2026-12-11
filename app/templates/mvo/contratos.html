@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block titulo %}Contratos{% endblock %}
 {% block conteudo %}
+{% from "_mais.html" import mostrar_mais, id_linha with context %}{% set lim_lista = limite_lista(request) %}
 {% set ve_custo = pode(usuario, "custos") %}
 {% set opera = pode(usuario, "milhas_operar") %}
 <div class="topo">
@@ -56,8 +57,8 @@
   <thead><tr><th>Colaborador</th><th>CPF</th><th>Tipo de contrato</th><th>Programa</th><th>Início</th><th>Vencimento</th>
     {% if ve_custo %}<th class="num">Valor de resgate</th>{% endif %}<th>Status</th>{% if opera %}<th></th>{% endif %}</tr></thead>
   <tbody>
-  {% for k in contratos %}
-    <tr style="{{ 'opacity:.6' if k.status != 'ativo' }}">
+  {% for k in contratos[:lim_lista] %}
+    <tr{{ id_linha(loop) }} style="{{ 'opacity:.6' if k.status != 'ativo' }}">
       <td><a href="/colaboradores/{{ k.colaborador.id }}#contratos"><b>{{ k.colaborador.nome }}</b></a>
         {% if k.observacoes %}<div class="muted pequeno">{{ k.observacoes }}</div>{% endif %}</td>
       <td class="pequeno" style="white-space:nowrap">{{ k.colaborador.cpf|cpf if k.colaborador.cpf else "—" }}</td>
@@ -89,6 +90,7 @@
   </tbody>
 </table>
 </div>
+{{ mostrar_mais(contratos|length, lim_lista, "contratos") }}
 {% else %}
 <div class="vazio"><b>Nenhum contrato {{ 'encontrado' if q or programa or vencimento or status != 'ativo' else 'ativo' }}</b>
   {% if opera %}Use “Novo contrato”, acima, ou a página do colaborador.{% endif %}</div>

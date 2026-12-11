@@ -2490,3 +2490,7 @@ input[data-mil][aria-invalid="true"] { border-color: var(--erro); }
   .tabela.cartoes-moveis.disp-matriz td[data-rotulo]::before { float: none; max-width: none; margin: 0; }
   .tabela.cartoes-moveis.disp-matriz.com-olho td.disp-total b { margin-right: 2.75rem; }
 }
+
+/* "Mostrar mais" das listas longas (11/12): as primeiras 100 linhas e o botão para trazer mais */
+.mostrar-mais { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; margin: .9rem 0 1.2rem; }
+[id^="linha-"] { scroll-margin-top: 6rem; }

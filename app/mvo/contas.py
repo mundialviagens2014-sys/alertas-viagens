@@ -20,6 +20,7 @@ from ..models_mvo import (
     Colaborador,
     ContaPrograma,
     Emissao,
+    EmissaoPassageiro,
     Lancamento,
     RegistroAcesso,
 )
@@ -295,15 +296,28 @@ def situacoes(db: Session, contas: list[ContaPrograma], cfgs: dict[str, Programa
     padrao = hoje - timedelta(days=365)
     inicios = {c.id: inicio_janela(cfgs.get(c.programa), hoje) for c in contas}
     desde = min([d for d in inicios.values() if d] + [padrao])
-    por_conta: dict[int, list[Emissao]] = defaultdict(list)
+    # Só as colunas usadas, como tuplas: carregar um ano de emissões (e os passageiros) como objetos completos
+    # era o que deixava a Disponibilidade e o Registrar emissão lentos (11/12)
+    por_conta: dict[int, list[tuple]] = defaultdict(list)   # conta → [(id, status, dia, passageiros)]
     ids = [c.id for c in contas]
     for lote in range(0, len(ids), 500):
-        for e in db.scalars(
-            select(Emissao).where(Emissao.conta_id.in_(ids[lote:lote + 500]), Emissao.status.in_(["ativa", "cancelada"]),
-                                  Emissao.data_emissao >= datetime.combine(desde, time.min))
-            .options(selectinload(Emissao.passageiros))
+        for eid, conta_id, status, quando, qtd in db.execute(
+            select(Emissao.id, Emissao.conta_id, Emissao.status, Emissao.data_emissao, Emissao.qtd_passageiros)
+            .where(Emissao.conta_id.in_(ids[lote:lote + 500]), Emissao.status.in_(["ativa", "cancelada"]),
+                   Emissao.data_emissao >= datetime.combine(desde, time.min))
         ):
-            por_conta[e.conta_id].append(e)
+            por_conta[conta_id].append((eid, status, quando.date(), qtd))
+    # os passageiros só importam nas contas de programa com limite de CPFs
+    com_limite = [c.id for c in contas if inicios[c.id]]
+    passageiros: dict[int, list[str]] = defaultdict(list)
+    for lote in range(0, len(com_limite), 500):
+        alvo = [e[0] for cid in com_limite[lote:lote + 500] for e in por_conta[cid]]
+        for parte in range(0, len(alvo), 900):
+            for eid, nome, cpf in db.execute(
+                select(EmissaoPassageiro.emissao_id, EmissaoPassageiro.nome, EmissaoPassageiro.cpf)
+                .where(EmissaoPassageiro.emissao_id.in_(alvo[parte:parte + 900]))
+            ):
+                passageiros[eid].append(chave_passageiro(nome, cpf))
 
     saida = {}
     for c in contas:
@@ -313,16 +327,16 @@ def situacoes(db: Session, contas: list[ContaPrograma], cfgs: dict[str, Programa
         # cancelada só libera o CPF se o programa devolve o passageiro no cancelamento
         conta_canceladas = bool(cfg and cfg.cancelamento_devolve is False)
         if inicio:
-            for e in por_conta[c.id]:
-                if e.status != "ativa" and not conta_canceladas:
+            for eid, status, dia, qtd in por_conta[c.id]:
+                if status != "ativa" and not conta_canceladas:
                     continue
-                if e.data_emissao.date() >= inicio:
-                    if e.passageiros:
-                        usados.update(chave_passageiro(p.nome, p.cpf) for p in e.passageiros)
+                if dia >= inicio:
+                    if passageiros.get(eid):
+                        usados.update(passageiros[eid])
                     else:
-                        usados.update(f"emissao:{e.id}:{i}" for i in range(e.qtd_passageiros or 1))
+                        usados.update(f"emissao:{eid}:{i}" for i in range(qtd or 1))
         contagem_desde = inicio or padrao
-        emissoes = sum(1 for e in por_conta[c.id] if e.status == "ativa" and e.data_emissao.date() >= contagem_desde)
+        emissoes = sum(1 for _, status, dia, _ in por_conta[c.id] if status == "ativa" and dia >= contagem_desde)
         saida[c.id] = SituacaoConta(c, cfg.limite_cpfs if cfg else None, len(usados), emissoes)
     return saida
 

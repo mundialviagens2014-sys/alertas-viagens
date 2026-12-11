@@ -2,6 +2,7 @@
 {% import "mvo/_campos.html" as campos %}
 {% block titulo %}Clientes{% endblock %}
 {% block conteudo %}
+{% from "_mais.html" import mostrar_mais, id_linha with context %}{% set lim_lista = limite_lista(request) %}
 {% set cores = cores_classificacoes() %}
 {% set ve_custo = pode(usuario, "custos") %}
 <div class="topo">
@@ -54,9 +55,9 @@
 <table class="tabela">
   <thead><tr><th>Cliente</th><th>Contato</th><th>Classificação</th><th class="num">Emissões</th><th class="num">Comprou</th>{% if ve_custo %}<th class="num">Lucro</th>{% endif %}<th>Última compra</th></tr></thead>
   <tbody>
-  {% for c in clientes %}
+  {% for c in clientes[:lim_lista] %}
     {% set t = totais.get(c.id) %}
-    <tr style="{{ '' if c.ativo else 'opacity:.55' }}">
+    <tr{{ id_linha(loop) }} style="{{ '' if c.ativo else 'opacity:.55' }}">
       <td><a href="/manager/clientes/{{ c.id }}"><b>{{ c.nome }}</b></a>{% if c.documento %}<div class="muted pequeno">{{ c.documento|cpf }}</div>{% endif %}</td>
       <td class="pequeno">{{ c.telefone|telefone if c.telefone else "" }}{% if c.email %}<div class="muted">{{ c.email }}</div>{% endif %}</td>
       <td>{{ campos.classificacao(c.classificacao, cores) }}</td>
@@ -69,6 +70,7 @@
   </tbody>
 </table>
 </div>
+{{ mostrar_mais(clientes|length, lim_lista, "clientes") }}
 {% else %}
 {% if filtrando %}<div class="vazio"><b>Nenhum cliente encontrado</b><a href="/manager/clientes">Limpar os filtros</a></div>
 {% else %}<div class="vazio"><b>Nenhum cliente cadastrado</b>{% if pode(usuario, "milhas_operar") %}<a href="/manager/clientes/novo">Cadastrar cliente</a>{% endif %}</div>{% endif %}

@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block titulo %}Compras externas{% endblock %}
 {% block conteudo %}
+{% from "_mais.html" import mostrar_mais, id_linha with context %}{% set lim_lista = limite_lista(request) %}
 {% set ve_custo = pode(usuario, "custos") %}
 {% set compra_ok = pode(usuario, "milhas_operar", "custos") %}
 <div class="topo">
@@ -44,8 +45,8 @@
   <thead><tr><th>Data</th><th>Fornecedor</th><th>Programa / conta</th><th class="num">Pontos</th>
     {% if ve_custo %}<th class="num">Valor</th>{% endif %}<th>Pagamento</th><th>Status</th>{% if compra_ok %}<th></th>{% endif %}</tr></thead>
   <tbody>
-  {% for c in compras %}
-    <tr class="{{ 'cancelado' if c.status == 'cancelada' }}">
+  {% for c in compras[:lim_lista] %}
+    <tr{{ id_linha(loop) }} class="{{ 'cancelado' if c.status == 'cancelada' }}">
       <td class="pequeno" style="white-space:nowrap">{{ c.data_compra|data }}<div class="muted">nº {{ c.id }}</div></td>
       <td>{% if c.fornecedor %}<a href="/fornecedores/{{ c.fornecedor.id }}">{{ c.fornecedor.nome }}</a>{% else %}<span class="muted">—</span>{% endif %}
         {% if c.observacao %}<div class="muted pequeno">{{ c.observacao }}</div>{% endif %}</td>
@@ -75,6 +76,7 @@
   </tbody>
 </table>
 </div>
+{{ mostrar_mais(compras|length, lim_lista, "compras") }}
 {% else %}
 <div class="vazio"><b>Nenhuma compra externa {{ 'encontrada' if q or forma or programa or status or de or ate else 'registrada' }}</b>
   {% if compra_ok %}<a href="/compras-externas/nova">Registrar compra</a>{% endif %}</div>

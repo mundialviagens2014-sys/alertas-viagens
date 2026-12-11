@@ -66,8 +66,10 @@
   <script src="/static/movimento.js?v={{ versao }}" defer></script>
   <script src="/static/app-movel.js?v={{ versao }}" defer></script>
   {% if usuario %}
-  {# troca de página quase instantânea: ao parar o mouse num link (ou encostar o dedo), o navegador já monta a página
-     seguinte por trás; no clique ela só aparece. Fica de fora o que não pode rodar sozinho: sair, downloads,
+  {# troca de página mais rápida: ao apertar o botão do mouse num link (ou encostar o dedo), o navegador já começa a
+     montar a página seguinte; ao soltar, ela já está a caminho. Antes começava ao só passar o mouse ("moderate"): no
+     servidor gratuito (~10% de um processador), passar o mouse pelo menu montava várias páginas que ninguém abriu e
+     elas atrasavam a que a pessoa clicou (11/12). Fica de fora o que não pode rodar sozinho: sair, downloads,
      páginas públicas e links que abrem em outra aba. #}
   <script type="speculationrules">
   {"prerender": [{"where": {"and": [
@@ -75,7 +77,7 @@
       {"not": {"href_matches": ["/sair", "/sair/*", "/*exportar*", "/*.xlsx", "/*.csv", "/*/imagem", "/*/modelo*",
                                 "/para-voce/*", "/falar/*", "/webhooks/*", "/static/*", "/login*"]}},
       {"not": {"selector_matches": "[target=_blank], [download], [data-sem-pre], [data-confirmar]"}}]},
-    "eagerness": "moderate"}]}
+    "eagerness": "conservative"}]}
   </script>
   {% endif %}
   <link rel="icon" type="image/png" sizes="32x32" href="/static/favicon-32.png?v={{ versao }}">

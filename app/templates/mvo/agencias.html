@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block titulo %}Agências{% endblock %}
 {% block conteudo %}
+{% from "_mais.html" import mostrar_mais, id_linha with context %}{% set lim_lista = limite_lista(request) %}
 <div class="topo">
   <div>
     <h1>Agências</h1>
@@ -54,9 +55,9 @@
 <table class="tabela">
   <thead><tr><th>Agência</th><th>CPF / CNPJ</th><th>Contato</th><th>Tipo</th><th>Franquia</th><th class="num">Emissões (12 meses)</th><th>Status</th></tr></thead>
   <tbody>
-  {% for a in agencias %}
+  {% for a in agencias[:lim_lista] %}
     {% set v = vendas.get(a.id) %}
-    <tr style="{{ 'opacity:.55' if a.ativo == false }}">
+    <tr{{ id_linha(loop) }} style="{{ 'opacity:.55' if a.ativo == false }}">
       <td><a href="/agencias/{{ a.id }}"><b>{{ a.nome }}</b></a>
         {% if a.razao_social and a.razao_social|lower != a.nome|lower %}<div class="muted pequeno">{{ a.razao_social }}</div>{% endif %}
         {% if a.cidade %}<div class="muted pequeno">{{ a.cidade }}{{ "/" ~ a.estado if a.estado }}</div>{% endif %}</td>
@@ -73,6 +74,7 @@
   </tbody>
 </table>
 </div>
+{{ mostrar_mais(agencias|length, lim_lista, "agências") }}
 {% else %}
 {% if filtrando %}<div class="vazio"><b>Nenhuma agência encontrada</b><a href="/agencias">Limpar os filtros</a></div>
 {% else %}<div class="vazio"><b>Nenhuma agência cadastrada</b>
