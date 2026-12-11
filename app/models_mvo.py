@@ -127,6 +127,16 @@ class ContaPrograma(Base):
         return max((self.saldo or 0) - (self.saldo_reservado or 0), 0)
 
     @property
+    def folga(self) -> int:
+        """O disponível sem cortar no zero: fica abaixo de zero quando a conta foi usada além do que tinha."""
+        return (self.saldo or 0) - (self.saldo_reservado or 0)
+
+    @property
+    def negativa(self) -> int:
+        """Quantos pontos a conta está devendo (saldo abaixo de zero); 0 quando não está negativa."""
+        return max(-(self.saldo or 0), 0)
+
+    @property
     def tem_credenciais(self) -> bool:
         return bool(self.login_cripto or self.senha_cripto or self.token_cripto)
 

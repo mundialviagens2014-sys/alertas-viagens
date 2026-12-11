@@ -65,7 +65,11 @@ def recalcular_conta(db: Session, conta: ContaPrograma, hoje: date | None = None
     lancs = sorted(lancs, key=lambda l: (l.tipo != "saldo_inicial" or l.data_efetivacao > hoje,
                                          l.data_efetivacao, l.id))
 
-    saldo, custo, futuro = 0, 0.0, 0
+    # Saída maior que o saldo (a agência usa os pontos assim mesmo e a conta fica negativa): a saída inteira é
+    # custeada pelo custo médio da conta, e não só a parte que o saldo cobria. Com a conta zerada ou negativa,
+    # vale o último custo médio conhecido. O que passou do saldo fica como custo a compensar (custo abaixo de
+    # zero) e é abatido da próxima entrada com valor, para o custo da conta não contar esses pontos duas vezes.
+    saldo, custo, futuro, por_ponto = 0, 0.0, 0, 0.0
     contas_a_refazer: list[ContaPrograma] = []
     for l in lancs:
         if l.data_efetivacao > hoje:
@@ -76,12 +80,16 @@ def recalcular_conta(db: Session, conta: ContaPrograma, hoje: date | None = None
             if regra.get("custo_entrada"):
                 custo += l.valor or 0.0
             saldo += l.pontos
+            if saldo >= 0 and custo < 0:      # a entrada cobriu os pontos, mas veio sem valor: nada a compensar
+                custo = 0.0
         else:
             saida = -l.pontos
-            custo_saida = round(custo * min(saida / saldo, 1.0), 2) if saldo > 0 and custo > 0 else 0.0
+            if saldo > 0 and custo > 0:
+                por_ponto = custo / saldo
+            custo_saida = round(por_ponto * saida, 2) if (saldo > 0 and custo > 0) or saldo <= 0 else 0.0
             custo -= custo_saida
             saldo -= saida
-            if saldo <= 0:
+            if saldo == 0 or (saldo > 0 and custo < 0):
                 custo = 0.0
             if l.valor != custo_saida:
                 l.valor = custo_saida
@@ -357,8 +365,11 @@ def disponibilidade(
     passageiros: int = 0,
     incluir_pessoal: bool = False,
     incluir_zeradas: bool = True,
+    incluir_negativas: bool = False,
 ) -> list[LinhaDisponibilidade]:
-    """Contas ativas com saldo e CPFs livres; as que servem para a emissão vêm primeiro, pelo menor custo."""
+    """Contas ativas com saldo e CPFs livres; as que servem para a emissão vêm primeiro, pelo menor custo.
+    `incluir_negativas` mantém na lista, mesmo sem as zeradas, as contas usadas além do saldo (a agência
+    continua emitindo por elas)."""
     consulta = (
         select(ContaPrograma).join(Colaborador)
         .where(ContaPrograma.ativa.is_(True), Colaborador.ativo.is_(True))
@@ -370,15 +381,18 @@ def disponibilidade(
         consulta = consulta.where(ContaPrograma.programa.in_(list(programas) or [""]))
     if not incluir_pessoal:
         consulta = consulta.where(ContaPrograma.uso_pessoal.is_(False))
-    if not incluir_zeradas or pontos_min:
+    if pontos_min or (not incluir_zeradas and not incluir_negativas):
         consulta = consulta.where(ContaPrograma.saldo > 0)
+    elif not incluir_zeradas:
+        consulta = consulta.where(ContaPrograma.saldo != 0)
     from ..busca import aplicar as aplicar_busca
 
     consulta = aplicar_busca(consulta, busca, [Colaborador.nome, ContaPrograma.numero, ContaPrograma.observacoes],
                              [Colaborador.cpf, ContaPrograma.numero])
     contas = [
         c for c in db.scalars(consulta).all()
-        if not (pontos_min and c.disponivel < pontos_min) and not (not incluir_zeradas and c.disponivel <= 0)
+        if not (pontos_min and c.disponivel < pontos_min)
+        and not (not incluir_zeradas and c.disponivel <= 0 and not (incluir_negativas and (c.saldo or 0) < 0))
     ]
     cfgs = {p.nome: p for p in db.scalars(select(ProgramaMilhas))}
     sits = situacoes(db, contas, cfgs)

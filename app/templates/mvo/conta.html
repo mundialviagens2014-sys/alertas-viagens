@@ -19,8 +19,11 @@
   </div>
 </div>
 
+{% if conta.negativa %}
+<div class="aviso alerta" role="status"><b>Conta negativa em {{ conta.negativa|pontos }} pontos.</b> Ela foi usada além do que tinha no sistema. Lance a compra ou a transferência dos pontos (ou acerte o saldo) para voltar ao positivo; o custo dos pontos que passaram do saldo foi estimado pelo custo médio da conta.</div>
+{% endif %}
 <div class="numeros">
-  <div class="numero destaque"><b>{{ conta.saldo|pontos }}</b><span>saldo em pontos</span></div>
+  <div class="numero destaque"><b class="{{ 'menos' if conta.negativa }}">{{ conta.saldo|pontos }}</b><span>saldo em pontos{{ " (negativo)" if conta.negativa }}</span></div>
   <div class="numero"><b>{{ conta.disponivel|pontos }}</b><span>disponível para a agência</span>
     {% if conta.saldo_reservado %}<small>{{ conta.saldo_reservado|pontos }} reservados pelo colaborador</small>{% endif %}</div>
   <div class="numero"><b>{{ conta.saldo_futuro|pontos }}</b><span>a creditar (data futura)</span></div>

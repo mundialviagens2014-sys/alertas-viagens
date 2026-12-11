@@ -71,11 +71,11 @@
   <tbody>
   {% for l in linhas %}
     {% set c = l.conta %}
-    <tr style="{{ 'opacity:.55' if c.disponivel <= 0 }}">
+    <tr style="{{ 'opacity:.55' if c.disponivel <= 0 and not c.negativa }}">
       <td><a href="/contas/{{ c.id }}"><b>{{ c.colaborador.nome }}</b></a>{% if c.uso_pessoal %} <span class="etiqueta">pessoal</span>{% endif %}
         <div class="muted pequeno"><span style="white-space:nowrap">{{ c.colaborador.cpf|cpf }}</span>{% if c.colaborador.classificacao %} {{ campos.classificacao(c.colaborador.classificacao, cores) }}{% endif %}</div></td>
       <td>{{ c.programa }}</td>
-      <td class="num"><b>{{ c.disponivel|pontos }}</b>
+      <td class="num">{% if c.negativa %}<b class="menos" title="A conta foi usada além do que tinha">{{ c.saldo|pontos }}</b><div class="pequeno menos">negativa</div>{% else %}<b>{{ c.disponivel|pontos }}</b>{% endif %}
         {% if c.saldo_reservado %}<div class="pequeno muted">{{ c.saldo_reservado|pontos }} reservados</div>{% endif %}
         {% if c.saldo_futuro %}<div class="pequeno muted">+{{ c.saldo_futuro|pontos }} a creditar</div>{% endif %}</td>
       <td class="num">{% if l.situacao.cpfs_livres is none %}<span class="muted">sem limite</span>{% else %}<b>{{ l.situacao.cpfs_livres }}</b> <span class="muted pequeno">de {{ l.situacao.cpfs_limite }}</span>{% endif %}</td>
@@ -87,7 +87,7 @@
         {% if cfg and cfg.preco_b2f %}<div class="pequeno muted">B2F {{ "%.2f"|format(cfg.preco_b2f)|replace(".", ",") }}</div>{% endif %}</td>
       {% if ve_custo %}<td class="num">{% if l.preco_b2c and l.custo_medio %}{% set m = l.preco_b2c - l.custo_medio %}<span class="{{ 'mais' if m >= 0 else 'menos' }}">{{ m|dinheiro }}</span>
         {% if minimo %}<div class="pequeno muted">{{ (m * minimo / 1000)|dinheiro }} em {{ minimo|pontos }}</div>{% endif %}{% else %}—{% endif %}</td>{% endif %}
-      <td class="acoes-linha">{% if pode(usuario, "emitir") and c.disponivel > 0 %}<a class="btn mini" href="/emissoes/nova?conta={{ c.id }}">Emitir</a>{% endif %}</td>
+      <td class="acoes-linha">{% if pode(usuario, "emitir") %}<a class="btn mini{{ ' fantasma' if c.disponivel <= 0 }}" href="/emissoes/nova?conta={{ c.id }}" {% if c.disponivel <= 0 %}title="Sem pontos no sistema: a emissão é registrada assim mesmo e a conta fica negativa"{% endif %}>Emitir</a>{% endif %}</td>
     </tr>
   {% endfor %}
   </tbody>

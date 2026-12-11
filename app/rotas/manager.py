@@ -36,7 +36,7 @@ from ..mvo.comissoes import (
     usuarios_por_id,
 )
 from ..mvo.contas import registrar, resumo_por_programa, so_digitos
-from ..mvo.emissoes import so_as_visiveis, ve_todas
+from ..mvo.emissoes import contas_negativas, so_as_visiveis, ve_todas
 from ..permissoes import pode
 from ..servicos import ajustar_nome, normalizar_telefone
 from ..web import avisar, checar_exportar, exigir, ip_de, ler_data, ler_numero, render, voltar
@@ -110,6 +110,7 @@ def painel(request: Request, db: Session = Depends(get_db), usuario: Usuario = D
         "contratos_vencem": sum(1 for k in contratos if not k.vencido),
         "compras_receber": sum(1 for c in compras), "pontos_receber": sum(c.pontos or 0 for c in compras),
         "compras_vencidas": sum(1 for c in compras if c.status == "pendente" and c.vencimento and c.vencimento < hoje),
+        "negativas": contas_negativas(db),   # contas usadas além do saldo: alguém precisa lançar os pontos
     }
     return render(request, "mvo/painel.html", usuario, programas=resumo_por_programa(db), mes=mes,
                   nome_mes=nome_do_mes(hoje.year, hoje.month), ultimas=ultimas, a_creditar=a_creditar,

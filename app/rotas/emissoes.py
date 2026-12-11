@@ -43,6 +43,7 @@ from ..mvo.contas import (
 from ..mvo.bilhetes import link_da_emissao
 from ..mvo.emissoes import (
     VENDAS_PARA,
+    alerta_de_saldo,
     condicao_cliente_final,
     condicao_minhas,
     condicao_para_agencia,
@@ -120,8 +121,9 @@ def tela_disponibilidade(request: Request, programa: str = "", pontos: str = "",
     if ordem not in ORDENS_DISPONIBILIDADE or (ordem in ORDENS_COM_CUSTO and not ve_custo):
         ordem = ""
     minimo = int(faixas["disponivel"].minimo or 0)
+    # as contas negativas (usadas além do saldo) aparecem sempre: alguém precisa lançar os pontos delas
     linhas = disponibilidade(db, programa=programa or None, busca=q, pontos_min=minimo,
-                             incluir_pessoal=bool(pessoal), incluir_zeradas=bool(zeradas))
+                             incluir_pessoal=bool(pessoal), incluir_zeradas=bool(zeradas), incluir_negativas=True)
     linhas = ordenar_disponibilidade(filtrar_disponibilidade(linhas, **faixas), ordem)
     precos = {p.nome: p for p in db.scalars(select(ProgramaMilhas))}
     if quer_planilha(formato):
@@ -389,20 +391,24 @@ def lista_emissoes(request: Request, de: str = "", ate: str = "", q: str = "", p
 # ---------------------------------------------------------------- nova emissão
 
 
-def _contas_para_emitir(db: Session) -> "OrderedDict[str, list]":
-    """Contas com pontos, por programa, a de menor custo primeiro (para o campo de escolha)."""
+def _contas_para_emitir(db: Session, todas: bool = False) -> "OrderedDict[str, list]":
+    """Contas para o campo de escolha, por programa: as que têm pontos primeiro (a de menor custo na frente) e,
+    depois, as negativas (usadas além do saldo: a agência continua emitindo por elas). `todas` traz também as
+    zeradas, para a conta que tem pontos na companhia mas ainda está sem saldo no MVO."""
     grupos: OrderedDict[str, list] = OrderedDict()
-    for linha in sorted(disponibilidade(db, incluir_zeradas=False), key=lambda l: l.conta.programa):
+    contas = disponibilidade(db, incluir_zeradas=todas, incluir_negativas=True)
+    for linha in sorted(contas, key=lambda l: l.conta.programa):
         grupos.setdefault(linha.conta.programa, []).append(linha)
     for programa, linhas in grupos.items():
-        linhas.sort(key=lambda l: (l.custo_medio is None, l.custo_medio or 0, -l.conta.disponivel))
+        linhas.sort(key=lambda l: (l.conta.disponivel <= 0, l.custo_medio is None, l.custo_medio or 0, -l.conta.folga))
     return grupos
 
 
 def _tela_emissao(request: Request, db: Session, usuario: Usuario, v: dict, passageiros: list[tuple[str, str]],
                   status_code: int = 200):
     conta_escolhida = db.get(ContaPrograma, v.get("conta_id")) if v.get("conta_id") else None
-    grupos = _contas_para_emitir(db)
+    todas_as_contas = request.query_params.get("contas") == "todas"
+    grupos = _contas_para_emitir(db, todas=todas_as_contas)
     if conta_escolhida and not any(l.conta.id == conta_escolhida.id for ls in grupos.values() for l in ls):
         # conta sem saldo (ex.: emissão forçada): continua na lista para não perder a escolha
         from ..mvo.contas import LinhaDisponibilidade, situacao
@@ -416,7 +422,9 @@ def _tela_emissao(request: Request, db: Session, usuario: Usuario, v: dict, pass
                          .order_by(CompraExterna.data_compra.desc(), CompraExterna.id.desc()).limit(200)).all()
     clientes = db.scalars(select(Cliente.nome).where(Cliente.ativo.is_(True)).order_by(Cliente.nome)).all()
     programas = sorted(db.scalars(select(ProgramaMilhas.nome)))
-    precos = {p.nome: p.preco_b2c for p in db.scalars(select(ProgramaMilhas)) if p.preco_b2c}
+    todos_programas = db.scalars(select(ProgramaMilhas)).all()
+    precos = {p.nome: p.preco_b2c for p in todos_programas if p.preco_b2c}
+    sem_controle = {p.nome for p in todos_programas if p.controla_saldo is False}   # programas que não controlam saldo
     equipe = db.scalars(select(Usuario).where(Usuario.ativo.is_(True)).order_by(Usuario.nome)).all()
     agencias = db.scalars(select(Agencia).where(Agencia.ativo.is_not(False)).order_by(Agencia.nome)).all()
     pedido = db.get(PedidoEmissao, ler_inteiro(str(v.get("pedido_id") or "")) or 0) if v.get("pedido_id") else None
@@ -424,7 +432,8 @@ def _tela_emissao(request: Request, db: Session, usuario: Usuario, v: dict, pass
                       grupos=grupos, fornecedores=fornecedores, compras=compras, clientes=clientes, programas=programas,
                       precos=precos, formas=FORMAS_EMISSAO, equipe=equipe, metodos=METODOS_PAGAMENTO,
                       agencias=agencias, pedido=pedido, companhias=opcoes_companhias(db),
-                      contas_recebedoras=opcoes_contas_recebedoras(db))
+                      contas_recebedoras=opcoes_contas_recebedoras(db), todas_as_contas=todas_as_contas,
+                      sem_controle=sem_controle)
     resposta.status_code = status_code
     return resposta
 
@@ -519,6 +528,9 @@ async def salvar_emissao(request: Request, db: Session = Depends(get_db), usuari
         avisar(request, "Você registra as suas emissões: ponha o seu nome em “Quem emitiu” ou, na venda para cliente final, "
                         "marque-se em “Quem vendeu”.", "erro")
         return _tela_emissao(request, db, usuario, v, passageiros, status_code=400)
+    # faltar ponto na conta não barra a emissão: a agência usa os pontos assim mesmo e a conta fica negativa.
+    # O alerta é montado antes (com o saldo de agora) e aparece depois de registrar
+    alerta = alerta_de_saldo(db, conta, ler_inteiro(v["pontos"])) if forma == "programa_proprio" else None
     try:
         emissao = criar_emissao(
             db, forma=forma, conta=conta,
@@ -551,11 +563,15 @@ async def salvar_emissao(request: Request, db: Session = Depends(get_db), usuari
     if emissao.conta:
         resumo += f" · {formatar_pontos(emissao.pontos)} pontos de {emissao.conta.programa} de {emissao.conta.colaborador.nome}"
     registrar(db, usuario, "emissao", f"emissao:{emissao.id}", resumo, ip_de(request))
+    if alerta:   # fica no registro de acessos: quem usou pontos além do saldo, em qual conta e quanto
+        registrar(db, usuario, "emissao_alem_do_saldo", f"conta:{emissao.conta_id}", alerta[:250], ip_de(request))
     pedido = marcar_emitido(db, emissao.pedido_id, emissao.id, usuario)
     db.commit()
     avisar(request, "Emissão registrada" + (f": {formatar_pontos(emissao.pontos)} pontos descontados da conta."
                                             if emissao.conta else ".")
            + (f" Pedido nº {pedido.id} marcado como emitido." if pedido else ""))
+    if alerta:
+        avisar(request, "Atenção: " + alerta[0].lower() + alerta[1:], "alerta")
     return voltar(f"/emissoes/{emissao.id}")
 
 

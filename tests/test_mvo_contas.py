@@ -102,16 +102,25 @@ def test_emissao_desconta_pontos_cpfs_e_calcula_lucro(db):
 
     with pytest.raises(ErroMVO, match="CPF"):
         criar_emissao(db, conta=c, pontos=5_000, passageiros=[("João", "1"), ("Pedro", "2")])
-    with pytest.raises(ErroMVO, match="pontos disponíveis"):
-        criar_emissao(db, conta=c, pontos=99_000, passageiros=[("Maria Lima", "12345678900")])
     with pytest.raises(ErroMVO, match="localizador ABC123"):
         criar_emissao(db, conta=c, pontos=1_000, localizador="ABC123")
 
-    # registrar mesmo assim (saldo desatualizado, por exemplo)
-    forcada = criar_emissao(db, conta=c, pontos=99_000, passageiros=[("Maria Lima", "12345678900")], forcar=True)
-    assert c.saldo == 25_000 - 99_000
-    cancelar_emissao(db, forcada)
-    assert c.saldo == 25_000 and forcada.status == "cancelada"
+    # faltar ponto não barra: a agência usa os pontos assim mesmo e a conta fica negativa, com o alerta
+    from app.mvo.emissoes import alerta_de_saldo, contas_negativas
+    assert alerta_de_saldo(db, c, 25_000) is None                       # cabe no saldo: sem alerta
+    alerta = alerta_de_saldo(db, c, 99_000)
+    assert "ficou negativa em 74.000 pontos" in alerta and "tinha 25.000 e a emissão usou 99.000" in alerta
+    alem = criar_emissao(db, conta=c, pontos=99_000, preco_venda=3000, passageiros=[("Maria Lima", "12345678900")])
+    assert (c.saldo, c.disponivel, c.folga, c.negativa) == (-74_000, 0, -74_000, 74_000)
+    assert [x.id for x in contas_negativas(db)] == [c.id]
+    # o custo da emissão é o dos 99 mil pelo custo médio da conta (R$ 18 por mil), e não só o do saldo que havia
+    assert alem.custo_milhas == 1782.0 and c.custo_total == 0 and c.custo_medio is None
+    assert "já estava em -74.000" in alerta_de_saldo(db, c, 1_000)
+    # os pontos chegam depois: o que passou do saldo é abatido do custo da compra
+    lancar(db, c, "compra", 100_000, valor=1800.0)
+    assert (c.saldo, c.negativa, c.custo_total, c.custo_medio) == (26_000, 0, 468.0, 18.0)
+    cancelar_emissao(db, alem)
+    assert c.saldo == 125_000 and alem.status == "cancelada"
 
 
 def test_emissao_por_fornecedor_nao_mexe_em_conta(db):

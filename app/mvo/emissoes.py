@@ -123,8 +123,9 @@ def criar_emissao(
     agencia_id: int | None = None,
     pedido_id: int | None = None,
 ) -> Emissao:
-    """Registra a emissão. Em "programa próprio", desconta os pontos da conta (lançamento de emissão)
-    e confere saldo e CPFs livres; `forcar=True` registra mesmo assim (ex.: saldo ainda não atualizado)."""
+    """Registra a emissão. Em "programa próprio", desconta os pontos da conta (lançamento de emissão) e confere
+    os CPFs livres; `forcar=True` registra mesmo assim. Faltar ponto na conta não barra: a agência usa os pontos
+    assim mesmo e a conta fica negativa (quem chama mostra o alerta de `alerta_de_saldo`)."""
     if forma not in FORMAS_EMISSAO:
         raise FaltaInformacao("Forma de emissão inválida.")
     passageiros = [(n.strip(), so_digitos(c) or None) for n, c in (passageiros or []) if n and n.strip()]
@@ -148,12 +149,7 @@ def criar_emissao(
         raise FaltaInformacao(f"O programa {cfg.nome} exige descrição: preencha a observação da emissão.")
 
     if forma == "programa_proprio":
-        controla_saldo = cfg is None or cfg.controla_saldo is not False
         if not forcar:
-            if controla_saldo and pontos > conta.disponivel:
-                raise ErroMVO(f"A conta de {conta.colaborador.nome} ({conta.programa}) tem "
-                              f"{formatar_pontos(conta.disponivel)} pontos disponíveis e a emissão usa "
-                              f"{formatar_pontos(pontos)}. Marque “registrar mesmo assim” se o saldo estiver desatualizado.")
             sit = situacao(db, conta)
             novos = passageiros_novos(db, conta, passageiros) if passageiros else qtd
             if sit.cpfs_livres is not None and novos > sit.cpfs_livres:
@@ -194,6 +190,42 @@ def criar_emissao(
         emissao.custo_milhas = None  # custo vem em outros_custos (o que foi pago ao fornecedor)
     db.flush()
     return emissao
+
+
+def alerta_de_saldo(db: Session, conta: ContaPrograma | None, pontos: int | None) -> str | None:
+    """O alerta de quando a emissão usa mais pontos do que a conta tem (chamar ANTES de registrar).
+
+    A emissão não é barrada: a agência usa os pontos assim mesmo. O texto diz quanto a conta fica negativa ou,
+    se o saldo ainda cobre, quanto a emissão entra nos pontos que o colaborador reservou para si. None quando
+    os pontos cabem no disponível ou o programa não controla saldo."""
+    if conta is None or not pontos or pontos <= 0:
+        return None
+    cfg = configuracao_programa(db, conta.programa)
+    if cfg is not None and cfg.controla_saldo is False:
+        return None
+    saldo, de_quem = conta.saldo or 0, f"A conta de {conta.colaborador.nome} ({conta.programa})"
+    if pontos > saldo:
+        falta = pontos - saldo
+        tinha = (f"tinha {formatar_pontos(saldo)} e a emissão usou {formatar_pontos(pontos)}" if saldo > 0
+                 else f"já estava em {formatar_pontos(saldo)} e a emissão usou {formatar_pontos(pontos)}")
+        return (f"{de_quem} ficou negativa em {formatar_pontos(falta)} pontos: {tinha}. "
+                "Lance a compra ou a transferência dos pontos para acertar o saldo.")
+    if pontos > conta.disponivel:
+        return (f"{de_quem} tinha {formatar_pontos(conta.disponivel)} pontos disponíveis: a emissão entrou em "
+                f"{formatar_pontos(pontos - conta.disponivel)} dos {formatar_pontos(conta.saldo_reservado or 0)} "
+                "pontos que o colaborador reservou para si.")
+    return None
+
+
+def contas_negativas(db: Session) -> list[ContaPrograma]:
+    """Contas ativas com o saldo abaixo de zero (usadas além do que tinham), a mais negativa primeiro."""
+    from sqlalchemy.orm import selectinload
+
+    from ..models_mvo import Colaborador
+
+    return list(db.scalars(select(ContaPrograma).join(Colaborador).options(selectinload(ContaPrograma.colaborador))
+                           .where(ContaPrograma.saldo < 0, ContaPrograma.ativa.is_(True))
+                           .order_by(ContaPrograma.saldo, Colaborador.nome)))
 
 
 def editar_emissao(db: Session, emissao: Emissao, **campos) -> Emissao:

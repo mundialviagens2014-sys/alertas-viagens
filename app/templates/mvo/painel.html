@@ -18,7 +18,7 @@
 {% if minha_meta %}{{ barra_meta(minha_meta, nome_mes, dias_restantes, mostrar_valores=(ve_custo or minha_meta.tipo != "lucro"), link="/comissoes") }}{% endif %}
 
 {% set am = avisos_manager %}
-{% if pedidos or am.contratos_vencidos or am.contratos_vencem or am.compras_receber %}
+{% if pedidos or am.contratos_vencidos or am.contratos_vencem or am.compras_receber or am.negativas %}
 <div class="grade-2" style="grid-template-columns:minmax(0,1.7fr) minmax(0,1fr); margin-bottom:.25rem">
   <div class="cartao">
     <div class="topo" style="margin-bottom:.5rem"><h2 style="margin:0">Pedidos aguardando emissão</h2><a class="pequeno" href="/pedidos">Todos os pedidos →</a></div>
@@ -35,11 +35,13 @@
   <div class="cartao">
     <h2>Atenção</h2>
     <ul class="resumo-lado">
+      {% for c in am.negativas[:5] %}<li><a href="/contas/{{ c.id }}" title="Conta usada além do que tinha: lance a compra ou a transferência dos pontos">Conta negativa: {{ c.colaborador.nome }} · {{ c.programa }}</a><b class="menos">{{ c.saldo|pontos }}</b></li>{% endfor %}
+      {% if am.negativas|length > 5 %}<li><a href="/disponibilidade?zeradas=1&ordem=disponivel">Mais {{ am.negativas|length - 5 }} conta(s) negativa(s)</a><b class="menos">{{ am.negativas|length }}</b></li>{% endif %}
       {% if am.contratos_vencidos %}<li><a href="/contratos?status=ativo&vencimento=vencidos">Contratos ativos vencidos</a><b class="menos">{{ am.contratos_vencidos }}</b></li>{% endif %}
       {% if am.contratos_vencem %}<li><a href="/contratos?status=ativo&vencimento=30dias">Contratos vencendo em 30 dias</a><b>{{ am.contratos_vencem }}</b></li>{% endif %}
       {% if am.compras_receber %}<li><a href="/compras-externas?status=abertas">Compras externas a receber</a><b>{{ am.pontos_receber|pontos }} pts</b></li>{% endif %}
       {% if am.compras_vencidas and pode(usuario, "custos") %}<li><a href="/compras-externas?status=pendente">Compras com pagamento vencido</a><b class="menos">{{ am.compras_vencidas }}</b></li>{% endif %}
-      {% if not (am.contratos_vencidos or am.contratos_vencem or am.compras_receber) %}<li><span class="muted">Nada pendente.</span></li>{% endif %}
+      {% if not (am.contratos_vencidos or am.contratos_vencem or am.compras_receber or am.negativas) %}<li><span class="muted">Nada pendente.</span></li>{% endif %}
     </ul>
   </div>
 </div>

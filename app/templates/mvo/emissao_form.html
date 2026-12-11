@@ -85,19 +85,24 @@
             {% for programa, linhas in grupos.items() %}
             <optgroup label="{{ programa }}">
               {% for l in linhas %}
+              {% set saldo_txt = ("negativa " ~ (l.conta.saldo|pontos)) if l.conta.negativa else ((l.conta.disponivel|pontos) ~ " disp.") %}
               <option value="{{ l.conta.id }}" data-programa="{{ programa }}" data-disponivel="{{ l.conta.disponivel }}"
+                      data-saldo="{{ l.conta.saldo or 0 }}" data-reservado="{{ l.conta.saldo_reservado or 0 }}"
+                      {% if programa in sem_controle %}data-sem-controle="1"{% endif %}
                       data-nome="{{ l.conta.colaborador.nome }}"
-                      data-detalhe="{{ l.conta.disponivel|pontos }} disp.{% if l.situacao.cpfs_livres is not none %} · {{ l.situacao.cpfs_livres }} CPF(s){% endif %}{% if ve_custo and l.custo_medio %} · {{ l.custo_medio|milheiro }}/mil{% endif %}"
+                      data-detalhe="{{ saldo_txt }}{% if l.situacao.cpfs_livres is not none %} · {{ l.situacao.cpfs_livres }} CPF(s){% endif %}{% if ve_custo and l.custo_medio %} · {{ l.custo_medio|milheiro }}/mil{% endif %}"
                       data-cpfs="{{ '' if l.situacao.cpfs_livres is none else l.situacao.cpfs_livres }}"
                       {% if ve_custo %}data-custo="{{ l.custo_medio or '' }}"{% endif %}
                       {{ 'selected' if v.conta_id|string == l.conta.id|string }}>
-                {{ l.conta.colaborador.nome }} · {{ l.conta.disponivel|pontos }} disp.{% if l.situacao.cpfs_livres is not none %} · {{ l.situacao.cpfs_livres }} CPF(s) livre(s){% endif %}{% if ve_custo and l.custo_medio %} · {{ l.custo_medio|milheiro }}/mil{% endif %}
+                {{ l.conta.colaborador.nome }} · {{ saldo_txt }}{% if l.situacao.cpfs_livres is not none %} · {{ l.situacao.cpfs_livres }} CPF(s) livre(s){% endif %}{% if ve_custo and l.custo_medio %} · {{ l.custo_medio|milheiro }}/mil{% endif %}
               </option>
               {% endfor %}
             </optgroup>
             {% endfor %}
           </select>
-          <p class="ajuda">Digite ou cole o nome para achar a conta. Em cada programa, as contas de menor custo aparecem primeiro. <a href="/disponibilidade">Ver disponibilidade</a></p>
+          <p class="ajuda">Digite ou cole o nome para achar a conta. Em cada programa, as contas de menor custo aparecem primeiro. <a href="/disponibilidade">Ver disponibilidade</a>
+            {% if not todas_as_contas %}· Não achou? <a href="?contas=todas{% if v.conta_id %}&conta={{ v.conta_id }}{% endif %}{% if v.pedido_id %}&pedido={{ v.pedido_id }}{% endif %}{% if v.agencia_id %}&agencia={{ v.agencia_id }}{% endif %}">Mostrar também as contas sem saldo</a>.{% else %}· Mostrando também as contas sem saldo.{% endif %}
+            Se a emissão usar mais pontos do que a conta tem, ela é registrada assim mesmo e a conta fica negativa.</p>
         </div>
         <div data-forma="fornecedor" class="campos">
           <div><label for="fornecedor">Fornecedor</label>
@@ -189,11 +194,12 @@
         </ul>
         <p class="ajuda" data-r="aviso" style="color:var(--alerta)"></p>
       </div>
+      <div class="aviso alerta" id="alerta-saldo" role="status" hidden></div>
       {% if v.pode_forcar %}
       <label class="campo-check cartao" style="padding:.8rem 1rem"><input type="checkbox" name="forcar" value="true">
-        <span>Registrar mesmo assim (saldo ou CPFs do sistema estão desatualizados)</span></label>
+        <span>Registrar mesmo assim (os CPFs ou o localizador do sistema estão desatualizados)</span></label>
       {% endif %}
-      <button class="btn primario" style="width:100%; padding:.75rem">Registrar emissão</button>
+      <button class="btn primario" id="botao-registrar" style="width:100%; padding:.75rem">Registrar emissão</button>
     </aside>
   </div>
 </form>
@@ -267,16 +273,26 @@
     const venda = num($('preco_venda').value), taxas = (num($('taxa_embarque').value) || 0) + (num($('taxa_bagagem').value) || 0);
     const outros = ($('outros_custos') ? (num($('outros_custos').value) || 0) : 0) + ($('taxa_cartao') ? (num($('taxa_cartao').value) || 0) : 0);
     const passageiros = [...form.querySelectorAll('[name=passageiro_nome]')].filter(i => i.value.trim()).length;
-    let custo = outros, aviso = '';
+    let custo = outros, aviso = '', alertaSaldo = '';
     if (forma === 'programa_proprio') {
       const o = $('conta').selectedOptions[0];
       if (o && o.value) {
         const disp = Number(o.dataset.disponivel), cpfs = o.dataset.cpfs;
+        const saldo = Number(o.dataset.saldo || disp), reservado = Number(o.dataset.reservado || 0);
         r('conta', o.textContent.split('·')[0].trim() + ' · ' + o.dataset.programa);
-        r('disp', pts(disp)); r('depois', pontos ? pts(disp - pontos) : '—');
+        r('disp', saldo < 0 ? pts(saldo) + ' (negativa)' : pts(disp));
+        r('depois', pontos ? pts(saldo - reservado - pontos) : '—');
         r('cpfs', cpfs === '' ? 'sem limite' : cpfs);
-        if (pontos > disp) aviso = 'A conta não tem pontos suficientes.';
-        else if (cpfs !== '' && passageiros > Number(cpfs)) aviso = 'Pode faltar CPF livre nesta conta (passageiros já emitidos por ela não contam de novo).';
+        // faltar ponto não barra: a agência usa os pontos assim mesmo. O alerta diz quanto a conta fica negativa
+        if (o.dataset.semControle) {
+          // programa que não controla saldo: sem alerta
+        } else if (pontos && pontos > saldo) {
+          alertaSaldo = 'Atenção: a conta vai ficar negativa em ' + pts(pontos - saldo) + ' pontos (' + (saldo > 0 ? 'tem ' + pts(saldo) : 'já está em ' + pts(saldo))
+            + ' e a emissão usa ' + pts(pontos) + '). A emissão é registrada assim mesmo; depois, lance a compra ou a transferência dos pontos.';
+        } else if (pontos && pontos > disp) {
+          alertaSaldo = 'Atenção: a conta tem ' + pts(disp) + ' pontos disponíveis. A emissão entra em ' + pts(pontos - disp) + ' dos ' + pts(reservado) + ' pontos que o colaborador reservou para si.';
+        }
+        if (cpfs !== '' && passageiros > Number(cpfs)) aviso = 'Pode faltar CPF livre nesta conta (passageiros já emitidos por ela não contam de novo).';
         if (o.dataset.custo && pontos) custo += pontos / 1000 * Number(o.dataset.custo);
       } else { ['conta', 'disp', 'depois', 'cpfs'].forEach(k => r(k, '—')); }
     } else { r('conta', forma === 'fornecedor' ? 'fornecedor' : 'tarifa paga'); ['disp', 'depois', 'cpfs'].forEach(k => r(k, '—')); }
@@ -284,6 +300,10 @@
     r('custo', custo ? reais(custo) : '—');
     r('lucro', venda !== null && custo ? reais(venda - custo) : '—');
     r('aviso', aviso);
+    const caixa = $('alerta-saldo'), depois = document.querySelector('[data-r="depois"]');
+    caixa.textContent = alertaSaldo; caixa.hidden = !alertaSaldo;
+    if (depois) depois.style.color = alertaSaldo ? 'var(--erro)' : '';
+    $('botao-registrar').textContent = alertaSaldo && alertaSaldo.includes('negativa') ? 'Registrar emissão (a conta fica negativa)' : 'Registrar emissão';
   }
   // ---- leitura do print pela IA: preenche os campos; a equipe confere e registra
   const statusPrint = $('status-print');

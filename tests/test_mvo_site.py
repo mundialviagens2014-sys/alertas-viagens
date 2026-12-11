@@ -137,14 +137,14 @@ def test_lancamento_transferencia_e_emissao_pelo_site(db, equipe):
     db.expire_all()
     assert (db.get(ContaPrograma, livelo.id).saldo, db.get(ContaPrograma, conta.id).custo_medio) == (0, 17.5)
 
-    # emissão sem saldo suficiente: avisa e oferece registrar mesmo assim
+    # falta um dado obrigatório (a conta): avisa e devolve o formulário com o que já foi preenchido
     dados = {"forma": "programa_proprio", "conta_id": conta.id, "localizador": "abc123", "origem": "FOR", "destino": "GRU",
-             "tipo_viagem": "ida_volta", "pontos": "50.000", "preco_venda": "1.500,00", "taxa_embarque": "80",
+             "tipo_viagem": "ida_volta", "pontos": "30.000", "preco_venda": "1.500,00", "taxa_embarque": "80",
              "passageiro_nome": ["Maria Lima", "João Lima"], "passageiro_cpf": ["123.456.789-09", ""]}
-    r = adm.post("/emissoes/nova", data=dados)
-    assert r.status_code == 400 and "Registrar mesmo assim" in r.text and 'value="Maria Lima"' in r.text
+    r = adm.post("/emissoes/nova", data={**dados, "conta_id": ""})
+    assert r.status_code == 400 and "Escolha a conta" in r.text and 'value="Maria Lima"' in r.text
+    assert "Registrar mesmo assim" not in r.text     # falta de informação não se resolve registrando assim mesmo
 
-    dados["pontos"] = "30.000"
     r = adm.post("/emissoes/nova", data=dados)
     assert "30.000 pontos descontados" in r.text
     e = db.query(Emissao).one()
@@ -291,3 +291,50 @@ def test_emissao_listas_suspensas_horario_e_valor_calculado(db, equipe):
     adm.post(f"/emissoes/{e.id}", data={"localizador": "HORA01", "hora_ida": "9h15", "hora_volta": "", "metodo_pagamento": "PIX"})
     db.expire_all()
     assert (db.get(Emissao, e.id).hora_ida, db.get(Emissao, e.id).hora_volta) == ("09:15", None)
+
+
+def test_emissao_com_mais_pontos_do_que_a_conta_tem(db, equipe):
+    """A agência usa os pontos mesmo sem saldo no sistema: a emissão é registrada, a conta fica negativa e o
+    alerta aparece na hora, na conta, na Disponibilidade e no Início do Manager."""
+    adm, emissor = equipe["admin"], equipe["emissor"]
+    conta = _conta(db, saldo=9_000, custo=20)
+    edu = db.query(Usuario).filter_by(login="emissor").one()
+    dados = {"forma": "programa_proprio", "conta_id": conta.id, "localizador": "NEG001", "origem": "FOR", "destino": "GRU",
+             "pontos": "10.000", "preco_venda": "500", "passageiro_nome": ["Maria Lima"], "passageiro_cpf": [""]}
+    # o formulário já avisa (os números vão no campo da conta) e não pede mais "registrar mesmo assim"
+    form = emissor.get("/emissoes/nova").text
+    assert f'data-saldo="9000"' in form and 'id="alerta-saldo"' in form and "a conta fica negativa" in form
+
+    r = emissor.post("/emissoes/nova", data=dados)
+    assert r.status_code == 200 and "Emissão registrada: 10.000 pontos descontados" in r.text
+    assert "Atenção: a conta de Ana Souza (Smiles) ficou negativa em 1.000 pontos: tinha 9.000 e a emissão usou 10.000" in r.text
+    db.expire_all()
+    conta = db.get(ContaPrograma, conta.id)
+    e = db.query(Emissao).filter_by(localizador="NEG001").one()
+    assert (conta.saldo, conta.negativa, conta.disponivel, e.emissor_id) == (-1_000, 1_000, 0, edu.id)
+    assert e.custo_milhas == 200.0        # os 10 mil pelo custo médio (R$ 20 por mil), não só os 9 mil que havia
+    aviso = db.query(RegistroAcesso).filter_by(acao="emissao_alem_do_saldo").one()
+    assert aviso.alvo == f"conta:{conta.id}" and "negativa em 1.000" in aviso.detalhe
+
+    # a conta negativa continua na lista do formulário (a agência segue emitindo por ela) e aparece em vermelho
+    form = emissor.get("/emissoes/nova").text
+    assert 'data-saldo="-1000"' in form and "negativa -1.000" in form
+    r = emissor.post("/emissoes/nova", data={**dados, "localizador": "NEG002", "pontos": "2.000"})
+    assert "ficou negativa em 3.000 pontos: já estava em -1.000 e a emissão usou 2.000" in r.text
+    disponibilidade = adm.get("/disponibilidade").text
+    assert "negativa" in disponibilidade and f'/emissoes/nova?conta={conta.id}' in disponibilidade and "-3.000" in disponibilidade
+    assert "Conta negativa em 3.000 pontos" in adm.get(f"/contas/{conta.id}").text
+    inicio = adm.get("/manager").text
+    assert "Conta negativa: Ana Souza · Smiles" in inicio and "-3.000" in inicio
+
+    # os pontos chegam: a conta volta ao positivo e os alertas somem
+    r = adm.post("/lancamentos/novo", data={"conta_id": conta.id, "tipo": "compra", "pontos": "10.000", "valor": "200,00"})
+    assert "Saldo atual: 7.000 pontos" in r.text
+    assert "Conta negativa" not in adm.get("/manager").text and "Conta negativa" not in adm.get(f"/contas/{conta.id}").text
+
+    # conta zerada: não aparece na lista de sempre, mas "Mostrar também as contas sem saldo" traz
+    zerada = _conta(db, nome="Bia Lima", programa="Smiles")
+    opcao = f'<option value="{zerada.id}" data-programa="Smiles"'
+    assert opcao not in adm.get("/emissoes/nova").text
+    assert opcao in adm.get("/emissoes/nova?contas=todas").text
+    assert "Mostrar também as contas sem saldo" in adm.get("/emissoes/nova").text
