@@ -261,3 +261,98 @@ def test_agencia_so_tem_quem_emitiu_e_cliente_final_tem_quem_vendeu(db):
         assert 'id="quem-vendeu"' in form and 'id="so-emissor"' in form and 'data-detalhe="B2C"' in form
     finally:
         adm.__exit__(None, None, None)
+
+
+def test_agente_quem_pediu_na_agencia(db):
+    """O agente é a pessoa da agência que fez o pedido. Entra ao registrar a emissão e aparece na tela dela, na
+    lista, na planilha, na cobrança e nas comissões. Sem agência não há agente."""
+    import csv
+    import io
+
+    from app.models_mvo import Cobranca, PedidoEmissao
+    from app.mvo.comissoes import comissoes_do_mes, tabelas
+    from app.mvo.emissoes import agentes_por_agencia
+    from app.rotas.emissoes import campos_da_leitura
+    from app.rotas.pedidos import valores_do_pedido
+
+    edu = _usuario(db, "Edu Emissor", papel="emissor", comissao_pct=10, comissao_base="venda")
+    conta = _conta(db, saldo=900_000)
+    viaje = Agencia(nome="Viaje Bem", tipo_negocio="B2B")
+    db.add(viaje)
+    db.commit()
+    adm = _site("admin", "admin123")
+    try:
+        base = {"forma": "programa_proprio", "conta_id": conta.id, "pontos": "10.000", "preco_venda": "1000",
+                "emissor_id": edu.id, "passageiro_nome": "Maria", "passageiro_cpf": ""}
+        r = adm.post("/emissoes/nova", data={**base, "localizador": "AGT001", "agencia_id": viaje.id, "agente": "  Carla   Souza "})
+        assert "Emissão registrada" in r.text and "<span>Agente (quem pediu na agência)</span><b>Carla Souza</b>" in r.text
+        # venda para cliente final (sem agência): o agente digitado não fica
+        adm.post("/emissoes/nova", data={**base, "localizador": "AGT002", "agente": "Fulano"})
+        com, sem = (db.query(Emissao).filter_by(localizador=loc).one() for loc in ("AGT001", "AGT002"))
+        assert (com.agente, sem.agente) == ("Carla Souza", None)
+        assert "Agente (quem pediu" not in adm.get(f"/emissoes/{sem.id}").text
+
+        # o formulário sugere os agentes já usados naquela agência
+        assert agentes_por_agencia(db) == {viaje.id: ["Carla Souza"]}
+        form = adm.get("/emissoes/nova").text
+        assert 'id="campo-agente"' in form and 'id="agentes-por-agencia"' in form and "Carla Souza" in form
+
+        # lista (com a busca pelo agente) e planilha
+        lista = adm.get("/emissoes").text
+        assert "agente: Carla Souza" in lista
+        achou = adm.get("/emissoes?q=carla").text
+        assert "AGT001" in achou and "AGT002" not in achou
+        linhas_csv = list(csv.reader(io.StringIO(adm.get("/emissoes?formato=csv").content.decode("utf-8-sig")), delimiter=";"))
+        titulos = linhas_csv[0]
+        por_loc = {l[titulos.index("Localizador")]: l for l in linhas_csv[1:]}
+        assert titulos.index("Agente") == titulos.index("Agência") + 1
+        assert (por_loc["AGT001"][titulos.index("Agente")], por_loc["AGT002"][titulos.index("Agente")]) == ("Carla Souza", "")
+
+        # comissões: a agência e o agente aparecem junto de quem emitiu; a planilha tem a coluna
+        assert "agente: Carla Souza" in adm.get("/comissoes").text
+        assert "agente: Carla Souza" in adm.get("/comissoes?ver=emissores").text
+        hoje = com.data_emissao
+        cab, emissoes = tabelas(comissoes_do_mes(db, hoje.year, hoje.month))[2:]
+        da_agencia = next(l for l in emissoes if l[2] == "AGT001")
+        assert (da_agencia[cab.index("Agência")], da_agencia[cab.index("Agente")]) == ("Viaje Bem", "Carla Souza")
+        do_edu = _site("edu", "senha123")
+        try:
+            assert "Viaje Bem · agente: Carla Souza" in do_edu.get("/comissoes").text
+        finally:
+            do_edu.__exit__(None, None, None)
+
+        # cobrança: a coluna na escolha das emissões, o item e a página de quem paga
+        nova = adm.get(f"/cobrancas/nova?tipo=agencia&agencia={viaje.id}").text
+        assert "<th>Agente</th>" in nova and "Carla Souza" in nova
+        adm.post("/cobrancas/nova", data={"tipo": "agencia", "agencia": viaje.id, "emissao_id": [com.id], "devedor_nome": "Viaje Bem"})
+        c = db.query(Cobranca).one()
+        assert c.itens[0].descricao == "Passagem · localizador AGT001 · 1 passageiro · agente Carla Souza"
+        assert "agente: Carla Souza" in adm.get(f"/cobrancas/{c.id}").text
+        from fastapi.testclient import TestClient
+
+        from app.main import app
+        assert "agente Carla Souza" in TestClient(app).get(f"/cobranca/{c.token}").text
+
+        # alterar: troca o agente; tirar a agência apaga o agente
+        adm.post(f"/emissoes/{com.id}", data={"localizador": "AGT001", "agencia_id": viaje.id, "agente": "Rui Lima"})
+        db.refresh(com)
+        assert com.agente == "Rui Lima"
+        adm.post(f"/emissoes/{com.id}", data={"localizador": "AGT001", "agencia_id": "", "agente": "Rui Lima"})
+        db.refresh(com)
+        assert (com.agencia_id, com.agente) == (None, None)
+
+        # pedido de emissão: quem pediu na agência vira o agente da emissão
+        pedido = PedidoEmissao(requisitante_nome="Carla Souza", agencia_id=viaje.id, origem="FOR", destino="GRU")
+        direto = PedidoEmissao(requisitante_nome="João Pereira", origem="FOR", destino="GRU")
+        db.add_all([pedido, direto])
+        db.commit()
+        assert valores_do_pedido(pedido)[0]["agente"] == "Carla Souza"
+        assert "agente" not in valores_do_pedido(direto)[0] and valores_do_pedido(direto)[0]["cliente_nome"] == "João Pereira"
+        assert 'value="Carla Souza"' in adm.get(f"/emissoes/nova?pedido={pedido.id}").text
+        # leitura do print: com a agência no campo Usuário, o "Nome Requisitante" é o agente (e não o cliente)
+        lido = campos_da_leitura(db, {"usuario": "VIAJE BEM", "requisitante": "Carla Souza", "localizador": "abc123"})
+        assert (lido["campos"]["agente"], lido["campos"]["cliente_nome"], lido["agencia_id"]) == ("Carla Souza", "", str(viaje.id))
+        lido = campos_da_leitura(db, {"requisitante": "João Pereira"})
+        assert (lido["campos"]["agente"], lido["campos"]["cliente_nome"]) == ("", "João Pereira")
+    finally:
+        adm.__exit__(None, None, None)

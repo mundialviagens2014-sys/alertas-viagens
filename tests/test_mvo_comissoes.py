@@ -317,11 +317,11 @@ def test_comissao_e_so_de_quem_vendeu_e_dividida_entre_os_vendedores(db):
     assert [l.vendedor_nome for l in comissoes_do_mes(db, 2026, 10, vendedor_id=bia.id)] == ["Bia Balcao"]
     _, resumo, cab, emissoes = tabelas(list(linhas.values()))
     assert cab[-4:] == ["Emitida por", "Parte do vendedor (%)", "Dividiu com", "Venda inteira (R$)"]
-    assert cab[-6:-4] == ["Venda para", "Agência"]    # os dois tipos de emissão: agência ou cliente final
+    assert cab[-7:-4] == ["Venda para", "Agência", "Agente"]   # agência (com quem pediu) ou cliente final
     assert len(emissoes) == 7                         # 1 + 1 + 2 + 3: a emissão dividida aparece para cada vendedor
     da_bia = next(l for l in emissoes if l[1] == "Bia Balcao")
     assert (da_bia[9], da_bia[-4], da_bia[-3], da_bia[-2], da_bia[-1]) == (500.0, "Caio Emissor", 50, "Julia Vendas", 1000)
-    assert (da_bia[-6], da_bia[-5]) == ("Cliente final", "")
+    assert (da_bia[-7], da_bia[-6], da_bia[-5]) == ("Cliente final", "", "")
     assert round(sum(l[9] for l in emissoes), 2) == 3000.0   # as partes somam as vendas do mês
 
     adm = _site("admin", "admin123")

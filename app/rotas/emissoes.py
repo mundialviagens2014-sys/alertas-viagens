@@ -43,6 +43,7 @@ from ..mvo.contas import (
 from ..mvo.bilhetes import link_da_emissao
 from ..mvo.emissoes import (
     VENDAS_PARA,
+    agentes_por_agencia,
     alerta_de_saldo,
     condicao_cliente_final,
     condicao_minhas,
@@ -55,6 +56,7 @@ from ..mvo.emissoes import (
     cancelar_emissao,
     criar_emissao,
     editar_emissao,
+    ler_agente,
     ler_hora,
     opcoes_companhias,
     opcoes_contas_recebedoras,
@@ -268,6 +270,7 @@ def colunas_emissoes(ve_custo: bool) -> list[Coluna]:
         Coluna("Nomes dos passageiros", lambda e: [p.nome for p in e.passageiros]),
         Coluna("CPFs dos passageiros", lambda e: [col_.documento(p.cpf) for p in e.passageiros if p.cpf]),
         Coluna("Cliente", lambda e: e.cliente_nome), Coluna("Agência", lambda e: e.agencia.nome if e.agencia else None),
+        Coluna("Agente", lambda e: e.agente if e.agencia_id else None),   # quem pediu na agência
         Coluna("Conta (colaborador)", lambda e: e.conta.colaborador.nome if e.conta else None),
         Coluna("Fornecedor", lambda e: e.fornecedor.nome if e.fornecedor else None),
         Coluna("Pontos", lambda e: e.pontos, "pontos"), Coluna("Preço de venda", lambda e: e.preco_venda, "dinheiro"),
@@ -332,6 +335,7 @@ def lista_emissoes(request: Request, de: str = "", ate: str = "", q: str = "", p
     consulta = busca.aplicar(
         consulta, q,
         [Emissao.localizador, Emissao.cliente_nome, Colaborador.nome, Emissao.emissor_nome, Emissao.vendedor_nome, Agencia.nome,
+         Emissao.agente,
          Emissao.companhia, Emissao.observacao, _emissao_no_lugar,
          lambda termo: Emissao.passageiros.any(busca.sem_acento_sql(EmissaoPassageiro.nome).contains(termo, autoescape=True))],
         [lambda numero: Emissao.passageiros.any(EmissaoPassageiro.cpf.contains(numero, autoescape=True))])
@@ -433,7 +437,7 @@ def _tela_emissao(request: Request, db: Session, usuario: Usuario, v: dict, pass
                       precos=precos, formas=FORMAS_EMISSAO, equipe=equipe, metodos=METODOS_PAGAMENTO,
                       agencias=agencias, pedido=pedido, companhias=opcoes_companhias(db),
                       contas_recebedoras=opcoes_contas_recebedoras(db), todas_as_contas=todas_as_contas,
-                      sem_controle=sem_controle)
+                      sem_controle=sem_controle, agentes=agentes_por_agencia(db))
     resposta.status_code = status_code
     return resposta
 
@@ -485,7 +489,7 @@ async def salvar_emissao(request: Request, db: Session = Depends(get_db), usuari
         "taxa_bagagem",
         "outros_custos", "cliente_nome", "cliente_id", "promocao_id", "observacao", "data_emissao", "qtd_passageiros",
         "emissor_id", "vendedor_id", "metodo_pagamento", "conta_recebedora", "taxa_cartao", "conexoes", "pedido_id",
-        "agencia_id",
+        "agencia_id", "agente",
     )}
     v["forcar"] = form.get("forcar") == "true"
     nomes, cpfs = form.getlist("passageiro_nome"), form.getlist("passageiro_cpf")
@@ -553,6 +557,7 @@ async def salvar_emissao(request: Request, db: Session = Depends(get_db), usuari
             conta_recebedora=_texto(v["conta_recebedora"]) or None,
             taxa_cartao=ler_numero(v["taxa_cartao"]) if pode(usuario, "custos") else None,
             conexoes=ler_inteiro(v["conexoes"]), pedido_id=ler_inteiro(v["pedido_id"]), agencia_id=agencia_id,
+            agente=v["agente"],
         )
     except ErroMVO as erro:
         db.rollback()
@@ -637,7 +642,9 @@ def campos_da_leitura(db: Session, d: dict) -> dict:
         "hora_ida": ler_hora(texto("hora_ida")) or "", "hora_volta": ler_hora(texto("hora_volta")) or "",
         "pontos": numero("pontos"), "preco_venda": numero("valor_passagem"),
         "taxa_embarque": numero("taxa_embarque"), "taxa_bagagem": numero("taxa_bagagem"),
-        "cliente_nome": texto("cliente") or texto("requisitante"), "metodo_pagamento": texto("metodo_pagamento"),
+        # com agência no print (campo Usuário), quem pediu é o agente dela; sem agência, é o próprio cliente
+        "cliente_nome": texto("cliente") or ("" if texto("usuario") else texto("requisitante")),
+        "agente": texto("requisitante") if texto("usuario") else "", "metodo_pagamento": texto("metodo_pagamento"),
     }
     obs = [x for x in (texto("observacao"), texto("voos"), texto("tipo_emissao") and "Tipo emissão: " + texto("tipo_emissao")) if x]
     campos["observacao"] = " · ".join(dict.fromkeys(obs))
@@ -693,7 +700,7 @@ def ver_emissao(emissao_id: int, request: Request, db: Session = Depends(get_db)
 
     return render(request, "mvo/emissao.html", usuario, e=e, equipe=equipe, metodos=METODOS_PAGAMENTO,
                   agencias=agencias, pedido=pedido, link_bilhete=link_da_emissao(e),
-                  cobranca=cobranca_da_emissao(db, e.id),
+                  cobranca=cobranca_da_emissao(db, e.id), agentes=agentes_por_agencia(db),
                   pode_alterar=pode(usuario, "emitir"), pode_excluir=pode(usuario, "milhas_operar"),
                   companhias=opcoes_companhias(db), contas_recebedoras=opcoes_contas_recebedoras(db))
 
@@ -738,6 +745,10 @@ async def alterar_emissao(emissao_id: int, request: Request, db: Session = Depen
     if "agencia_id" in form:
         agencia_id = ler_inteiro(form.get("agencia_id"))
         campos["agencia_id"] = agencia_id if agencia_id and db.get(Agencia, agencia_id) else None
+    if "agente" in form:
+        campos["agente"] = ler_agente(form.get("agente"))
+    if not campos.get("agencia_id", e.agencia_id):   # sem agência não há agente (quem pediu na agência)
+        campos["agente"] = None
     para_agencia = venda_para_agencia(db, campos.get("agencia_id", e.agencia_id))
     if para_agencia:   # para agência só existe quem emitiu
         campos.update(SEM_VENDEDOR)

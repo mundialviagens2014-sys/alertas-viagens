@@ -122,6 +122,7 @@ def criar_emissao(
     conexoes: int | None = None,
     agencia_id: int | None = None,
     pedido_id: int | None = None,
+    agente: str | None = None,
 ) -> Emissao:
     """Registra a emissão. Em "programa próprio", desconta os pontos da conta (lançamento de emissão) e confere
     os CPFs livres; `forcar=True` registra mesmo assim. Faltar ponto na conta não barra: a agência usa os pontos
@@ -175,6 +176,7 @@ def criar_emissao(
         metodo_pagamento=(metodo_pagamento or "").strip() or None,
         conta_recebedora=(conta_recebedora or "").strip() or None, taxa_cartao=taxa_cartao,
         conexoes=conexoes, agencia_id=agencia_id, pedido_id=pedido_id,
+        agente=ler_agente(agente) if agencia_id else None,   # sem agência não há agente
     )
     emissao.passageiros = [EmissaoPassageiro(nome=n, cpf=c) for n, c in passageiros]
     db.add(emissao)
@@ -190,6 +192,25 @@ def criar_emissao(
         emissao.custo_milhas = None  # custo vem em outros_custos (o que foi pago ao fornecedor)
     db.flush()
     return emissao
+
+
+def ler_agente(valor) -> str | None:
+    """O nome do agente (quem pediu na agência) como fica gravado: sem espaços sobrando, até 120 letras."""
+    return " ".join(str(valor or "").split())[:120] or None
+
+
+def agentes_por_agencia(db: Session, limite: int = 3000) -> dict[int, list[str]]:
+    """Os agentes já usados em cada agência (dos mais recentes para os mais antigos): viram as sugestões do campo
+    "Agente", para o mesmo nome não ser escrito de dois jeitos."""
+    linhas = db.execute(select(Emissao.agencia_id, Emissao.agente)
+                        .where(Emissao.agencia_id.is_not(None), Emissao.agente.is_not(None), Emissao.agente != "")
+                        .order_by(Emissao.data_emissao.desc()).limit(limite))
+    mapa: dict[int, list[str]] = {}
+    for agencia_id, nome in linhas:
+        nomes = mapa.setdefault(agencia_id, [])
+        if nome not in nomes and len(nomes) < 30:
+            nomes.append(nome)
+    return mapa
 
 
 def alerta_de_saldo(db: Session, conta: ContaPrograma | None, pontos: int | None) -> str | None:
@@ -235,7 +256,7 @@ def editar_emissao(db: Session, emissao: Emissao, **campos) -> Emissao:
                   "preco_venda", "taxa_embarque", "taxa_bagagem", "outros_custos", "cliente_id",
                   "cliente_nome", "observacao", "observacao_voo", "emissor_id", "emissor_nome", "vendedor_id", "vendedor_nome", "vendedor_ids",
                   "metodo_pagamento",
-                  "conta_recebedora", "taxa_cartao", "conexoes", "agencia_id"}
+                  "conta_recebedora", "taxa_cartao", "conexoes", "agencia_id", "agente"}
     for chave, valor in campos.items():
         if chave in permitidos:
             if chave == "localizador" and valor:

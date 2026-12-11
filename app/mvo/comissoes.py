@@ -500,7 +500,7 @@ def tabelas(linhas: list[LinhaComissao], com_custos: bool = True) -> tuple[list,
     if com_custos:
         cab += ["Custo (R$)", "Lucro (R$)"]
     # "Venda para": agência (só existe quem emitiu, e é dele a venda) ou cliente final (quem emitiu e quem vendeu)
-    cab += ["Venda para", "Agência", "Emitida por", "Parte do vendedor (%)", "Dividiu com", "Venda inteira (R$)"]
+    cab += ["Venda para", "Agência", "Agente", "Emitida por", "Parte do vendedor (%)", "Dividiu com", "Venda inteira (R$)"]
     emissoes = []
     for l in linhas:
         for p in l.partes:
@@ -511,6 +511,7 @@ def tabelas(linhas: list[LinhaComissao], com_custos: bool = True) -> tuple[list,
             if com_custos:
                 linha += [p.custo or 0, p.lucro if p.lucro is not None else ""]
             linha += [e.tipo_venda, e.agencia.nome if e.agencia_id and e.agencia else "",
+                      (e.agente or "") if e.agencia_id else "",      # quem pediu na agência
                       e.emissor_nome or "", p.percentual, ", ".join(p.com), e.preco_venda or 0]
             emissoes.append(linha)
     return cab_resumo, resumo, cab, emissoes

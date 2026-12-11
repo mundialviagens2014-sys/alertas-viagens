@@ -134,6 +134,8 @@ REGRAS: dict[str, list[tuple[str, tuple[str, ...]]]] = {
         ("qtd_passageiros", ("qtd passageiros", "quantidade de passageiros", "qtd de passageiros", "qtd pax", "pax")),
         ("passageiros", ("passageiro",)),
         ("documento_agencia", ("cpf/cnpj agencia", "cnpj agencia", "cnpj da agencia", "documento agencia")),
+        # o agente: quem pediu na agência ("Requisitante" no Manager). Antes de "agencia", para "Agente da agência"
+        ("agente", ("requisitante", "agente", "solicitante", "quem pediu")),
         ("agencia", ("agencia",)),
         ("cpf_cliente", ("cpf cliente", "cpf do cliente")),
         ("cliente", ("cliente",)),
@@ -180,7 +182,7 @@ NOMES_CAMPOS = {
     "consolidadora": "Consolidadora", "token": "Token", "email_programa": "E-mail no programa",
     "codigo_conta": "Código da conta",
     "emissor": "Emissor (quem emitiu)", "vendedores": "Vendedor (quem vendeu, no cliente final)",
-    "vendedores2": "Vendedor 2 (segundo vendedor)",
+    "vendedores2": "Vendedor 2 (segundo vendedor)", "agente": "Agente (quem pediu na agência)",
     "id_manager": "ID no Manager", "tipo_viagem": "Ida/volta", "data_volta": "Data da volta",
     "data_ida": "Data do voo", "data_emissao": "Data da emissão", "localizador": "Localizador",
     "cpf_passageiros": "CPF dos passageiros", "qtd_passageiros": "Qtd de passageiros", "passageiros": "Passageiros",
@@ -213,16 +215,17 @@ MODELOS = {
                  [["Viaje Bem", "Viaje Bem Turismo LTDA", "11.222.333/0001-81", "(85) 3333-4444", "",
                    "contato@viajebem.com", "financeiro@viajebem.com", "", "B2B", "Fortaleza", "CE", "ATIVO", ""]]),
     "emissoes": (["ID emissão", "Data emissão", "Localizador", "Tipo", "Situação", "Origem", "Destino", "Data do voo",
-                  "Data volta", "Passageiros", "CPF dos passageiros", "Agência", "Cliente", "Programa",
+                  "Data volta", "Passageiros", "CPF dos passageiros", "Agência", "Agente", "Cliente", "Programa",
                   "Conta (titular)", "CPF titular", "Pontos usados", "Valor venda (R$)", "Taxa embarque (R$)",
                   "Custo total (R$)", "Forma recebimento", "Emissor", "Vendedor", "Observação"],
-                 # para agência só existe quem emitiu; "Vendedor" é da venda para cliente final (sem agência)
+                 # para agência só existe quem emitiu, e o "Agente" é quem pediu na agência; "Vendedor" é da venda
+                 # para cliente final (sem agência)
                  [["12901", "05/06/2025 11:33", "UAQKYJ", "Programa próprio", "ATIVA", "GRU", "FOR", "31/07/2025", "",
-                   "Maria Souza; José Souza", "529.982.247-25; 111.444.777-35", "Viaje Bem", "", "SMILES",
+                   "Maria Souza; José Souza", "529.982.247-25; 111.444.777-35", "Viaje Bem", "Carla Souza", "", "SMILES",
                    "Ana Paula Souza", "529.982.247-25", "35000", "1054,18", "62,88", "872,86", "PIX", "Amanda Santos",
                    "", ""],
                   ["12902", "06/06/2025 09:10", "BXK9PQ", "Programa próprio", "ATIVA", "FOR", "GRU", "12/08/2025", "",
-                   "Carlos Lima", "111.444.777-35", "", "Carlos Lima", "SMILES", "Ana Paula Souza", "529.982.247-25",
+                   "Carlos Lima", "111.444.777-35", "", "", "Carlos Lima", "SMILES", "Ana Paula Souza", "529.982.247-25",
                    "18000", "640,00", "31,44", "410,00", "PIX", "Amanda Santos", "Janny Vale", ""]]),
 }
 
@@ -824,6 +827,8 @@ def _analisar_emissoes(db: Session, mapa: dict[str, int], corpo: list[tuple[int,
         agencia = agencia or (ag_nome.get(_chave_nome(nome_ag)) if nome_ag else None)
         d["agencia_id"] = agencia.id if agencia else None
         d["agencia"] = agencia.nome if agencia else (nome_ag or None)
+        # o agente só fica quando a emissão tem agência no MVO
+        d["agente"] = (" ".join(_texto(celula(bruta, "agente")).split())[:120] or None) if agencia else None
         # dois tipos de emissão: para agência (B2B ou franquia) só existe quem emitiu; para cliente final (sem
         # agência, ou "agência" do tipo B2C) existe quem emitiu e quem vendeu
         para_agencia = (agencia.tipo_negocio or "B2B") != "B2C" if agencia else bool(nome_ag)
@@ -937,6 +942,7 @@ def _gravar_emissao(db: Session, item: LinhaManager, usuario: str | None) -> Non
         "taxa_embarque": d["taxa_embarque"], "taxa_bagagem": d["taxa_bagagem"], "taxa_cartao": d["taxa_cartao"],
         "custo_milhas": d["custo"] if proprio else None, "outros_custos": None if proprio else d["custo"],
         "cliente_id": d["cliente_id"], "cliente_nome": d["cliente_nome"], "agencia_id": d["agencia_id"],
+        "agente": d.get("agente"),
         "metodo_pagamento": d["metodo_pagamento"], "conexoes": d["conexoes"], "observacao": observacao,
     }
     if item.acao == "criar":

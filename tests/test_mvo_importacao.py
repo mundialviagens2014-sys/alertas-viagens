@@ -708,3 +708,26 @@ def test_vendedor_1_e_vendedor_2_do_manager(db):
     assert (e["ABC123"].vendedor_nome, e["ABC123"].vendedor_id, e["ABC123"].vendeu) == ("Janny Vale", janny.id, "Janny Vale")
     assert (e["DEF456"].vendedor_nome, e["DEF456"].vendeu) == (None, "Ana Vitória")     # vendedor = quem emitiu
     assert imp._nomes_de_pessoas("Janny Vale - null; Ana Vitória - Grupo A") == ["Janny Vale", "Ana Vitória - Grupo A"]
+
+
+def test_agente_do_manager_pela_coluna_requisitante(db):
+    """A coluna "Requisitante" (ou "Agente") da planilha de emissões vira o agente: quem pediu na agência."""
+    from datetime import datetime
+
+    from app.models_mvo import Agencia, Emissao
+
+    db.add(Agencia(nome="Viaje Bem", tipo_negocio="B2B"))
+    db.add(Emissao(id_manager=1, localizador="AAA111", data_emissao=datetime(2025, 6, 5, 9, 0), emissor_nome="Manager"))
+    db.commit()
+    linhas = [["ID emissão", "Data emissão", "Localizador", "Origem", "Destino", "Agência", "Requisitante", "Cliente", "Emissor"],
+              [1, "05/06/2025 09:00", "AAA111", "GRU", "FOR", "Viaje Bem", "Carla  Souza", "", "Amanda Santos"],
+              [2, "05/06/2025 10:00", "BBB222", "GRU", "FOR", "", "João Pereira", "João Pereira", "Amanda Santos"],
+              [3, "05/06/2025 11:00", "CCC333", "GRU", "FOR", "Viaje Bem", "", "", "Amanda Santos"]]
+    titulos, mapa, corpo = imp.ler(_xlsx(linhas), "e.xlsx", "emissoes")
+    assert titulos[mapa["agente"]] == "Requisitante" and titulos[mapa["agencia"]] == "Agência"
+    imp.aplicar(db, "emissoes", imp.analisar(db, "emissoes", mapa, corpo), usuario="teste")
+    db.commit()
+    e = {x.localizador: x for x in db.query(Emissao)}
+    assert e["AAA111"].agente == "Carla Souza" and e["AAA111"].agencia_id is not None      # completou a que já existia
+    assert (e["BBB222"].agente, e["BBB222"].cliente_nome) == (None, "João Pereira")       # sem agência não há agente
+    assert e["CCC333"].agente is None

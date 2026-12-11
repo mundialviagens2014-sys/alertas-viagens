@@ -49,7 +49,7 @@
         <tbody>
         {% for i in c.itens %}
           <tr><td>{% if i.emissao %}<a class="codigo" href="/emissoes/{{ i.emissao.id }}">{{ i.emissao.localizador or "emissão" }}</a> <span class="pequeno">{{ rota_emissao(i.emissao) }}</span>
-              <div class="muted pequeno">emitida em {{ i.emissao.data_emissao|data }} · {{ i.emissao.qtd_passageiros }} passageiro{{ 's' if i.emissao.qtd_passageiros != 1 }}{% if i.emissao.emissor_nome %} · {{ i.emissao.emissor_nome }}{% endif %}{% if i.emissao.status != 'ativa' %} · <span class="menos">emissão cancelada</span>{% endif %}</div>
+              <div class="muted pequeno">emitida em {{ i.emissao.data_emissao|data }} · {{ i.emissao.qtd_passageiros }} passageiro{{ 's' if i.emissao.qtd_passageiros != 1 }}{% if i.emissao.emissor_nome %} · emitiu {{ i.emissao.emissor_nome }}{% endif %}{% if i.emissao.agencia_id and i.emissao.agente %} · agente: {{ i.emissao.agente }}{% endif %}{% if i.emissao.status != 'ativa' %} · <span class="menos">emissão cancelada</span>{% endif %}</div>
               {% else %}{{ i.descricao }}{% endif %}</td>
             <td class="num">{{ i.valor|dinheiro }}</td></tr>
         {% endfor %}

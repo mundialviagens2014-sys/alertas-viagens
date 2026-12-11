@@ -282,4 +282,6 @@ def valores_do_pedido(pedido: PedidoEmissao) -> tuple[dict, list[tuple[str, str]
         v.update(cliente_nome=pedido.cliente.nome, cliente_id=pedido.cliente.id)
     elif pedido.requisitante_nome and not pedido.agencia_id:
         v["cliente_nome"] = pedido.requisitante_nome
+    if pedido.agencia_id and pedido.requisitante_nome:   # quem pediu na agência é o agente da emissão
+        v["agente"] = pedido.requisitante_nome
     return v, [(nome, formatar_cpf(cpf) if cpf else "") for nome, cpf in ler_passageiros(pedido.passageiros)]

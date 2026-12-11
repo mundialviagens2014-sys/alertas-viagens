@@ -63,7 +63,7 @@
         {% if emissoes %}
         <div class="rolagem">
         <table class="tabela">
-          <thead><tr><th></th><th>Emissão</th><th>Localizador</th><th>Trecho</th><th>Quem emitiu</th><th class="num">Valor</th></tr></thead>
+          <thead><tr><th></th><th>Emissão</th><th>Localizador</th><th>Trecho</th>{% if tipo == "agencia" %}<th>Agente</th>{% endif %}<th>Quem emitiu</th><th class="num">Valor</th></tr></thead>
           <tbody>
           {% for e in emissoes %}
             <tr>
@@ -71,6 +71,7 @@
               <td class="pequeno" style="white-space:nowrap">{{ e.data_emissao|data }}</td>
               <td><a class="codigo" href="/emissoes/{{ e.id }}" target="_blank" rel="noopener">{{ e.localizador or "ver" }}</a></td>
               <td class="pequeno">{{ rota_emissao(e) }}<div class="muted">{{ e.qtd_passageiros }} passageiro{{ 's' if e.qtd_passageiros != 1 }}{% if e.data_ida %} · voo {{ e.data_ida|data }}{% endif %}</div></td>
+              {% if tipo == "agencia" %}<td class="pequeno">{{ e.agente or "—" }}</td>{% endif %}
               <td class="pequeno">{{ e.emissor_nome or "—" }}</td>
               <td class="num">{% if e.total %}{{ e.total|dinheiro }}{% else %}<span class="menos" title="A emissão está sem preço de venda">sem valor</span>{% endif %}</td>
             </tr>

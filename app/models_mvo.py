@@ -193,6 +193,8 @@ class Emissao(Base):
     cliente_id: Mapped[int | None] = mapped_column(ForeignKey("clientes.id", ondelete="SET NULL"), index=True)
     cliente_nome: Mapped[str | None] = mapped_column(String(160))
     agencia_id: Mapped[int | None] = mapped_column(Integer, index=True)  # etapa 2: agências parceiras
+    # o agente: a pessoa da agência que fez o pedido (o "Requisitante" do Manager). Só existe na venda com agência
+    agente: Mapped[str | None] = mapped_column(String(120))
     pedido_id: Mapped[int | None] = mapped_column(Integer, index=True)  # etapa 2: pedidos de emissão
     promocao_id: Mapped[int | None] = mapped_column(ForeignKey("promocoes.id", ondelete="SET NULL"))
     observacao: Mapped[str | None] = mapped_column(Text)

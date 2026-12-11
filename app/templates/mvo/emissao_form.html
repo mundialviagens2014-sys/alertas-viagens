@@ -49,11 +49,15 @@
               {% for u in equipe %}<option value="{{ u.id }}" {{ 'selected' if v.emissor_id|string == u.id|string }}>{{ u.nome }}</option>{% endfor %}
             </select>
             <div class="ajuda">Quem fez a emissão.</div></div>
-          <div><label for="agencia_id">Venda para</label>
+          <div style="grid-column-start:1"><label for="agencia_id">Venda para</label>
             <select id="agencia_id" name="agencia_id" data-escolha><option value="">Cliente final (sem agência)</option>
               {% for a in agencias %}<option value="{{ a.id }}" data-nome="{{ a.nome }}" data-detalhe="{{ a.tipo_negocio or 'B2B' }}" {{ 'selected' if v.agencia_id|string == a.id|string }}>{{ a.nome }} · {{ a.tipo_negocio or "B2B" }}</option>{% endfor %}
             </select>
             <div class="ajuda">Agência (B2B) ou franquia (B2F): só existe quem emitiu. Cliente final: marque também quem vendeu. Também define o preço sugerido.</div></div>
+          <div id="campo-agente" hidden><label for="agente">Agente</label>
+            <input id="agente" name="agente" type="text" maxlength="120" list="lista-agentes" autocomplete="off" value="{{ v.agente or '' }}" placeholder="quem pediu na agência">
+            <datalist id="lista-agentes"></datalist>
+            <div class="ajuda">A pessoa da agência que fez o pedido.</div></div>
           <div style="grid-column:1/-1" id="quem-vendeu"><label>Quem vendeu <span class="muted" style="font-weight:400">(venda para cliente final)</span></label>
             <div class="marcar-varios">
               {% for u in equipe %}<label><input type="checkbox" name="vendedor_id" value="{{ u.id }}" {{ 'checked' if u.id in (v.vendedor_ids or []) }}> {{ u.nome }}</label>{% endfor %}
@@ -212,6 +216,7 @@
   </div>
 </template>
 
+<script type="application/json" id="agentes-por-agencia">{{ agentes|tojson }}</script>
 <script src="/static/escolha.js?v={{ versao }}"></script>
 <script>
   const $ = (id) => document.getElementById(id);
@@ -256,12 +261,19 @@
 
   // venda para agência (B2B ou B2F): só existe quem emitiu. "Quem vendeu" é da venda para cliente final
   // (sem agência, ou uma "agência" marcada como B2C)
+  // os agentes (quem pediu) já usados em cada agência: viram as sugestões do campo "Agente"
+  const agentesPorAgencia = JSON.parse($('agentes-por-agencia').textContent || '{}');
   function ajustarVendedor() {
     const o = $('agencia_id').selectedOptions[0];
     const agencia = !!(o && o.value) && (o.dataset.detalhe || 'B2B') !== 'B2C';
     $('quem-vendeu').hidden = agencia;
     $('quem-vendeu').querySelectorAll('input').forEach((i) => { i.disabled = agencia; });
     $('so-emissor').hidden = !agencia;
+    // o agente só existe quando a venda tem agência (de qualquer tipo)
+    const temAgencia = !!(o && o.value);
+    $('campo-agente').hidden = !temAgencia;
+    $('agente').disabled = !temAgencia;
+    $('lista-agentes').replaceChildren(...(temAgencia ? (agentesPorAgencia[o.value] || []) : []).map((nome) => { const op = document.createElement('option'); op.value = nome; return op; }));
   }
   ['change', 'input'].forEach((evento) => $('agencia_id').addEventListener(evento, ajustarVendedor));
   ajustarVendedor();
@@ -338,7 +350,7 @@
       form.querySelectorAll('.preenchido-ia').forEach(el => el.classList.remove('preenchido-ia'));
       const c = j.campos;
       ['data_emissao', 'localizador', 'companhia', 'origem', 'destino', 'data_ida', 'data_volta', 'pontos', 'preco_venda',
-       'taxa_embarque', 'taxa_bagagem', 'cliente_nome', 'observacao', 'metodo_pagamento', 'programa', 'hora_ida', 'hora_volta'].forEach(k => preencher(k, c[k]));
+       'taxa_embarque', 'taxa_bagagem', 'cliente_nome', 'agente', 'observacao', 'metodo_pagamento', 'programa', 'hora_ida', 'hora_volta'].forEach(k => preencher(k, c[k]));
       if (c.preco_venda) valorAuto = false;   // o valor lido do print vale mais que o calculado
       if (c.tipo_viagem !== undefined) { const r = form.querySelector(`[name=tipo_viagem][value="${c.tipo_viagem}"]`); if (r) r.checked = true; }
       if (j.agencia_id) { preencher('agencia_id', j.agencia_id); ajustarVendedor(); }
