@@ -2,7 +2,8 @@
 
 O site guarda as viagens no Firestore (Firebase), na coleção `promocoes`, que as regras do próprio site deixam
 qualquer visitante LER. O MVO lê essa lista pela API REST pública do Firestore — sem senha, sem chave secreta e
-sem nenhum caminho de escrita: nada do MVO vai para o site.
+sem nenhum caminho de escrita: esta leitura não manda nada para o site. (Quem publica no site pelo MVO é a tela
+Site da agência, em app/site_admin.py, com o login de administrador do site.)
 
 Cada viagem vira uma promoção do tipo pacote, saindo de Fortaleza, com o lugar, as datas, o valor e a primeira foto.
 Quem acompanha aquela cidade entra na fila, como nas outras fontes. Se a viagem mudar no site (valor, datas), a

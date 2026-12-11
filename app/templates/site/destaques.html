@@ -1,0 +1,114 @@
+{% extends "base.html" %}
+{% block titulo %}Em destaque · Site{% endblock %}
+{% block conteudo %}
+<div class="topo">
+  <div>
+    <h1>Em destaque na página inicial</h1>
+    <p class="sub">Os itens do bloco grande logo abaixo do topo da página inicial do site. Enquanto não houver nenhum
+      item, o bloco não aparece.</p>
+  </div>
+</div>
+{% set aba = 'destaques' %}{% include "site/_abas.html" %}
+{% if erro %}<p class="aviso erro">{{ erro }}</p>{% endif %}
+
+<div class="grade-2">
+  <form id="form" class="cartao" autocomplete="off">
+    <h2 id="formTitulo" style="margin-top:0">Novo item</h2>
+    <label for="viagem">Atalho: puxar os dados de uma viagem do site</label>
+    <select id="viagem"><option value="">— escolher viagem (opcional) —</option>
+      {% for p in viagens_site %}<option value="{{ p.id }}">{{ p.lugar }}</option>{% endfor %}</select>
+    <div class="campos" style="margin-top:1rem">
+      <div><label for="tipo">Tipo</label><select id="tipo">{% for k, n in tipos.items() %}<option value="{{ k }}">{{ n }}</option>{% endfor %}</select></div>
+      <div><label for="etiqueta">Etiqueta (opcional)</label><input id="etiqueta" maxlength="60"></div>
+      <div style="grid-column:1/-1"><label for="titulo">Título *</label><input id="titulo" maxlength="120" required></div>
+      <div style="grid-column:1/-1"><label for="texto">Texto curto</label><textarea id="texto" rows="2" maxlength="400"></textarea></div>
+      <div><label for="botao">Texto do botão</label><input id="botao" maxlength="40" placeholder="Ver promoção"></div>
+      <div><label for="link">Link do botão</label><input id="link" maxlength="400" placeholder="promo.html?id=… ou https://…"></div>
+      <div><label for="ordem">Ordem (1 aparece primeiro)</label><input id="ordem" type="number" min="1" max="99" value="1"></div>
+      <div><label for="ate">Exibir até (opcional)</label><input id="ate" type="date"></div>
+    </div>
+    <div style="margin-top:1rem"><label>Imagem de fundo</label>
+      <input id="imagem" type="file" accept="image/*"><div id="miniatura" class="site-fotos"></div></div>
+    <label style="margin-top:1rem;display:flex;gap:.5rem;align-items:center;font-weight:500"><input type="checkbox" id="ativo" checked style="width:auto"> Mostrar no site</label>
+    <div class="acoes" style="justify-content:flex-start;margin-top:1rem">
+      <button class="btn primario" id="salvar">Publicar item</button>
+      <button type="button" class="btn fantasma" id="cancelar" hidden>Cancelar edição</button>
+    </div>
+    <div id="msg" class="site-msg" role="status"></div>
+  </form>
+
+  <div>
+    <h2 style="margin-top:0">Itens cadastrados</h2>
+    {% if itens %}
+    <div class="site-lista">
+      {% for x in itens %}
+      {% set no_site = x.ativo != false and (not x.exibirAte or x.exibirAte >= hoje_iso) %}
+      <article class="site-item {{ '' if no_site else 'expirada' }}" style="grid-template-columns:72px minmax(0,1fr)">
+        <img src="/site/foto/destaques/{{ x.id }}" alt="" loading="lazy" style="width:72px;height:56px" onerror="this.outerHTML='<div class=&quot;sem-foto&quot; style=&quot;width:72px;height:56px&quot;></div>'">
+        <div>
+          <h3>{{ x.ordem }}. {{ x.titulo }} <span class="etiqueta {{ 'ok' if no_site else 'off' }}">{{ 'No site' if no_site else 'Oculto' }}</span></h3>
+          <div class="pequeno muted">{{ x.etiqueta or tipos.get(x.tipo, '') }}{% if x.exibirAte %} · até {{ x.exibirAte.split('-')|reverse|join('/') }}{% endif %}</div>
+          <div class="acoes" style="justify-content:flex-start;margin-top:.4rem">
+            <button type="button" class="btn mini primario" data-editar="{{ loop.index0 }}">Editar</button>
+            <form class="inline" method="post" action="/site/destaques/{{ x.id }}/remover" onsubmit="return confirm('Remover este item do bloco?')">
+              <button class="btn mini fantasma">Remover</button></form>
+          </div>
+        </div>
+      </article>
+      {% endfor %}
+    </div>
+    {% elif not erro %}<div class="vazio"><b>Nenhum item</b>Enquanto estiver vazio, o bloco não aparece no site.</div>{% endif %}
+  </div>
+</div>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id), msg = $("msg");
+  const itens = {{ itens|tojson }}, viagens = {{ viagens_site|tojson }};
+  let imagem = "", editId = null;
+  const miniatura = () => {
+    $("miniatura").replaceChildren(); if (!imagem) return;
+    const f = document.createElement("figure"), i = document.createElement("img"), b = document.createElement("button");
+    i.src = imagem; i.alt = ""; b.type = "button"; b.textContent = "×"; b.onclick = () => { imagem = ""; miniatura(); };
+    f.append(i, b); $("miniatura").append(f);
+  };
+  $("imagem").onchange = async e => {
+    try { imagem = await siteAdmin.reduzir(e.target.files[0], 1200, 0.72); miniatura(); } catch { siteAdmin.aviso(msg, "Não consegui ler a imagem. Use JPG ou PNG.", "erro"); }
+    e.target.value = "";
+  };
+  const buscarImagem = async url => { try { const j = await (await fetch(url, { credentials: "same-origin" })).json(); return j.imagem || ""; } catch { return ""; } };
+  $("viagem").onchange = async () => {
+    const p = viagens.find(x => x.id === $("viagem").value); if (!p) return;
+    $("tipo").value = p.categoria || "promocao"; $("titulo").value = p.lugar || "";
+    $("texto").value = [p.descricao, p.preco_texto].filter(Boolean).join(" · ");
+    $("link").value = "promo.html?id=" + p.id; $("botao").value = "Ver promoção";
+    imagem = await buscarImagem(`/site/viagens/${p.id}/primeira-foto`); miniatura();
+  };
+  function limpar() {
+    $("form").reset(); imagem = ""; editId = null; miniatura();
+    $("formTitulo").textContent = "Novo item"; $("salvar").textContent = "Publicar item"; $("cancelar").hidden = true;
+  }
+  $("cancelar").onclick = () => { limpar(); siteAdmin.aviso(msg, ""); };
+  document.querySelectorAll("[data-editar]").forEach(b => b.onclick = async () => {
+    const x = itens[+b.dataset.editar]; editId = x.id;
+    $("tipo").value = x.tipo || "novidade"; $("etiqueta").value = x.etiqueta || ""; $("titulo").value = x.titulo || "";
+    $("texto").value = x.texto || ""; $("botao").value = x.botao || ""; $("link").value = x.link || "";
+    $("ordem").value = x.ordem ?? 1; $("ate").value = x.exibirAte || ""; $("ativo").checked = x.ativo !== false;
+    $("formTitulo").textContent = "Editando: " + x.titulo; $("salvar").textContent = "Salvar alterações"; $("cancelar").hidden = false;
+    $("form").scrollIntoView({ behavior: "smooth", block: "start" });
+    imagem = await buscarImagem(`/site/destaques/${x.id}/imagem`); miniatura();
+  });
+  $("form").onsubmit = async e => {
+    e.preventDefault();
+    const dados = { tipo: $("tipo").value, etiqueta: $("etiqueta").value, titulo: $("titulo").value, texto: $("texto").value,
+                    botao: $("botao").value, link: $("link").value, ordem: $("ordem").value, exibirAte: $("ate").value,
+                    ativo: $("ativo").checked, imagem };
+    const b = $("salvar"); b.disabled = true; b.classList.add("carregando"); siteAdmin.aviso(msg, "Salvando…");
+    try {
+      await siteAdmin.enviar("/site/destaques/salvar", { id: editId, dados });
+      location.reload();
+    } catch (err) { siteAdmin.aviso(msg, err.message, "erro"); b.disabled = false; b.classList.remove("carregando"); }
+  };
+})();
+</script>
+{% endblock %}

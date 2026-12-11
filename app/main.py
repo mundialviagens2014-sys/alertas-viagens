@@ -74,6 +74,7 @@ from . import email_envio
 from .mvo.bilhetes import situacao_robo
 from .rotas import assistente as rotas_assistente
 from .rotas import hoteis as rotas_hoteis
+from .rotas import site as rotas_site
 from .parser import PromocaoExtraida, extrair
 from .permissoes import pode
 from .web import (
@@ -239,6 +240,7 @@ app.add_middleware(CabecalhosSeguranca)
 app.add_middleware(GZipMiddleware, minimum_size=1000, compresslevel=5)
 app.add_middleware(Medidor)  # por fora de tudo: mede o tempo inteiro de cada página
 app.mount("/static", StaticFiles(directory=APP_DIR / "static"), name="static")
+app.include_router(rotas_site.rotas)
 app.include_router(rotas_equipe.rotas)
 app.include_router(rotas_menu.rotas)
 app.include_router(rotas_blocos.rotas)

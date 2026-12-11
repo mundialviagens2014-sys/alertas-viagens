@@ -1,0 +1,13 @@
+<link rel="stylesheet" href="/static/site-admin.css?v={{ versao }}">
+<script src="/static/site-admin.js?v={{ versao }}"></script>
+<nav class="segmentos site-nav" aria-label="Partes do site">
+  <a href="/site" class="{{ 'ativo' if aba == 'viagens' }}">Viagens</a>
+  <a href="/site/viagens/nova" class="{{ 'ativo' if aba == 'nova' }}">Nova viagem</a>
+  <a href="/site/importar" class="{{ 'ativo' if aba == 'importar' }}">Por foto ou planilha</a>
+  <a href="/site/destaques" class="{{ 'ativo' if aba == 'destaques' }}">Em destaque</a>
+  <a href="/site/configuracao" class="{{ 'ativo' if aba == 'config' }}">Login e leitura</a>
+</nav>
+{% if login_ok is defined and not login_ok %}
+<p class="aviso alerta">Para publicar, o MVO precisa do login de administrador do site.
+  <a href="/site/configuracao">Preencher agora</a>.</p>
+{% endif %}

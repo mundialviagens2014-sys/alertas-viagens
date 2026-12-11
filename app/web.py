@@ -415,7 +415,7 @@ MODULOS = {
 }
 PAGINAS_DO_MODULO = {
     "alertas": {"fila", "interesses", "clientes", "cliente", "cliente_form", "importar", "formulario", "promocoes",
-                "promocao_nova", "telegram", "whatsapp", "whatsapp_respostas", "historico", "instagram"},
+                "promocao_nova", "site", "telegram", "whatsapp", "whatsapp_respostas", "historico", "instagram"},
     "crm": {"crm", "reengajar"},
     "manager": {"painel", "disponibilidade", "emissoes", "emissao", "emissao_form", "bilhetes", "bilhete", "computador",
                 "colaboradores", "colaborador",

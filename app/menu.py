@@ -47,6 +47,7 @@ MENUS: dict[str, tuple[Secao, ...]] = {
             Item("clientes", "Clientes", "/clientes", "users",
                  ("clientes", "cliente", "cliente_form", "importar", "formulario")),
             Item("promocoes", "Promoções", "/promocoes", "badge-percent", ("promocoes", "promocao_nova")),
+            Item("site", "Site da agência", "/site", "globe", ("site",), requer=("configurar",)),
             PROPOSTAS,
             HOTEIS,
             Item("instagram", "Instagram", "/instagram", "camera", ("instagram",), contador="instagram_prontos"),

@@ -1,0 +1,140 @@
+{% extends "base.html" %}
+{% block titulo %}Por foto ou planilha · Site{% endblock %}
+{% block conteudo %}
+<div class="topo">
+  <div>
+    <h1>Cadastrar por foto ou planilha</h1>
+    <p class="sub">Envie a arte da promoção: o MVO lê lugar, datas, valor e o que está incluso, usa a própria arte como foto
+      e mostra um resumo. Confira e clique em Publicar. Várias viagens de uma vez? Use uma planilha
+      (<a href="/site/importar/modelo.xlsx">baixar o modelo</a>).</p>
+  </div>
+</div>
+{% set aba = 'importar' %}{% include "site/_abas.html" %}
+{% if not ia_ok %}<p class="aviso alerta">A leitura de fotos usa a IA do MVO, que não está configurada (ANTHROPIC_API_KEY ou GEMINI_API_KEY). Planilhas funcionam.</p>{% endif %}
+
+<div class="site-soltar" id="soltar">
+  <p style="margin:0 0 .8rem"><b>Arraste as artes ou a planilha aqui</b>, cole uma imagem com Ctrl+V, ou</p>
+  <label class="btn primario" style="display:inline-flex;margin:0;cursor:pointer">Escolher arquivos
+    <input id="arquivos" type="file" accept="image/*,.xlsx,.xlsm,.csv" multiple hidden></label>
+  <p class="pequeno muted" style="margin:.8rem 0 0">Foto, print do Instagram ou do WhatsApp (pode mandar várias). Planilha xlsx ou csv.</p>
+</div>
+<div id="msg" class="site-msg" role="status"></div>
+
+<div id="lista" hidden style="margin-top:1.25rem">
+  <div class="topo" style="margin-bottom:.8rem"><h2 style="margin:0">Para conferir</h2>
+    <button type="button" class="btn primario" id="todas" hidden>Publicar todas</button></div>
+  <div id="itens" class="site-lista"></div>
+</div>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id), msg = $("msg");
+  const CATS = {{ categorias|tojson }};
+  let itens = [];
+
+  async function receber(arquivos) {
+    const lista = [...arquivos]; if (!lista.length) return;
+    const erros = []; let lidos = 0;
+    for (const [n, arq] of lista.entries()) {
+      siteAdmin.aviso(msg, lista.length > 1 ? `Lendo ${n + 1} de ${lista.length}…` : "Lendo…");
+      const fd = new FormData(); fd.append("arquivo", arq, arq.name || "colada.png");
+      try {
+        const r = await fetch("/site/importar/ler", { method: "POST", body: fd, credentials: "same-origin" });
+        let j = {}; try { j = await r.json(); } catch {}
+        if (!r.ok || !j.ok) { erros.push(j.erro || `${arq.name}: o MVO respondeu ${r.status}.`); continue; }
+        if (j.faltam?.length) erros.push(`${arq.name}: não achei a coluna ${j.faltam.join(", ")}.`);
+        j.itens.forEach(x => itens.push({ ...x, estado: "" })); lidos += j.itens.length;
+      } catch (e) { erros.push(`${arq.name}: ${e.message}`); }
+    }
+    siteAdmin.aviso(msg, (lidos ? `${lidos} viagem(ns) lida(s). Confira o resumo e publique. ` : "Nenhuma viagem lida. ") + erros.join(" "),
+                    erros.length && !lidos ? "erro" : erros.length ? "alerta" : "");
+    desenhar();
+    if (lidos) $("lista").scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  const conferir = v => {
+    const a = [], hoje = new Date().toISOString().slice(0, 10);
+    if (!v.lugar) a.push("Sem lugar/destino.");
+    if (!v.dataSaida) a.push("Sem data de saída.");
+    else if (v.dataSaida < hoje) a.push("A data de saída já passou.");
+    if (v.dataVolta && v.dataSaida && v.dataVolta < v.dataSaida) a.push("A volta está antes da saída.");
+    if ((v.exibirAte || v.dataSaida) && (v.exibirAte || v.dataSaida) < hoje) a.push("A data de exibição já passou.");
+    return a;
+  };
+
+  function desenhar() {
+    const pendentes = itens.filter(x => x.estado !== "publicado" && x.estado !== "descartado");
+    $("lista").hidden = !itens.length;
+    $("todas").hidden = pendentes.length < 2; $("todas").textContent = `Publicar todas (${pendentes.length})`;
+    $("itens").replaceChildren(...itens.map((it, i) => {
+      if (it.estado === "descartado") return document.createComment("");
+      const v = it.v, c = document.createElement("div");
+      c.className = "cartao site-cartao-lido" + (it.estado === "publicado" ? " publicado" : ""); c.style.margin = "0";
+      const img = document.createElement(v.fotos?.[0] ? "img" : "div");
+      if (v.fotos?.[0]) { img.src = v.fotos[0]; img.alt = ""; } else { img.className = "vazio"; img.textContent = it.origem === "planilha" ? "Planilha (sem foto)" : "Sem foto"; img.style.padding = "1rem"; }
+      const corpo = document.createElement("div");
+      const campo = (rot, k, tipo = "text", largura = "") => {
+        const d = document.createElement("div"), l = document.createElement("label"); l.textContent = rot;
+        let e;
+        if (tipo === "select") { e = document.createElement("select"); Object.entries(CATS).forEach(([val, nome]) => e.append(new Option(nome, val))); }
+        else { e = document.createElement("input"); e.type = tipo; }
+        e.value = v[k] ?? ""; if (k === "parcelas" && !v[k]) e.value = "";
+        e.oninput = e.onchange = () => { v[k] = e.value; avisos.replaceChildren(...linhasAviso()); };
+        if (largura) d.style.gridColumn = largura;
+        d.append(l, e); return d;
+      };
+      const g = document.createElement("div"); g.className = "campos";
+      g.append(campo("Lugar", "lugar", "text", "span 2"), campo("Seção", "categoria", "select"), campo("Saída", "dataSaida", "date"),
+               campo("Volta", "dataVolta", "date"), campo("Exibir até", "exibirAte", "date"), campo("Valor", "preco"), campo("Parcelas", "parcelas"));
+      const det = document.createElement("p"); det.className = "pequeno muted"; det.style.margin = ".6rem 0 0";
+      det.textContent = [v.descricao, v.blocos?.length ? `${v.blocos.length} bloco(s): ${v.blocos.map(b => b.titulo).join(", ")}` : ""].filter(Boolean).join(" · ");
+      const avisos = document.createElement("div");
+      const linhasAviso = () => [...conferir(v).map(t => { const p = document.createElement("p"); p.className = "pequeno"; p.style.cssText = "color:var(--erro);margin:.4rem 0 0"; p.textContent = "⚠ " + t; return p; }),
+                                 ...(it.notas || []).map(t => { const p = document.createElement("p"); p.className = "pequeno muted"; p.style.margin = ".4rem 0 0"; p.textContent = t; return p; })];
+      avisos.replaceChildren(...linhasAviso());
+      const acoes = document.createElement("div"); acoes.className = "acoes"; acoes.style.cssText = "justify-content:flex-start;margin-top:.8rem";
+      if (it.estado === "publicado") {
+        const a = document.createElement("a"); a.href = it.link; a.target = "_blank"; a.rel = "noopener"; a.className = "btn mini"; a.textContent = "Publicada ✓ Abrir ↗"; acoes.append(a);
+      } else {
+        const pub = document.createElement("button"); pub.type = "button"; pub.className = "btn mini primario"; pub.textContent = "Publicar";
+        pub.onclick = () => publicar(i, pub);
+        const ed = document.createElement("button"); ed.type = "button"; ed.className = "btn mini"; ed.textContent = "Editar antes";
+        ed.onclick = () => { sessionStorage.setItem("site-rascunho", JSON.stringify(v)); location.href = "/site/viagens/nova?rascunho=1"; };
+        const des = document.createElement("button"); des.type = "button"; des.className = "btn mini fantasma"; des.textContent = "Descartar";
+        des.onclick = () => { it.estado = "descartado"; desenhar(); };
+        acoes.append(pub, ed, des);
+      }
+      corpo.append(g, det, avisos, acoes);
+      c.append(img, corpo); return c;
+    }));
+  }
+
+  async function publicar(i, botao) {
+    const it = itens[i], erros = conferir(it.v);
+    if (erros.length) { siteAdmin.aviso(msg, `${it.v.lugar || "Viagem"}: ${erros.join(" ")}`, "erro"); return false; }
+    if (botao) { botao.disabled = true; botao.classList.add("carregando"); }
+    try {
+      const r = await siteAdmin.enviar("/site/viagens/salvar", { dados: it.v });
+      it.estado = "publicado"; it.link = r.link; desenhar(); return true;
+    } catch (e) { siteAdmin.aviso(msg, `${it.v.lugar || "Viagem"}: ${e.message}`, "erro"); if (botao) { botao.disabled = false; botao.classList.remove("carregando"); } return false; }
+  }
+  $("todas").onclick = async () => {
+    const b = $("todas"); b.disabled = true; let ok = 0, falhas = 0;
+    for (const [i, it] of itens.entries()) if (!it.estado) (await publicar(i)) ? ok++ : falhas++;
+    b.disabled = false;
+    siteAdmin.aviso(msg, `${ok} publicada(s) no site.` + (falhas ? ` ${falhas} com problema: corrija e publique de novo.` : ""), falhas ? "alerta" : "");
+  };
+
+  $("arquivos").onchange = e => { receber(e.target.files); e.target.value = ""; };
+  const zona = $("soltar");
+  ["dragenter", "dragover"].forEach(t => zona.addEventListener(t, e => { e.preventDefault(); zona.classList.add("sobre"); }));
+  ["dragleave", "drop"].forEach(t => zona.addEventListener(t, e => { e.preventDefault(); zona.classList.remove("sobre"); }));
+  zona.addEventListener("drop", e => receber(e.dataTransfer.files));
+  document.addEventListener("paste", e => {
+    if (e.target.closest("input, textarea")) return;
+    const imgs = [...(e.clipboardData?.files || [])].filter(f => f.type.startsWith("image/"));
+    if (imgs.length) receber(imgs);
+  });
+})();
+</script>
+{% endblock %}

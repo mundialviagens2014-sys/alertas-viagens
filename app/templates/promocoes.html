@@ -135,6 +135,7 @@
             {% if p.link %}<a class="btn mini" href="{{ p.link }}" target="_blank" rel="noopener">Abrir a oferta ↗</a>{% endif %}
             {% if p.link_fonte %}<a class="btn mini" href="{{ p.link_fonte }}" target="_blank" rel="noopener">Ver a mensagem ↗</a>{% endif %}
             {% if p.imagem %}<a class="btn mini" href="/promocoes/{{ p.id }}/imagem" target="_blank" rel="noopener">Imagem ↗</a>{% endif %}
+            {% if p.fonte != 'site' and pode(usuario, "configurar") %}<a class="btn mini" href="/site/viagens/nova?promocao={{ p.id }}" title="Abre o cadastro de viagem do site já preenchido com esta promoção">Publicar no site</a>{% endif %}
             {% if p.status == 'ativa' %}
               {% if p.precisa_revisao %}<form class="inline" method="post" action="/promocoes/{{ p.id }}/conferir"><button class="btn mini primario">Marcar como conferida</button></form>{% endif %}
               <form class="inline" method="post" action="/promocoes/{{ p.id }}/descartar"><button class="btn mini fantasma">Descartar</button></form>

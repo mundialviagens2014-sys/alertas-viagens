@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% block titulo %}Site da agência{% endblock %}
+{% block conteudo %}
+<div class="topo">
+  <div>
+    <h1>Site da agência</h1>
+    <p class="sub">As viagens à venda em <a href="{{ site_url }}" target="_blank" rel="noopener">{{ site_url.split('//')[-1] }}</a>:
+      promoções, grupos, pacotes e peregrinações. O que você muda aqui vai direto para o site. As expiradas somem do site sozinhas.</p>
+  </div>
+  <div class="acoes">
+    <a class="btn" href="/site/importar">Por foto ou planilha</a>
+    <a class="btn primario" href="/site/viagens/nova">+ Nova viagem</a>
+  </div>
+</div>
+{% set aba = 'viagens' %}{% include "site/_abas.html" %}
+
+{% if erro %}<p class="aviso erro">{{ erro }}</p>{% endif %}
+
+<div class="numeros">
+  <a class="numero {{ 'destaque' if filtro == 'no_site' }}" href="/site?ver=no_site" style="text-decoration:none"><b>{{ numeros.ativas }}</b><span>viagens no site</span></a>
+  <div class="numero"><b>{{ numeros.destaque }}</b><span>destacadas (aparecem primeiro)</span></div>
+  <a class="numero {{ 'destaque' if filtro == 'expiradas' }}" href="/site?ver=expiradas" style="text-decoration:none"><b>{{ numeros.expiradas }}</b><span>expiradas</span></a>
+  <a class="numero {{ 'destaque' if filtro == 'todas' }}" href="/site?ver=todas" style="text-decoration:none"><b>{{ total }}</b><span>cadastradas</span></a>
+</div>
+
+{% if lista %}
+<div class="site-lista">
+  {% for p in lista %}
+  <article class="site-item {{ '' if p.ativa else 'expirada' }}">
+    <img src="/site/foto/promocoes/{{ p.id }}" alt="" loading="lazy" onerror="this.outerHTML='<div class=&quot;sem-foto&quot;></div>'">
+    <div>
+      <h3>{{ p.lugar or "Sem nome" }}
+        <span class="etiqueta {{ 'ok' if p.ativa else 'off' }}">{{ 'No site' if p.ativa else 'Expirada' }}</span>
+        {% if p.destaque %}<span class="etiqueta site">Destaque</span>{% endif %}</h3>
+      <div class="pequeno muted">{{ p.categoria_nome }}{% if p.etiqueta %} · {{ p.etiqueta }}{% endif %}
+        · {{ p.dataSaida|default('', true) and p.dataSaida.split('-')|reverse|join('/') }}{% if p.dataVolta %} a {{ p.dataVolta.split('-')|reverse|join('/') }}{% endif %}
+        · <b>{{ p.preco_texto }}</b>{% if p.parcelas_texto %} {{ p.parcelas_texto }}{% endif %}
+        · visível até {{ (p.exibirAte or '').split('-')|reverse|join('/') }}</div>
+      {% if p.descricao %}<div class="pequeno">{{ p.descricao }}</div>{% endif %}
+    </div>
+    <div class="acoes-linha">
+      <a class="btn mini" href="{{ p.link }}" target="_blank" rel="noopener">Abrir ↗</a>
+      <button type="button" class="btn mini" data-copiar="{{ p.link }}">Copiar link</button>
+      <a class="btn mini primario" href="/site/viagens/{{ p.id }}/editar">Editar</a>
+      <form class="inline" method="post" action="/site/viagens/{{ p.id }}/destaque">
+        <input type="hidden" name="destaque" value="{{ '0' if p.destaque else '1' }}">
+        <button class="btn mini fantasma">{{ 'Tirar destaque' if p.destaque else 'Destacar' }}</button></form>
+      <form class="inline" method="post" action="/site/viagens/{{ p.id }}/remover"
+            onsubmit="return confirm('Remover “{{ (p.lugar or '')|replace("'", "") }}” do site? Não dá para desfazer.')">
+        <button class="btn mini fantasma">Remover</button></form>
+    </div>
+  </article>
+  {% endfor %}
+</div>
+{% elif not erro %}
+<div class="vazio"><b>{{ 'Nenhuma viagem no site' if filtro == 'no_site' else 'Nada por aqui' }}</b>
+  Cadastre uma viagem ou envie a arte de uma promoção.</div>
+{% endif %}
+<script>
+document.querySelectorAll("[data-copiar]").forEach(b => b.onclick = async () => {
+  const ok = await siteAdmin.copiar(b.dataset.copiar);
+  b.textContent = ok ? "Copiado" : b.dataset.copiar; setTimeout(() => b.textContent = "Copiar link", 2000);
+});
+</script>
+{% endblock %}

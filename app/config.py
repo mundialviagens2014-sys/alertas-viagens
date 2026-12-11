@@ -115,6 +115,11 @@ class Settings:
         # SITE_FIREBASE_PROJETO vazio desliga a leitura.
         self.site_firebase_projeto = os.getenv("SITE_FIREBASE_PROJETO", "mundial-viagens").strip()
         self.site_agencia_url = os.getenv("SITE_AGENCIA_URL", "https://mundialviagens.com").strip()
+        # Painel do site dentro do MVO (Site da agência): grava no Firestore do site com o login de administrador
+        # do site. A chave abaixo é a chave pública do app web do site (a mesma que está no js/conexao.js dele).
+        self.site_firebase_api_key = os.getenv("SITE_FIREBASE_API_KEY", "AIzaSyAosQ8pOaK0724W4IO3jD1smDUS5p788_A").strip()
+        self.site_admin_email = os.getenv("SITE_ADMIN_EMAIL", "").strip()
+        self.site_admin_senha = os.getenv("SITE_ADMIN_SENHA", "")
         # robô de reservas na nuvem (GitHub Actions): com este token o MVO chama o robô na hora em que alguém pede
         # um bilhete; sem ele, o robô passa sozinho a cada 10 minutos
         self.github_token_robo = os.getenv("GITHUB_TOKEN_ROBO", "").strip()

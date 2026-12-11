@@ -1,0 +1,29 @@
+/* Site da agência (painel do mundialviagens.com dentro do MVO) */
+.site-nav { margin-bottom: 1.25rem; }
+.site-lista { display: grid; gap: .6rem; }
+.site-item { display: grid; grid-template-columns: 84px minmax(0, 1fr) auto; gap: .9rem; align-items: center; background: var(--papel);
+  border: 1px solid var(--linha); border-radius: var(--raio); padding: .7rem .8rem; box-shadow: var(--sombra-xs); }
+.site-item.expirada { opacity: .62; }
+.site-item img, .site-item .sem-foto { width: 84px; height: 64px; border-radius: 8px; object-fit: cover; background: var(--papel-2); border: 1px solid var(--linha); }
+.site-item h3 { margin: 0 0 .2rem; font-size: 1rem; display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
+.site-item .acoes-linha { display: flex; gap: .35rem; flex-wrap: wrap; justify-content: flex-end; }
+@media (max-width: 720px) { .site-item { grid-template-columns: 64px minmax(0, 1fr); } .site-item img, .site-item .sem-foto { width: 64px; height: 52px; }
+  .site-item .acoes-linha { grid-column: 1 / -1; justify-content: flex-start; } }
+.site-fotos { display: flex; gap: .6rem; flex-wrap: wrap; margin-top: .5rem; }
+.site-fotos figure { position: relative; margin: 0; }
+.site-fotos img { width: 120px; height: 90px; object-fit: cover; border-radius: 8px; border: 1px solid var(--linha); display: block; }
+.site-fotos button { position: absolute; top: 4px; right: 4px; width: 24px; height: 24px; border-radius: 50%; border: 0; background: rgba(0,0,0,.65); color: #fff; cursor: pointer; line-height: 1; }
+.site-bloco { border: 1px solid var(--linha); border-radius: 10px; padding: .8rem; margin-bottom: .7rem; background: var(--papel-2); }
+.site-bloco__topo { display: flex; justify-content: space-between; align-items: center; margin-bottom: .6rem; gap: .5rem; }
+.site-bloco__topo div { display: flex; gap: .25rem; }
+.site-bloco img { max-width: 220px; border-radius: 8px; margin-top: .5rem; display: block; }
+.site-bloco .campos { grid-template-columns: 90px minmax(0, 1fr); }
+.site-bloco .campos .inteiro { grid-column: 1 / -1; }
+.site-soltar { border: 2px dashed var(--linha-forte); border-radius: var(--raio); padding: 2rem 1rem; text-align: center; background: var(--papel-2); transition: background .15s; }
+.site-soltar.sobre { background: #eaf1fd; border-color: var(--azul-medio, #2f6fd6); }
+.site-cartao-lido { display: grid; grid-template-columns: 140px minmax(0, 1fr); gap: 1rem; }
+.site-cartao-lido img { width: 140px; border-radius: 8px; border: 1px solid var(--linha); }
+.site-cartao-lido.publicado { opacity: .6; }
+@media (max-width: 720px) { .site-cartao-lido { grid-template-columns: 1fr; } }
+.site-msg { margin-top: .8rem; }
+.site-msg:empty { display: none; }

@@ -1,0 +1,173 @@
+{% extends "base.html" %}
+{% block titulo %}{{ 'Editar viagem' if doc_id else 'Nova viagem' }} · Site{% endblock %}
+{% block conteudo %}
+<div class="topo">
+  <div>
+    <h1>{{ ('Editando: ' ~ titulo) if doc_id else 'Nova viagem no site' }}</h1>
+    <p class="sub">Promoção, grupo, pacote ou peregrinação. Aparece na página de vendas e nas próximas saídas do site.</p>
+  </div>
+</div>
+{% set aba = 'editar' if doc_id else 'nova' %}{% include "site/_abas.html" %}
+{% if origem %}<p class="aviso alerta">{{ origem }}</p>{% endif %}
+
+<form id="form" class="cartao" autocomplete="off">
+  <div class="campos">
+    <div><label for="categoria">Seção do site *</label>
+      <select id="categoria">{% for k, nome in categorias.items() %}<option value="{{ k }}">{{ nome }}</option>{% endfor %}</select></div>
+    <div style="grid-column:span 2"><label for="lugar">Lugar *</label><input id="lugar" maxlength="120" required placeholder="Ex.: Gramado e Canela"></div>
+    <div><label for="etiqueta">Etiqueta (continente/tipo)</label><input id="etiqueta" maxlength="60" placeholder="Ex.: Europa"></div>
+  </div>
+  <div class="campos" style="margin-top:1rem">
+    <div style="grid-column:1/-1"><label for="descricao">Detalhes do pacote</label><input id="descricao" maxlength="200" placeholder="Ex.: 7 noites · Aéreo e hotel"></div>
+    <div style="grid-column:1/-1"><label for="sobre">Apresentação do pacote</label><textarea id="sobre" rows="4" maxlength="3000"></textarea>
+      <button type="button" class="btn mini" id="escrever" style="margin-top:.4rem" title="A IA escreve os detalhes, a apresentação e a etiqueta com o que está preenchido (sem inventar preço, datas ou itens)">✨ Escrever com IA</button></div>
+  </div>
+  <div class="campos" style="margin-top:1rem">
+    <div><label for="saida">Data de saída *</label><input id="saida" type="date" required></div>
+    <div><label for="volta">Data de volta</label><input id="volta" type="date"></div>
+    <div><label for="ate">Exibir no site até *</label><input id="ate" type="date">
+      <p class="pequeno muted" style="margin:.3rem 0 0">Depois desta data a viagem some do site. Vazio = data de saída.</p></div>
+    <div><label for="preco">Valor</label><input id="preco" maxlength="40" placeholder="8.640 ou A definir">
+      <p class="pequeno muted" style="margin:.3rem 0 0">Número vira “a partir de R$ 8.640”. Texto (“Sob consulta”) aparece como está.</p></div>
+    <div><label for="parcelas">Parcelas (opcional)</label><input id="parcelas" inputmode="numeric" maxlength="3" placeholder="10">
+      <p class="pequeno muted" style="margin:.3rem 0 0">Mostra “em até 10x” ao lado do valor.</p></div>
+  </div>
+
+  <div style="margin-top:1.2rem">
+    <label>Fotos (até 3)</label>
+    <p class="pequeno muted" style="margin:0 0 .4rem">As imagens são reduzidas automaticamente. Com mais de uma, elas se alternam no card.</p>
+    <input id="fotos" type="file" accept="image/*" multiple>
+    <div id="miniaturas" class="site-fotos"></div>
+  </div>
+
+  <div style="margin-top:1.4rem">
+    <label>Blocos de conteúdo</label>
+    <p class="pequeno muted" style="margin:0 0 .6rem">Monte a página da viagem em blocos (roteiro, o que está incluso, hotel, dicas…). Use ↑ ↓ para mudar a ordem.</p>
+    <div id="blocos"></div>
+    <div class="acoes" style="justify-content:flex-start">
+      <button type="button" class="btn mini" data-bloco="texto">+ Bloco de texto</button>
+      <button type="button" class="btn mini" data-bloco="lista">+ Lista com ✓</button>
+      <button type="button" class="btn mini" data-bloco="foto">+ Foto com texto</button>
+    </div>
+  </div>
+
+  <label style="margin-top:1.2rem;display:flex;gap:.5rem;align-items:center;font-weight:500"><input type="checkbox" id="destaque" style="width:auto"> Destacar (card em largura total, aparece primeiro)</label>
+
+  <div class="acoes" style="justify-content:flex-start;margin-top:1rem">
+    <button class="btn primario" id="salvar">{{ 'Salvar alterações' if doc_id else 'Publicar viagem' }}</button>
+    <a class="btn fantasma" href="/site">Cancelar</a>
+  </div>
+  <div id="msg" class="site-msg" role="status"></div>
+</form>
+
+<script>
+(() => {
+  const docId = {{ (doc_id or '')|tojson }}, HOJE = {{ hoje|tojson }};
+  let v = {{ viagem|tojson }};
+  if (!docId && new URLSearchParams(location.search).has("rascunho")) {   // "Editar antes" da tela Por foto ou planilha
+    try { v = JSON.parse(sessionStorage.getItem("site-rascunho")) || v; } catch {}
+  }
+  const $ = id => document.getElementById(id), msg = $("msg");
+  let fotos = [...(v.fotos || [])], blocos = (v.blocos || []).map(b => ({ ...b }));
+  const TIPOS = { texto: "Texto", lista: "Lista com ✓", foto: "Foto com texto" };
+
+  $("categoria").value = v.categoria || "promocao"; $("lugar").value = v.lugar || ""; $("etiqueta").value = v.etiqueta || "";
+  $("descricao").value = v.descricao || ""; $("sobre").value = v.sobre || ""; $("saida").value = v.dataSaida || "";
+  $("volta").value = v.dataVolta || ""; $("ate").value = v.exibirAte || "";
+  $("preco").value = typeof v.preco === "number" ? String(v.preco).replace(".", ",") : (v.preco && v.preco !== "A definir" ? v.preco : "");
+  $("parcelas").value = v.parcelas || ""; $("destaque").checked = !!v.destaque;
+  let ateManual = !!(docId && v.exibirAte);
+  $("ate").oninput = () => ateManual = true;
+  $("saida").onchange = () => { if (!ateManual) $("ate").value = $("saida").value; };
+
+  function desenharFotos() {
+    $("miniaturas").replaceChildren(...fotos.map((src, i) => {
+      const f = document.createElement("figure"), im = document.createElement("img"), b = document.createElement("button");
+      im.src = src; im.alt = ""; b.type = "button"; b.textContent = "×"; b.title = "Tirar esta foto";
+      b.onclick = () => { fotos.splice(i, 1); desenharFotos(); };
+      f.append(im, b); return f;
+    }));
+  }
+  $("fotos").onchange = async e => {
+    for (const arq of [...e.target.files]) {
+      if (fotos.length >= 3) { siteAdmin.aviso(msg, "No máximo 3 fotos.", "alerta"); break; }
+      try { fotos.push(await siteAdmin.reduzir(arq)); } catch { siteAdmin.aviso(msg, `Não consegui ler “${arq.name}”. Use JPG ou PNG.`, "erro"); }
+    }
+    e.target.value = ""; desenharFotos();
+  };
+
+  function desenharBlocos() {
+    $("blocos").replaceChildren(...blocos.map((b, i) => {
+      const w = document.createElement("div"); w.className = "site-bloco";
+      const topo = document.createElement("div"); topo.className = "site-bloco__topo";
+      const t = document.createElement("strong"); t.textContent = `${i + 1}. ${TIPOS[b.tipo] || b.tipo}`;
+      const ctr = document.createElement("div");
+      const bt = (txt, title, fn, off) => { const x = document.createElement("button"); x.type = "button"; x.className = "btn mini fantasma"; x.textContent = txt; x.title = title; x.disabled = !!off; x.onclick = fn; return x; };
+      const mover = d => { [blocos[i], blocos[i + d]] = [blocos[i + d], blocos[i]]; desenharBlocos(); };
+      ctr.append(bt("↑", "Subir", () => mover(-1), i === 0), bt("↓", "Descer", () => mover(1), i === blocos.length - 1),
+                 bt("×", "Tirar este bloco", () => { blocos.splice(i, 1); desenharBlocos(); }));
+      topo.append(t, ctr);
+      const g = document.createElement("div"); g.className = "campos";
+      const campo = (rot, el, cls) => { const d = document.createElement("div"), l = document.createElement("label"); l.textContent = rot; d.append(l, el); if (cls) d.className = cls; return d; };
+      const inp = (k, ph, max) => { const e = document.createElement("input"); e.value = b[k] || ""; e.placeholder = ph; e.maxLength = max; e.oninput = () => b[k] = e.value; return e; };
+      const ta = (k, ph) => { const e = document.createElement("textarea"); e.rows = 4; e.value = b[k] || ""; e.placeholder = ph; e.maxLength = 900; e.oninput = () => b[k] = e.value; return e; };
+      if (b.tipo !== "foto") g.append(campo("Ícone", inp("icone", "✈️", 4)));
+      g.append(campo("Título", inp("titulo", b.tipo === "lista" ? "Ex.: O que está incluso" : "Ex.: Roteiro dia a dia", 60), b.tipo === "foto" ? "inteiro" : ""));
+      g.append(campo(b.tipo === "lista" ? "Itens (um por linha)" : "Texto",
+        ta("texto", b.tipo === "lista" ? "Passagem aérea\nHospedagem com café da manhã\nTraslados" : "Escreva aqui…"), "inteiro"));
+      w.append(topo, g);
+      if (b.tipo === "foto") {
+        const f = document.createElement("input"); f.type = "file"; f.accept = "image/*"; f.style.marginTop = ".6rem";
+        f.onchange = async () => { try { b.foto = await siteAdmin.reduzir(f.files[0], 800, 0.65); desenharBlocos(); } catch { siteAdmin.aviso(msg, "Não consegui ler a imagem.", "erro"); } };
+        w.append(f);
+        if (b.foto) { const im = document.createElement("img"); im.src = b.foto; im.alt = ""; w.append(im); }
+      }
+      return w;
+    }));
+  }
+  document.querySelectorAll("[data-bloco]").forEach(b => b.onclick = () => { blocos.push({ tipo: b.dataset.bloco, icone: "", titulo: "", texto: "", foto: "" }); desenharBlocos(); });
+
+  const dados = () => ({
+    categoria: $("categoria").value, lugar: $("lugar").value.trim(), etiqueta: $("etiqueta").value.trim(),
+    descricao: $("descricao").value.trim(), sobre: $("sobre").value.trim(), dataSaida: $("saida").value,
+    dataVolta: $("volta").value, exibirAte: $("ate").value || $("saida").value, preco: $("preco").value,
+    parcelas: $("parcelas").value, destaque: $("destaque").checked, fotos, blocos
+  });
+
+  $("escrever").onclick = async () => {
+    const b = $("escrever"); b.disabled = true; b.classList.add("carregando"); siteAdmin.aviso(msg, "A IA está escrevendo…");
+    try {
+      const r = await siteAdmin.enviar("/site/ia/texto", { dados: dados() });
+      if (r.descricao) $("descricao").value = r.descricao;
+      if (r.sobre) $("sobre").value = r.sobre;
+      if (r.etiqueta && !$("etiqueta").value) $("etiqueta").value = r.etiqueta;
+      if (r.incluso?.length && !blocos.some(x => x.tipo === "lista")) blocos.push({ tipo: "lista", icone: "✅", titulo: "O que está incluso", texto: r.incluso.join("\n"), foto: "" });
+      if (r.dicas && !blocos.some(x => /dica|observ/i.test(x.titulo || ""))) blocos.push({ tipo: "texto", icone: "💡", titulo: "Dicas", texto: r.dicas, foto: "" });
+      desenharBlocos(); siteAdmin.aviso(msg, "Texto escrito. Confira e ajuste antes de publicar.", "");
+    } catch (e) { siteAdmin.aviso(msg, e.message, "erro"); }
+    finally { b.disabled = false; b.classList.remove("carregando"); }
+  };
+
+  $("form").onsubmit = async e => {
+    e.preventDefault();
+    const d = dados();
+    if (!d.dataSaida) return siteAdmin.aviso(msg, "Preencha a data de saída.", "erro");
+    if (d.dataVolta && d.dataVolta < d.dataSaida) return siteAdmin.aviso(msg, "A data de volta não pode ser antes da saída.", "erro");
+    if (d.exibirAte < HOJE) return siteAdmin.aviso(msg, "A data de exibição já passou; a viagem não apareceria no site.", "erro");
+    const b = $("salvar"); b.disabled = true; b.classList.add("carregando"); siteAdmin.aviso(msg, "Publicando no site…");
+    try {
+      const r = await siteAdmin.enviar("/site/viagens/salvar", { id: docId || null, dados: d });
+      const copiado = await siteAdmin.copiar(r.link);
+      siteAdmin.aviso(msg, "", "");
+      msg.className = "site-msg aviso";
+      msg.append((r.editada ? "Viagem atualizada no site." : "Viagem publicada no site.") + " Link" + (copiado ? " (já copiado)" : "") + ": ");
+      const a = document.createElement("a"); a.href = r.link; a.target = "_blank"; a.rel = "noopener"; a.textContent = r.link; msg.append(a);
+      msg.append(" · "); const l = document.createElement("a"); l.href = "/site"; l.textContent = "Ver todas"; msg.append(l);
+      if (!docId) { b.textContent = "Publicada ✓"; return; }
+    } catch (err) { siteAdmin.aviso(msg, err.message, "erro"); }
+    b.disabled = false; b.classList.remove("carregando");
+  };
+  desenharFotos(); desenharBlocos();
+})();
+</script>
+{% endblock %}
