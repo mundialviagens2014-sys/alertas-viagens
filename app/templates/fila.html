@@ -27,6 +27,18 @@
     <img src="/static/app/fonte-site.svg?v={{ versao }}" alt=""><span class="am-fonte-rotulo" aria-hidden="true">Site</span></button></form>{% endif %}
 </div>
 
+{% if nivel_google %}
+<form method="post" action="/configuracoes/google-flights/nivel" class="nivel-google cartao"
+      style="display:flex;flex-wrap:wrap;align-items:center;gap:.6rem 1.2rem;padding:.7rem 1rem;margin-bottom:1rem">
+  <strong>Procurar promoções por preço no Google Flights:</strong>
+  {% for valor, nome in [("baixo", "Baixo"), ("medio", "Médio"), ("alto", "Alto")] %}
+  <label class="opcao" style="margin:0"><input type="radio" name="nivel_preco" value="{{ valor }}" {{ 'checked' if nivel_google == valor }}
+    onchange="this.form.requestSubmit()"><span>{{ nome }}</span></label>
+  {% endfor %}
+  <noscript><button class="btn">Salvar</button></noscript>
+</form>
+{% endif %}
+
 <div class="numeros">
   <div class="numero destaque"><b>{{ resumo.pendentes }}</b><span>envios pendentes</span></div>
   <div class="numero"><b>{{ resumo.promocoes }}</b><span>promoções com interessados</span></div>

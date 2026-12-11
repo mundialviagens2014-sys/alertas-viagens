@@ -394,3 +394,20 @@ def test_app_instalavel(db, site):
     pagina = site.get("/clientes").text
     assert 'rel="manifest" href="/manifest.webmanifest?v=' in pagina and "/sw.js" in pagina
     assert "data-instalar" in pagina and 'id="instalar-iphone"' in pagina
+
+
+def test_nivel_de_preco_do_google_na_fila_de_envio(db, monkeypatch):
+    from fastapi.testclient import TestClient
+    from app.main import app
+    from app.servicos import ler_estado
+    monkeypatch.setattr(settings, "serpapi_key", "teste")
+    with TestClient(app) as site:
+        site.post("/login", data={"login": "admin", "senha": "admin123"})
+        pagina = site.get("/").text
+        assert "Procurar promoções por preço no Google Flights" in pagina
+        assert 'value="baixo" checked' in pagina
+        site.post("/configuracoes/google-flights/nivel", data={"nivel_preco": "alto"})
+        assert ler_estado(db, "google_flights:nivel_preco") == "alto"
+        assert 'value="alto" checked' in site.get("/").text
+        site.post("/configuracoes/google-flights/nivel", data={"nivel_preco": "qualquer"})   # valor inválido: não muda
+        assert ler_estado(db, "google_flights:nivel_preco") == "alto"

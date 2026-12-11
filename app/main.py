@@ -481,7 +481,9 @@ def fila(request: Request, revisar: Inteiro = 0, ver: str = "", q: str = "", ori
     for aviso in avisos:
         avisar(request, aviso, "erro")
     filtrando = bool(q.strip() or origem.strip() or destino.strip() or tipo or fonte or ordem != "recentes")
-    return render(request, "fila.html", usuario, grupos=lista, resumo=resumo, ver=ver,
+    from .collectors import google_flights
+    nivel_google = google_flights.nivel_preco(db) if settings.serpapi_key and pode(usuario, "configurar") else None
+    return render(request, "fila.html", usuario, grupos=lista, resumo=resumo, ver=ver, nivel_google=nivel_google,
                   coletas=coleta.ultima_execucao, tem_telegram=bool(settings.telegram_api_id),
                   tem_google=bool(settings.serpapi_key), tem_site=bool(settings.site_firebase_projeto), emitir=emitir, confirmacoes=confirmacoes,
                   q=q, origem=origem, destino=destino, tipo=tipo, fonte=fonte, ordem=ordem, ordens=ORDENS_FILA,
@@ -1760,6 +1762,18 @@ def salvar_modelo(request: Request, texto: str = Form(...), db: Session = Depend
     db.commit()
     avisar(request, "Modelo de mensagem salvo.")
     return voltar("/configuracoes#mensagem")
+
+
+@app.post("/configuracoes/google-flights/nivel")
+def salvar_nivel_google(request: Request, nivel_preco: str = Form(""), db: Session = Depends(get_db),
+                        usuario: Usuario = Depends(pode_configurar)):
+    """Atalho da fila de envio: só o nível de preço das promoções do Google Flights."""
+    from .collectors import google_flights
+    if nivel_preco in google_flights.NIVEIS:
+        gravar_estado(db, "google_flights:nivel_preco", nivel_preco)
+        nome = {"baixo": "baixo", "medio": "médio", "alto": "alto"}[nivel_preco]
+        avisar(request, f"Google Flights: procurando promoções com preço {nome}.", "ok")
+    return voltar("/")
 
 
 @app.post("/configuracoes/google-flights")
