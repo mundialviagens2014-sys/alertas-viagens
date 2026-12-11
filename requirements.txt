@@ -14,5 +14,6 @@ psycopg[binary]>=3.1
 cryptography>=42          # logins e senhas das contas de milhas guardados com criptografia
 reportlab>=4.2           # PDF do bilhete (comprovante de reserva) e das propostas de viagem
 python-docx>=1.1         # Word das propostas de viagem
+segno>=1.5               # QR Code do PIX das cobranças (e do WhatsApp); sem dependências
 # Testes:
 pytest>=8

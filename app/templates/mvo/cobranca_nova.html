@@ -1,0 +1,167 @@
+{% extends "base.html" %}
+{% from "_macros.html" import rota_emissao %}
+{% block titulo %}Nova cobrança{% endblock %}
+{% block conteudo %}
+<div class="topo">
+  <div>
+    <h1>Nova cobrança</h1>
+    <p class="sub">Escolha de quem é a cobrança. No fim, o MVO gera o link com o valor e o PIX para você mandar.</p>
+  </div>
+  <div class="acoes"><a class="btn" href="/cobrancas">‹ Cobranças</a></div>
+</div>
+
+<nav class="segmentos" aria-label="De quem é a cobrança" style="margin-bottom:1rem">
+  {% for chave, nome in tipos.items() %}
+  <a href="/cobrancas/nova?tipo={{ chave }}" class="{{ 'ativo' if tipo == chave }}">{{ nome }}</a>
+  {% endfor %}
+</nav>
+
+{# 1) de quem: a agência ou o cliente final e o período das emissões (recarrega a lista) #}
+{% if tipo == "agencia" %}
+<form class="cartao" method="get" action="/cobrancas/nova">
+  <input type="hidden" name="tipo" value="agencia">
+  <div class="campos">
+    <div style="grid-column:span 2"><label for="agencia">Agência</label>
+      <select id="agencia" name="agencia" data-escolha required>
+        <option value="">Escolha a agência…</option>
+        {% for a in agencias %}<option value="{{ a.id }}" {{ 'selected' if da_agencia and da_agencia.id == a.id }}>{{ a.nome }} · {{ a.tipo_negocio or "B2B" }}</option>{% endfor %}
+      </select></div>
+    <div><label for="de">Emissões de</label><input id="de" type="date" name="de" value="{{ de }}"></div>
+    <div><label for="ate">até</label><input id="ate" type="date" name="ate" value="{{ ate }}"></div>
+    <div style="align-self:end"><button class="btn">Ver as emissões</button></div>
+  </div>
+</form>
+{% elif tipo == "cliente" %}
+<form class="cartao" method="get" action="/cobrancas/nova">
+  <input type="hidden" name="tipo" value="cliente">
+  <div class="campos">
+    <div style="grid-column:span 2"><label for="cliente">Cliente final</label>
+      <input id="cliente" name="cliente" type="text" list="lista-clientes-cobranca" value="{{ v.cliente or '' }}" placeholder="Nome como está na emissão" required>
+      <datalist id="lista-clientes-cobranca">{% for nome in clientes %}<option value="{{ nome }}">{% endfor %}</datalist></div>
+    <div><label for="de">Vendas de</label><input id="de" type="date" name="de" value="{{ de }}"></div>
+    <div><label for="ate">até</label><input id="ate" type="date" name="ate" value="{{ ate }}"></div>
+    <div style="align-self:end"><button class="btn">Ver as vendas</button></div>
+  </div>
+</form>
+{% endif %}
+
+{% set escolhido = (tipo == "agencia" and da_agencia) or (tipo == "cliente" and (v.cliente or do_cliente)) or tipo == "avulsa" %}
+{% if escolhido %}
+<form method="post" action="/cobrancas/nova" id="form-cobranca">
+  <input type="hidden" name="tipo" value="{{ tipo }}">
+  <input type="hidden" name="de" value="{{ de }}"><input type="hidden" name="ate" value="{{ ate }}">
+  {% if da_agencia %}<input type="hidden" name="agencia" value="{{ da_agencia.id }}">{% endif %}
+  {% if tipo == "cliente" %}<input type="hidden" name="cliente" value="{{ v.cliente or '' }}">{% if do_cliente %}<input type="hidden" name="cliente_id" value="{{ do_cliente.id }}">{% endif %}{% endif %}
+  <div class="grade-2" style="grid-template-columns:minmax(0,1.7fr) minmax(280px,1fr)">
+    <div>
+      {% if tipo != "avulsa" %}
+      <section class="cartao">
+        <div class="topo" style="margin-bottom:.5rem">
+          <h2 style="margin:0">{{ "Emissões da agência sem cobrança" if tipo == "agencia" else "Vendas do cliente sem cobrança" }}</h2>
+          {% if emissoes %}<label class="campo-check pequeno" style="margin:0"><input type="checkbox" id="marcar-todas" {{ 'checked' if marcadas|length == emissoes|length }}> marcar todas</label>{% endif %}
+        </div>
+        {% if emissoes %}
+        <div class="rolagem">
+        <table class="tabela">
+          <thead><tr><th></th><th>Emissão</th><th>Localizador</th><th>Trecho</th><th>Quem emitiu</th><th class="num">Valor</th></tr></thead>
+          <tbody>
+          {% for e in emissoes %}
+            <tr>
+              <td><input type="checkbox" name="emissao_id" value="{{ e.id }}" data-valor="{{ e.total }}" aria-label="Cobrar a emissão {{ e.localizador or e.id }}" {{ 'checked' if e.id in marcadas }}></td>
+              <td class="pequeno" style="white-space:nowrap">{{ e.data_emissao|data }}</td>
+              <td><a class="codigo" href="/emissoes/{{ e.id }}" target="_blank" rel="noopener">{{ e.localizador or "ver" }}</a></td>
+              <td class="pequeno">{{ rota_emissao(e) }}<div class="muted">{{ e.qtd_passageiros }} passageiro{{ 's' if e.qtd_passageiros != 1 }}{% if e.data_ida %} · voo {{ e.data_ida|data }}{% endif %}</div></td>
+              <td class="pequeno">{{ e.emissor_nome or "—" }}</td>
+              <td class="num">{% if e.total %}{{ e.total|dinheiro }}{% else %}<span class="menos" title="A emissão está sem preço de venda">sem valor</span>{% endif %}</td>
+            </tr>
+          {% endfor %}
+          </tbody>
+        </table>
+        </div>
+        <p class="ajuda">O valor é o total da emissão (passagem + taxas). Emissão que já está em outra cobrança não aparece aqui.</p>
+        {% else %}
+        <p class="muted">Nenhuma emissão sem cobrança neste período{% if tipo == "cliente" %} para “{{ v.cliente }}”{% endif %}. Mude as datas acima ou cobre um valor avulso abaixo.</p>
+        {% endif %}
+      </section>
+      {% endif %}
+
+      <section class="cartao">
+        <h2>{{ "O que está sendo cobrado" if tipo == "avulsa" else "Outros valores (opcional)" }}</h2>
+        {% set avulsos = v.avulsos or [] %}
+        {% for n in range(3 if tipo != "avulsa" else 4) %}
+        <div class="campos" style="grid-template-columns:minmax(0,1fr) 160px; margin-bottom:.6rem">
+          <div>{% if loop.first %}<label>Descrição</label>{% endif %}
+            <input name="avulso_descricao" type="text" maxlength="200" aria-label="Descrição do valor {{ n + 1 }}" value="{{ avulsos[n][0] if avulsos|length > n else '' }}" placeholder="{{ 'Ex.: Sinal do pacote Gramado' if tipo == 'avulsa' else 'Ex.: Taxa de remarcação' }}"></div>
+          <div>{% if loop.first %}<label>Valor (R$)</label>{% endif %}
+            <input name="avulso_valor" type="text" inputmode="decimal" aria-label="Valor {{ n + 1 }} em reais" data-avulso value="{{ ('%.2f'|format(avulsos[n][1])|replace('.', ',')) if avulsos|length > n else '' }}" placeholder="0,00"></div>
+        </div>
+        {% endfor %}
+      </section>
+
+      <section class="cartao">
+        <h2>Quem paga e quando</h2>
+        <div class="campos">
+          <div style="grid-column:span 2"><label for="devedor_nome">Nome de quem paga</label>
+            <input id="devedor_nome" name="devedor_nome" type="text" maxlength="160" value="{{ devedor }}" required></div>
+          <div><label for="devedor_telefone">WhatsApp de quem paga</label>
+            <input id="devedor_telefone" name="devedor_telefone" type="tel" value="{{ telefone }}" placeholder="(85) 99999-8888">
+            <div class="ajuda">Para o botão “Mandar no WhatsApp”.</div></div>
+          <div><label for="vencimento">Vencimento</label><input id="vencimento" name="vencimento" type="date" value="{{ vencimento }}"></div>
+          {% if recebedores|length > 1 %}
+          <div><label for="recebedor">Conta que recebe (PIX)</label>
+            <select id="recebedor" name="recebedor">{% for r in recebedores %}<option {{ 'selected' if v.recebedor == r.nome }}>{{ r.nome }}</option>{% endfor %}</select></div>
+          {% endif %}
+        </div>
+        <div style="margin-top:1rem"><label for="descricao">Recado para quem paga (opcional)</label>
+          <textarea id="descricao" name="descricao" maxlength="600" style="min-height:64px" placeholder="Aparece na página da cobrança. Ex.: Emissões da primeira quinzena de dezembro.">{{ v.descricao or '' }}</textarea></div>
+        <div style="margin-top:1rem"><label for="observacao">Observação interna (opcional)</label>
+          <textarea id="observacao" name="observacao" maxlength="600" style="min-height:52px" placeholder="Só a equipe vê.">{{ v.observacao or '' }}</textarea></div>
+      </section>
+    </div>
+
+    <aside style="position:sticky; top:1rem">
+      <div class="cartao">
+        <h2>Resumo</h2>
+        <ul class="resumo-lado">
+          {% if tipo != "avulsa" %}<li><span>Emissões marcadas</span><b id="r-qtd">{{ marcadas|length }}</b></li>
+          <li><span>Soma das emissões</span><b id="r-emissoes">{{ total_marcado|dinheiro }}</b></li>{% endif %}
+          <li><span>Outros valores</span><b id="r-avulsos">R$ 0,00</b></li>
+          <li><span>Total da cobrança</span><b id="r-total" style="font-size:1.25rem">{{ total_marcado|dinheiro }}</b></li>
+        </ul>
+        {% if not recebedores %}
+        <p class="ajuda" style="color:var(--alerta)">Ainda não há chave PIX cadastrada: a página sai sem o QR Code.{% if pode_configurar %} <a href="/cobrancas/recebimento">Cadastrar agora</a>{% endif %}</p>
+        {% else %}
+        <p class="ajuda">PIX em {{ recebedores[0].nome if recebedores|length == 1 else "uma das contas cadastradas" }}. Boleto e link de cartão entram depois, na tela da cobrança.</p>
+        {% endif %}
+      </div>
+      <button class="btn primario" style="width:100%; padding:.75rem">Criar cobrança</button>
+    </aside>
+  </div>
+</form>
+<script src="/static/escolha.js?v={{ versao }}"></script>
+<script>
+(function () {
+  const form = document.getElementById('form-cobranca'); if (!form) return;
+  const num = (t) => { t = (t || '').replace(/[R$\s]/g, ''); if (t.includes(',') || /^\d{1,3}(\.\d{3})+$/.test(t)) t = t.replace(/\./g, '').replace(',', '.'); const n = parseFloat(t); return isNaN(n) ? 0 : n; };
+  const reais = (n) => n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+  const caixas = [...form.querySelectorAll('[name=emissao_id]')], todas = document.getElementById('marcar-todas');
+  function somar() {
+    const marcadas = caixas.filter(c => c.checked);
+    const emissoes = marcadas.reduce((s, c) => s + Number(c.dataset.valor || 0), 0);
+    const avulsos = [...form.querySelectorAll('[data-avulso]')].reduce((s, i) => s + Math.max(num(i.value), 0), 0);
+    const por = (id, texto) => { const el = document.getElementById(id); if (el) el.textContent = texto; };
+    por('r-qtd', String(marcadas.length)); por('r-emissoes', reais(emissoes)); por('r-avulsos', reais(avulsos)); por('r-total', reais(emissoes + avulsos));
+    if (todas) todas.checked = caixas.length > 0 && marcadas.length === caixas.length;
+  }
+  if (todas) todas.addEventListener('change', () => { caixas.forEach(c => { c.checked = todas.checked; }); somar(); });
+  form.addEventListener('input', somar); form.addEventListener('change', somar);
+  somar();
+})();
+</script>
+{% elif tipo == "agencia" %}
+<div class="vazio"><b>Escolha a agência</b>O MVO mostra as emissões dela que ainda não têm cobrança, com o total a pagar.</div>
+<script src="/static/escolha.js?v={{ versao }}"></script>
+{% elif tipo == "cliente" %}
+<div class="vazio"><b>Digite o nome do cliente final</b>Aparecem as vendas dele que ainda não têm cobrança. Na tela de uma emissão, o botão “Cobrar” já traz tudo preenchido.</div>
+{% endif %}
+{% endblock %}

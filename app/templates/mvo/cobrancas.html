@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% block titulo %}Cobranças{% endblock %}
+{% block conteudo %}
+<div class="topo">
+  <div>
+    <h1>Cobranças</h1>
+    <p class="sub">O que as agências e os clientes devem. Crie a cobrança, mande o link com o PIX e marque como paga quando o dinheiro cair.</p>
+  </div>
+  <div class="acoes">
+    {% if pode_configurar %}<a class="btn" href="/cobrancas/recebimento">Contas de recebimento</a>{% endif %}
+    <a class="btn primario" href="/cobrancas/nova">+ Nova cobrança</a>
+  </div>
+</div>
+
+{% if not tem_recebedor %}
+<div class="aviso alerta" role="status"><b>Falta a chave PIX.</b> Sem ela, a página da cobrança mostra o valor mas não o QR Code.
+  {% if pode_configurar %}<a href="/cobrancas/recebimento">Cadastrar a conta de recebimento</a>{% else %}Peça ao Administrador para cadastrar em Cobranças → Contas de recebimento.{% endif %}</div>
+{% endif %}
+
+<div class="numeros">
+  <a class="numero destaque" href="/cobrancas?ver=abertas" style="text-decoration:none"><b>{{ resumo.total_aberto|reais }}</b><span>em aberto</span><small>{{ resumo.abertas }} cobrança{{ 's' if resumo.abertas != 1 }}</small></a>
+  <a class="numero" href="/cobrancas?ver=vencidas" style="text-decoration:none"><b class="{{ 'menos' if resumo.vencidas }}">{{ resumo.total_vencido|reais }}</b><span>vencido</span><small>{{ resumo.vencidas }} cobrança{{ 's' if resumo.vencidas != 1 }}</small></a>
+  <a class="numero" href="/cobrancas?ver=pagas" style="text-decoration:none"><b class="{{ 'mais' if resumo.recebidas }}">{{ resumo.total_recebido|reais }}</b><span>recebido neste mês</span><small>{{ resumo.recebidas }} cobrança{{ 's' if resumo.recebidas != 1 }}</small></a>
+</div>
+
+<div class="painel-filtros">
+<div class="linha-filtros"><div class="segmentos" role="group" aria-label="Situação">
+  {% for chave, nome in (("abertas", "Em aberto"), ("vencidas", "Vencidas"), ("pagas", "Pagas"), ("canceladas", "Canceladas"), ("todas", "Todas")) %}
+  <a href="{{ url_filtro(request, ver=chave) }}" class="{{ 'ativo' if ver == chave }}">{{ nome }}</a>
+  {% endfor %}
+</div></div>
+<form class="filtros" method="get" action="/cobrancas">
+  <input type="hidden" name="ver" value="{{ ver }}">
+  <select name="tipo" style="max-width:190px" aria-label="De quem é a cobrança"><option value="">Agências, clientes e avulsas</option>
+    {% for chave, nome in tipos.items() %}<option value="{{ chave }}" {{ 'selected' if chave == tipo }}>{{ nome }}</option>{% endfor %}</select>
+  <input type="search" name="q" value="{{ q }}" placeholder="Nome, número da cobrança, localizador..." style="max-width:300px">
+  <button class="btn">Buscar</button>
+  {% if q or tipo %}<a href="/cobrancas?ver={{ ver }}">Limpar</a>{% endif %}
+</form>
+</div>
+
+{% if cobrancas %}
+<div class="rolagem">
+<table class="tabela">
+  <thead><tr><th>Cobrança</th><th>De quem</th><th>O que</th><th class="num">Valor</th><th>Vencimento</th><th>Situação</th><th>Link</th><th></th></tr></thead>
+  <tbody>
+  {% for c in cobrancas %}
+    <tr style="{{ 'opacity:.6' if c.status == 'cancelada' }}">
+      <td style="white-space:nowrap"><a href="/cobrancas/{{ c.id }}"><b>nº {{ c.numero }}</b></a>
+        <div class="muted pequeno">{{ c.criado_em|data }}{% if c.criado_por %} · {{ c.criado_por.split()[0] }}{% endif %}</div></td>
+      <td><b>{{ c.devedor_nome }}</b><div class="muted pequeno">{{ tipos.get(c.tipo, c.tipo) }}</div></td>
+      <td class="pequeno">{% set n = c.itens|length %}{% if n == 1 %}{{ c.itens[0].descricao }}{% else %}{{ n }} itens{% set emis = c.itens|selectattr("emissao_id")|list|length %}{% if emis %} <span class="muted">({{ emis }} emiss{{ 'ões' if emis != 1 else 'ão' }})</span>{% endif %}{% endif %}
+        {% if c.descricao %}<div class="muted">{{ c.descricao|truncate(90) }}</div>{% endif %}</td>
+      <td class="num"><b>{{ c.valor|dinheiro }}</b></td>
+      <td class="pequeno" style="white-space:nowrap">{% if c.vencimento %}<span class="{{ 'menos' if c.vencida }}">{{ c.vencimento|data }}</span>{% if c.vencida %}<div class="menos pequeno">há {{ (dia - c.vencimento).days }} dia{{ 's' if (dia - c.vencimento).days != 1 }}</div>{% endif %}{% else %}<span class="muted">sem data</span>{% endif %}</td>
+      <td>{% if c.status == 'paga' %}<span class="etiqueta ok">paga</span><div class="muted pequeno">{{ c.pago_em|data }}{% if c.pago_forma %} · {{ c.pago_forma }}{% endif %}</div>
+        {% elif c.status == 'cancelada' %}<span class="etiqueta off">cancelada</span>
+        {% elif c.vencida %}<span class="etiqueta falha">vencida</span>
+        {% else %}<span class="etiqueta revisar">em aberto</span>{% endif %}</td>
+      <td class="pequeno">{% if c.visualizacoes %}<span title="Quem paga abriu o link">aberto {{ c.visualizacoes }}×</span><div class="muted">{{ c.vista_em|data }}</div>{% else %}<span class="muted">ainda não abriu</span>{% endif %}</td>
+      <td class="acoes-linha"><a class="btn mini" href="/cobrancas/{{ c.id }}">Abrir</a></td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% else %}
+<div class="vazio"><b>{{ "Nenhuma cobrança encontrada" if q or tipo else {"abertas": "Nenhuma cobrança em aberto", "vencidas": "Nenhuma cobrança vencida", "pagas": "Nenhuma cobrança paga ainda", "canceladas": "Nenhuma cobrança cancelada"}.get(ver, "Nenhuma cobrança ainda") }}</b>
+  {% if ver in ("abertas", "todas") and not q and not tipo %}Junte as emissões de uma agência, cobre uma venda ou um valor avulso. <a href="/cobrancas/nova">Criar a primeira cobrança</a>{% endif %}</div>
+{% endif %}
+{% endblock %}

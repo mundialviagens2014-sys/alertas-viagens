@@ -16,7 +16,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .database import Base
-from .models import Cliente, agora
+from .models import Cliente, agora, novo_token
 
 # ---------------------------------------------------------------- tipos de lançamento
 # sinal: +1 entra pontos, -1 sai pontos. "custo_entrada": a entrada traz custo (R$) para o saldo.
@@ -857,3 +857,83 @@ class AparelhoAviso(Base):
     ultimo_envio: Mapped[datetime | None] = mapped_column(DateTime)
     ultimo_erro: Mapped[str | None] = mapped_column(String(300))
     falhas: Mapped[int] = mapped_column(Integer, default=0)
+
+
+# ---------------------------------------------------------------- cobranças (o que os clientes e as agências devem)
+
+TIPOS_COBRANCA = {"agencia": "Agência", "cliente": "Cliente final", "avulsa": "Valor avulso"}
+STATUS_COBRANCA = {"aberta": "Em aberto", "paga": "Paga", "cancelada": "Cancelada"}
+FORMAS_RECEBIMENTO = ["PIX", "Boleto", "Cartão de crédito", "Cartão de débito", "Transferência", "Dinheiro"]
+
+
+class Cobranca(Base):
+    """Cobrança de pagamento: o que uma agência ou um cliente final deve (emissões ou um valor avulso).
+
+    Quem paga abre pelo link /cobranca/<token> (sem login): vê o valor, o que está sendo cobrado e como pagar
+    (PIX com QR Code e copia-e-cola, boleto e cartão quando a agência informar). Não há serviço de pagamento
+    ligado: a agência marca como paga quando o dinheiro cai."""
+
+    __tablename__ = "cobrancas"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    token: Mapped[str] = mapped_column(String(40), unique=True, default=novo_token)
+    tipo: Mapped[str] = mapped_column(String(10), default="avulsa", index=True)  # ver TIPOS_COBRANCA
+    agencia_id: Mapped[int | None] = mapped_column(ForeignKey("agencias.id", ondelete="SET NULL"), index=True)
+    cliente_id: Mapped[int | None] = mapped_column(ForeignKey("clientes.id", ondelete="SET NULL"), index=True)
+    devedor_nome: Mapped[str] = mapped_column(String(160), default="")  # quem paga (fica gravado)
+    devedor_telefone: Mapped[str | None] = mapped_column(String(30))  # para mandar o link pelo WhatsApp
+    descricao: Mapped[str | None] = mapped_column(Text)  # aparece na página de quem paga
+    valor: Mapped[float] = mapped_column(Float, default=0.0)
+    vencimento: Mapped[date | None] = mapped_column(Date, index=True)
+    status: Mapped[str] = mapped_column(String(10), default="aberta", index=True)  # ver STATUS_COBRANCA
+    recebedor: Mapped[str | None] = mapped_column(String(80))  # conta de recebimento escolhida (Configurações)
+    boleto_linha: Mapped[str | None] = mapped_column(String(80))  # linha digitável do boleto emitido no banco
+    boleto_link: Mapped[str | None] = mapped_column(String(500))  # endereço do boleto (PDF do banco)
+    cartao_link: Mapped[str | None] = mapped_column(String(500))  # link de pagamento da maquininha
+    pago_em: Mapped[datetime | None] = mapped_column(DateTime, index=True)
+    pago_valor: Mapped[float | None] = mapped_column(Float)
+    pago_forma: Mapped[str | None] = mapped_column(String(30))  # ver FORMAS_RECEBIMENTO
+    pago_conta: Mapped[str | None] = mapped_column(String(80))  # conta que recebeu
+    pago_por: Mapped[str | None] = mapped_column(String(80))  # quem marcou como paga
+    observacao: Mapped[str | None] = mapped_column(Text)  # interna: não aparece para quem paga
+    criado_por_id: Mapped[int | None] = mapped_column(Integer, index=True)
+    criado_por: Mapped[str] = mapped_column(String(80), default="")
+    criado_em: Mapped[datetime] = mapped_column(DateTime, default=agora, index=True)
+    atualizado_em: Mapped[datetime] = mapped_column(DateTime, default=agora)
+    vista_em: Mapped[datetime | None] = mapped_column(DateTime)  # a primeira vez que quem paga abriu o link
+    visualizacoes: Mapped[int] = mapped_column(Integer, default=0)
+
+    agencia: Mapped["Agencia | None"] = relationship()
+    cliente: Mapped["Cliente | None"] = relationship()
+    itens: Mapped[list["CobrancaItem"]] = relationship(
+        back_populates="cobranca", cascade="all, delete-orphan", order_by="CobrancaItem.ordem"
+    )
+
+    @property
+    def vencida(self) -> bool:
+        return self.status == "aberta" and self.vencimento is not None and self.vencimento < date.today()
+
+    @property
+    def situacao(self) -> str:
+        """Em aberto, Vencida, Paga ou Cancelada."""
+        return "Vencida" if self.vencida else STATUS_COBRANCA.get(self.status, self.status)
+
+    @property
+    def numero(self) -> str:
+        return f"{self.id:05d}" if self.id else ""
+
+
+class CobrancaItem(Base):
+    """Uma linha da cobrança: uma emissão (com o valor dela) ou um item escrito à mão."""
+
+    __tablename__ = "cobranca_itens"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    cobranca_id: Mapped[int] = mapped_column(ForeignKey("cobrancas.id", ondelete="CASCADE"), index=True)
+    emissao_id: Mapped[int | None] = mapped_column(ForeignKey("emissoes.id", ondelete="SET NULL"), index=True)
+    descricao: Mapped[str] = mapped_column(String(200), default="")
+    valor: Mapped[float] = mapped_column(Float, default=0.0)
+    ordem: Mapped[int] = mapped_column(Integer, default=0)
+
+    cobranca: Mapped[Cobranca] = relationship(back_populates="itens")
+    emissao: Mapped["Emissao | None"] = relationship()

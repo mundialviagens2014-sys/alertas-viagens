@@ -689,8 +689,11 @@ def ver_emissao(emissao_id: int, request: Request, db: Session = Depends(get_db)
     equipe = db.scalars(select(Usuario).order_by(Usuario.ativo.desc(), Usuario.nome)).all()
     agencias = db.scalars(select(Agencia).order_by(Agencia.ativo.desc(), Agencia.nome)).all()
     pedido = db.get(PedidoEmissao, e.pedido_id) if e.pedido_id else None
+    from ..mvo.cobrancas import cobranca_da_emissao
+
     return render(request, "mvo/emissao.html", usuario, e=e, equipe=equipe, metodos=METODOS_PAGAMENTO,
                   agencias=agencias, pedido=pedido, link_bilhete=link_da_emissao(e),
+                  cobranca=cobranca_da_emissao(db, e.id),
                   pode_alterar=pode(usuario, "emitir"), pode_excluir=pode(usuario, "milhas_operar"),
                   companhias=opcoes_companhias(db), contas_recebedoras=opcoes_contas_recebedoras(db))
 

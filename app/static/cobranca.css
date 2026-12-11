@@ -1,0 +1,38 @@
+/* Cobrança de pagamento: a página que quem paga abre pelo link. Usa a base da proposta (proposta.css). */
+.cb-valor { font-variant-numeric: tabular-nums; }
+.cb-situacao { margin: 1rem 0 0; padding: .8rem 1rem; border-radius: 12px; border: 1px solid var(--linha); background: var(--papel); font-size: .95rem; }
+.cb-situacao.paga { border-color: #bfe3cb; background: #edf8f1; color: #134d2a; }
+.cb-situacao.vencida { border-color: #f3c0b8; background: #fdf0ee; color: #8f2318; }
+.cb-situacao.cancelada { color: var(--tinta-2); }
+
+.cb-pix { display: grid; gap: 1rem 1.4rem; justify-items: center; margin-top: 1.1rem; }
+.cb-qr { width: 232px; height: 232px; padding: 6px; border: 1px solid var(--linha); border-radius: 14px; background: #fff; image-rendering: pixelated; }
+.cb-como { justify-self: stretch; }
+.cb-como ol { margin: 0; padding-left: 1.2rem; display: grid; gap: .45rem; color: var(--tinta); }
+.cb-como b { color: var(--noite); }
+@media (min-width: 620px) {
+  .cb-pix { grid-template-columns: auto minmax(0, 1fr); justify-items: start; align-items: center; }
+}
+
+.cb-rotulo { display: block; margin: 1.2rem 0 .35rem; color: var(--tinta-2); font-size: .74rem; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; }
+.cb-codigo { display: block; width: 100%; padding: .75rem .85rem; border: 1px solid var(--linha); border-radius: 12px; background: var(--fundo); color: var(--tinta);
+  font: 500 .82rem/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; word-break: break-all; resize: none; }
+.cb-codigo:focus { outline: 2px solid var(--azul); outline-offset: 1px; }
+.cb-copiar { width: 100%; margin-top: .6rem; border: 0; font: inherit; font-weight: 700; cursor: pointer; }
+/* copiar o PIX é a ação principal da página: azul da marca (o verde fica para o botão do WhatsApp) */
+.pp-botao.cb-principal { background: var(--noite); box-shadow: 0 6px 16px -8px rgba(11, 31, 75, .7); }
+a.cb-copiar { display: block; }
+.pp-botao.claro.cb-copiar { border: 1px solid var(--linha); }
+.cb-copiar:focus-visible { outline: 2px solid var(--noite); outline-offset: 2px; }
+
+.cb-dados { display: grid; gap: .1rem; margin: 1.1rem 0 0; }
+.cb-dados div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .1rem 1rem; padding: .5rem 0; border-top: 1px solid var(--linha); }
+.cb-dados dt { color: var(--tinta-2); font-size: .88rem; }
+.cb-dados dd { margin: 0; color: var(--noite); font-weight: 600; overflow-wrap: anywhere; text-align: right; }
+
+.pp-secao ul.cb-itens { margin: .9rem 0 0; padding: 0; list-style: none; }
+.pp-secao .cb-itens li { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; margin: 0; padding: .7rem 0; border-top: 1px solid var(--linha); }
+.cb-itens li:first-child { border-top: 0; }
+.cb-itens span { min-width: 0; overflow-wrap: anywhere; }
+.cb-itens b { flex: none; color: var(--noite); font-weight: 700; font-variant-numeric: tabular-nums; }
+.cb-nota { margin: .2rem 0 0; color: var(--tinta-2); font-size: .86rem; text-align: center; }

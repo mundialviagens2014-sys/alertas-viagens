@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% block titulo %}Contas de recebimento{% endblock %}
+{% block conteudo %}
+<div class="topo">
+  <div>
+    <h1>Contas de recebimento</h1>
+    <p class="sub">A chave PIX que aparece nas cobranças. O MVO monta o QR Code e o copia-e-cola com ela, sem serviço de pagamento e sem custo: o dinheiro cai direto na sua conta.</p>
+  </div>
+  <div class="acoes"><a class="btn" href="/cobrancas">‹ Cobranças</a></div>
+</div>
+
+<form method="post" action="/cobrancas/recebimento">
+  <section class="cartao">
+    <h2>Chaves PIX</h2>
+    <p class="ajuda" style="margin-top:0">A primeira conta é a de sempre; com mais de uma, cada cobrança escolhe a sua. O nome do titular e a cidade são os que aparecem no banco de quem paga (sem acentos, como o banco mostra).</p>
+    {% for r in config.recebedores %}
+    <div class="campos" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); padding:.75rem 0; border-top:1px solid var(--linha)">
+      <div><label>Nome da conta</label><input name="nome" type="text" maxlength="60" value="{{ r.nome }}" placeholder="ex.: Stone - Vale"></div>
+      <div><label>Tipo da chave</label><select name="tipo">{% for chave, nome in tipos_chave.items() %}<option value="{{ chave }}" {{ 'selected' if r.tipo == chave }}>{{ nome }}</option>{% endfor %}</select></div>
+      <div><label>Chave PIX</label><input name="chave" type="text" maxlength="80" value="{{ r.chave_escrita }}" autocomplete="off"></div>
+      <div><label>Titular</label><input name="titular" type="text" maxlength="25" value="{{ r.titular }}"></div>
+      <div><label>Cidade</label><input name="cidade" type="text" maxlength="15" value="{{ r.cidade }}"></div>
+      <div><label>Banco e conta (opcional)</label><input name="banco" type="text" maxlength="120" value="{{ r.banco }}" placeholder="ex.: Stone · Ag 0001 · Conta 12345-6"></div>
+    </div>
+    {% endfor %}
+    {% for n in range(vazias) %}
+    <div class="campos" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); padding:.75rem 0; border-top:1px solid var(--linha)">
+      <div><label>Nome da conta</label><input name="nome" type="text" maxlength="60" placeholder="ex.: Stone - Vale"></div>
+      <div><label>Tipo da chave</label><select name="tipo">{% for chave, nome in tipos_chave.items() %}<option value="{{ chave }}">{{ nome }}</option>{% endfor %}</select></div>
+      <div><label>Chave PIX</label><input name="chave" type="text" maxlength="80" autocomplete="off" placeholder="{{ 'deixe vazio se não for usar' if config.recebedores or not loop.first else '' }}"></div>
+      <div><label>Titular</label><input name="titular" type="text" maxlength="25" placeholder="nome no banco"></div>
+      <div><label>Cidade</label><input name="cidade" type="text" maxlength="15" placeholder="ex.: Fortaleza"></div>
+      <div><label>Banco e conta (opcional)</label><input name="banco" type="text" maxlength="120"></div>
+    </div>
+    {% endfor %}
+    <p class="ajuda">Para tirar uma conta, apague a chave dela e salve.</p>
+  </section>
+
+  <section class="cartao">
+    <h2>Na página de quem paga</h2>
+    <div class="campos">
+      <div style="grid-column:span 2"><label for="instrucoes">Instruções (opcional)</label>
+        <textarea id="instrucoes" name="instrucoes" maxlength="600" style="min-height:70px" placeholder="Ex.: Depois de pagar, mande o comprovante pelo WhatsApp. A emissão do bilhete segue após a confirmação.">{{ config.instrucoes }}</textarea></div>
+      <div><label for="dias">Prazo sugerido do vencimento (dias)</label><input id="dias" name="dias" type="number" min="0" max="90" value="{{ config.dias }}">
+        <div class="ajuda">0 = vence no dia em que a cobrança é criada.</div></div>
+    </div>
+    <p class="ajuda">O botão “Enviar comprovante pelo WhatsApp” usa o número da agência de Configurações → Página do cliente{% if whatsapp %} (hoje: +{{ whatsapp }}){% else %}, que ainda está vazio: sem ele o botão não aparece{% endif %}.</p>
+  </section>
+  <div class="acoes"><button class="btn primario">Salvar</button></div>
+</form>
+
+{% if exemplo %}
+<section class="cartao" style="margin-top:1.25rem">
+  <h2>Confira antes de usar</h2>
+  <p class="ajuda" style="margin-top:0">Leia este QR Code de <b>R$ 1,00</b> com o aplicativo do seu banco (não precisa pagar): o nome que aparece tem de ser o seu. Se aparecer outro nome ou der erro, a chave está errada.</p>
+  <div class="acoes" style="gap:1.25rem; align-items:center; flex-wrap:wrap">
+    <img src="/cobrancas/recebimento/teste.png" alt="QR Code de teste de R$ 1,00" width="200" height="200" style="width:200px; height:200px; image-rendering:pixelated; border:1px solid var(--linha); border-radius:10px; background:#fff; padding:4px">
+    <div><button class="btn" type="button" data-copiar="{{ exemplo }}">Copiar o copia-e-cola de teste</button>
+      <p class="ajuda">Conta: <b>{{ config.recebedores[0].nome }}</b> · chave {{ config.recebedores[0].chave_escrita }}</p></div>
+  </div>
+</section>
+{% endif %}
+{% endblock %}

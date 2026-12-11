@@ -1,0 +1,167 @@
+{% extends "base.html" %}
+{% from "_macros.html" import rota_emissao %}
+{% block titulo %}Cobrança nº {{ c.numero }}{% endblock %}
+{% block conteudo %}
+{% set aberta = c.status == "aberta" %}
+<div class="topo">
+  <div>
+    <h1>Cobrança nº {{ c.numero }}
+      {% if c.status == 'paga' %}<span class="etiqueta ok">paga</span>
+      {% elif c.status == 'cancelada' %}<span class="etiqueta off">cancelada</span>
+      {% elif c.vencida %}<span class="etiqueta falha">vencida</span>
+      {% else %}<span class="etiqueta revisar">em aberto</span>{% endif %}</h1>
+    <p class="sub"><b>{{ c.devedor_nome }}</b> · {{ tipos.get(c.tipo, c.tipo) }}{% if c.agencia %} · <a href="/agencias/{{ c.agencia.id }}">ver a agência</a>{% endif %}
+      · criada por {{ c.criado_por or "—" }} em {{ c.criado_em|datahora }}</p>
+  </div>
+  <div class="acoes"><a class="btn" href="/cobrancas">‹ Cobranças</a></div>
+</div>
+
+<div class="numeros">
+  <div class="numero destaque"><b>{{ c.valor|dinheiro }}</b><span>valor da cobrança</span><small>{{ c.itens|length }} ite{{ 'ns' if c.itens|length != 1 else 'm' }}</small></div>
+  <div class="numero"><b class="{{ 'menos' if c.vencida }}">{{ c.vencimento|data if c.vencimento else "sem data" }}</b><span>vencimento</span>
+    {% if c.vencida %}<small class="menos">há {{ (dia - c.vencimento).days }} dia{{ 's' if (dia - c.vencimento).days != 1 }}</small>{% elif aberta and c.vencimento %}<small>{% set faltam = (c.vencimento - dia).days %}{{ "vence hoje" if faltam == 0 else "em " ~ faltam ~ " dia" ~ ("s" if faltam != 1 else "") }}</small>{% endif %}</div>
+  <div class="numero"><b>{{ c.visualizacoes or 0 }}×</b><span>quem paga abriu o link</span>{% if c.vista_em %}<small>primeira vez em {{ c.vista_em|datahora }}</small>{% else %}<small>ainda não abriu</small>{% endif %}</div>
+  {% if c.status == 'paga' %}<div class="numero"><b class="mais">{{ (c.pago_valor or c.valor)|dinheiro }}</b><span>recebido em {{ c.pago_em|data }}</span><small>{{ c.pago_forma or "" }}{% if c.pago_conta %} · {{ c.pago_conta }}{% endif %}</small></div>{% endif %}
+</div>
+
+<div class="grade-2" style="grid-template-columns:minmax(0,1.5fr) minmax(300px,1fr)">
+  <div>
+    <section class="cartao">
+      <h2>Link para quem paga</h2>
+      <p class="ajuda" style="margin-top:0">Quem abre vê o valor, o que está sendo cobrado e como pagar. Não precisa de senha.</p>
+      <div class="acoes" style="flex-wrap:wrap; gap:.5rem; align-items:stretch">
+        <input type="text" readonly value="{{ link }}" aria-label="Link da cobrança" style="flex:1 1 260px; min-width:0" onclick="this.select()">
+        <button class="btn" type="button" data-copiar="{{ link }}">Copiar link</button>
+      </div>
+      <div class="acoes" style="flex-wrap:wrap; gap:.5rem; margin-top:.75rem">
+        {% if whatsapp and c.status != 'cancelada' %}<a class="btn zap" href="{{ whatsapp }}" target="_blank" rel="noopener noreferrer">Mandar no WhatsApp</a>
+        {% elif c.status != 'cancelada' %}<button class="btn" type="button" data-copiar="{{ mensagem }}">Copiar a mensagem com o link</button>{% endif %}
+        <a class="btn" href="{{ link }}" target="_blank" rel="noopener">Ver como quem paga vê</a>
+      </div>
+      {% if not c.devedor_telefone and c.status != 'cancelada' %}<p class="ajuda">Sem o WhatsApp de quem paga, o botão “Mandar no WhatsApp” não aparece. Preencha ao lado.</p>{% endif %}
+    </section>
+
+    <section class="cartao">
+      <h2>O que está sendo cobrado</h2>
+      <div class="rolagem">
+      <table class="tabela">
+        <thead><tr><th>Item</th><th class="num">Valor</th></tr></thead>
+        <tbody>
+        {% for i in c.itens %}
+          <tr><td>{% if i.emissao %}<a class="codigo" href="/emissoes/{{ i.emissao.id }}">{{ i.emissao.localizador or "emissão" }}</a> <span class="pequeno">{{ rota_emissao(i.emissao) }}</span>
+              <div class="muted pequeno">emitida em {{ i.emissao.data_emissao|data }} · {{ i.emissao.qtd_passageiros }} passageiro{{ 's' if i.emissao.qtd_passageiros != 1 }}{% if i.emissao.emissor_nome %} · {{ i.emissao.emissor_nome }}{% endif %}{% if i.emissao.status != 'ativa' %} · <span class="menos">emissão cancelada</span>{% endif %}</div>
+              {% else %}{{ i.descricao }}{% endif %}</td>
+            <td class="num">{{ i.valor|dinheiro }}</td></tr>
+        {% endfor %}
+        </tbody>
+        <tfoot><tr><td><b>Total</b></td><td class="num"><b>{{ c.valor|dinheiro }}</b></td></tr></tfoot>
+      </table>
+      </div>
+      {% if c.descricao %}<p class="ajuda"><b>Recado para quem paga:</b> {{ c.descricao }}</p>{% endif %}
+      {% if c.observacao %}<p class="ajuda"><b>Observação interna:</b> {{ c.observacao }}</p>{% endif %}
+    </section>
+
+    {% if aberta %}
+    <section class="cartao">
+      <h2>O dinheiro caiu?</h2>
+      <p class="ajuda" style="margin-top:0">O MVO não fica sabendo do pagamento sozinho: confira na conta e marque aqui. A página de quem paga passa a mostrar “Pagamento confirmado”.</p>
+      <form method="post" action="/cobrancas/{{ c.id }}/paga">
+        <div class="campos">
+          <div><label for="pago_em">Dia do pagamento</label><input id="pago_em" name="pago_em" type="date" value="{{ dia.isoformat() }}" max="{{ dia.isoformat() }}"></div>
+          <div><label for="pago_valor">Valor recebido (R$)</label><input id="pago_valor" name="pago_valor" type="text" inputmode="decimal" value="{{ (c.valor|dinheiro)|replace('R$', '')|trim }}"></div>
+          <div><label for="pago_forma">Como pagou</label>
+            <select id="pago_forma" name="pago_forma">{% for f in formas %}<option>{{ f }}</option>{% endfor %}</select></div>
+          <div><label for="pago_conta">Conta que recebeu</label>
+            <input id="pago_conta" name="pago_conta" type="text" list="lista-contas-cobranca" value="{{ recebedor.nome if recebedor else '' }}" placeholder="ex.: Stone, Inter">
+            <datalist id="lista-contas-cobranca">{% for nome in contas %}<option value="{{ nome }}">{% endfor %}{% for r in recebedores %}<option value="{{ r.nome }}">{% endfor %}</datalist></div>
+        </div>
+        <div class="acoes" style="margin-top:1rem"><button class="btn primario">Marcar como paga</button></div>
+      </form>
+    </section>
+    {% elif c.status == 'paga' %}
+    <section class="cartao">
+      <h2>Pagamento</h2>
+      <ul class="resumo-lado">
+        <li><span>Recebido em</span><b>{{ c.pago_em|data }}</b></li>
+        <li><span>Valor</span><b>{{ (c.pago_valor or c.valor)|dinheiro }}</b></li>
+        <li><span>Como pagou</span><b>{{ c.pago_forma or "—" }}</b></li>
+        <li><span>Conta que recebeu</span><b>{{ c.pago_conta or "—" }}</b></li>
+        <li><span>Marcada por</span><b>{{ c.pago_por or "—" }}</b></li>
+      </ul>
+      <form method="post" action="/cobrancas/{{ c.id }}/reabrir" style="margin-top:.75rem"><button class="btn mini fantasma" title="Se o pagamento foi marcado por engano">Voltar para em aberto</button></form>
+    </section>
+    {% else %}
+    <section class="cartao">
+      <h2>Cobrança cancelada</h2>
+      <p class="ajuda" style="margin-top:0">O link mostra que a cobrança foi cancelada, sem os dados de pagamento. As emissões dela podem entrar em outra cobrança.</p>
+      <form method="post" action="/cobrancas/{{ c.id }}/reabrir"><button class="btn mini">Reabrir a cobrança</button></form>
+    </section>
+    {% endif %}
+  </div>
+
+  <aside>
+    <section class="cartao">
+      <h2>PIX</h2>
+      {% if codigo and recebedor %}
+      <div style="display:grid; justify-items:center; gap:.6rem">
+        <img src="/cobrancas/{{ c.id }}/pix.png" alt="QR Code do PIX desta cobrança" width="220" height="220" style="width:220px; height:220px; image-rendering:pixelated; border:1px solid var(--linha); border-radius:10px; background:#fff; padding:4px">
+        <button class="btn" type="button" data-copiar="{{ codigo }}">Copiar o código copia-e-cola</button>
+      </div>
+      <ul class="resumo-lado" style="margin-top:.9rem">
+        <li><span>Conta</span><b>{{ recebedor.nome }}</b></li>
+        <li><span>Chave</span><b style="overflow-wrap:anywhere">{{ recebedor.chave_escrita }}</b></li>
+        <li><span>Aparece no banco como</span><b>{{ recebedor.titular }}</b></li>
+      </ul>
+      {% elif not recebedor %}
+      <p class="ajuda" style="margin-top:0; color:var(--alerta)">Sem chave PIX cadastrada: a página de quem paga fica sem o QR Code.{% if pode_configurar %} <a href="/cobrancas/recebimento">Cadastrar a conta de recebimento</a>{% else %} Peça ao Administrador.{% endif %}</p>
+      {% else %}
+      <p class="ajuda" style="margin-top:0">O PIX só aparece enquanto a cobrança está em aberto.</p>
+      {% endif %}
+    </section>
+
+    {% if aberta %}
+    <section class="cartao">
+      <h2>Dados da cobrança</h2>
+      <form method="post" action="/cobrancas/{{ c.id }}">
+        <div class="campos" style="grid-template-columns:1fr">
+          <div><label for="vencimento">Vencimento</label><input id="vencimento" name="vencimento" type="date" value="{{ c.vencimento.isoformat() if c.vencimento else '' }}"></div>
+          <div><label for="devedor_telefone">WhatsApp de quem paga</label><input id="devedor_telefone" name="devedor_telefone" type="tel" value="{{ telefone }}" placeholder="(85) 99999-8888"></div>
+          {% if recebedores|length > 1 %}
+          <div><label for="recebedor">Conta que recebe (PIX)</label>
+            <select id="recebedor" name="recebedor">{% for r in recebedores %}<option {{ 'selected' if recebedor and recebedor.nome == r.nome }}>{{ r.nome }}</option>{% endfor %}</select></div>
+          {% endif %}
+          <div><label for="descricao">Recado para quem paga</label><textarea id="descricao" name="descricao" maxlength="600" style="min-height:56px">{{ c.descricao or '' }}</textarea></div>
+          <div><label for="observacao">Observação interna</label><textarea id="observacao" name="observacao" maxlength="600" style="min-height:48px">{{ c.observacao or '' }}</textarea></div>
+        </div>
+        <div class="acoes" style="margin-top:.9rem"><button class="btn">Salvar</button></div>
+      </form>
+    </section>
+
+    <section class="cartao">
+      <h2>Boleto e cartão</h2>
+      {% if pode_links %}
+      <p class="ajuda" style="margin-top:0">O MVO não emite boleto nem cobra cartão (isso exige um serviço de pagamento, com tarifa). Gere no seu banco ou na maquininha e cole aqui: aparecem na página de quem paga, junto do PIX.</p>
+      <form method="post" action="/cobrancas/{{ c.id }}">
+        <div class="campos" style="grid-template-columns:1fr">
+          <div><label for="boleto_linha">Linha digitável do boleto</label><input id="boleto_linha" name="boleto_linha" type="text" inputmode="numeric" value="{{ linha_boleto }}" placeholder="47 números"></div>
+          <div><label for="boleto_link">Link do boleto (PDF do banco)</label><input id="boleto_link" name="boleto_link" type="url" value="{{ c.boleto_link or '' }}" placeholder="https://"></div>
+          <div><label for="cartao_link">Link de pagamento com cartão</label><input id="cartao_link" name="cartao_link" type="url" value="{{ c.cartao_link or '' }}" placeholder="https:// (link da maquininha)"></div>
+        </div>
+        <div class="acoes" style="margin-top:.9rem"><button class="btn">Salvar boleto e cartão</button></div>
+      </form>
+      {% else %}
+      <p class="ajuda" style="margin-top:0">{% if c.boleto_linha or c.boleto_link or c.cartao_link %}Esta cobrança tem {{ "boleto" if c.boleto_linha or c.boleto_link }}{{ " e " if (c.boleto_linha or c.boleto_link) and c.cartao_link }}{{ "link de cartão" if c.cartao_link }}.{% else %}Sem boleto nem link de cartão.{% endif %} Quem põe é o Gestor ou o Administrador.</p>
+      {% endif %}
+    </section>
+
+    <section class="cartao">
+      <h2>Outras ações</h2>
+      <div class="acoes" style="flex-wrap:wrap; gap:.5rem">
+        <form method="post" action="/cobrancas/{{ c.id }}/novo-link"><button class="btn mini fantasma" title="O link antigo para de funcionar">Trocar o link</button></form>
+        <form method="post" action="/cobrancas/{{ c.id }}/cancelar"><button class="btn mini fantasma perigo" title="A cobrança sai das abertas e as emissões ficam livres para outra cobrança">Cancelar a cobrança</button></form>
+      </div>
+    </section>
+    {% endif %}
+  </aside>
+</div>
+{% endblock %}

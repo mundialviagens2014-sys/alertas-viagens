@@ -424,7 +424,7 @@ PAGINAS_DO_MODULO = {
                 "comissoes", "pedidos", "pedido_form", "agencias", "agencia", "agencia_form", "contratos",
                 "compras_externas", "compra_externa_form", "programas", "programa_tipo", "markups-programa",
                 "markups-companhia", "grupos-produto", "classificacoes", "consolidadores", "franquias",
-                "venda_milhas"},
+                "venda_milhas", "cobrancas", "cobranca", "cobranca_nova", "cobranca_recebimento"},
 }
 # Grupos do menu do Manager que abrem e fecham (ficam abertos quando a página atual está neles).
 GRUPO_CONFIGURACAO = {"programas", "programa_tipo", "precos", "markups-programa", "markups-companhia", "grupos-produto",

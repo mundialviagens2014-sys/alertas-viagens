@@ -1,0 +1,132 @@
+<!doctype html>
+{# Cobrança de pagamento: a página que quem paga abre pelo link (sem login). O único script é o do próprio MVO
+   (botões "Copiar"); a política de segurança da página não deixa rodar mais nada. #}
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow, noarchive">
+  <meta name="referrer" content="no-referrer">
+  {% if indisponivel %}
+  <title>Link indisponível · {{ agencia }}</title>
+  {% else %}
+  <title>Cobrança nº {{ c.numero }} · {{ agencia }}</title>
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Cobrança nº {{ c.numero }} · {{ agencia }}">
+  <meta property="og:description" content="Valor, o que está sendo cobrado e como pagar.">
+  <meta property="og:image" content="{{ site }}/static/icone.png">
+  {% endif %}
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap">
+  <link rel="stylesheet" href="/static/proposta.css?v={{ versao }}">
+  <link rel="stylesheet" href="/static/cobranca.css?v={{ versao }}">
+  <link rel="icon" type="image/png" href="/static/icone.png">
+  <meta name="theme-color" content="#0b1f4b">
+</head>
+<body class="pp">
+<header class="pp-topo">
+  <img src="/static/logo.png?v={{ versao }}" alt="{{ agencia }}" width="637" height="270">
+</header>
+
+{% if indisponivel %}
+<main class="pp-conteudo">
+  <section class="pp-capa">
+    <h1>{{ "Muitas tentativas" if muitas_tentativas else "Link indisponível" }}</h1>
+    <p>{% if muitas_tentativas %}Aguarde alguns minutos e abra o link de novo.{% else %}Esta cobrança não está mais neste link. Peça o link novo para a {{ agencia }} pelo WhatsApp.{% endif %}</p>
+  </section>
+</main>
+{% else %}
+{% set aberta = c.status == "aberta" %}
+{% macro reais(v) %}R$ {{ "{:,.2f}".format(v or 0).replace(",", "X").replace(".", ",").replace("X", ".") }}{% endmacro %}
+<main class="pp-conteudo">
+  <section class="pp-capa">
+    <span class="pp-selo">Cobrança nº {{ c.numero }}</span>
+    <h1 class="cb-valor">{{ reais(c.valor) }}</h1>
+    <p class="pp-para">Para <b>{{ c.devedor_nome }}</b>{% if c.vencimento and aberta %} · vencimento em <b>{{ c.vencimento.strftime("%d/%m/%Y") }}</b>{% endif %}</p>
+    {% if c.status == "paga" %}
+    <p class="cb-situacao paga" role="status"><b>Pagamento confirmado</b>{% if c.pago_em %} em {{ c.pago_em.strftime("%d/%m/%Y") }}{% endif %}. Obrigado!</p>
+    {% elif c.status == "cancelada" %}
+    <p class="cb-situacao cancelada" role="status"><b>Esta cobrança foi cancelada.</b> Não faça o pagamento por este link. Em caso de dúvida, fale com a {{ agencia }}.</p>
+    {% elif c.vencida %}
+    <p class="cb-situacao vencida" role="status"><b>Vencida em {{ c.vencimento.strftime("%d/%m/%Y") }}.</b> Ainda dá para pagar pelos dados abaixo; se preferir, combine uma nova data com a {{ agencia }}.</p>
+    {% endif %}
+    {% if c.descricao and c.status != "cancelada" %}<div class="pp-texto">{% for linha in c.descricao.splitlines() if linha.strip() %}<p>{{ linha }}</p>{% endfor %}</div>{% endif %}
+  </section>
+
+  {% if aberta %}
+  <section class="pp-secao">
+    <h2>Pague com PIX</h2>
+    {% if codigo and recebedor %}
+    <div class="cb-pix">
+      <img class="cb-qr" src="/cobranca/{{ c.token }}/pix.png" alt="QR Code do PIX no valor de {{ reais(c.valor) }}" width="232" height="232">
+      <div class="cb-como">
+        <ol>
+          <li>Abra o aplicativo do seu banco e entre em <b>PIX</b>.</li>
+          <li>Escolha <b>Ler QR Code</b> e aponte para a imagem, ou <b>PIX copia e cola</b> e cole o código abaixo.</li>
+          <li>Confira o valor de <b>{{ reais(c.valor) }}</b> e o nome <b>{{ recebedor.titular }}</b> antes de confirmar.</li>
+        </ol>
+      </div>
+    </div>
+    <label class="cb-rotulo" for="codigo-pix">PIX copia e cola</label>
+    <textarea class="cb-codigo" id="codigo-pix" readonly rows="4" spellcheck="false">{{ codigo }}</textarea>
+    <button class="pp-botao cb-copiar cb-principal" type="button" data-copiar-de="codigo-pix">Copiar o código PIX</button>
+    <dl class="cb-dados">
+      <div><dt>Recebedor</dt><dd>{{ recebedor.titular }}</dd></div>
+      <div><dt>Chave PIX ({{ {"cnpj": "CNPJ", "cpf": "CPF", "telefone": "telefone", "email": "e-mail", "aleatoria": "aleatória"}.get(recebedor.tipo, "chave") }})</dt><dd id="chave-pix">{{ recebedor.chave_escrita }}</dd></div>
+      {% if recebedor.banco %}<div><dt>Banco</dt><dd>{{ recebedor.banco }}</dd></div>{% endif %}
+    </dl>
+    {% else %}
+    <p class="pp-texto">Peça a chave PIX para a {{ agencia }} pelo WhatsApp.</p>
+    {% endif %}
+  </section>
+
+  {% if c.boleto_linha or c.boleto_link %}
+  <section class="pp-secao">
+    <h2>Ou pague com boleto</h2>
+    {% if c.boleto_linha %}
+    <label class="cb-rotulo" for="linha-boleto">Linha digitável</label>
+    <textarea class="cb-codigo" id="linha-boleto" readonly rows="2" spellcheck="false">{{ linha_boleto }}</textarea>
+    <button class="pp-botao claro cb-copiar" type="button" data-copiar-de="linha-boleto">Copiar a linha digitável</button>
+    {% endif %}
+    {% if c.boleto_link %}<a class="pp-botao claro cb-copiar" href="{{ c.boleto_link }}" target="_blank" rel="noopener noreferrer">Abrir o boleto</a>{% endif %}
+  </section>
+  {% endif %}
+
+  {% if c.cartao_link %}
+  <section class="pp-secao">
+    <h2>Ou pague com cartão</h2>
+    <p class="pp-texto">O pagamento com cartão abre na página segura da operadora.</p>
+    <a class="pp-botao claro cb-copiar" href="{{ c.cartao_link }}" target="_blank" rel="noopener noreferrer">Pagar com cartão</a>
+  </section>
+  {% endif %}
+  {% endif %}
+
+  {% if c.status != "cancelada" %}
+  <section class="pp-secao">
+    <h2>O que está sendo cobrado</h2>
+    <ul class="cb-itens">
+      {% for i in c.itens %}<li><span>{{ i.descricao }}</span><b>{{ reais(i.valor) }}</b></li>{% endfor %}
+    </ul>
+    <div class="pp-total"><span>Total</span><b>{{ reais(c.valor) }}</b></div>
+  </section>
+  {% endif %}
+
+  {% if aberta and instrucoes %}
+  <section class="pp-secao pp-obs">
+    <h2>Importante</h2>
+    <div class="pp-texto">{% for linha in instrucoes.splitlines() if linha.strip() %}<p>{{ linha }}</p>{% endfor %}</div>
+  </section>
+  {% endif %}
+
+  {% if comprovante and c.status != "cancelada" %}
+  <section class="pp-acoes">
+    <a class="pp-botao" href="{{ comprovante }}" target="_blank" rel="noopener noreferrer">{{ "Enviar o comprovante pelo WhatsApp" if aberta else "Falar com a " ~ agencia ~ " no WhatsApp" }}</a>
+    {% if aberta %}<p class="cb-nota">A confirmação aparece aqui depois que a {{ agencia }} conferir o pagamento.</p>{% endif %}
+  </section>
+  {% endif %}
+</main>
+<footer class="pp-rodape">{{ agencia }}</footer>
+<script src="/static/cobranca.js?v={{ versao }}"></script>
+{% endif %}
+</body>
+</html>

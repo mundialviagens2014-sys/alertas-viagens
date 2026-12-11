@@ -47,6 +47,7 @@ from .models import (
 from .models_mvo import Emissao
 from .mvo.contas import quem_pode_emitir, recalcular_vencidos, registrar
 from .rotas import cadastros as rotas_cadastros
+from .rotas import cobrancas as rotas_cobrancas
 from .rotas import configuracao as rotas_configuracao
 from .rotas import emissoes as rotas_emissoes
 from .rotas import equipe as rotas_equipe
@@ -247,6 +248,7 @@ app.include_router(rotas_blocos.rotas)
 app.include_router(rotas_cadastros.rotas)  # antes de milhas: /contas/nova antes de /contas/{conta_id}
 app.include_router(rotas_milhas.rotas)
 app.include_router(rotas_emissoes.rotas)
+app.include_router(rotas_cobrancas.rotas)
 app.include_router(rotas_importar.rotas)
 app.include_router(rotas_manager.rotas)
 app.include_router(rotas_configuracao.rotas)
