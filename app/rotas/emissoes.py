@@ -44,7 +44,6 @@ from ..mvo.contas import (
 from ..mvo.bilhetes import link_da_emissao
 from ..mvo.emissoes import (
     VENDAS_PARA,
-    agentes_conhecidos,
     alerta_de_saldo,
     condicao_cliente_final,
     condicao_minhas,
@@ -445,7 +444,7 @@ def _tela_emissao(request: Request, db: Session, usuario: Usuario, v: dict, pass
                       precos=precos, formas=FORMAS_EMISSAO, equipe=equipe, metodos=METODOS_PAGAMENTO,
                       agencias=agencias, pedido=pedido, companhias=opcoes_companhias(db),
                       contas_recebedoras=opcoes_contas_recebedoras(db), todas_as_contas=todas_as_contas,
-                      sem_controle=sem_controle, agentes=agentes_conhecidos(db))
+                      sem_controle=sem_controle)
     resposta.status_code = status_code
     return resposta
 
@@ -711,7 +710,8 @@ def ver_emissao(emissao_id: int, request: Request, db: Session = Depends(get_db)
 
     return render(request, "mvo/emissao.html", usuario, e=e, equipe=equipe, metodos=METODOS_PAGAMENTO,
                   agencias=agencias, pedido=pedido, link_bilhete=link_da_emissao(e),
-                  cobranca=cobranca_da_emissao(db, e.id), agentes=agentes_conhecidos(db),
+                  cobranca=cobranca_da_emissao(db, e.id),
+                  clientes=db.scalars(select(Cliente.nome).where(Cliente.ativo.is_(True)).order_by(Cliente.nome)).all(),
                   pode_alterar=pode(usuario, "emitir"), pode_excluir=pode(usuario, "milhas_operar"),
                   companhias=opcoes_companhias(db), contas_recebedoras=opcoes_contas_recebedoras(db))
 

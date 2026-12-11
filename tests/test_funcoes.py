@@ -212,7 +212,7 @@ def test_agencia_so_tem_quem_emitiu_e_cliente_final_tem_quem_vendeu(db):
 
         # telas: a emissão de agência não mostra "Quem vendeu"; a de cliente final mostra
         tela = adm.get(f"/emissoes/{age.id}").text
-        assert "Agência (só quem emitiu)" in tela and "vendida por" not in tela
+        assert "(só quem emitiu)</b>" in tela and "vendida por" not in tela
         tela = adm.get(f"/emissoes/{cli.id}").text
         assert "vendida por <b>Vera Vendas</b>" in tela and "<span>Quem vendeu</span><b>Vera Vendas</b>" in tela
         lista = adm.get("/emissoes").text
@@ -271,7 +271,7 @@ def test_agente_quem_pediu_na_agencia(db):
 
     from app.models_mvo import Cobranca, PedidoEmissao
     from app.mvo.comissoes import comissoes_do_mes, tabelas
-    from app.mvo.emissoes import agentes_conhecidos, agentes_por_agencia
+    from app.mvo.emissoes import agentes_por_agencia
     from app.rotas.emissoes import campos_da_leitura
     from app.rotas.pedidos import valores_do_pedido
 
@@ -294,19 +294,17 @@ def test_agente_quem_pediu_na_agencia(db):
         assert "<span>Agente (quem pediu)</span><b>Fulano Avulso</b>" in adm.get(f"/emissoes/{sem.id}").text
         assert "Agente (quem pediu" not in adm.get(f"/emissoes/{nenhum.id}").text
 
-        # a lista do campo "Agente": os já usados, cada um com a agência dele (o de sem agência também entra)
         assert agentes_por_agencia(db) == {viaje.id: ["Carla Souza"]}
-        assert sorted(agentes_conhecidos(db), key=lambda a: a["nome"]) == [
-            {"nome": "Carla Souza", "agencia_id": viaje.id, "agencia": "Viaje Bem"},
-            {"nome": "Fulano Avulso", "agencia_id": None, "agencia": ""}]
+        # 11/12 (pedido do dono): "Venda para" virou "Agência" e, ao lado dela, no lugar do "Agente", fica o Cliente com a
+        # lista de clientes (o campo que ficava no fim do formulário). Quem pediu na agência continua guardado (escondido)
         form = adm.get("/emissoes/nova").text
-        # o campo fica sempre à vista, ao lado de "Venda para", como lista com busca; escolher um agente preenche a agência
-        assert '<div id="campo-agente"><label for="agente">Agente</label>' in form
-        assert 'name="agente" type="text" maxlength="120" list="lista-agentes" data-escolha' in form
-        assert 'id="agentes-conhecidos"' in form and '"nome": "Carla Souza"' in form and "mvo-escolha" in form
-        assert form.index('for="agencia_id">Venda para') < form.index('for="agente">Agente') < form.index('id="quem-vendeu"')
+        assert '<label for="agencia_id">Agência</label>' in form and 'data-escolha-dica="Agências"' in form
+        assert '<option value="">Sem agência (cliente final)</option>' in form
+        assert '<div id="campo-cliente"><label for="cliente_nome">Cliente</label>' in form and 'list="lista-clientes"' in form
+        assert form.count('name="cliente_nome"') == 1 and '<input type="hidden" id="agente" name="agente"' in form
+        assert form.index('for="agencia_id">Agência') < form.index('for="cliente_nome">Cliente') < form.index('id="quem-vendeu"')
         tela = adm.get(f"/emissoes/{com.id}").text
-        assert '<div id="campo-agente"><label for="agente-da-emissao">Agente</label>' in tela and 'id="agentes-conhecidos"' in tela
+        assert '<label for="cliente-da-emissao">Cliente</label>' in tela and 'id="campo-agente"' not in tela
 
         # lista (com a busca pelo agente) e planilha
         lista = adm.get("/emissoes").text

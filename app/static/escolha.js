@@ -76,8 +76,10 @@
 
     const vazio = () => itens.find((i) => i.vazio);
     const placeholder = () => {
+      // data-escolha-dica manda no texto do campo vazio (ex.: "Agências"); sem ela, o texto da opção vazia
+      if (campo.dataset.escolhaDica) return campo.dataset.escolhaDica;
       const v = vazio(); const t = v ? v.nome.replace(/^[\s—–-]+|[\s—–-]+$/g, '') : '';
-      return t || campo.dataset.escolhaDica || 'Escolha…';
+      return t || 'Escolha…';
     };
     if (fechada) entrada.placeholder = placeholder();
     const escolhido = () => fechada ? itens.find((i) => !i.vazio && i.valor === campo.value) || null

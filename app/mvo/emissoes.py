@@ -213,37 +213,6 @@ def agentes_por_agencia(db: Session, limite: int = 3000) -> dict[int, list[str]]
     return mapa
 
 
-def agentes_conhecidos(db: Session, limite: int = 4000) -> list[dict]:
-    """A lista do campo "Agente": os agentes já usados nas emissões e quem pediu nos pedidos de emissão das
-    agências, dos mais recentes para os mais antigos, cada um com a agência dele (escolher um já preenche a agência).
-    O mesmo nome em duas agências aparece duas vezes; na mesma agência, uma só."""
-    from ..models_mvo import Agencia, PedidoEmissao
-
-    agencias = dict(db.execute(select(Agencia.id, Agencia.nome)).all())
-    vistos: set[tuple[str, int | None]] = set()
-    lista: list[dict] = []
-
-    def juntar(linhas) -> None:
-        for agencia_id, nome in linhas:
-            nome = ler_agente(nome)
-            if agencia_id is not None and agencia_id not in agencias:
-                agencia_id = None
-            chave = ((nome or "").lower(), agencia_id)
-            if not nome or chave in vistos:
-                continue
-            vistos.add(chave)
-            lista.append({"nome": nome, "agencia_id": agencia_id, "agencia": agencias.get(agencia_id, "")})
-
-    juntar(db.execute(select(Emissao.agencia_id, Emissao.agente)
-                      .where(Emissao.agente.is_not(None), Emissao.agente != "")
-                      .order_by(Emissao.data_emissao.desc()).limit(limite)))
-    juntar(db.execute(select(PedidoEmissao.agencia_id, PedidoEmissao.requisitante_nome)
-                      .where(PedidoEmissao.agencia_id.is_not(None), PedidoEmissao.requisitante_nome.is_not(None),
-                             PedidoEmissao.requisitante_nome != "")
-                      .order_by(PedidoEmissao.id.desc()).limit(limite)))
-    return lista[:1500]
-
-
 def alerta_de_saldo(db: Session, conta: ContaPrograma | None, pontos: int | None) -> str | None:
     """O alerta de quando a emissão usa mais pontos do que a conta tem (chamar ANTES de registrar).
 

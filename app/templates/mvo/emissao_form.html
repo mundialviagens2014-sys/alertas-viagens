@@ -50,16 +50,17 @@
               {% for u in equipe %}<option value="{{ u.id }}" {{ 'selected' if v.emissor_id|string == u.id|string }}>{{ u.nome }}</option>{% endfor %}
             </select>
             <div class="ajuda">Quem fez a emissão.</div></div>
-          <div style="grid-column-start:1"><label for="agencia_id">Venda para</label>
-            <select id="agencia_id" name="agencia_id" data-escolha><option value="">Cliente final</option>
+          <div style="grid-column-start:1"><label for="agencia_id">Agência</label>
+            <select id="agencia_id" name="agencia_id" data-escolha data-escolha-dica="Agências"><option value="">Sem agência (cliente final)</option>
               {% for a in agencias %}<option value="{{ a.id }}" data-nome="{{ a.nome }}" data-detalhe="{{ a.tipo_negocio or 'B2B' }}" {{ 'selected' if v.agencia_id|string == a.id|string }}>{{ a.nome }} · {{ a.tipo_negocio or "B2B" }}</option>{% endfor %}
             </select>
-            <div class="ajuda">Agência (B2B) ou franquia (B2F): só existe quem emitiu. Cliente final: marque também quem vendeu. Também define o preço sugerido.</div></div>
-          {# a segunda lista, ao lado de "Venda para": sempre à vista (antes só aparecia depois de escolher uma agência) #}
-          <div id="campo-agente"><label for="agente">Agente</label>
-            <input id="agente" name="agente" type="text" maxlength="120" list="lista-agentes" data-escolha autocomplete="off" value="{{ v.agente or '' }}" placeholder="quem pediu">
-            <datalist id="lista-agentes"></datalist>
-            <div class="ajuda">Quem fez o pedido (a pessoa da agência). Escolha na lista, que já traz a agência dele, ou escreva um nome novo: ele entra na lista.</div></div>
+            <div class="ajuda">Agência (B2B) ou franquia (B2F): só existe quem emitiu. Sem agência é venda para cliente final: marque também quem vendeu. Também define o preço sugerido.</div></div>
+          {# ao lado da agência, o cliente (pedido do dono em 11/12: no lugar do "Agente", com a lista de clientes) #}
+          <div id="campo-cliente"><label for="cliente_nome">Cliente</label>
+            <input id="cliente_nome" name="cliente_nome" list="lista-clientes" data-escolha autocomplete="off" value="{{ v.cliente_nome or '' }}" placeholder="quem comprou">
+            {# quem pediu na agência (do pedido de emissão ou do print) continua guardado com a emissão #}
+            <input type="hidden" id="agente" name="agente" value="{{ v.agente or '' }}">
+            <div class="ajuda">Escolha na lista ou escreva um nome novo.</div></div>
           <div style="grid-column:1/-1" id="quem-vendeu"><label>Quem vendeu <span class="muted" style="font-weight:400">(venda para cliente final)</span></label>
             <div class="marcar-varios">
               {% for u in equipe %}<label><input type="checkbox" name="vendedor_id" value="{{ u.id }}" {{ 'checked' if u.id in (v.vendedor_ids or []) }}> {{ u.nome }}</label>{% endfor %}
@@ -176,11 +177,8 @@
       </section>
 
       <section class="cartao">
-        <h2>5. Informações do cliente</h2>
-        <div class="campos">
-          <div><label for="cliente_nome">Cliente</label><input id="cliente_nome" name="cliente_nome" list="lista-clientes" data-escolha value="{{ v.cliente_nome or '' }}" placeholder="quem comprou"></div>
-        </div>
-        <div style="margin-top:1rem"><label for="observacao">Observações</label><textarea id="observacao" name="observacao" style="min-height:70px" placeholder="Qualquer detalhe desta emissão: combinado com o cliente, bagagem, assento, pendências…">{{ v.observacao or '' }}</textarea></div>
+        <h2>5. Observações</h2>
+        <div><textarea id="observacao" name="observacao" aria-label="Observações" style="min-height:70px" placeholder="Qualquer detalhe desta emissão: combinado com o cliente, bagagem, assento, pendências…">{{ v.observacao or '' }}</textarea></div>
       </section>
     </div>
 
@@ -219,7 +217,6 @@
 </template>
 
 <script src="/static/escolha.js?v={{ versao }}"></script>
-{% with campo_agente="agente", campo_agencia="agencia_id", lista="lista-agentes" %}{% include "mvo/_agente_lista.html" %}{% endwith %}
 <script>
   const $ = (id) => document.getElementById(id);
   const form = $('form-emissao');
