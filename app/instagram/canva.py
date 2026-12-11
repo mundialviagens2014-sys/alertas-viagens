@@ -22,7 +22,7 @@ import threading
 import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 
 import httpx
 from PIL import Image
@@ -86,7 +86,7 @@ def conectado(conf: dict) -> bool:
 def salvar_credenciais(db: Session, client_id: str, client_secret: str) -> None:
     """Client ID e secret da integração. Secret em branco: fica o que já estava (nunca é mostrado). Trocar o
     Client ID desconecta (os tokens são da integração antiga)."""
-    client_id = (client_id or "").strip()
+    client_id = "".join((client_id or "").split())   # copiado com espaço ou quebra de linha no meio
     conf = configuracao(db)
     if client_id and client_id != conf.get("client_id"):
         desconectar(db)
@@ -123,7 +123,7 @@ def endereco_para_conectar(db: Session, site: str) -> str:
     return AUTORIZAR + "?" + urlencode({
         "code_challenge": desafio, "code_challenge_method": "s256", "scope": ESCOPOS, "response_type": "code",
         "client_id": conf["client_id"], "state": state, "redirect_uri": endereco_de_retorno(site),
-    })
+    }, quote_via=quote)   # espaços como %20, como no link que o próprio painel do Canva gera (com "+" o Canva recusa)
 
 
 def _pedir_token(conf: dict, corpo: dict, cliente: httpx.Client) -> dict:

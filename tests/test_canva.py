@@ -106,6 +106,7 @@ def _conectar(site, falso) -> None:
     r = site.post("/configuracoes/instagram/canva", data={"acao": "conectar", "client_id": "OC-cliente",
                                                            "client_secret": "segredo-do-canva"}, follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"].startswith(canva.AUTORIZAR)
+    assert "scope=asset%3Aread%20asset%3Awrite" in r.headers["location"] and "+" not in r.headers["location"]
     q = parse_qs(urlparse(r.headers["location"]).query)
     assert q["code_challenge_method"] == ["s256"] and q["client_id"] == ["OC-cliente"] and q["response_type"] == ["code"]
     assert set(q["scope"][0].split()) == {"asset:read", "asset:write", "design:content:read", "design:content:write",
