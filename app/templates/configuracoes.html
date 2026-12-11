@@ -168,6 +168,17 @@
           <input id="limite_mes" name="limite_mes" type="text" inputmode="numeric" value="{{ google.limite }}">
           <p class="ajuda">Teto de segurança. O plano gratuito tem 250. 0 desliga as buscas.</p></div>
       </div>
+      <fieldset class="nivel-preco" style="border:0;padding:0;margin:0 0 .9rem">
+        <legend><label style="margin:0">Procurar promoções por preço</label></legend>
+        <div class="campo-junto" style="flex-wrap:wrap;gap:1.2rem">
+          {% for valor, nome in [("baixo", "Baixo"), ("medio", "Médio"), ("alto", "Alto")] %}
+          <label class="opcao" style="margin:0"><input type="radio" name="nivel_preco" value="{{ valor }}" {{ 'checked' if google_agenda.nivel == valor }}>
+            <span>{{ nome }}</span></label>
+          {% endfor %}
+        </div>
+        <p class="ajuda">Pela avaliação do Google Flights. Baixo: só preço baixo (padrão). Médio: baixo e normal.
+          Alto: qualquer preço (gasta a mesma cota, mas enche a fila de ofertas comuns).</p>
+      </fieldset>
       <p class="nota{{ ' alerta-cota' if google_estimativa.estoura }}">Com isso: <b>{{ "%g"|format(google_estimativa.rodadas_dia|round(1)) }} rodada(s) por dia</b>
         de <b>{{ google_estimativa.por_rodada }} busca(s)</b> ≈ <b>{{ "%g"|format(google_estimativa.dia|round(1)) }} por dia</b>
         e <b>~{{ google_estimativa.mes }} no mês</b>.

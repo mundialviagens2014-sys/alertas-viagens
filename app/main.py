@@ -1765,6 +1765,7 @@ def salvar_modelo(request: Request, texto: str = Form(...), db: Session = Depend
 @app.post("/configuracoes/google-flights")
 def salvar_google_flights(request: Request, limite_mes: str = Form(""), auto: str = Form(""), a_cada: str = Form(""),
                           unidade: str = Form(""), por_rodada: str = Form(""), inicio: str = Form(""), fim: str = Form(""),
+                          nivel_preco: str = Form(""),
                           db: Session = Depends(get_db), usuario: Usuario = Depends(pode_configurar)):
     from .collectors import google_flights
 
@@ -1791,6 +1792,8 @@ def salvar_google_flights(request: Request, limite_mes: str = Form(""), auto: st
     for chave, valor in (("auto", "1" if auto else "0"), ("a_cada", str(intervalo)), ("unidade", unidade),
                          ("por_rodada", str(rodada or "")), ("inicio", inicio.strip()[:5]), ("fim", fim.strip()[:5])):
         gravar_estado(db, f"google_flights:{chave}", valor)
+    if nivel_preco in google_flights.NIVEIS:
+        gravar_estado(db, "google_flights:nivel_preco", nivel_preco)
     est = google_flights.estimativa(db)
     avisar(request, ("Google Flights: coleta automática a cada "
                      f"{intervalo} {unidade}, ~{est['mes']} buscas no mês." if auto else

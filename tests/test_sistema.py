@@ -145,6 +145,28 @@ def test_google_flights_preco_tipico_nao_entra_e_trecho_fora_do_explorar_tem_bus
     assert db.query(Promocao).count() == 0
 
 
+def test_google_flights_nivel_de_preco_medio_aceita_preco_normal(db, monkeypatch):
+    from app.servicos import gravar_estado
+    monkeypatch.setattr(settings, "serpapi_key", "teste")
+    monkeypatch.setattr(settings, "intervalo_google_horas", 24)
+    _cliente(db, origem="FOR", destino="LIS", preco_maximo=3000)
+    gravar_estado(db, "google_flights:nivel_preco", "medio")
+    niveis = iter(["typical", "high"])
+
+    def resposta(request: httpx.Request):
+        if request.url.params["engine"] == "google_travel_explore":
+            return httpx.Response(200, json={"destinations": []})
+        return httpx.Response(200, json=_resposta_voo(1900, next(niveis)))
+
+    with httpx.Client(transport=httpx.MockTransport(resposta)) as http:
+        r = google_flights.coletar(db, hoje=date(2026, 10, 1), cliente_http=http)
+    assert r["criadas"] == 1
+    assert db.query(Promocao).one().fonte_detalhe == "Google Flights · preço médio"
+    with httpx.Client(transport=httpx.MockTransport(resposta)) as http:   # preço alto fica de fora no "médio"
+        r = google_flights.coletar(db, hoje=date(2026, 10, 3), cliente_http=http)
+    assert r["acima_do_preco"] == 1 and db.query(Promocao).count() == 1
+
+
 def test_google_flights_respeita_o_teto_do_mes(db, monkeypatch):
     """Teto de 30 por mês em 30 dias: 1 busca por dia; acabou a cota do dia, a rodada não gasta nada."""
     from app.servicos import gravar_estado

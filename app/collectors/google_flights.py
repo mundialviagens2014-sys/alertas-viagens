@@ -8,7 +8,8 @@ Preencha SERPAPI_KEY nas variáveis do Render. A SerpApi conta toda busca feita 
    para vários destinos de uma vez, nas melhores datas dos próximos 6 meses. O coletor cruza o
    resultado com os destinos que os clientes pediram (no período e até o preço máximo de cada um).
 2. Confirmar: só para o que bateu, uma busca normal no Google Flights naquele trecho e data; entra
-   no sistema só se o monitor de preços do Google marcar o preço como "baixo".
+   no sistema só se o monitor de preços do Google marcar o preço como "baixo" (ou até "médio"/"alto",
+   conforme o nível escolhido em Configurações → Google Flights).
 3. Trechos que o Explorar não mostrou recebem, se sobrar cota, uma busca direta (uma data).
 
 Teto: um limite de buscas por mês (Configurações → Google Flights; padrão 240, o plano gratuito
@@ -153,7 +154,7 @@ def agenda(db: Session) -> dict:
     rodadas_dia = 1440 / minutos if minutos >= 1440 else max(1, janela // minutos)
     return {"ligada": ler_estado(db, "google_flights:auto") != "0", "a_cada": a_cada, "unidade": unidade,
             "minutos": minutos, "por_rodada": por_rodada, "inicio": inicio, "fim": fim, "rodadas_dia": rodadas_dia,
-            "ultima": ler_estado(db, "google_flights:ultima_rodada")}
+            "ultima": ler_estado(db, "google_flights:ultima_rodada"), "nivel": nivel_preco(db)}
 
 
 def no_horario(ag: dict, agora: datetime) -> bool:
@@ -255,6 +256,16 @@ def _visto_ha_pouco(db: Session, origem: str, destino: str, hoje: date) -> bool:
     return bool(quando and (hoje - quando).days < DIAS_ENTRE_CONFIRMACOES)
 
 
+# Até que nível de preço do Google (monitor de preços) a busca aceita: escolhido em Configurações → Google Flights.
+NIVEIS = {"baixo": {"low"}, "medio": {"low", "typical"}, "alto": {"low", "typical", "high"}}
+NOMES_NIVEL = {"low": "baixo", "typical": "médio", "high": "alto"}
+
+
+def nivel_preco(db: Session) -> str:
+    nivel = ler_estado(db, "google_flights:nivel_preco") or "baixo"
+    return nivel if nivel in NIVEIS else "baixo"
+
+
 def _registrar(db: Session, resumo: dict, origem: str, destino: str, ida: date, resposta: dict) -> None:
     """Busca direta feita: entra no sistema só o preço que o Google marca como baixo."""
     melhor = _melhor_voo(resposta)
@@ -263,14 +274,15 @@ def _registrar(db: Session, resumo: dict, origem: str, destino: str, ida: date, 
     preco, companhia = melhor
     insights = resposta.get("price_insights") or {}
     nivel = insights.get("price_level")
-    if nivel is None:  # o Google não avaliou o preço: não dá para saber se é baixo
+    aceitos = NIVEIS[nivel_preco(db)]
+    if nivel is None and "high" not in aceitos:  # o Google não avaliou o preço: não dá para saber se é baixo
         resumo["sem_nivel"] += 1
         return
-    if nivel != "low":
+    if nivel is not None and nivel not in aceitos:
         resumo["acima_do_preco"] += 1
         return
     faixa = insights.get("typical_price_range")
-    detalhe = "Google Flights · preço baixo"
+    detalhe = f"Google Flights · preço {NOMES_NIVEL.get(nivel, 'sem avaliação')}"
     if isinstance(faixa, list) and len(faixa) == 2:
         detalhe += f" (normal: R$ {faixa[0]:.0f} a R$ {faixa[1]:.0f})"
     dados = PromocaoExtraida(
