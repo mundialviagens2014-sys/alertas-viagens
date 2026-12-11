@@ -8,6 +8,7 @@
   </div>
   <div class="ig-acoes">
     <a class="btn primario" href="/instagram/carrossel/novo">Novo carrossel</a>
+    <a class="btn" href="/instagram/canva">Do Canva</a>
     {% if pode(usuario, "configurar") %}<a class="btn" href="/configuracoes/instagram">Configurar</a>{% endif %}
   </div>
 </div>
@@ -43,7 +44,7 @@
 <h2 class="ig-secao">Prontos para aprovar <span class="contador">{{ prontos|length }}</span></h2>
 <div class="ig-posts">
   {% for post in prontos %}
-  <article class="cartao ig-post">
+  <article class="cartao ig-post" id="post-{{ post.id }}">
     {% set car = carrosseis.get(post.id) %}
     {% if car %}
     <a class="ig-post-img feed" href="/instagram/carrossel/{{ post.id }}">
@@ -52,12 +53,13 @@
     </a>
     {% else %}
     <a class="ig-post-img {{ post.formato }}" href="/instagram/post/{{ post.id }}.jpg" target="_blank" rel="noopener">
-      <img src="/instagram/post/{{ post.id }}.jpg" alt="Arte: {{ post.titulo }}" loading="lazy">
+      <img src="/instagram/post/{{ post.id }}.jpg{% if canva_versoes.get(post.id) %}?v={{ canva_versoes[post.id] }}{% endif %}" alt="Arte: {{ post.titulo }}" loading="lazy">
+      {% if canva_slides.get(post.id, 0) > 1 %}<span class="cr-selo"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="13" height="13" rx="2"/><path d="M4 16V6a2 2 0 0 1 2-2h10"/></svg>{{ canva_slides[post.id] }}</span>{% endif %}
     </a>
     {% endif %}
     <form class="ig-post-corpo" method="post" action="/instagram/post/{{ post.id }}">
       <b class="ig-post-titulo">{{ post.titulo }}</b>
-      <small class="muted">{% if car %}Carrossel · {{ car.imagens }} imagens{% else %}{{ nomes_modelos.get(post.modelo, post.modelo) }} · {{ nomes_formatos.get(post.formato, post.formato) }}{% endif %} ·
+      <small class="muted">{% if car %}Carrossel · {{ car.imagens }} imagens{% elif post.modelo == "canva" %}Canva · {{ "carrossel com " ~ canva_slides[post.id] ~ " imagens" if canva_slides.get(post.id, 0) > 1 else nomes_formatos.get(post.formato, post.formato) }}{% else %}{{ nomes_modelos.get(post.modelo, post.modelo) }} · {{ nomes_formatos.get(post.formato, post.formato) }}{% endif %} ·
         {{ "criado pelo automático" if post.automatico else post.criado_por }} · {{ post.criado_em.strftime("%d/%m %H:%M") }}</small>
       {% if post.formato == "feed" %}
       <details class="ig-legenda">
@@ -75,6 +77,13 @@
         {% else %}<a class="btn mini" href="/instagram/post/{{ post.id }}.jpg?baixar=1">Baixar</a>{% endif %}
         <button class="btn mini perigo" name="acao" value="descartar">Descartar</button>
       </div>
+      {% if canva_conectado and not car %}
+      {# o Canva abre numa aba nova; ao voltar, "Trazer do Canva" troca a imagem do post pela editada #}
+      <div class="ig-acoes ig-canva">
+        <button class="btn mini" formaction="/instagram/post/{{ post.id }}/canva" formtarget="_blank" formnovalidate data-abre-canva>Editar no Canva ↗</button>
+        <button class="btn mini" formaction="/instagram/post/{{ post.id }}/canva/trazer" formnovalidate data-trazer-canva {{ "hidden" if post.id not in canva_ligados }}>Trazer do Canva</button>
+      </div>
+      {% endif %}
       {% if conectada %}
       <div class="ig-agendar">
         <input type="datetime-local" name="quando" aria-label="Dia e horário para publicar">
@@ -183,5 +192,14 @@
   </div>
   {% endfor %}
 </div>
+{% endif %}
+{% if canva_conectado %}
+<script>
+  // depois de abrir no Canva, o "Trazer do Canva" aparece no mesmo cartão (o design já está ligado ao post)
+  document.querySelectorAll('[data-abre-canva]').forEach((b) => b.addEventListener('click', () => {
+    const trazer = b.parentElement.querySelector('[data-trazer-canva]');
+    if (trazer) setTimeout(() => { trazer.hidden = false; }, 1500);
+  }));
+</script>
 {% endif %}
 {% endblock %}

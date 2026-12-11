@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% block titulo %}Do Canva · Instagram{% endblock %}
+{% block conteudo %}
+<div class="topo">
+  <div>
+    <h1>Do Canva</h1>
+    <p class="sub">Crie o post no Canva e traga para cá: ele vai para Prontos para aprovar, onde dá para publicar ou agendar.</p>
+  </div>
+  <div class="acoes"><a class="btn" href="/instagram">← Instagram</a></div>
+</div>
+
+{% if not conectado %}
+<div class="vazio"><b>O Canva ainda não está ligado</b>
+  {% if pode(usuario, "configurar") %}Ligue em <a href="/configuracoes/instagram#canva">Configurações → Instagram → Canva</a> (uma vez, uns 10 minutos, grátis).
+  {% else %}Peça ao Administrador para ligar em Configurações → Instagram → Canva.{% endif %}</div>
+{% else %}
+
+<form class="cartao canva-novo" method="post" action="/instagram/canva/novo" target="_blank">
+  <div><label for="canva-titulo">Criar um design em branco no Canva</label>
+    <input id="canva-titulo" name="titulo" maxlength="120" placeholder="Nome do design (ex.: Promo Lisboa)"></div>
+  <div style="flex:0 1 12rem"><label for="canva-formato">Tamanho</label>
+    <select id="canva-formato" name="formato"><option value="feed">Feed · 1080×1350</option><option value="story">Story · 1080×1920</option></select></div>
+  <button class="btn primario">Criar e abrir no Canva ↗</button>
+  <p class="ajuda" style="flex-basis:100%;margin:0">O Canva abre numa aba nova. Quando terminar, volte aqui e clique em
+    <b>Atualizar a lista</b>: o design aparece em primeiro. Para um carrossel, use várias páginas (até 10).</p>
+</form>
+
+<form class="filtros" method="get" action="/instagram/canva" style="margin-top:1rem">
+  <input type="search" name="q" value="{{ q }}" placeholder="Buscar pelo nome do design" aria-label="Buscar no Canva" style="max-width:320px">
+  <button class="btn">Buscar</button>
+  <a class="btn" href="/instagram/canva" data-sem-pre>Atualizar a lista</a>
+</form>
+
+{% if erro %}<p class="aviso erro">{{ erro }}</p>{% endif %}
+
+{% if designs %}
+<div class="canva-designs">
+  {% for d in designs %}
+  <article class="cartao canva-design">
+    <a class="canva-design-img" href="{{ d.editar }}" target="_blank" rel="noopener" title="Abrir no Canva">
+      {% if d.miniatura %}<img src="{{ d.miniatura }}" alt="{{ d.titulo }}" loading="lazy" referrerpolicy="no-referrer">{% else %}<span class="muted pequeno">sem prévia</span>{% endif %}
+      {% if d.paginas > 1 %}<span class="cr-selo"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="13" height="13" rx="2"/><path d="M4 16V6a2 2 0 0 1 2-2h10"/></svg>{{ d.paginas }}</span>{% endif %}
+    </a>
+    <form class="canva-design-corpo" method="post" action="/instagram/canva/importar">
+      <b>{{ d.titulo }}</b>
+      <small class="muted">{{ d.paginas }} página{{ "s" if d.paginas != 1 }}{% if d.paginas > 10 %} (só as 10 primeiras entram){% endif %}{% if d.atualizado %} · {{ d.atualizado.strftime("%d/%m %H:%M") }}{% endif %}</small>
+      <input type="hidden" name="design_id" value="{{ d.id }}">
+      <details><summary>Escrever a legenda agora</summary><textarea name="legenda" maxlength="2200" placeholder="Pode deixar para depois"></textarea></details>
+      <div class="ig-acoes">
+        <button class="btn primario mini" data-carregando="Trazendo…">Trazer para o Instagram</button>
+        <a class="btn mini" href="{{ d.editar }}" target="_blank" rel="noopener">Abrir no Canva ↗</a>
+      </div>
+    </form>
+  </article>
+  {% endfor %}
+</div>
+<p class="ajuda">Tamanhos que o Instagram aceita: 1080×1350 (feed, em pé), 1080×1080 (quadrado) ou 1080×1920 (story, só uma página).
+  Elementos pagos do Canva só saem na conta paga.</p>
+{% elif not erro %}
+<div class="vazio"><b>{{ "Nada com “" ~ q ~ "” no Canva" if q else "Nenhum design na conta do Canva" }}</b>Crie um acima.</div>
+{% endif %}
+{% endif %}
+<script>
+  // "Trazer" leva alguns segundos (o Canva exporta as páginas): o botão avisa e não deixa clicar duas vezes
+  document.querySelectorAll('.canva-design-corpo').forEach((f) => f.addEventListener('submit', () => {
+    const b = f.querySelector('[data-carregando]'); if (b) { b.textContent = b.dataset.carregando; b.disabled = true; }
+  }));
+</script>
+{% endblock %}

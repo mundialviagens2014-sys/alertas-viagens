@@ -206,9 +206,11 @@ def _esperar(cliente: httpx.Client, servidor: str, conteiner: str, token: str, e
 def _conteiner_do_carrossel(db: Session, post: PostInstagram, site: str, cliente: httpx.Client, servidor: str,
                             conta: str, token: str, espera: float, tentativas: int) -> str:
     """Carrossel: um contêiner por imagem (is_carousel_item) e o contêiner CAROUSEL com todos, na ordem."""
+    from . import canva
     from .carrosseis import garantir_slides
 
-    slides = garantir_slides(db, post)
+    # o do Canva já tem as imagens prontas (exportadas de lá); o do MVO é redesenhado se o texto mudou
+    slides = canva.slides(db, post) if canva.eh_do_canva(post) else garantir_slides(db, post)
     db.commit()  # o Instagram baixa as imagens pelo endereço público: precisam estar gravadas
     if not 2 <= len(slides) <= 10:
         raise FalhaInstagram("O carrossel precisa ter de 2 a 10 imagens.")
@@ -231,7 +233,9 @@ def publicar(db: Session, post: PostInstagram, site: str, cliente_http: httpx.Cl
         raise FalhaInstagram("Conecte a conta do Instagram em Configurações → Instagram.")
     if not site:
         raise FalhaInstagram("Falta o endereço do MVO na internet (SITE_URL): o Instagram busca a imagem por ele.")
-    carrossel = post.modelo == "carrossel"
+    from . import canva
+
+    carrossel = post.modelo == "carrossel" or canva.eh_carrossel_do_canva(db, post)
     if not carrossel and not post.imagem:
         raise FalhaInstagram("A imagem deste post não está mais guardada. Crie a arte de novo.")
     token, conta, servidor = conf["token"], conf["usuario_id"], _servidor(conf)

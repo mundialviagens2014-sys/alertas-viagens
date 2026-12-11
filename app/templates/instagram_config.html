@@ -72,6 +72,42 @@
   {% if conectada %}<button class="btn mini perigo" name="acao" value="desconectar" style="margin-top:.6rem">Desconectar a conta</button>{% endif %}
 </form>
 
+<form class="cartao" id="canva" method="post" action="/configuracoes/instagram/canva" autocomplete="off">
+  <h2>Canva</h2>
+  <p class="ajuda" style="margin-top:0">Com o Canva ligado, cada arte pronta ganha o botão <b>Editar no Canva</b> e, em
+    Alertas → Instagram → <b>Do Canva</b>, o que a equipe fizer lá vira post (uma página) ou carrossel (de 2 a 10 páginas)
+    para aprovar, agendar e publicar por aqui. Usa a conta grátis do Canva e não cobra nada.</p>
+  {% if canva_conectado %}
+  <p><span class="etiqueta ok">conectado</span>{% if canva_conf.usuario %} como <b>{{ canva_conf.usuario }}</b>{% endif %}
+    {% if canva_conf.conectado_em %}<span class="pequeno muted"> · desde {{ canva_conf.conectado_em[8:10] }}/{{ canva_conf.conectado_em[5:7] }}</span>{% endif %}</p>
+  {% else %}
+  <details {{ "open" if not canva_conf.client_id }}>
+    <summary><b>Como ligar (uma vez, uns 10 minutos)</b></summary>
+    <ol class="passos-canva">
+      <li>Na conta do Canva da agência, ligue a <b>verificação em duas etapas</b> (Configurações da conta → Login e segurança). O Canva exige isso para criar a integração.</li>
+      <li>Abra <a href="https://www.canva.com/developers/integrations/connect-api" target="_blank" rel="noopener">canva.com/developers</a> →
+        <b>Your integrations</b> → <b>Create an integration</b>. Escolha <b>Public</b>, aceite os termos e dê um nome (ex.: MVO).
+        Ela fica em rascunho: só a conta da agência usa, e <b>não precisa enviar para análise</b>.</li>
+      <li>Em <b>Scopes</b>, marque: {% for e in canva_escopos %}<code>{{ e }}</code>{{ ", " if not loop.last }}{% endfor %}.</li>
+      <li>Em <b>Authentication</b> → <b>Add Authentication</b>, cole o endereço de volta:
+        <span class="campo-junto" style="margin-top:.35rem"><input value="{{ canva_retorno }}" readonly aria-label="Endereço de volta do Canva"><button type="button" class="btn mini" data-copiar="{{ canva_retorno }}">Copiar</button></span></li>
+      <li>Em <b>Configuration</b>, copie o <b>Client ID</b> e clique em <b>Generate secret</b>. Cole os dois aqui embaixo e clique em <b>Conectar ao Canva</b>.</li>
+    </ol>
+  </details>
+  {% endif %}
+  <div class="campos" style="margin-top:.8rem">
+    <div><label for="canva-id">Client ID</label><input id="canva-id" name="client_id" value="{{ canva_conf.client_id }}" placeholder="OC-…" autocomplete="off"></div>
+    <div><label for="canva-secret">Client secret</label><input id="canva-secret" name="client_secret" type="password" autocomplete="off"
+      placeholder="{{ 'guardado (cole outro para trocar)' if canva_conf.client_secret else 'cole o secret' }}"></div>
+  </div>
+  <p class="ajuda">O secret e o acesso ficam guardados com criptografia e nunca aparecem de novo. Não mande o secret para ninguém.</p>
+  <div class="acoes" style="justify-content:flex-start;margin-top:.6rem">
+    <button class="btn primario" name="acao" value="conectar">{{ "Conectar de novo" if canva_conectado else "Conectar ao Canva" }}</button>
+    <button class="btn" name="acao" value="salvar">Salvar</button>
+    {% if canva_conectado %}<button class="btn mini perigo" name="acao" value="desconectar">Desconectar</button>{% endif %}
+  </div>
+</form>
+
 <form class="cartao" method="post" action="/configuracoes/instagram" autocomplete="off">
   <h2>Bancos de fotos dos destinos</h2>
   <p class="ajuda" style="margin-top:0">Ligue quantos quiser: o MVO busca em todos ao mesmo tempo e mostra as fotos

@@ -47,6 +47,7 @@ from .models import (
 from .models_mvo import Emissao
 from .mvo.contas import quem_pode_emitir, recalcular_vencidos, registrar
 from .rotas import cadastros as rotas_cadastros
+from .rotas import canva as rotas_canva
 from .rotas import cobrancas as rotas_cobrancas
 from .rotas import configuracao as rotas_configuracao
 from .rotas import emissoes as rotas_emissoes
@@ -266,6 +267,7 @@ app.include_router(rotas_bilhetes.rotas)
 app.include_router(rotas_computador.rotas)
 app.include_router(rotas_carrossel.rotas)  # antes do Instagram: /instagram/carrossel/novo
 app.include_router(rotas_propostas.rotas)
+app.include_router(rotas_canva.rotas)  # antes do Instagram: /instagram/canva e /instagram/post/{id}/canva
 app.include_router(rotas_instagram.rotas)
 app.include_router(rotas_venda_milhas.rotas)
 app.include_router(rotas_assistente.rotas)

@@ -414,7 +414,7 @@ def limpar(db: Session, agora: datetime | None = None) -> int:
     """Tira as imagens dos carrosséis que já não precisam delas (como os posts: publicados há 30 dias, descartados ou
     com falha há 7) e apaga as fotos de slide que nenhum carrossel aberto usa (depois de 3 dias)."""
     agora = agora or datetime.now()
-    sem_imagem = select(PostInstagram.id).where(PostInstagram.modelo == MODELO, PostInstagram.imagem.is_(None),
+    sem_imagem = select(PostInstagram.id).where(PostInstagram.modelo.in_((MODELO, "canva")), PostInstagram.imagem.is_(None),
                                                 PostInstagram.status.in_(("publicado", "descartado", "falhou")))
     apagados = db.execute(delete(SlideInstagram).where(SlideInstagram.post_id.in_(sem_imagem))).rowcount or 0
     em_uso: set[int] = set()

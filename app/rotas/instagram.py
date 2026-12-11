@@ -83,7 +83,14 @@ def tela(request: Request, db: Session = Depends(get_db), usuario: Usuario = Dep
             c = carrosseis.conteudo(post)
             carrosseis_info[post.id] = {"capa": f"/instagram/carrossel/{post.id}/slide/0.jpg?v={cr.versao(c, 0)}",
                                         "imagens": len(cr.slides(c))}
+    from ..instagram import canva
+
+    canva_conf = canva.configuracao(db)
+    canva_slides = {p.id: len(canva.slides(db, p)) for p in [*prontos, *agendados, *falhas] if canva.eh_do_canva(p)}
     return render(request, "instagram.html", usuario, conf=conf, conectada=conectada(conf),
+                  canva_conectado=canva.conectado(canva_conf), canva_slides=canva_slides,
+                  canva_ligados={p.id for p in prontos if canva.design_do_post(p)},
+                  canva_versoes={p.id: canva.versao(p) for p in prontos if canva.versao(p)},
                   prontos=prontos, agendados=agendados, rascunhos=rascunhos, carrosseis=carrosseis_info,
                   falhas=falhas, publicados=lista("publicado", ordem=PostInstagram.publicado_em.desc(), limite=12),
                   itens=itens, status=posts.STATUS, nomes_modelos=artes.MODELOS, nomes_formatos=artes.NOMES_FORMATOS,
@@ -314,7 +321,12 @@ def _cidades_para_escolher(db: Session, conf: dict) -> list[dict]:
 @rotas.get("/configuracoes/instagram", response_class=HTMLResponse)
 def tela_config(request: Request, db: Session = Depends(get_db), usuario: Usuario = Depends(pode_configurar)):
     conf = configuracao(db)
+    from ..instagram import canva
+
+    canva_conf = canva.configuracao(db)
     return render(request, "instagram_config.html", usuario, conf=conf, conectada=conectada(conf),
+                  canva_conf=canva_conf, canva_conectado=canva.conectado(canva_conf),
+                  canva_retorno=canva.endereco_de_retorno(endereco_site(request)), canva_escopos=canva.ESCOPOS.split(),
                   cidades=_cidades_para_escolher(db, conf), nomes_regioes=aeroportos.REGIOES,
                   regioes_ligadas=regioes(conf), so_reais=so_reais(conf), filtros=posts.resumo_filtros(conf),
                   passam=len(posts.recentes(db, conf, dias=7, limite=200)),

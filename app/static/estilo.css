@@ -2494,3 +2494,19 @@ input[data-mil][aria-invalid="true"] { border-color: var(--erro); }
 /* "Mostrar mais" das listas longas (11/12): as primeiras 100 linhas e o botão para trazer mais */
 .mostrar-mais { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; margin: .9rem 0 1.2rem; }
 [id^="linha-"] { scroll-margin-top: 6rem; }
+
+/* Canva no Instagram (11/12): os passos da conexão, os botões do post e a lista de designs */
+.passos-canva { margin: .6rem 0 0; padding-left: 1.2rem; display: grid; gap: .45rem; font-size: .88rem; line-height: 1.55; }
+.passos-canva code { font-size: .78rem; }
+.ig-canva { margin-top: .5rem; padding-top: .5rem; border-top: 1px dashed var(--linha); }
+.canva-novo { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .6rem 1rem; }
+.canva-novo > div { min-width: 12rem; flex: 1 1 14rem; }
+.canva-designs { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: .9rem; margin-top: 1rem; }
+.canva-design { display: grid; grid-template-rows: auto 1fr; padding: 0; overflow: hidden; margin: 0; }
+.canva-design-img { position: relative; display: grid; place-items: center; aspect-ratio: 4 / 5; background: var(--papel-2); overflow: hidden; }
+.canva-design-img img { width: 100%; height: 100%; object-fit: contain; }
+.canva-design-img .cr-selo { position: absolute; }
+.canva-design-corpo { display: grid; gap: .45rem; padding: .7rem .8rem .8rem; align-content: start; }
+.canva-design-corpo b { font-size: .88rem; line-height: 1.3; overflow-wrap: anywhere; }
+.canva-design-corpo textarea { min-height: 70px; font-size: .84rem; }
+.canva-design-corpo details summary { cursor: pointer; font-size: .8rem; color: var(--azul-texto); }

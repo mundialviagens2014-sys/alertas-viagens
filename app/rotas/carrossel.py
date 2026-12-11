@@ -286,7 +286,7 @@ def trocar_foto(post_id: int, slide: int = Form(0), acao: str = Form(...), ender
 @rotas.get(api.CAMINHO_ARTE + "{token}/{n}.jpg")
 def slide_publico(token: str, n: int, db: Session = Depends(get_db)):
     post = db.scalar(select(PostInstagram).where(PostInstagram.token == token))
-    if post is None or not carrosseis.eh_carrossel(post) or post.status == "descartado":
+    if post is None or not (carrosseis.eh_carrossel(post) or post.modelo == "canva") or post.status == "descartado":
         raise HTTPException(404)
     dados = carrosseis.slide_publico(db, post, n)
     if not dados:
