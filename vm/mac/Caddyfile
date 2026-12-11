@@ -29,7 +29,7 @@
 	}
 
 	# entrada, saída e verificação de saúde: o próprio porteiro responde
-	@porteiro path /mvo-entrar /mvo-conferir /mvo-sair /mvo-saude /mvo-colar.js
+	@porteiro path /mvo-entrar /mvo-conferir /mvo-sair /mvo-saude /mvo-colar.js /mvo-baixados /mvo-baixar
 	handle @porteiro {
 		reverse_proxy porteiro:9100
 	}

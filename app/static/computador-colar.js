@@ -58,3 +58,74 @@
   addEventListener('focus', (e) => { if (e.isTrusted) contar('foco', 'da janela'); });
   contar('pronto', 'script carregado');
 })();
+
+// Arquivos baixados na tela vão também para o PC de quem está usando.
+// O Chromium da tela salva na pasta Downloads dele (no Mac). O porteiro da máquina lista os que terminaram de baixar
+// (/mvo-baixados) e entrega cada um uma vez só (/mvo-baixar): se duas pessoas estão com a tela aberta, vai para quem
+// está mexendo nela (aba à vista e uso nos últimos 15 minutos). Dentro do MVO, quem salva é a página do MVO (a moldura
+// da tela não pode baixar sozinha); na aba própria da tela, salva aqui mesmo.
+(() => {
+  if (window.__mvoBaixar) return;
+  window.__mvoBaixar = true;
+  const dentroDoMvo = window.parent !== window;
+  const USO = 15 * 60 * 1000;
+  const MAXIMO = 300 * 1024 * 1024;   // maior que isso: pelo painel lateral (Arquivos)
+  let desde = null, ocupado = false, ultimoUso = Date.now(), relogio = null;
+  const usou = () => { ultimoUso = Date.now(); };
+  addEventListener('pointerdown', usou, true);
+  addEventListener('keydown', usou, true);
+
+  const aviso = (texto) => {
+    const caixa = document.createElement('div');
+    caixa.textContent = texto;
+    caixa.style.cssText = 'position:fixed;right:16px;bottom:16px;z-index:2147483647;max-width:360px;padding:10px 14px;' +
+      'border-radius:10px;background:#13007a;color:#fff;font:14px/1.4 system-ui,sans-serif;box-shadow:0 8px 24px #0006';
+    document.body.appendChild(caixa);
+    setTimeout(() => caixa.remove(), 6000);
+  };
+  const salvar = (nome, blob) => {
+    if (dentroDoMvo) {
+      window.parent.postMessage({ tipo: 'mvo-arquivo', nome, blob }, '*');
+      return;
+    }
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = nome;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  };
+  const parar = () => { if (relogio) clearInterval(relogio); relogio = null; };
+
+  const olhar = async () => {
+    if (ocupado || document.hidden) return;
+    if (desde !== null && Date.now() - ultimoUso > USO) return;
+    ocupado = true;
+    try {
+      const r = await fetch('/mvo-baixados' + (desde === null ? '' : '?desde=' + desde),
+                            { cache: 'no-store', credentials: 'same-origin' });
+      if (r.status === 404) { parar(); return; }   // máquina ainda sem esta função (rodar o comando do Mac)
+      if (!r.ok) return;
+      const dados = await r.json();
+      if (!dados.ligado) { parar(); return; }
+      if (desde === null) { desde = dados.agora; return; }   // só o que for baixado daqui em diante
+      for (const arq of dados.arquivos || []) {
+        desde = Math.max(desde, arq.quando);
+        if (arq.tamanho > MAXIMO) {
+          aviso(`“${arq.nome}” é grande demais para ir sozinho: pegue pelo painel lateral da tela (Arquivos).`);
+          continue;
+        }
+        const resposta = await fetch('/mvo-baixar?nome=' + encodeURIComponent(arq.nome),
+                                     { cache: 'no-store', credentials: 'same-origin' });
+        if (!resposta.ok) continue;   // 409: já foi para o PC de outra pessoa
+        salvar(arq.nome, await resposta.blob());
+        aviso(`Salvo também no seu computador: ${arq.nome}`);
+      }
+    } catch (e) { /* sem rede: tenta de novo daqui a pouco */ }
+    finally { ocupado = false; }
+  };
+  relogio = setInterval(olhar, 3000);
+  olhar();
+})();

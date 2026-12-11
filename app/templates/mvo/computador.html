@@ -244,6 +244,19 @@
     if (quadro && e.source === quadro.contentWindow && e.data && e.data.tipo === 'mvo-colar') {
       console.info('[colar]', e.data.evento, e.data.detalhe || '');
     }
+    // um arquivo baixado na tela: a moldura não pode salvar sozinha no computador de quem usa, então salva por aqui
+    if (quadro && e.source === quadro.contentWindow && e.data && e.data.tipo === 'mvo-arquivo'
+        && e.data.blob instanceof Blob) {
+      const nome = String(e.data.nome || 'arquivo').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').slice(0, 200) || 'arquivo';
+      const url = URL.createObjectURL(e.data.blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = nome;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    }
   });
   // a janela (ou o app instalado) voltou a ficar ativa: a tela busca o que foi copiado fora
   addEventListener('focus', () => {

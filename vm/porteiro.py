@@ -9,6 +9,10 @@ pode entrar (forward_auth). Só entra quem chega pelo MVO:
    o passe já foi usado, e troca o passe por um cookie de SESSÃO de 10 horas.
 3. Sem sessão válida, a pessoa volta para o MVO (que pede o login, se for preciso).
 
+Arquivos baixados na tela: o Chromium salva na pasta Downloads dele (no Mac, dentro da pasta do computador virtual).
+O porteiro lista os que terminaram de baixar (/mvo-baixados) e entrega cada um (/mvo-baixar) ao script da tela
+(app/static/computador-colar.js), que salva também no PC de quem está usando. Cada arquivo vai para um PC só.
+
 Também atende /mvo-saude (o MVO e o navegador de quem vai usar conferem se a máquina está no ar e se o segredo
 confere) e /mvo-certificado (o Caddy só pede certificado HTTPS para os endereços desta máquina). E avisa o MVO a cada
 5 minutos que está no ar, com o endereço atual (no Mac da agência, o IP da rede muda quando o roteador quer) e, na
@@ -72,6 +76,10 @@ COLAR_JS = b"""(() => {
 })();
 """
 COLAR_SEGUNDOS = 60
+# arquivos baixados na tela que vão também para o PC de quem usa
+BAIXANDO = (".crdownload", ".part", ".tmp", ".download")  # o Chromium ainda está baixando
+BAIXADO_PARADO = 1.5  # segundos sem mudar: o arquivo terminou de ser gravado
+NOME_ARQUIVO = re.compile(r"[^/\\\x00-\x1f]{1,255}")
 SEM_REPASSAR = {"content-length", "content-encoding", "transfer-encoding", "connection", "keep-alive", "cache-control"}
 
 
@@ -178,6 +186,7 @@ class Config:
     tunel: str = ""  # na agência, com o acesso de fora: onde perguntar o endereço ao túnel (http://tunel:2000)
     gerente: str = ""  # na nuvem: um computador por pessoa, ligado pelo gerente (http://gerente:9200)
     tela: str = TELA  # no Mac: onde está a tela (Selkies), para entregar a página dela com o script do colar
+    downloads: str = ""  # no Mac: a pasta Downloads do Chromium (só leitura), para mandar os arquivos ao PC de quem usa
 
     @property
     def endereco(self) -> str:
@@ -202,7 +211,8 @@ class Config:
                    porta_lan=_porta(env.get("PORTA_LAN", "")),
                    endereco_fora=_endereco_fora(env.get("ENDERECO_FORA", "")),
                    tunel=_tunel(env.get("TUNEL", "")), gerente=_tunel(env.get("GERENTE", "")),
-                   tela=_tunel(env.get("TELA", "")) or TELA)
+                   tela=_tunel(env.get("TELA", "")) or TELA,
+                   downloads=env.get("DOWNLOADS", "").strip())
 
 
 class PassesUsados:
@@ -343,7 +353,8 @@ class Porteiro(BaseHTTPRequestHandler):
         consulta = parse_qs(url.query)
         rotas = {"/mvo-verificar": self._verificar, "/mvo-entrar": self._entrar, "/mvo-conferir": self._conferir,
                  "/mvo-sair": self._sair, "/mvo-saude": self._saude, "/mvo-certificado": self._certificado,
-                 "/mvo-colar.js": self._colar_js, "/": self._tela, "/index.html": self._tela}
+                 "/mvo-colar.js": self._colar_js, "/mvo-baixados": self._baixados, "/mvo-baixar": self._baixar,
+                 "/": self._tela, "/index.html": self._tela}
         acao = rotas.get(url.path)
         if not acao:
             return self._responder(404, _pagina("Não encontrado", "Este endereço não existe."))
@@ -388,6 +399,92 @@ class Porteiro(BaseHTTPRequestHandler):
                 self._anotar(f"não consegui buscar o script do colar no MVO: {erro}")
             guardado["quando"] = time.time()
         self._responder(200, guardado["js"] or COLAR_JS, tipo="text/javascript; charset=utf-8")
+
+    # --------------------------------------------- arquivos baixados na tela → PC de quem usa
+    def _pasta_downloads(self) -> str:
+        """A pasta Downloads da tela, se esta máquina entrega os arquivos (no Mac; na nuvem, cada pessoa tem a dela e
+        ainda não entrega)."""
+        pasta = self.cfg.downloads
+        return pasta if pasta and not self.cfg.gerente and os.path.isdir(pasta) else ""
+
+    def _arquivo(self, pasta: str, nome: str) -> str | None:
+        """O caminho do arquivo `nome`, direto na pasta (nunca fora dela, nem em subpastas)."""
+        if not NOME_ARQUIVO.fullmatch(nome or "") or nome in (".", "..") or nome.startswith("."):
+            return None
+        caminho = os.path.join(pasta, nome)
+        if os.path.dirname(os.path.realpath(caminho)) != os.path.realpath(pasta) or not os.path.isfile(caminho):
+            return None
+        return caminho
+
+    def _baixados(self, consulta: dict) -> None:
+        """Os arquivos que terminaram de baixar na tela depois de `desde` (segundos) e ainda não foram para nenhum PC.
+        Sem `desde`: só a hora de agora (o script começa a olhar dali em diante)."""
+        if not self._sessao():
+            return self._responder(401, b"{}", tipo="application/json")
+        pasta = self._pasta_downloads()
+        agora = time.time()
+        dados: dict = {"ligado": bool(pasta), "agora": agora, "arquivos": []}
+        try:
+            desde = float((consulta.get("desde") or [""])[0])
+        except ValueError:
+            desde = None
+        if pasta and desde is not None:
+            entregues = self.server.entregues  # type: ignore[attr-defined]
+            try:
+                itens = list(os.scandir(pasta))
+            except OSError:
+                itens = []
+            for item in itens:
+                nome = item.name
+                if nome.startswith(".") or nome.lower().endswith(BAIXANDO) or not item.is_file(follow_symlinks=False):
+                    continue
+                try:
+                    info = item.stat(follow_symlinks=False)
+                except OSError:
+                    continue
+                if desde < info.st_mtime <= agora - BAIXADO_PARADO and (nome, info.st_mtime_ns) not in entregues:
+                    dados["arquivos"].append({"nome": nome, "tamanho": info.st_size, "quando": info.st_mtime})
+            dados["arquivos"].sort(key=lambda a: a["quando"])
+            dados["arquivos"] = dados["arquivos"][:20]
+        self._responder(200, json.dumps(dados, ensure_ascii=False).encode(), tipo="application/json")
+
+    def _baixar(self, consulta: dict) -> None:
+        """Entrega um arquivo baixado na tela (uma vez só: outro PC com a tela aberta não recebe de novo)."""
+        sessao = self._sessao()
+        if not sessao:
+            return self._responder(401, b"Sem acesso. Entre pelo MVO.", tipo="text/plain; charset=utf-8")
+        pasta = self._pasta_downloads()
+        caminho = self._arquivo(pasta, (consulta.get("nome") or [""])[0]) if pasta else None
+        if not caminho:
+            return self._responder(404, b"Arquivo n\xc3\xa3o encontrado.", tipo="text/plain; charset=utf-8")
+        nome = os.path.basename(caminho)
+        try:
+            arquivo = open(caminho, "rb")
+        except OSError:
+            return self._responder(404, b"Arquivo n\xc3\xa3o encontrado.", tipo="text/plain; charset=utf-8")
+        with arquivo:
+            info = os.fstat(arquivo.fileno())
+            chave = (nome, info.st_mtime_ns)
+            with self.server.trava_entregues:  # type: ignore[attr-defined]
+                entregues = self.server.entregues  # type: ignore[attr-defined]
+                if chave in entregues:
+                    return self._responder(409, b"Este arquivo j\xc3\xa1 foi para outro computador.",
+                                           tipo="text/plain; charset=utf-8")
+                entregues.add(chave)
+            self._anotar(f"arquivo baixado na tela foi para o PC de {sessao.get('n', '')}: {nome}")
+            self.send_response(200)
+            self._cabecalhos_comuns()
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Length", str(info.st_size))
+            self.send_header("Content-Disposition", f"attachment; filename*=UTF-8''{quote(nome)}")
+            self.end_headers()
+            if self.command == "HEAD":
+                return
+            while True:
+                bloco = arquivo.read(256 * 1024)
+                if not bloco:
+                    break
+                self.wfile.write(bloco)
 
     def _tela(self, consulta: dict) -> None:
         """A página da tela (o Caddy manda "/" para cá, depois de conferir a sessão): busca a do navegador e devolve
@@ -638,6 +735,8 @@ class Servidor(ThreadingHTTPServer):
         self.passes = PassesUsados()
         self.prontos: dict[int, float] = {}  # usuário → quando o gerente disse que o computador dele está pronto
         self.colar = {"js": b"", "quando": 0.0}  # o script do colar buscado no MVO (_colar_js)
+        self.entregues: set[tuple[str, int]] = set()  # (arquivo, data) baixados na tela que já foram para um PC
+        self.trava_entregues = threading.Lock()
 
 
 def main() -> None:

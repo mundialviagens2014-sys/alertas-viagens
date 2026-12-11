@@ -60,9 +60,12 @@ services:
       CERTIFICADO_ARQUIVO: /raiz/raiz.crt
       VERSAO: ${REF:-}
       EXTENSAO: /extensao
+      # os arquivos baixados na tela vão também para o PC de quem está usando (o porteiro só lê esta pasta)
+      DOWNLOADS: /downloads
     volumes:
       - ./porteiro.py:/porteiro/porteiro.py:ro
       - ./extensao:/extensao
+      - ./navegador/Downloads:/downloads:ro
       - ./raiz/raiz.crt:/raiz/raiz.crt:ro
     restart: unless-stopped
 

@@ -780,3 +780,71 @@ def test_caddy_manda_a_pagina_da_tela_pelo_porteiro():
         assert "/mvo-saude /mvo-colar.js" in texto
         pagina = texto.index("reverse_proxy @pagina porteiro:9100")
         assert texto.index("forward_auth") < pagina < texto.index(":3000 {")   # depois do login, antes da tela
+
+
+def test_arquivo_baixado_na_tela_vai_para_o_pc_de_quem_usa(tmp_path):
+    """11/12: "quando o computador virtual baixar um arquivo, que fique salvo também no PC" de quem está usando."""
+    import os
+
+    pasta = tmp_path / "Downloads"
+    pasta.mkdir()
+    (tmp_path / "segredo.txt").write_text("não pode sair")
+    cfg = porteiro.Config(segredo=SEGREDO, mvo_url="https://mvo.exemplo.com.br", origens=["https://mvo.exemplo.com.br"],
+                          downloads=str(pasta))
+    servidor = porteiro.Servidor(("127.0.0.1", 0), cfg)
+    threading.Thread(target=servidor.serve_forever, daemon=True).start()
+    sessao = porteiro.assinar(SEGREDO, "sessao", {"u": 3, "n": "Ana", "exp": time.time() + 60})
+    biscoito = {"Cookie": f"{porteiro.COOKIE}={sessao}"}
+
+    def pedir(caminho, cabecalhos=None):
+        conexao = http.client.HTTPConnection("127.0.0.1", servidor.server_address[1], timeout=5)
+        conexao.request("GET", caminho, headers=cabecalhos or {})
+        resposta = conexao.getresponse()
+        corpo = resposta.read()
+        conexao.close()
+        return resposta, corpo
+
+    try:
+        assert pedir("/mvo-baixados")[0].status == 401   # sem sessão: nada
+        assert pedir("/mvo-baixar?nome=a.pdf")[0].status == 401
+        r, corpo = pedir("/mvo-baixados", biscoito)
+        inicio = json.loads(corpo)
+        assert r.status == 200 and inicio["ligado"] and inicio["arquivos"] == []
+
+        antes = time.time() - 60
+        for nome, conteudo in (("bilhete ação.pdf", b"%PDF-1"), ("antigo.pdf", b"x"), ("meio.pdf.crdownload", b"y"),
+                               (".escondido", b"z"), ("agora.pdf", b"w")):
+            (pasta / nome).write_bytes(conteudo)
+        os.utime(pasta / "bilhete ação.pdf", (antes + 30, antes + 30))
+        os.utime(pasta / "antigo.pdf", (antes - 100, antes - 100))   # já estava lá antes de abrir a tela
+        os.utime(pasta / "meio.pdf.crdownload", (antes + 30, antes + 30))  # ainda baixando
+        os.utime(pasta / ".escondido", (antes + 30, antes + 30))
+        # agora.pdf acabou de ser gravado: espera parar de mudar
+        r, corpo = pedir(f"/mvo-baixados?desde={antes}", biscoito)
+        assert [a["nome"] for a in json.loads(corpo)["arquivos"]] == ["bilhete ação.pdf"]
+
+        r, corpo = pedir("/mvo-baixar?nome=" + porteiro.quote("bilhete ação.pdf"), biscoito)
+        assert r.status == 200 and corpo == b"%PDF-1"
+        assert r.getheader("Content-Disposition") == "attachment; filename*=UTF-8''bilhete%20a%C3%A7%C3%A3o.pdf"
+        # outro PC com a tela aberta: não recebe de novo
+        assert pedir("/mvo-baixar?nome=" + porteiro.quote("bilhete ação.pdf"), biscoito)[0].status == 409
+        assert json.loads(pedir(f"/mvo-baixados?desde={antes}", biscoito)[1])["arquivos"] == []
+
+        for nome in ("../segredo.txt", "..", ".escondido", "sub/x", "nao-existe.pdf", ""):
+            assert pedir("/mvo-baixar?nome=" + porteiro.quote(nome, safe=""), biscoito)[0].status == 404, nome
+
+        cfg.downloads = ""   # máquina sem a pasta (na nuvem): o script para de olhar
+        assert json.loads(pedir("/mvo-baixados", biscoito)[1])["ligado"] is False
+    finally:
+        servidor.shutdown()
+        servidor.server_close()
+
+
+def test_mac_entrega_os_downloads_ao_porteiro():
+    compose = (VM / "mac" / "docker-compose.yml").read_text(encoding="utf-8")
+    assert "./navegador/Downloads:/downloads:ro" in compose and "DOWNLOADS: /downloads" in compose
+    assert "navegador/Downloads" in (VM / "mac" / "instalar.sh").read_text(encoding="utf-8")
+    for arquivo in (VM / "Caddyfile", VM / "mac" / "Caddyfile"):
+        assert "/mvo-baixados /mvo-baixar" in arquivo.read_text(encoding="utf-8")
+    script = (VM.parent / "app" / "static" / "computador-colar.js").read_text(encoding="utf-8")
+    assert "/mvo-baixados" in script and "mvo-arquivo" in script

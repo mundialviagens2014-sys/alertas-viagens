@@ -93,7 +93,7 @@ echo "Endereço na rede da agência: $ENDERECO"
 relatar instalando "Começou a instalar no Mac"
 
 ETAPA="baixar os arquivos do MVO"
-mkdir -p robo/perfil-chrome navegador extensao caddy/dados caddy/config raiz
+mkdir -p robo/perfil-chrome navegador/Downloads extensao caddy/dados caddy/config raiz
 baixar() {
   curl -fsSL --retry 5 --retry-delay 5 "$RAW/$1" -o "$2.novo"
   mv "$2.novo" "$2"
