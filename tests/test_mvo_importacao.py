@@ -682,3 +682,29 @@ def test_vendedor_do_manager_so_no_cliente_final(db):
     db.expire_all()
     assert db.query(Emissao).count() == 7
     assert (e["AAA111"].vendedor_ids, e["DDD444"].vendedor_ids) == (str(vitoria.id), f"{janny.id},{fulano.id}")
+
+
+def test_vendedor_1_e_vendedor_2_do_manager(db):
+    """No Manager a venda para cliente final tem "Vendedor 1" e "Vendedor 2" (o nome vem com o grupo de comissão
+    depois de um traço: "Janny Vale - null"). Os dois entram como quem vendeu."""
+    from app.models_mvo import Emissao
+
+    ana = Usuario(nome="Ana Vitória", login="ana", senha_hash=gerar_hash_senha("x"))
+    janny = Usuario(nome="Janny Vale", login="janny", senha_hash=gerar_hash_senha("x"))
+    db.add_all([ana, janny])
+    db.commit()
+    linhas = [["ID emissão", "Data emissão", "Localizador", "Origem", "Destino", "Cliente", "Emissor", "Vendedor 1", "Vendedor 2",
+               "Valor venda (R$)"],
+              [1, "01/12/2026 14:23", "KXYOSW", "FOR", "LIS", "Carla Dias", "Ana Vitória", "Ana Vitória - null", "Janny Vale - null", 2865],
+              [2, "02/12/2026 10:00", "ABC123", "FOR", "GRU", "Rui Sá", "Ana Vitória", "Janny Vale - null", "", 900],
+              [3, "02/12/2026 11:00", "DEF456", "FOR", "GRU", "Bia Lima", "Ana Vitória", "Ana Vitória - null", "", 700]]
+    titulos, mapa, corpo = imp.ler(_xlsx(linhas), "e.xlsx", "emissoes")
+    assert (titulos[mapa["vendedores"]], titulos[mapa["vendedores2"]], titulos[mapa["preco_venda"]]) == (
+        "Vendedor 1", "Vendedor 2", "Valor venda (R$)")
+    imp.aplicar(db, "emissoes", imp.analisar(db, "emissoes", mapa, corpo), usuario="teste")
+    db.commit()
+    e = {x.localizador: x for x in db.query(Emissao)}
+    assert (e["KXYOSW"].vendedor_nome, e["KXYOSW"].vendedor_ids) == ("Ana Vitória, Janny Vale", f"{ana.id},{janny.id}")
+    assert (e["ABC123"].vendedor_nome, e["ABC123"].vendedor_id, e["ABC123"].vendeu) == ("Janny Vale", janny.id, "Janny Vale")
+    assert (e["DEF456"].vendedor_nome, e["DEF456"].vendeu) == (None, "Ana Vitória")     # vendedor = quem emitiu
+    assert imp._nomes_de_pessoas("Janny Vale - null; Ana Vitória - Grupo A") == ["Janny Vale", "Ana Vitória - Grupo A"]

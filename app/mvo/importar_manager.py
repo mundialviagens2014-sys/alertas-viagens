@@ -115,7 +115,9 @@ REGRAS: dict[str, list[tuple[str, tuple[str, ...]]]] = {
     # campos com "_" são reconhecidos só para não serem confundidos com outros (não são gravados)
     "emissoes": [
         ("emissor", ("emissor", "emitida por", "emitido por", "usuario emissor")),
-        # quem vendeu (venda para cliente final). Antes de "preco_venda", que também procura "venda"
+        # quem vendeu (venda para cliente final). O Manager tem "Vendedor 1" e "Vendedor 2": a segunda coluna vem
+        # antes, para não cair na regra geral. As duas antes de "preco_venda", que também procura "venda"
+        ("vendedores2", ("vendedor 2", "vendedor2", "segundo vendedor", "2o vendedor", "vendedor dois")),
         ("vendedores", ("vendedor", "vendido por", "vendida por", "quem vendeu", "usuario vendedor",
                         "usuario da venda", "responsavel pela venda", "responsavel venda")),
         ("id_manager", ("id emissao", "id da emissao", "id manager", "codigo da emissao", "codigo emissao")),
@@ -178,6 +180,7 @@ NOMES_CAMPOS = {
     "consolidadora": "Consolidadora", "token": "Token", "email_programa": "E-mail no programa",
     "codigo_conta": "Código da conta",
     "emissor": "Emissor (quem emitiu)", "vendedores": "Vendedor (quem vendeu, no cliente final)",
+    "vendedores2": "Vendedor 2 (segundo vendedor)",
     "id_manager": "ID no Manager", "tipo_viagem": "Ida/volta", "data_volta": "Data da volta",
     "data_ida": "Data do voo", "data_emissao": "Data da emissão", "localizador": "Localizador",
     "cpf_passageiros": "CPF dos passageiros", "qtd_passageiros": "Qtd de passageiros", "passageiros": "Passageiros",
@@ -825,7 +828,8 @@ def _analisar_emissoes(db: Session, mapa: dict[str, int], corpo: list[tuple[int,
         # agência, ou "agência" do tipo B2C) existe quem emitiu e quem vendeu
         para_agencia = (agencia.tipo_negocio or "B2B") != "B2C" if agencia else bool(nome_ag)
         d["venda_para"] = "agencia" if para_agencia else "cliente_final"
-        vendeu = _nomes_de_pessoas(celula(bruta, "vendedores"))
+        # "Vendedor 1" e "Vendedor 2" do Manager (cada um pode ter mais de um nome): juntos, sem repetir
+        vendeu = _nomes_de_pessoas("; ".join(_texto(celula(bruta, campo)) for campo in ("vendedores", "vendedores2")))
         d["vendedor"] = None if para_agencia else _campos_vendedor(vendeu, equipe, d["emissor_id"], d["emissor_nome"])
         if vendeu and para_agencia and _campos_vendedor(vendeu, equipe, d["emissor_id"], d["emissor_nome"]):
             item.mensagens.append(f"emissão para agência: o vendedor “{', '.join(vendeu)}” não entra (na agência só "
@@ -882,6 +886,8 @@ def _nomes_de_pessoas(valor) -> list[str]:
     """Os nomes de uma célula com uma ou mais pessoas (separadas por ; , / | + ou linha), sem repetir."""
     nomes: dict[str, str] = {}
     for pedaco in re.split(r"[;\n,/|+]", _texto(valor)):
+        # o Manager escreve o vendedor com o grupo de comissão depois de um traço ("Janny Vale - null")
+        pedaco = re.sub(r"\s+-\s+(null|none|sem grupo|-)?\s*$", "", pedaco, flags=re.IGNORECASE)
         nome = " ".join(pedaco.split())[:120]
         if nome and _chave_nome(nome) not in ("", "-", "n a", "na", "nenhum", "sem vendedor"):
             nomes.setdefault(_chave_nome(nome), nome)
