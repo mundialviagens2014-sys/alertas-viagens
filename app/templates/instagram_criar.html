@@ -109,13 +109,13 @@
 {% if banco and lugar %}
 <div class="modal" id="modal-fotos" role="dialog" aria-modal="true" aria-labelledby="titulo-fotos">
   <div class="modal-caixa ig-modal">
-    <div class="modal-topo"><b id="titulo-fotos">Fotos do {{ banco }}</b><button type="button" class="btn mini" data-fechar>Fechar</button></div>
+    <div class="modal-topo"><b id="titulo-fotos">Fotos: {{ banco }}</b><button type="button" class="btn mini" data-fechar>Fechar</button></div>
     <form class="ig-busca" data-busca>
       <input name="busca" value="{{ busca }}" aria-label="Buscar fotos">
       <button class="btn mini primario">Buscar</button>
     </form>
     <div class="ig-opcoes" data-opcoes aria-live="polite"></div>
-    <p class="pequeno muted" style="margin:.75rem 0 0">Fotos do <a href="{{ 'https://pixabay.com/' if servico_fotos == 'pixabay' else 'https://www.pexels.com/' }}" target="_blank" rel="noopener">{{ banco }}</a>,
+    <p class="pequeno muted" style="margin:.75rem 0 0">Fotos de {{ banco }} (o banco aparece embaixo de cada foto),
       grátis para uso comercial. O nome do fotógrafo vai na legenda, se estiver ligado em Configurações.</p>
   </div>
 </div>
@@ -137,6 +137,7 @@
   var lista = modal.querySelector('[data-opcoes]');
   var busca = modal.querySelector('[data-busca]');
   var escolha = document.getElementById('form-banco');
+  var BANCOS = {{ bancos_nomes|tojson }};
 
   function buscar(termo) {
     lista.innerHTML = '<p class="muted">Buscando…</p>';
@@ -151,9 +152,10 @@
           b.type = 'button'; b.className = 'ig-opcao';
           b.title = (f.alt || '') + (f.fotografo ? ' · ' + f.fotografo : '');
           var img = document.createElement('img'); img.src = f.miniatura; img.alt = f.alt || ''; img.loading = 'lazy';
-          var nome = document.createElement('span'); nome.textContent = f.fotografo || '';
+          var nome = document.createElement('span'); nome.textContent = [f.fotografo, BANCOS[f.servico] || ''].filter(Boolean).join(' · ') + (f.licenca ? ' (' + f.licenca + ')' : '');
           b.appendChild(img); b.appendChild(nome);
           b.addEventListener('click', function () {
+            escolha.servico.value = f.servico || escolha.servico.value;
             escolha.endereco.value = f.foto; escolha.externo_id.value = f.id;
             escolha.fotografo.value = f.fotografo; escolha.link.value = f.link;
             b.classList.add('escolhendo'); escolha.submit();

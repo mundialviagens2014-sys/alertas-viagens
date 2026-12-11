@@ -73,26 +73,46 @@
 </form>
 
 <form class="cartao" method="post" action="/configuracoes/instagram" autocomplete="off">
-  <h2>Fotos dos destinos (Pixabay)</h2>
-  <p class="ajuda" style="margin-top:0">O <a href="https://pixabay.com/" target="_blank" rel="noopener">Pixabay</a> é um banco de fotos grátis
-    para uso comercial. Crie uma conta grátis, abra <a href="https://pixabay.com/api/docs/" target="_blank" rel="noopener">pixabay.com/api/docs</a>
-    e copie a chave que aparece no começo da página (parâmetro <code>key</code>). O MVO busca a foto de cada destino uma vez e guarda;
-    na tela da arte, dá para trocar a foto ou enviar uma da agência.</p>
-  <label for="pixabay">{{ "Trocar a chave do Pixabay" if tem_pixabay else "Chave da API do Pixabay" }}</label>
+  <h2>Bancos de fotos dos destinos</h2>
+  <p class="ajuda" style="margin-top:0">Ligue quantos quiser: o MVO busca em todos ao mesmo tempo e mostra as fotos
+    misturadas, cada uma com o nome do banco. A foto de cada destino é buscada uma vez e guardada; na tela da arte dá
+    para trocar ou enviar uma da agência. {% if banco %}Ligados agora: <b>{{ banco }}</b>.{% endif %}</p>
+
+  <h3 style="margin:1rem 0 .3rem;font-size:.95rem">Pixabay <span class="pequeno muted">· grátis, sem crédito obrigatório</span></h3>
+  <p class="ajuda" style="margin-top:0">Crie uma conta grátis, abra <a href="https://pixabay.com/api/docs/" target="_blank" rel="noopener">pixabay.com/api/docs</a>
+    e copie a chave do começo da página (parâmetro <code>key</code>).</p>
   <div class="campo-junto largo">
-    <input id="pixabay" name="pixabay" type="password" placeholder="{{ 'guardada (cole outra para trocar)' if tem_pixabay else 'cole a chave' }}" autocomplete="off">
-    <button class="btn primario" name="acao" value="salvar_fotos">Salvar</button>
-    {% if banco %}<button class="btn" name="acao" value="testar_fotos">Testar</button>{% endif %}
+    <input id="pixabay" name="pixabay" type="password" placeholder="{{ 'guardada (cole outra para trocar)' if tem_pixabay else 'chave do Pixabay' }}" autocomplete="off" aria-label="Chave do Pixabay">
   </div>
-  <details class="ig-outro-banco" {{ "open" if tem_pexels and not tem_pixabay }}>
+
+  <h3 style="margin:1rem 0 .3rem;font-size:.95rem">Unsplash <span class="pequeno muted">· grátis, fotos muito bonitas; vai o nome do fotógrafo na legenda</span></h3>
+  <p class="ajuda" style="margin-top:0">Entre em <a href="https://unsplash.com/oauth/applications" target="_blank" rel="noopener">unsplash.com/oauth/applications</a>,
+    crie um app (“New Application”) e copie a <b>Access Key</b>. No modo de teste são 50 buscas por hora.</p>
+  <div class="campo-junto largo">
+    <input id="unsplash" name="unsplash" type="password" placeholder="{{ 'guardada (cole outra para trocar)' if tem_unsplash else 'Access Key da Unsplash' }}" autocomplete="off" aria-label="Access Key da Unsplash">
+  </div>
+
+  <h3 style="margin:1rem 0 .3rem;font-size:.95rem">Sem chave: é só ligar</h3>
+  <label class="campo-check"><input type="checkbox" name="wikimedia" value="1" {{ "checked" if conf.wikimedia == "1" }}>
+    <span><b>Wikimedia Commons</b> — milhões de fotos de cidades, igrejas e pontos turísticos (ótimo para peregrinações).</span></label>
+  <label class="campo-check"><input type="checkbox" name="openverse" value="1" {{ "checked" if conf.openverse == "1" }}>
+    <span><b>Flickr</b> (pelo Openverse) — fotos de viajantes do mundo todo.</span></label>
+  <p class="pequeno muted" style="margin:.3rem 0 0">Só entram fotos que podem ser usadas em propaganda e editadas (domínio público, CC0, CC BY, CC BY-SA).
+    Quando a licença exige, o nome do autor vai sempre no fim da legenda.</p>
+
+  <details class="ig-outro-banco" {{ "open" if tem_pexels and not tem_pixabay }} style="margin-top:.8rem">
     <summary>Já tem uma chave do Pexels?</summary>
-    <p class="ajuda">O Pexels parou de dar chaves novas, mas quem já tem pode usar. Com as duas, o MVO usa o Pixabay.</p>
+    <p class="ajuda">O Pexels parou de dar chaves novas, mas quem já tem pode usar junto com os outros.</p>
     <div class="campo-junto largo">
       <input id="pexels" name="pexels" type="password" placeholder="{{ 'guardada (cole outra para trocar)' if tem_pexels else 'chave do Pexels' }}" autocomplete="off" aria-label="Chave do Pexels">
     </div>
   </details>
   <label class="campo-check" style="margin-top:.8rem"><input type="checkbox" name="creditar_foto" value="1" {{ "checked" if conf.creditar_foto == "1" }}>
-    Colocar o nome do fotógrafo no fim da legenda (“📷 Foto: Fulano / Pixabay”)</label>
+    Colocar o nome do fotógrafo no fim da legenda em todas as fotos (“📷 Foto: Fulano / Pixabay”)</label>
+  <div class="acoes" style="justify-content:flex-start;margin-top:1rem">
+    <button class="btn primario" name="acao" value="salvar_fotos">Salvar</button>
+    {% if banco %}<button class="btn" name="acao" value="testar_fotos">Testar os bancos ligados</button>{% endif %}
+  </div>
 </form>
 
 <form class="cartao" id="filtros" method="post" action="/configuracoes/instagram" autocomplete="off">

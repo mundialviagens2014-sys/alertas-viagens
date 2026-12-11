@@ -102,9 +102,13 @@ def legenda(p: Promocao, d: artes.Dados, conf: dict, foto: FotoDestino | None = 
         "resumo": "" if p.passagem else (p.resumo or "").strip()[:400], "chamada": d.chamada, "contato": d.contato,
         "perfil": d.perfil, "agencia": settings.agencia_nome, "hashtags": conf.get("hashtags") or "",
         "hashtag_destino": _hashtag(d.cidade_destino or d.titulo),
-        "credito": f"📷 {foto.credito}" if foto is not None and foto.credito and conf.get("creditar_foto") == "1" else "",
+        "credito": f"📷 {foto.credito}" if foto is not None and foto.credito and (
+            conf.get("creditar_foto") == "1" or fotos.credito_obrigatorio(foto)) else "",
     }
-    return aplicar_modelo(conf.get("legenda") or "", valores)
+    texto = aplicar_modelo(conf.get("legenda") or "", valores)
+    if fotos.credito_obrigatorio(foto) and foto.credito not in texto:   # a licença exige o nome do autor
+        texto = f"{texto.rstrip()}\n📷 {foto.credito}"
+    return texto
 
 
 FIXAS = {"chamada", "agencia", "perfil"}  # sempre preenchidas: sozinhas, não seguram a linha

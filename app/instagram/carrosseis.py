@@ -172,11 +172,10 @@ def _baixar(endereco: str, cliente_http: httpx.Client | None = None) -> bytes:
 def baixar_foto(db: Session, opcao: dict, nome_servico: str, nome: str = "",
                 cliente_http: httpx.Client | None = None) -> FotoDestino:
     """Baixa a foto escolhida no banco de fotos (endereço já conferido) e guarda."""
-    rotulo = fotos.SERVICOS.get(nome_servico, nome_servico)
     dados = _baixar(opcao["foto"], cliente_http)
-    credito = f"Foto: {opcao['fotografo']} / {rotulo}" if opcao.get("fotografo") else f"Foto: {rotulo}"
+    fotos.avisar_download(opcao, nome_servico, cliente_http)
     link = opcao.get("link") or ""
-    return guardar_foto(db, dados, nome, nome_servico, credito[:200],
+    return guardar_foto(db, dados, nome, nome_servico, fotos.credito(opcao, nome_servico),
                         link[:400] if link.startswith(fotos.PAGINAS.get(nome_servico, "-")) else None,
                         (opcao.get("id") or "")[:40] or None)
 
@@ -215,7 +214,7 @@ def preencher_fotos(db: Session, c: dict, conf: dict, cliente_http: httpx.Client
     escolhas = []
     for s, lista in zip(vazios, listas):
         opcao = next((o for o in lista if o.get("id") not in usadas), lista[0] if lista else None)
-        if opcao and fotos.endereco_valido(nome_servico, opcao.get("foto", "")):
+        if opcao and fotos.endereco_valido(opcao.get("servico", ""), opcao.get("foto", "")):
             usadas.add(opcao.get("id"))
             escolhas.append((s, opcao))
 
@@ -229,14 +228,13 @@ def preencher_fotos(db: Session, c: dict, conf: dict, cliente_http: httpx.Client
     with ThreadPoolExecutor(max_workers=4) as grupo:
         arquivos = list(grupo.map(baixa, escolhas))
     postas = 0
-    rotulo = fotos.SERVICOS.get(nome_servico, nome_servico)
     for (s, opcao), dados in zip(escolhas, arquivos):
         if not dados:
             continue
         try:
-            credito = f"Foto: {opcao['fotografo']} / {rotulo}" if opcao.get("fotografo") else f"Foto: {rotulo}"
-            foto = guardar_foto(db, dados, s.get("nome") or c.get("destino") or "", nome_servico, credito[:200],
-                                None, (opcao.get("id") or "")[:40] or None)
+            fotos.avisar_download(opcao, opcao["servico"], cliente_http)
+            foto = guardar_foto(db, dados, s.get("nome") or c.get("destino") or "", opcao["servico"],
+                                fotos.credito(opcao, opcao["servico"]), None, (opcao.get("id") or "")[:40] or None)
         except fotos.FotoFalhou:
             continue
         s["foto"] = foto.id

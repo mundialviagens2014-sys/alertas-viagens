@@ -114,7 +114,7 @@ def editor(request: Request, post_id: int, db: Session = Depends(get_db), usuari
     return render(request, "instagram_carrossel.html", usuario, post=post, c=c, slides=cr.slides(c),
                   versoes=_versoes(c), cores=cr.CORES, temas=cr.TEMAS, maximo=cr.MAX_ITENS, minimo=cr.MIN_ITENS,
                   editavel=post.status in EDITAVEIS, conectada=conectada(conf), ia_ligada=ia.configurada(),
-                  banco=fotos.SERVICOS.get(nome_servico, ""), servico_fotos=nome_servico,
+                  banco=fotos.nome_bancos(conf), servico_fotos=nome_servico, bancos_nomes=fotos.SERVICOS,
                   agora=(datetime.now() + timedelta(hours=1)).replace(minute=0).strftime("%Y-%m-%dT%H:%M"),
                   pagina="instagram")
 

@@ -107,8 +107,8 @@ def tela_criar(request: Request, promocao_id: int, formato: str = "feed", db: Se
     return render(request, "instagram_criar.html", usuario, p=p, conf=conf, conectada=conectada(conf), foto=foto,
                   legenda=posts.legenda(p, d, conf, foto), dados=d, formato=formato, nomes_modelos=artes.MODELOS,
                   modelos_ligados=modelos(conf), nomes_formatos=artes.NOMES_FORMATOS, lugar=nome, busca=busca,
-                  guardadas=fotos.guardadas(db, chave) if chave else [], banco=fotos.SERVICOS.get(fotos.servico(conf)[0], ""),
-                  servico_fotos=fotos.servico(conf)[0],
+                  guardadas=fotos.guardadas(db, chave) if chave else [], banco=fotos.nome_bancos(conf),
+                  servico_fotos=fotos.servico(conf)[0], bancos_nomes=fotos.SERVICOS,
                   pagina="instagram", posts_da_promocao=db.scalars(select(PostInstagram).where(
                       PostInstagram.promocao_id == p.id).order_by(PostInstagram.id.desc())).all(),
                   status=posts.STATUS, tipo_nome=TIPOS_PROMOCAO.get(p.tipo or "", "Promoção"),
@@ -319,7 +319,8 @@ def tela_config(request: Request, db: Session = Depends(get_db), usuario: Usuari
                   regioes_ligadas=regioes(conf), so_reais=so_reais(conf), filtros=posts.resumo_filtros(conf),
                   passam=len(posts.recentes(db, conf, dias=7, limite=200)),
                   tem_token=bool(conf.get("token")), tem_pexels=bool(conf.get("pexels")),
-                  tem_pixabay=bool(conf.get("pixabay")), banco=fotos.SERVICOS.get(fotos.servico(conf)[0], ""),
+                  tem_pixabay=bool(conf.get("pixabay")), tem_unsplash=bool(conf.get("unsplash")),
+                  banco=fotos.nome_bancos(conf),
                   nomes_modelos=artes.MODELOS, modelos_ligados=modelos(conf), formatos_ligados=formatos(conf),
                   tipos_ligados=tipos(conf), tipos_promocao=TIPOS_PROMOCAO, variaveis=VARIAVEIS_LEGENDA,
                   legenda_padrao=LEGENDA_PADRAO, site=endereco_site(request), site_definido=bool(settings.site_url),
@@ -328,7 +329,8 @@ def tela_config(request: Request, db: Session = Depends(get_db), usuario: Usuari
 
 @rotas.post("/configuracoes/instagram")
 def salvar_config(request: Request, acao: str = Form("salvar"), token: str = Form(""), pexels: str = Form(""),
-                  pixabay: str = Form(""),
+                  pixabay: str = Form(""), unsplash: str = Form(""), wikimedia: str = Form(""),
+                  openverse: str = Form(""),
                   automatico: str = Form(""), aprovar: str = Form(""), horarios_texto: str = Form("", alias="horarios"),
                   max_por_dia: str = Form("3"), formato: list[str] = Form([]), modelo: list[str] = Form([]),
                   tipo: list[str] = Form([]), legenda: str = Form(""), legenda_padrao: str = Form(""),
@@ -352,21 +354,25 @@ def salvar_config(request: Request, acao: str = Form("salvar"), token: str = For
         return voltar("/configuracoes/instagram")
     if acao in ("testar_fotos", "testar_pexels"):
         conf = configuracao(db)
-        nome = fotos.SERVICOS.get(fotos.servico(conf)[0], "banco de fotos")
-        try:
-            nome_servico, chave_api = fotos.servico(conf)
-            if not nome_servico:
-                raise fotos.FotoFalhou("Cole a chave do Pixabay e salve antes de testar.")
-            buscar = fotos.buscar_pixabay if nome_servico == "pixabay" else fotos.buscar_pexels
-            achadas = buscar(chave_api, "Lisboa", 3)
-            avisar(request, f"Chave do {nome} funcionando." if achadas else "A chave funciona, mas a busca não achou fotos.")
-        except fotos.FotoFalhou as e:
-            avisar(request, str(e), "erro")
+        bancos = fotos.ligados(conf)
+        if not bancos:
+            avisar(request, "Ligue um banco de fotos e salve antes de testar.", "erro")
+        for nome_servico, chave_api in bancos:   # testa cada banco ligado
+            nome = fotos.SERVICOS[nome_servico]
+            try:
+                achadas = fotos._buscar_num(nome_servico, chave_api, "Lisboa", 3, None, True)
+                avisar(request, f"{nome}: funcionando." if achadas else f"{nome}: responde, mas a busca não achou fotos.")
+            except fotos.FotoFalhou as e:
+                avisar(request, f"{nome}: {e}", "erro")
         return voltar("/configuracoes/instagram")
     if acao == "salvar_filtros":
         return _salvar_filtros(request, db, tipo, origem, origem_outra, regiao, preco_reais)
     if acao in ("salvar_fotos", "salvar_pexels"):
-        salvar(db, {"pixabay": pixabay, "pexels": pexels, "creditar_foto": "1" if creditar_foto else "0"})
+        salvar(db, {"pixabay": pixabay, "pexels": pexels, "unsplash": unsplash, "wikimedia": "1" if wikimedia else "0",
+                    "openverse": "1" if openverse else "0", "creditar_foto": "1" if creditar_foto else "0"})
+        if acao == "salvar_fotos":
+            avisar(request, f"Bancos de fotos: {fotos.nome_bancos(configuracao(db)) or 'nenhum ligado'}.")
+            return voltar("/configuracoes/instagram")
     else:
         salvar(db, {
             "automatico": "1" if automatico and conectada(configuracao(db)) else "0", "aprovar": "1" if aprovar else "0",

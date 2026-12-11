@@ -206,7 +206,7 @@ def test_foto_do_pixabay(db):
         return httpx.Response(200, content=_jpeg(tamanho=(853, 1280)))
 
     cliente = httpx.Client(transport=httpx.MockTransport(pixabay))
-    foto = fotos.foto_da_promocao(db, p, {"pixabay": "chave-pixabay", "pexels": "outra"}, cliente_http=cliente)
+    foto = fotos.foto_da_promocao(db, p, {"pixabay": "chave-pixabay"}, cliente_http=cliente)
     assert (foto.fonte, foto.chave, foto.credito, foto.link) == (
         "pixabay", "NAT", "Foto: joao / Pixabay", "https://pixabay.com/photos/natal-456/")
     erro = httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(400, text="[ERROR 400] Invalid or missing API key")))

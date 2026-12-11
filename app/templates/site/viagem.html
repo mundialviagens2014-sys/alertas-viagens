@@ -37,6 +37,11 @@
     <label>Fotos (até 3)</label>
     <p class="pequeno muted" style="margin:0 0 .4rem">As imagens são reduzidas automaticamente. Com mais de uma, elas se alternam no card.</p>
     <input id="fotos" type="file" accept="image/*" multiple>
+    <div class="campo-junto" style="margin-top:.6rem;max-width:520px">
+      <input id="buscaFoto" placeholder="Ou busque no banco de fotos (ex.: Gramado)" aria-label="Buscar foto no banco de fotos">
+      <button type="button" class="btn mini" id="buscarFoto">Buscar foto</button>
+    </div>
+    <div id="opcoesFoto" class="site-fotos" aria-live="polite"></div>
     <div id="miniaturas" class="site-fotos"></div>
   </div>
 
@@ -167,6 +172,33 @@
     } catch (err) { siteAdmin.aviso(msg, err.message, "erro"); }
     b.disabled = false; b.classList.remove("carregando");
   };
+  // banco de fotos (Configurações → Instagram): clicar numa opção põe a foto na viagem
+  async function buscarFoto() {
+    const termo = $("buscaFoto").value.trim() || $("lugar").value.trim(), caixa = $("opcoesFoto");
+    if (!termo) return siteAdmin.aviso(msg, "Escreva o que buscar (ou preencha o lugar).", "alerta");
+    $("buscaFoto").value = termo; caixa.textContent = "Buscando…";
+    try {
+      const r = await fetch("/site/fotos/busca?busca=" + encodeURIComponent(termo), { credentials: "same-origin" });
+      const j = await r.json();
+      if (!r.ok || j.ok === false) throw new Error(j.erro || "Não consegui buscar agora.");
+      if (!j.fotos.length) { caixa.textContent = "Nada encontrado. Tente outro nome."; return; }
+      caixa.replaceChildren(...j.fotos.map(f => {
+        const fig = document.createElement("figure"), im = document.createElement("img"), cap = document.createElement("figcaption");
+        im.src = f.miniatura; im.alt = f.alt || ""; im.loading = "lazy"; im.style.cursor = "pointer";
+        im.title = "Usar esta foto"; cap.className = "pequeno muted"; cap.textContent = j.nomes[f.servico] || "";
+        im.onclick = async () => {
+          if (fotos.length >= 3) return siteAdmin.aviso(msg, "No máximo 3 fotos: tire uma antes.", "alerta");
+          fig.style.opacity = ".5";
+          try { const d = await siteAdmin.enviar("/site/fotos/baixar", { servico: f.servico, foto: f.foto }); fotos.push(d.imagem); desenharFotos(); fig.remove(); }
+          catch (e) { siteAdmin.aviso(msg, e.message, "erro"); fig.style.opacity = ""; }
+        };
+        fig.append(im, cap); return fig;
+      }));
+    } catch (e) { caixa.textContent = ""; siteAdmin.aviso(msg, e.message, "erro"); }
+  }
+  $("buscarFoto").onclick = buscarFoto;
+  $("buscaFoto").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); buscarFoto(); } });
+
   desenharFotos(); desenharBlocos();
 })();
 </script>

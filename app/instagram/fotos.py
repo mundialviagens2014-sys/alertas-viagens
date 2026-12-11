@@ -4,6 +4,11 @@
   na hora em pixabay.com/api/docs depois de criar a conta. Limite: 100 buscas por minuto; o Pixabay pede para guardar
   as buscas por 24 horas e baixar a foto escolhida (não usar o endereço deles direto) — é o que o MVO faz.
 - Pexels: continua funcionando para quem já tem chave (em dez/2026 o Pexels parou de dar chaves novas).
+- Unsplash: chave grátis (unsplash.com/developers, 50 buscas por hora no modo de teste). A Unsplash pede crédito ao
+  fotógrafo e um aviso de download quando a foto é escolhida — o MVO faz os dois.
+- Wikimedia Commons e Flickr (pelo Openverse): sem chave, é só ligar. Só entram fotos com licença que deixa usar
+  comercialmente e editar (domínio público, CC0, CC BY, CC BY-SA). Nas CC BY o crédito vai sempre na legenda.
+- Com vários bancos ligados, a busca é feita em todos ao mesmo tempo e os resultados vêm misturados.
 - A foto escolhida é baixada e guardada no banco, então cada destino é buscado uma vez só. O crédito ("Foto: Fulano /
   Pixabay") fica guardado e vai na legenda, se a agência quiser.
 - A mesma foto serve a todas as promoções do destino (chave = a cidade do aeroporto: GRU e CGH são São Paulo).
@@ -12,9 +17,12 @@
 from __future__ import annotations
 
 import hashlib
+import html
 import io
 import logging
+import re
 import time
+from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlsplit
 
 import httpx
@@ -28,9 +36,20 @@ from ..models import FotoDestino, Promocao
 log = logging.getLogger(__name__)
 PEXELS_BUSCA = "https://api.pexels.com/v1/search"
 PIXABAY_BUSCA = "https://pixabay.com/api/"
-SERVICOS = {"pixabay": "Pixabay", "pexels": "Pexels"}
-HOSTS = {"pixabay": ("pixabay.com", "cdn.pixabay.com"), "pexels": ("images.pexels.com",)}
-PAGINAS = {"pixabay": "https://pixabay.com/", "pexels": "https://www.pexels.com/"}
+UNSPLASH_BUSCA = "https://api.unsplash.com/search/photos"
+WIKIMEDIA_API = "https://commons.wikimedia.org/w/api.php"
+OPENVERSE_BUSCA = "https://api.openverse.org/v1/images/"
+SERVICOS = {"pixabay": "Pixabay", "pexels": "Pexels", "unsplash": "Unsplash", "wikimedia": "Wikimedia Commons",
+            "openverse": "Flickr"}
+ORDEM = ("pixabay", "pexels", "unsplash", "openverse", "wikimedia")   # ordem de preferência na mistura
+COM_CHAVE = ("pixabay", "pexels", "unsplash")    # os outros não precisam de chave: só ligar ("1")
+HOSTS = {"pixabay": ("pixabay.com", "cdn.pixabay.com"), "pexels": ("images.pexels.com",),
+         "unsplash": ("images.unsplash.com",), "wikimedia": ("upload.wikimedia.org", "thumb.wikimedia.org"),
+         "openverse": ("live.staticflickr.com",)}
+PAGINAS = {"pixabay": "https://pixabay.com/", "pexels": "https://www.pexels.com/", "unsplash": "https://unsplash.com/",
+           "wikimedia": "https://commons.wikimedia.org/", "openverse": "https://www.flickr.com/"}
+AGENTE = "MVO/1.0 (sistema de agencia de viagens; busca de fotos de destinos)"   # a Wikimedia pede um nome
+_opcoes: dict[tuple[str, str], tuple[float, dict]] = {}   # licença e aviso de download de cada foto buscada
 LADO_MAX = 1600
 TIMEOUT = 20
 _buscas: dict[tuple, tuple[float, list[dict]]] = {}  # o Pixabay pede para guardar as buscas por 24 horas
@@ -108,35 +127,119 @@ def guardadas(db: Session, chave: str) -> list[FotoDestino]:
     return list(db.scalars(select(FotoDestino).where(FotoDestino.chave == chave).order_by(FotoDestino.id.desc())))
 
 
-# ---------------------------------------------------------------- banco de fotos (Pixabay ou Pexels)
+# ---------------------------------------------------------------- bancos de fotos
+
+
+def ligados(conf: dict | str) -> list[tuple[str, str]]:
+    """[(banco, chave)] dos bancos configurados, na ordem de preferência. Wikimedia e Openverse: chave = "1"."""
+    if isinstance(conf, str):  # só a chave do Pexels (jeito antigo)
+        return [("pexels", conf)] if conf else []
+    return [(nome, conf[nome]) for nome in ORDEM if conf.get(nome) and (nome in COM_CHAVE or conf[nome] == "1")]
 
 
 def servico(conf: dict | str) -> tuple[str, str]:
-    """("pixabay", chave): o banco de fotos configurado. Pixabay primeiro; Pexels para quem já tinha chave."""
-    if isinstance(conf, str):  # só a chave do Pexels (jeito antigo)
-        return ("pexels", conf) if conf else ("", "")
-    for nome in ("pixabay", "pexels"):
-        if conf.get(nome):
-            return nome, conf[nome]
-    return "", ""
+    """O primeiro banco de fotos ligado (vazio: nenhum). Serve para saber se há algum banco."""
+    lista = ligados(conf)
+    return lista[0] if lista else ("", "")
 
 
-def buscar_fotos(conf: dict | str, busca: str, quantidade: int = 12, cliente_http: httpx.Client | None = None,
-                 retrato: bool = True) -> list[dict]:
-    """Fotos do banco configurado. `retrato`: em pé primeiro (as artes); False: deitadas (a foto do carrossel)."""
-    nome, chave_api = servico(conf)
-    if not nome:
-        raise FotoFalhou("Falta a chave do banco de fotos (Pixabay, grátis) em Configurações → Instagram.")
+def nome_bancos(conf: dict | str) -> str:
+    """"Pixabay", "Pixabay e Unsplash", "Pixabay, Unsplash e Wikimedia Commons"; vazio sem banco."""
+    nomes = [SERVICOS[n] for n, _ in ligados(conf)]
+    return nomes[0] if len(nomes) == 1 else (", ".join(nomes[:-1]) + " e " + nomes[-1]) if nomes else ""
+
+
+def _buscar_num(nome: str, chave_api: str, busca: str, quantidade: int, cliente_http, retrato: bool) -> list[dict]:
     lembrar = (nome, hashlib.sha1(chave_api.encode()).hexdigest()[:10], busca.strip().lower(), quantidade, retrato)
     guardada = _buscas.get(lembrar)
     if guardada and time.time() - guardada[0] < 24 * 3600:
         return guardada[1]
-    buscar = buscar_pixabay if nome == "pixabay" else buscar_pexels
+    buscar = {"pixabay": buscar_pixabay, "pexels": buscar_pexels, "unsplash": buscar_unsplash,
+              "wikimedia": buscar_wikimedia, "openverse": buscar_openverse}[nome]
     achadas = buscar(chave_api, busca, quantidade, cliente_http, retrato)
     if len(_buscas) > 300:
         _buscas.clear()
     _buscas[lembrar] = (time.time(), achadas)
     return achadas
+
+
+def buscar_fotos(conf: dict | str, busca: str, quantidade: int = 12, cliente_http: httpx.Client | None = None,
+                 retrato: bool = True) -> list[dict]:
+    """Fotos de todos os bancos ligados, misturadas (uma de cada banco por vez). `retrato`: em pé primeiro (as
+    artes); False: deitadas (a foto do carrossel). Um banco fora do ar não atrapalha os outros."""
+    bancos = ligados(conf)
+    if not bancos:
+        raise FotoFalhou("Falta ligar um banco de fotos (Pixabay, Unsplash, Wikimedia…) em Configurações → Instagram.")
+
+    def um(banco):
+        try:
+            return _buscar_num(banco[0], banco[1], busca, quantidade, cliente_http, retrato), None
+        except FotoFalhou as e:
+            log.warning("Fotos (%s) '%s': %s", banco[0], busca, e)
+            return [], e
+
+    if len(bancos) == 1:
+        resultados = [um(bancos[0])]
+    else:
+        with ThreadPoolExecutor(max_workers=len(bancos)) as grupo:
+            resultados = list(grupo.map(um, bancos))
+    listas = [r for r, _ in resultados]
+    if not any(listas):
+        erros = [e for _, e in resultados if e]
+        if erros and len(erros) == len(bancos):
+            raise erros[0]
+        return []
+    misturadas = [f for grupo in zip_longest_sem_vazio(listas) for f in grupo]
+    limite = quantidade if len(bancos) == 1 else max(quantidade, min(len(misturadas), quantidade * 2))
+    agora = time.time()
+    if len(_opcoes) > 2000:
+        _opcoes.clear()
+    for f in misturadas:
+        _opcoes[(f["servico"], f["id"])] = (agora, dict(f))
+    # o aviso de download (Unsplash) leva a chave: fica só no servidor
+    return [{k: v for k, v in f.items() if k != "aviso"} for f in misturadas[:limite]]
+
+
+def zip_longest_sem_vazio(listas: list[list]) -> list[list]:
+    """[[a1, a2], [b1]] → [[a1, b1], [a2]]."""
+    maior = max((len(l) for l in listas), default=0)
+    return [[l[i] for l in listas if i < len(l)] for i in range(maior)]
+
+
+def opcao_guardada(nome_servico: str, externo_id: str) -> dict:
+    """O que a busca soube da foto (licença, aviso de download), para quando a tela manda só o endereço."""
+    guardada = _opcoes.get((nome_servico, externo_id or ""))
+    return dict(guardada[1]) if guardada and time.time() - guardada[0] < 24 * 3600 else {}
+
+
+def credito(opcao: dict, nome_servico: str) -> str:
+    """"Foto: Fulano / Pixabay"; com licença: "Foto: Fulano / Wikimedia Commons (CC BY-SA 4.0)"."""
+    rotulo = SERVICOS.get(nome_servico, nome_servico)
+    licenca = opcao.get("licenca") or opcao_guardada(nome_servico, opcao.get("id", "")).get("licenca") or ""
+    texto = f"Foto: {opcao['fotografo']} / {rotulo}" if opcao.get("fotografo") else f"Foto: {rotulo}"
+    return (texto + (f" ({licenca})" if licenca else ""))[:200]
+
+
+def credito_obrigatorio(foto) -> bool:
+    """A licença exige o nome do autor (CC BY, CC BY-SA) ou o banco pede (Unsplash): vai na legenda sempre."""
+    if foto is None or not foto.credito:
+        return False
+    return foto.fonte == "unsplash" or (foto.fonte in ("wikimedia", "openverse") and "BY" in foto.credito.upper())
+
+
+def avisar_download(opcao: dict, nome_servico: str, cliente_http: httpx.Client | None = None) -> None:
+    """A Unsplash pede um aviso quando a foto é usada (conta para o fotógrafo). Falha aqui não impede nada."""
+    aviso = opcao.get("aviso") or opcao_guardada(nome_servico, opcao.get("id", "")).get("aviso")
+    if nome_servico != "unsplash" or not aviso or urlsplit(aviso).hostname != "api.unsplash.com":
+        return
+    cliente = cliente_http or httpx.Client(timeout=TIMEOUT)
+    try:
+        cliente.get(aviso)
+    except httpx.HTTPError as e:
+        log.warning("Unsplash: aviso de download falhou: %s", e)
+    finally:
+        if cliente_http is None:
+            cliente.close()
 
 
 def endereco_valido(nome_servico: str, endereco: str) -> bool:
@@ -150,7 +253,7 @@ def baixar(db: Session, chave: str, nome: str, opcao: dict, nome_servico: str = 
     """Baixa a foto escolhida do banco de fotos e guarda como a foto do destino."""
     nome_servico = nome_servico or opcao.get("servico") or "pexels"
     rotulo = SERVICOS.get(nome_servico, nome_servico)
-    cliente = cliente_http or httpx.Client(timeout=TIMEOUT, follow_redirects=True)
+    cliente = cliente_http or httpx.Client(timeout=TIMEOUT, follow_redirects=True, headers={"User-Agent": AGENTE})
     try:
         r = cliente.get(opcao["foto"])
     except httpx.HTTPError as e:
@@ -160,9 +263,9 @@ def baixar(db: Session, chave: str, nome: str, opcao: dict, nome_servico: str = 
             cliente.close()
     if r.status_code != 200:
         raise FotoFalhou(f"O {rotulo} não entregou a foto ({r.status_code}).")
-    credito = f"Foto: {opcao['fotografo']} / {rotulo}" if opcao.get("fotografo") else f"Foto: {rotulo}"
+    avisar_download(opcao, nome_servico, cliente_http)
     link = opcao.get("link") or ""
-    return guardar(db, chave, nome, r.content, fonte=nome_servico, credito=credito[:200],
+    return guardar(db, chave, nome, r.content, fonte=nome_servico, credito=credito(opcao, nome_servico),
                    link=link[:400] if link.startswith(PAGINAS.get(nome_servico, "-")) else None,
                    externo_id=opcao.get("id"))
 
@@ -257,6 +360,143 @@ def buscar_pexels(chave_api: str, busca: str, quantidade: int = 12, cliente_http
     return fotos
 
 
+# ---------------------------------------------------------------- Unsplash
+
+
+def buscar_unsplash(chave_api: str, busca: str, quantidade: int = 12, cliente_http: httpx.Client | None = None,
+                    retrato: bool | None = True) -> list[dict]:
+    params = {"query": busca[:100], "per_page": max(3, min(quantidade, 30)), "content_filter": "high", "lang": "pt"}
+    if retrato is not None:
+        params["orientation"] = "portrait" if retrato else "landscape"
+    cliente = cliente_http or httpx.Client(timeout=TIMEOUT)
+    try:
+        r = cliente.get(UNSPLASH_BUSCA, params=params, headers={"Authorization": f"Client-ID {chave_api}",
+                                                                 "Accept-Version": "v1"})
+    except httpx.HTTPError as e:
+        raise FotoFalhou("Não consegui falar com a Unsplash agora. Tente de novo em instantes.") from e
+    finally:
+        if cliente_http is None:
+            cliente.close()
+    if r.status_code in (401, 403):
+        raise FotoFalhou("A Unsplash recusou a chave (ou o limite desta hora acabou). Confira em Configurações → Instagram.")
+    if r.status_code != 200:
+        raise FotoFalhou(f"A Unsplash respondeu com erro ({r.status_code}).")
+    fotos = []
+    for f in (r.json().get("results") or []):
+        urls, links, autor = f.get("urls") or {}, f.get("links") or {}, f.get("user") or {}
+        bruta = urls.get("raw") or urls.get("full")
+        if not bruta:
+            continue
+        aviso = links.get("download_location") or ""
+        fotos.append({
+            "id": str(f.get("id")), "servico": "unsplash",
+            "foto": f"{bruta}{'&' if '?' in bruta else '?'}w={LADO_MAX}&q=80&fm=jpg&fit=max",
+            "miniatura": urls.get("small") or urls.get("thumb") or bruta, "fotografo": (autor.get("name") or "").strip(),
+            "link": (links.get("html") or "") + "?utm_source=mvo&utm_medium=referral",
+            "largura": f.get("width") or 0, "altura": f.get("height") or 0, "alt": f.get("alt_description") or "",
+            "aviso": f"{aviso}{'&' if '?' in aviso else '?'}client_id={chave_api}" if aviso else "",
+        })
+    if not fotos and retrato is not None:
+        return buscar_unsplash(chave_api, busca, quantidade, cliente_http, retrato=None)
+    return fotos
+
+
+# ---------------------------------------------------------------- Wikimedia Commons (sem chave)
+
+LICENCA_LIVRE = re.compile(r"^(cc0|public domain|pd\b.*|domínio público|cc by(-sa)? \d(\.\d)?.*)$", re.IGNORECASE)
+
+
+def _sem_html(texto: str | None) -> str:
+    return re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", texto or ""))).strip()
+
+
+def buscar_wikimedia(chave_api: str, busca: str, quantidade: int = 12, cliente_http: httpx.Client | None = None,
+                     retrato: bool | None = True) -> list[dict]:
+    """Fotos do Wikimedia Commons com licença livre para uso comercial e edição (sem NC nem ND)."""
+    params = {"action": "query", "format": "json", "generator": "search", "gsrnamespace": "6",
+              "gsrsearch": f"{busca[:100]} filetype:bitmap", "gsrlimit": str(min(50, quantidade * 3)),
+              "prop": "imageinfo", "iiprop": "url|size|extmetadata|mime", "iiurlwidth": str(LADO_MAX),
+              "iiextmetadatafilter": "LicenseShortName|Artist|ImageDescription|ObjectName"}
+    cliente = cliente_http or httpx.Client(timeout=TIMEOUT)
+    try:
+        r = cliente.get(WIKIMEDIA_API, params=params, headers={"User-Agent": AGENTE})
+    except httpx.HTTPError as e:
+        raise FotoFalhou("Não consegui falar com o Wikimedia Commons agora. Tente de novo em instantes.") from e
+    finally:
+        if cliente_http is None:
+            cliente.close()
+    if r.status_code != 200:
+        raise FotoFalhou(f"O Wikimedia Commons respondeu com erro ({r.status_code}).")
+    paginas = sorted(((r.json().get("query") or {}).get("pages") or {}).values(), key=lambda p: p.get("index", 0))
+    fotos = []
+    for p in paginas:
+        info = (p.get("imageinfo") or [{}])[0]
+        meta = info.get("extmetadata") or {}
+        licenca = _sem_html((meta.get("LicenseShortName") or {}).get("value"))
+        grande = info.get("thumburl") or info.get("url")
+        largura, altura = info.get("width") or 0, info.get("height") or 0
+        if not grande or info.get("mime") not in ("image/jpeg", "image/png") or not LICENCA_LIVRE.match(licenca):
+            continue
+        if min(largura, altura) < 700:
+            continue
+        miniatura = re.sub(r"/\d+px-", "/400px-", grande) if "/thumb/" in grande else grande
+        fotos.append({
+            "id": str(p.get("pageid")), "servico": "wikimedia", "foto": grande, "miniatura": miniatura,
+            "fotografo": _sem_html((meta.get("Artist") or {}).get("value"))[:80] or "autor desconhecido",
+            "link": info.get("descriptionurl") or "", "largura": largura, "altura": altura,
+            "alt": _sem_html((meta.get("ObjectName") or {}).get("value"))[:120], "licenca": licenca[:40],
+        })
+    if retrato is not None:   # a orientação pedida primeiro
+        fotos.sort(key=lambda f: (f["altura"] >= f["largura"]) != retrato)
+    return fotos[:quantidade]
+
+
+# ---------------------------------------------------------------- Flickr pelo Openverse (sem chave)
+
+NOMES_LICENCA = {"cc0": "CC0", "pdm": "domínio público", "by": "CC BY", "by-sa": "CC BY-SA"}
+
+
+def buscar_openverse(chave_api: str, busca: str, quantidade: int = 12, cliente_http: httpx.Client | None = None,
+                     retrato: bool | None = True) -> list[dict]:
+    """Fotos do Flickr pelo Openverse, só com licença que deixa usar comercialmente e editar."""
+    params = {"q": busca[:100], "license": "cc0,pdm,by,by-sa", "source": "flickr", "mature": "false",
+              "page_size": str(max(5, min(quantidade, 20)))}
+    if retrato is not None:
+        params["aspect_ratio"] = "tall" if retrato else "wide"
+    cliente = cliente_http or httpx.Client(timeout=TIMEOUT)
+    try:
+        r = cliente.get(OPENVERSE_BUSCA, params=params, headers={"User-Agent": AGENTE})
+        if r.status_code in (502, 503, 504):   # o Openverse às vezes demora: mais uma tentativa
+            time.sleep(1)
+            r = cliente.get(OPENVERSE_BUSCA, params=params, headers={"User-Agent": AGENTE})
+    except httpx.HTTPError as e:
+        raise FotoFalhou("Não consegui falar com o Openverse agora. Tente de novo em instantes.") from e
+    finally:
+        if cliente_http is None:
+            cliente.close()
+    if r.status_code == 429:
+        raise FotoFalhou("O limite de buscas do Openverse acabou por agora. Tente daqui a pouco.")
+    if r.status_code != 200:
+        raise FotoFalhou(f"O Openverse respondeu com erro ({r.status_code}).")
+    fotos = []
+    for f in (r.json().get("results") or []):
+        url, licenca = f.get("url") or "", (f.get("license") or "").lower()
+        if licenca not in NOMES_LICENCA or not endereco_valido("openverse", url):
+            continue
+        if f.get("width") and f.get("height") and max(f["width"], f["height"]) < 900:   # pequena demais para a arte
+            continue
+        nome_licenca = NOMES_LICENCA[licenca] + (f" {f['license_version']}" if f.get("license_version") and licenca.startswith("by") else "")
+        fotos.append({
+            "id": str(f.get("id")), "servico": "openverse", "foto": url, "miniatura": f.get("thumbnail") or url,
+            "fotografo": (f.get("creator") or "").strip()[:80], "link": f.get("foreign_landing_url") or "",
+            "largura": f.get("width") or 0, "altura": f.get("height") or 0, "alt": (f.get("title") or "")[:120],
+            "licenca": nome_licenca,
+        })
+    if not fotos and retrato is not None:
+        return buscar_openverse(chave_api, busca, quantidade, cliente_http, retrato=None)
+    return fotos[:quantidade]
+
+
 def baixar_pexels(db: Session, chave: str, nome: str, opcao: dict, cliente_http: httpx.Client | None = None) -> FotoDestino:
     return baixar(db, chave, nome, opcao, "pexels", cliente_http)
 
@@ -273,7 +513,7 @@ def foto_da_promocao(db: Session, p: Promocao, conf: dict | str = "", buscar: bo
     try:
         opcoes = buscar_fotos(conf, busca, quantidade=5, cliente_http=cliente_http)
         if opcoes:
-            return baixar(db, chave, nome, opcoes[0], nome_servico, cliente_http=cliente_http)
+            return baixar(db, chave, nome, opcoes[0], opcoes[0]["servico"], cliente_http=cliente_http)
     except FotoFalhou as e:
         log.warning("Foto de %s: %s", nome, e)
     return None

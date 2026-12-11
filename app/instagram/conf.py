@@ -13,8 +13,9 @@ from ..servicos import gravar_estado
 from .artes import FORMATOS, MODELOS
 
 PREFIXO = "instagram:"
-CIFRADOS = ("token", "pexels", "pixabay")
-CAMPOS = ("token", "api", "usuario_id", "usuario", "token_renovado_em", "pexels", "pixabay", "automatico", "aprovar",
+CIFRADOS = ("token", "pexels", "pixabay", "unsplash")
+CAMPOS = ("token", "api", "usuario_id", "usuario", "token_renovado_em", "pexels", "pixabay", "unsplash", "wikimedia",
+          "openverse", "automatico", "aprovar",
           "horarios", "max_por_dia", "formatos", "modelos", "legenda", "hashtags", "chamada", "creditar_foto", "tipos",
           "proximo_modelo", "origens", "regioes", "so_reais")
 LEGENDA_PADRAO = (
@@ -44,7 +45,7 @@ VARIAVEIS_LEGENDA = {
     "datas": "as datas", "companhia": "companhia ou operadora", "resumo": "o que inclui (pacotes)",
     "chamada": "o texto da chamada", "contato": "o WhatsApp da agência", "perfil": "o @ da conta",
     "agencia": "o nome da agência", "hashtags": "as hashtags fixas", "hashtag_destino": "#lisboa (do destino)",
-    "credito": "o crédito da foto (Pixabay ou Pexels)",
+    "credito": "o crédito da foto (fotógrafo e banco de fotos)",
 }
 
 
@@ -94,6 +95,8 @@ def salvar(db: Session, dados: dict[str, str]) -> None:
         elif campo == "regioes":
             escolhidas = set(re.split(r"[,\s]+", valor))
             valor = ",".join(r for r in aeroportos.REGIOES if r in escolhidas) or PADROES["regioes"]
+        elif campo in ("wikimedia", "openverse"):
+            valor = "1" if valor == "1" else "0"
         elif campo == "so_reais":
             valor = "0" if valor == "0" else "1"
         gravar(db, campo, valor)

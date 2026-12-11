@@ -167,19 +167,20 @@
 {% if banco and editavel %}
 <div class="modal" id="modal-fotos" role="dialog" aria-modal="true" aria-labelledby="titulo-fotos">
   <div class="modal-caixa ig-modal">
-    <div class="modal-topo"><b id="titulo-fotos">Fotos do {{ banco }}</b><button type="button" class="btn mini" data-fechar>Fechar</button></div>
+    <div class="modal-topo"><b id="titulo-fotos">Fotos: {{ banco }}</b><button type="button" class="btn mini" data-fechar>Fechar</button></div>
     <form class="ig-busca" data-busca-fotos>
       <input name="busca" aria-label="Buscar fotos" placeholder="Ex.: Atins Maranhão">
       <button class="btn mini primario">Buscar</button>
     </form>
     <div class="ig-opcoes cr-opcoes" data-opcoes aria-live="polite"></div>
-    <p class="pequeno muted" style="margin:.75rem 0 0">Fotos do <a href="{{ 'https://pixabay.com/' if servico_fotos == 'pixabay' else 'https://www.pexels.com/' }}" target="_blank" rel="noopener">{{ banco }}</a>,
+    <p class="pequeno muted" style="margin:.75rem 0 0">Fotos de {{ banco }} (o banco aparece embaixo de cada foto),
       grátis para uso comercial. Se não achar, tente o nome do lugar com a cidade ou a região.</p>
   </div>
 </div>
 {% endif %}
 
 <script>
+var BANCOS = {{ bancos_nomes|tojson }};
 (function () {
   var form = document.querySelector('[data-editor]');
   var total = {{ slides|length }};
@@ -350,12 +351,12 @@
           b.type = 'button'; b.className = 'ig-opcao';
           b.title = (f.alt || '') + (f.fotografo ? ' · ' + f.fotografo : '');
           var img = document.createElement('img'); img.src = f.miniatura; img.alt = f.alt || ''; img.loading = 'lazy';
-          var nome = document.createElement('span'); nome.textContent = f.fotografo || '';
+          var nome = document.createElement('span'); nome.textContent = [f.fotografo, BANCOS[f.servico] || ''].filter(Boolean).join(' · ') + (f.licenca ? ' (' + f.licenca + ')' : '');
           b.append(img, nome);
           b.addEventListener('click', function () {
             b.classList.add('escolhendo');
             var d = new FormData();
-            d.append('acao', 'banco'); d.append('servico', dados.servico || '{{ servico_fotos }}'); d.append('endereco', f.foto);
+            d.append('acao', 'banco'); d.append('servico', f.servico || dados.servico || '{{ servico_fotos }}'); d.append('endereco', f.foto);
             d.append('externo_id', f.id); d.append('fotografo', f.fotografo || ''); d.append('link', f.link || '');
             mandarFoto(slideDaBusca, d).then(function () { modal.classList.remove('aberto'); });
           });

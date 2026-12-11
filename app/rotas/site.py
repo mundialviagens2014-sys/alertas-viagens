@@ -158,6 +158,49 @@ async def escrever_texto(request: Request, usuario: Usuario = Depends(pode_site)
         return _json_erro(str(e))
 
 
+# ---------------------------------------------------------------- bancos de fotos (os mesmos do Instagram)
+
+
+def _sem_credito(f: dict) -> bool:
+    """A página do site não mostra o autor da foto: só entram fotos que dispensam crédito."""
+    if f.get("servico") in ("pixabay", "pexels"):
+        return True
+    return f.get("servico") in ("wikimedia", "openverse") and "BY" not in (f.get("licenca") or "").upper()
+
+
+@rotas.get("/site/fotos/busca")
+def buscar_fotos(busca: str = "", db: Session = Depends(get_db), usuario: Usuario = Depends(pode_site)):
+    from ..instagram import fotos
+    from ..instagram.conf import configuracao
+    termo = busca.strip()[:80]
+    if not termo:
+        return {"fotos": []}
+    conf = configuracao(db)
+    try:
+        achadas = [f for f in fotos.buscar_fotos(conf, termo, quantidade=18, retrato=False) if _sem_credito(f)]
+    except fotos.FotoFalhou as e:
+        return _json_erro(str(e))
+    return {"fotos": achadas, "bancos": fotos.nome_bancos(conf), "nomes": fotos.SERVICOS}
+
+
+@rotas.post("/site/fotos/baixar")
+async def baixar_foto(request: Request, usuario: Usuario = Depends(pode_site)):
+    from ..instagram import fotos
+    corpo = await _corpo(request)
+    servico, endereco = corpo.get("servico") or "", corpo.get("foto") or ""
+    if servico not in fotos.SERVICOS or not fotos.endereco_valido(servico, endereco):
+        return _json_erro("Endereço de foto inválido.")
+    import httpx
+    try:
+        with httpx.Client(timeout=fotos.TIMEOUT, follow_redirects=True, headers={"User-Agent": fotos.AGENTE}) as c:
+            r = c.get(endereco)
+        if r.status_code != 200:
+            return _json_erro(f"O banco de fotos não entregou a foto ({r.status_code}).")
+        return {"ok": True, "imagem": site.reduzir(r.content)}
+    except (httpx.HTTPError, site.SiteErro) as e:
+        return _json_erro(f"Não consegui baixar a foto: {e}")
+
+
 # ---------------------------------------------------------------- por foto ou planilha
 
 
