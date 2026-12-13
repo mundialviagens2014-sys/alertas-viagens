@@ -54,6 +54,9 @@ def pendencias(n: NegociacaoMilhas) -> list[str]:
         falta.append("Valor a pagar ao vendedor")
     if n.origem == "oktoplus" and n.comissao is None:
         falta.append("Comissão da Oktoplus (se não houver, preencha 0)")
+    if n.consulta_nome == "restricao" and n.modalidade == "antecipado":
+        falta.append("Nome com restrição não pode ser antecipado: proponha ao vendedor o pagamento após utilização "
+                     "(se ele não aceitar, marque como não fechada)")
     if consulta_obrigatoria(n):
         if not n.consulta_nome:
             falta.append("Consulta de nome (SPC/Serasa)")
@@ -76,9 +79,11 @@ def alertas(n: NegociacaoMilhas) -> list[str]:
     """Avisos que não travam, mas que a pessoa precisa ver antes de fechar."""
     avisos = []
     if n.consulta_nome == "restricao":
-        avisos.append("O nome do vendedor tem restrição no SPC/Serasa.")
+        avisos.append("O nome do vendedor tem restrição no SPC/Serasa: só pode ser pago após utilização. Se ele não "
+                      "aceitar a mudança, a negociação é recusada (motivo: nome com restrição).")
     if n.teste_emissao == "pede_facial":
-        avisos.append("A conta pede facial na emissão.")
+        avisos.append("A conta pede facial na emissão: quem for emitir vê esse aviso na Disponibilidade e no "
+                      "formulário da emissão.")
     return avisos
 
 
@@ -121,6 +126,8 @@ def concluir(db: Session, n: NegociacaoMilhas, usuario: str | None, hoje: date |
     lanc = lancar(db, conta, "compra", n.pontos, valor=n.custo_total, data_efetivacao=hoje, usuario=usuario,
                   observacao=f"Negociação de milhas nº {n.id} ({origem})")
     n.lancamento_id = lanc.id
+    if n.teste_emissao:   # o emissor precisa saber antes de usar a conta
+        conta.pede_facial = n.teste_emissao == "pede_facial"
     n.status, n.concluida_em = "concluida", datetime.now()
     n.contato_em = n.contato_em or n.concluida_em
     n.motivo = n.motivo_detalhe = None
@@ -243,3 +250,82 @@ def ja_registradas(db: Session, numeros: list[str]) -> set[str]:
     if not numeros:
         return set()
     return set(db.scalars(select(NegociacaoMilhas.numero_op).where(NegociacaoMilhas.numero_op.in_(numeros))))
+
+
+# ---------------------------------------------------------------- print de UMA negociação (preenche a ficha)
+
+ESQUEMA_FICHA = {
+    "type": "OBJECT",
+    "properties": {"numero_op": _T, "companhia": _T, "programa": _T, "pontos": _N, "tipo": _T, "valor_a_pagar": _N,
+                   "valor_negociado": _N, "vendedor_nome": _T, "vendedor_cpf": _T, "vendedor_telefone": _T,
+                   "chave_pix": _T},
+}
+INSTRUCOES_FICHA = """Esta imagem é um print da tela de UMA negociação de compra de milhas (plataforma Oktoplus ou uma
+conversa). Devolva só o que estiver escrito na imagem; o que não aparecer, deixe de fora (não invente):
+- numero_op: o número da operação, só dígitos;
+- companhia: a companhia aérea (GOL, LATAM, Azul, TAP...) e programa: o programa de fidelidade, se aparecer;
+- pontos: a quantidade de milhas negociada, número inteiro (100.000 = 100000);
+- tipo: "antecipado" ou "apos_utilizacao";
+- valor_a_pagar (o que o vendedor recebe) e valor_negociado: em reais, com ponto decimal;
+- vendedor_nome: o nome completo do vendedor; vendedor_cpf: o CPF; vendedor_telefone: o telefone com DDD;
+- chave_pix: a chave PIX, se aparecer."""
+
+
+def _reais(valor) -> str:
+    try:
+        return f"{float(valor):,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+    except (TypeError, ValueError):
+        return ""
+
+
+def interpretar_ficha(lido: dict | None, programas: list[str] | None = None) -> dict:
+    """A leitura do print nos campos do formulário da negociação (só os que vieram)."""
+    lido = lido if isinstance(lido, dict) else {}
+    campos: dict = {}
+    op = re.sub(r"\D", "", str(lido.get("numero_op") or ""))
+    if op:
+        campos["numero_op"] = op[:40]
+    programa = programa_da_companhia(lido.get("companhia"))
+    escrito = " ".join(str(lido.get("programa") or "").split())
+    for nome in programas or []:
+        if escrito and (nome.lower() in escrito.lower() or escrito.lower() in nome.lower()):
+            programa = nome
+            break
+    if programa:
+        campos["programa"] = programa
+    try:
+        pontos = int(round(float(lido.get("pontos") or 0)))
+    except (TypeError, ValueError):
+        pontos = 0
+    if pontos > 0:
+        campos["pontos"] = pontos
+    valor = lido.get("valor_a_pagar") or lido.get("valor_negociado")
+    if valor and _reais(valor):
+        campos["valor"] = _reais(valor)
+    tipo = str(lido.get("tipo") or "").lower()
+    if "antecip" in tipo:
+        campos["modalidade"] = "antecipado"
+    elif "utiliza" in tipo or "uso" in tipo:
+        campos["modalidade"] = "uso_curto"
+    nome = " ".join(str(lido.get("vendedor_nome") or "").split())
+    if nome:
+        campos["vendedor_nome"] = nome[:160]
+    cpf = re.sub(r"\D", "", str(lido.get("vendedor_cpf") or ""))
+    if len(cpf) == 11:
+        campos["vendedor_cpf"] = f"{cpf[:3]}.{cpf[3:6]}.{cpf[6:9]}-{cpf[9:]}"
+    telefone = re.sub(r"\D", "", str(lido.get("vendedor_telefone") or ""))
+    if 10 <= len(telefone) <= 13:
+        campos["vendedor_telefone"] = telefone
+    pix = " ".join(str(lido.get("chave_pix") or "").split())
+    if pix:
+        campos["chave_pix"] = pix[:160]
+    return campos
+
+
+def ler_ficha(imagens: list[tuple[bytes, str]], programas: list[str] | None = None, cliente_http=None) -> dict:
+    from .. import ia
+
+    partes: list[dict] = [{"text": INSTRUCOES_FICHA}]
+    for dados, mime in imagens:
+        partes.append({"inline_data": {"mime_type": mime, "data": base64.b64encode(dados).decode()}})
+    return interpretar_ficha(ia.gerar_json(partes, ESQUEMA_FICHA, cliente_http=cliente_http), programas)

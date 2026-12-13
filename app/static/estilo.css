@@ -2587,3 +2587,4 @@ p.aviso-contrato { padding: .55rem .75rem; border-radius: 8px; background: var(-
 .neg-perdida { box-shadow: inset 3px 0 0 #8a94a8, var(--sombra-xs); }
 .neg-alerta { border-left: 3px solid var(--alerta); background: var(--alerta-fundo); }
 .neg-conferir input, .neg-conferir select { min-width: 6rem; }
+.neg-lido { border-color: var(--azul-texto) !important; background: var(--azul-claro) !important; }

@@ -95,6 +95,7 @@ class ContaPrograma(Base):
     login_cripto: Mapped[str | None] = mapped_column(Text)
     senha_cripto: Mapped[str | None] = mapped_column(Text)
     uso_pessoal: Mapped[bool] = mapped_column(Boolean, default=False)  # conta de uso do próprio colaborador
+    pede_facial: Mapped[bool] = mapped_column(Boolean, default=False)  # a emissão pede a facial do titular (aviso)
     saldo_reservado: Mapped[int] = mapped_column(Integer, default=0)  # pontos que o colaborador guardou para si
     observacoes: Mapped[str | None] = mapped_column(Text)
     ativa: Mapped[bool] = mapped_column(Boolean, default=True)

@@ -6,7 +6,7 @@ import logging
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
@@ -253,6 +253,38 @@ def _imagem_para_leitura(dados: bytes, mime: str | None) -> tuple[bytes, str]:
         return saida.getvalue(), "image/jpeg"
     except Exception:
         return dados, mime or "image/jpeg"
+
+
+@rotas.post("/negociacoes/ler-ficha")
+async def ler_ficha(request: Request, db: Session = Depends(get_db), usuario: Usuario = Depends(pode)):
+    """Lê o print de uma negociação e devolve os campos para a ficha. Nada é gravado aqui: a pessoa confere e salva."""
+    from .. import ia
+    from ..leitura import TAMANHO_MAX_IMAGEM
+
+    form = await request.form()
+    imagens = []
+    for arquivo in form.getlist("imagens")[:MAX_IMAGENS]:
+        if hasattr(arquivo, "read"):
+            dados = await arquivo.read()
+            if dados and len(dados) <= TAMANHO_MAX_IMAGEM:
+                imagens.append(_imagem_para_leitura(dados, arquivo.content_type))
+    if not imagens:
+        return JSONResponse({"erro": "Envie ou cole uma imagem de até 8 MB."}, status_code=400)
+    if not ia.configurada():
+        return JSONResponse({"erro": "A leitura de imagens precisa da chave da IA nas variáveis do Render."}, status_code=400)
+    if not ia.cota_disponivel(db):
+        return JSONResponse({"erro": "A cota gratuita de leituras por IA acabou por hoje. Preencha à mão."}, status_code=429)
+    try:
+        campos = ng.ler_ficha(imagens, _programas(db))
+        ia.registrar_uso(db)
+    except ia.CotaExcedida:
+        return JSONResponse({"erro": "A cota gratuita de leituras por IA acabou por hoje. Preencha à mão."}, status_code=429)
+    except Exception as falha:  # rede, resposta estranha
+        logging.getLogger(__name__).warning("Leitura do print da negociação falhou: %r", falha)
+        return JSONResponse({"erro": "Não consegui ler a imagem agora. Tente de novo ou preencha à mão."}, status_code=502)
+    if not campos:
+        return JSONResponse({"erro": "Não achei dados de negociação nessa imagem."}, status_code=422)
+    return JSONResponse({"campos": campos})
 
 
 @rotas.post("/negociacoes/print/confirmar")

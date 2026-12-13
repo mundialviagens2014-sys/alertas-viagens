@@ -9,6 +9,7 @@
     <h1>{{ conta.programa }} · <a href="/colaboradores/{{ conta.colaborador.id }}">{{ conta.colaborador.nome }}</a></h1>
     <p class="sub">{% if conta.numero %}Nº {{ conta.numero }} · {% endif %}conta cadastrada em {{ conta.criado_em|data }}
       {% if conta.uso_pessoal %} · <span class="etiqueta">uso pessoal</span>{% endif %}
+      {% if conta.pede_facial %} · <span class="etiqueta revisar">pede facial</span>{% endif %}
       {% if not conta.ativa %} · <span class="etiqueta off">inativa</span>{% endif %}</p>
   </div>
   <div class="acoes">
@@ -152,6 +153,7 @@
         <div><label for="d-conc">Última conferência com o extrato</label><input id="d-conc" name="data_conciliacao" type="date" value="{{ conta.data_conciliacao|iso }}" {{ bloqueado }}></div>
         <div><label for="d-obs">Observações</label><textarea id="d-obs" name="observacoes" style="min-height:70px" {{ bloqueado }}>{{ conta.observacoes or '' }}</textarea></div>
         <label class="campo-check"><input type="checkbox" name="uso_pessoal" value="true" {{ 'checked' if conta.uso_pessoal }} {{ bloqueado }}><span>Uso pessoal (fora da disponibilidade)</span></label>
+        <label class="campo-check"><input type="checkbox" name="pede_facial" value="true" {{ 'checked' if conta.pede_facial }} {{ bloqueado }}><span>Pede facial na emissão (avisa quem for emitir)</span></label>
         <label class="campo-check"><input type="checkbox" name="ativa" value="true" {{ 'checked' if conta.ativa }} {{ bloqueado }}><span>Conta ativa</span></label>
         {% if opera %}<div class="acoes"><button class="btn primario">Salvar</button>
           <button class="btn perigo" formaction="/contas/{{ conta.id }}/excluir" formnovalidate

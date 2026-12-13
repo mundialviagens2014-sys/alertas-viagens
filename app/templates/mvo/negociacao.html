@@ -34,6 +34,20 @@
 
 {% for a in alertas %}<div class="cartao neg-alerta"><b>Atenção:</b> {{ a }}</div>{% endfor %}
 
+{% if not fechada %}
+<div class="cartao neg-print" id="ler-ficha">
+  <div>
+    <h2>Preencher pelo print</h2>
+    <p class="muted pequeno">Cole (Ctrl+V) ou escolha o print da negociação na Oktoplus: o MVO preenche milhas, programa, valor e os dados do vendedor (nome, CPF, telefone). Confira os campos em azul e salve; nada é gravado antes.</p>
+    <p class="pequeno" id="ficha-recado" role="status" hidden></p>
+  </div>
+  <div class="neg-print-acoes">
+    <input type="file" id="ficha-arquivo" accept="image/*" multiple aria-label="Print da negociação">
+    <button class="btn" type="button" id="ficha-botao">Ler o print</button>
+  </div>
+</div>
+{% endif %}
+
 <form method="post" action="{{ '/negociacoes/' ~ n.id if n.id else '/negociacoes/nova' }}" class="neg-ficha">
   <div class="neg-colunas">
   <div>
@@ -147,5 +161,46 @@
 <form method="post" action="/negociacoes/{{ n.id }}/excluir" onsubmit="return confirm('Excluir esta negociação? Para manter o registro da conversão, prefira marcar como não fechada.')" style="margin-top:1rem">
   <button class="btn mini perigo">Excluir (registrada por engano)</button>
 </form>
+{% endif %}
+{% if not fechada %}
+<script>
+// print da negociação: a IA devolve os campos e a ficha é preenchida; a pessoa confere e salva
+(function () {
+  var arquivo = document.getElementById('ficha-arquivo'), botao = document.getElementById('ficha-botao'),
+      recado = document.getElementById('ficha-recado'), form = document.querySelector('form.neg-ficha');
+  function dizer(texto, erro) { recado.textContent = texto; recado.hidden = !texto; recado.style.color = erro ? 'var(--erro)' : 'var(--zap-escuro)'; }
+  function por(nome, valor) {
+    var campo = form.elements[nome];
+    if (!campo || campo.disabled || valor === undefined || valor === null || valor === '') return false;
+    if (nome === 'pontos') valor = window.MVO && MVO.emMil ? MVO.emMil(valor) : String(valor / 1000).replace('.', ',');
+    if (campo.tagName === 'SELECT' && ![].some.call(campo.options, function (o) { return o.value === valor || o.text === valor; })) return false;
+    campo.value = valor;
+    campo.classList.add('neg-lido');
+    campo.dispatchEvent(new Event('input', { bubbles: true })); campo.dispatchEvent(new Event('change', { bubbles: true }));
+    return true;
+  }
+  async function ler(arquivos) {
+    if (!arquivos.length) { dizer('Escolha ou cole a imagem do print.', true); return; }
+    var dados = new FormData();
+    [].forEach.call(arquivos, function (f) { dados.append('imagens', f); });
+    botao.disabled = true; botao.textContent = 'Lendo o print…'; dizer('');
+    try {
+      var resp = await fetch('/negociacoes/ler-ficha', { method: 'POST', body: dados, headers: { 'X-Requested-With': 'fetch' } });
+      var json = await resp.json();
+      if (!resp.ok || json.erro) { dizer(json.erro || 'Não consegui ler a imagem.', true); return; }
+      var n = 0;
+      Object.keys(json.campos).forEach(function (k) { if (por(k, json.campos[k])) n++; });
+      dizer(n ? n + ' campo' + (n > 1 ? 's preenchidos' : ' preenchido') + ' pelo print (em azul). Confira e salve.' : 'O print não trouxe campos novos.', !n);
+    } catch (e) { dizer('Não consegui ler a imagem agora. Tente de novo ou preencha à mão.', true); }
+    finally { botao.disabled = false; botao.textContent = 'Ler o print'; }
+  }
+  botao.addEventListener('click', function () { ler(arquivo.files); });
+  arquivo.addEventListener('change', function () { if (arquivo.files.length) ler(arquivo.files); });
+  document.addEventListener('paste', function (e) {
+    var imgs = [].filter.call((e.clipboardData || {}).files || [], function (f) { return f.type.indexOf('image/') === 0; });
+    if (imgs.length) { e.preventDefault(); ler(imgs); }
+  });
+})();
+</script>
 {% endif %}
 {% endblock %}

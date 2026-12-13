@@ -1,6 +1,6 @@
 """Dias úteis para os prazos de pagamento: o vencimento nunca cai em sábado, domingo ou feriado — vai para o
-próximo dia útil (regra do dono, 13/12/2026). Feriados nacionais e os dias em que os bancos não funcionam
-(Carnaval, Sexta-feira Santa, Corpus Christi)."""
+próximo dia útil (regra do dono, 13/12/2026). Só os feriados nacionais (decisão do dono): os de data fixa e a
+Sexta-feira Santa. Carnaval e Corpus Christi são ponto facultativo e contam como dia útil."""
 from __future__ import annotations
 
 from datetime import date, timedelta
@@ -25,8 +25,7 @@ def pascoa(ano: int) -> date:
 @lru_cache(maxsize=64)
 def feriados(ano: int) -> frozenset[date]:
     p = pascoa(ano)
-    moveis = {p - timedelta(days=48), p - timedelta(days=47), p - timedelta(days=2), p + timedelta(days=60)}
-    return frozenset({date(ano, m, d) for m, d in FIXOS} | moveis)
+    return frozenset({date(ano, m, d) for m, d in FIXOS} | {p - timedelta(days=2)})
 
 
 def dia_util(d: date) -> bool:

@@ -439,6 +439,7 @@ async def editar_conta(conta_id: int, request: Request, db: Session = Depends(ge
     conta.numero = ler_texto(form.get("numero"), 40)
     conta.saldo_reservado = max(ler_mil(form.get("saldo_reservado")) or 0, 0)
     conta.uso_pessoal, conta.ativa = form.get("uso_pessoal") == "true", form.get("ativa") == "true"
+    conta.pede_facial = form.get("pede_facial") == "true"
     conta.observacoes = _texto(form.get("observacoes"))
     conta.data_conciliacao = ler_data(form.get("data_conciliacao"))
     conta.email_programa = ler_texto(form.get("email_programa"), 160)

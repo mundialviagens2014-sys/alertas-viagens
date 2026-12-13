@@ -25,7 +25,8 @@ def admin(db):
 
 
 def test_dias_uteis_e_feriados():
-    assert not dia_util(date(2026, 12, 25)) and not dia_util(date(2026, 4, 3)) and not dia_util(date(2026, 2, 17))
+    assert not dia_util(date(2026, 12, 25)) and not dia_util(date(2026, 4, 3))   # Natal e Sexta-feira Santa
+    assert dia_util(date(2026, 2, 17)) and dia_util(date(2026, 6, 4))            # Carnaval e Corpus Christi: só os nacionais
     assert proximo_dia_util(date(2026, 12, 25)) == date(2026, 12, 28)          # Natal na sexta: vai para segunda
     assert somar_dias_uteis(date(2026, 12, 18), 5) == date(2026, 12, 28)       # pula o fim de semana e o Natal
     assert somar_dias_corridos(date(2026, 12, 2), 30) == date(2027, 1, 4)      # 01/01 é feriado, depois fim de semana
@@ -94,8 +95,57 @@ def test_prazos_por_modalidade_e_regras_por_origem(db, admin):
     db.add(curto)
     db.flush()
     assert ng.pendencias(curto) == [] and "restrição" in ng.alertas(curto)[0]
+    # nome com restrição não pode ser antecipado: só após utilização
+    curto.modalidade = "antecipado"
+    assert any("não pode ser antecipado" in f for f in ng.pendencias(curto))
+    with pytest.raises(Exception, match="não pode ser antecipado"):
+        ng.concluir(db, curto, "teste")
+    curto.modalidade = "uso_curto"
     ng.concluir(db, curto, "teste")
     assert curto.vencimento is None and curto.status == "concluida"   # paga a cada uso: sem data fixa
+
+
+def test_conta_que_pede_facial_avisa_quem_emite(db, admin):
+    admin.post("/negociacoes/nova", data=BASE)
+    n = db.query(NegociacaoMilhas).one()
+    admin.post(f"/negociacoes/{n.id}", data={**BASE, **TRIAGEM, "teste_emissao": "pede_facial", "acao": "concluir"})
+    conta = db.query(ContaPrograma).one()
+    assert conta.pede_facial is True
+    assert "pede facial" in admin.get("/disponibilidade").text
+    form = admin.get("/emissoes/nova").text
+    assert 'data-facial="1"' in form and "PEDE FACIAL" in form and 'id="alerta-facial"' in form
+    assert "pede facial" in admin.get(f"/contas/{conta.id}").text
+    # o titular resolveu a facial: desmarca na conta
+    admin.post(f"/contas/{conta.id}/editar", data={"ativa": "true"})
+    db.refresh(conta)
+    assert conta.pede_facial is False and 'data-facial="1"' not in admin.get("/emissoes/nova").text
+
+
+def test_print_preenche_a_ficha(db, admin, monkeypatch):
+    lido = {"numero_op": "8400-782101697", "companhia": "GOL", "pontos": 868000, "tipo": "após utilização",
+            "valor_a_pagar": 11631.2, "vendedor_nome": "Ana  Souza Lima", "vendedor_cpf": "52998224725",
+            "vendedor_telefone": "(85) 99999-0000"}
+    assert ng.interpretar_ficha(lido, ["Smiles", "LATAM Pass"]) == {
+        "numero_op": "8400782101697", "programa": "Smiles", "pontos": 868000, "valor": "11.631,20", "modalidade": "uso_curto",
+        "vendedor_nome": "Ana Souza Lima", "vendedor_cpf": "529.982.247-25", "vendedor_telefone": "85999990000"}
+    assert ng.interpretar_ficha({"programa": "latam pass", "vendedor_cpf": "123"}, ["Smiles", "LATAM Pass"]) == {"programa": "LATAM Pass"}
+
+    from io import BytesIO
+
+    from PIL import Image
+
+    from app import ia
+    monkeypatch.setattr(ia, "configurada", lambda: True)
+    monkeypatch.setattr(ia, "cota_disponivel", lambda db: True)
+    monkeypatch.setattr(ia, "registrar_uso", lambda db: None)
+    monkeypatch.setattr(ia, "gerar_json", lambda *a, **k: lido)
+    png = BytesIO()
+    Image.new("RGB", (40, 20), "white").save(png, "PNG")
+    r = admin.post("/negociacoes/ler-ficha", files={"imagens": ("print.png", png.getvalue(), "image/png")})
+    assert r.status_code == 200 and r.json()["campos"]["vendedor_cpf"] == "529.982.247-25"
+    assert admin.post("/negociacoes/ler-ficha", data={}).status_code == 400
+    assert db.query(NegociacaoMilhas).count() == 0   # ler não grava nada
+    assert "Preencher pelo print" in admin.get("/negociacoes/nova").text
 
 
 def test_nao_fechada_pede_motivo_e_entra_na_conversao(db, admin):
