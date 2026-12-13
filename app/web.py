@@ -250,13 +250,22 @@ def compradores_milhas() -> int:
         return venda_milhas.para_o_menu(db)
 
 
+@_por_30s
+def negociacoes_aguardando() -> int:
+    """Negociações de milhas esperando o primeiro contato (aparece no menu do Manager)."""
+    from .models_mvo import NegociacaoMilhas
+
+    with SessionLocal() as db:
+        return db.scalar(select(func.count(NegociacaoMilhas.id)).where(NegociacaoMilhas.status == "aguardando")) or 0
+
+
 def menu_lateral(usuario, modulo: str | None, pagina: str) -> list[dict]:
     """O menu do sistema atual, como a conta organizou (ver app/menu.py)."""
     from . import menu
 
     contadores = {"pedidos_abertos": pedidos_abertos, "compradores_milhas": compradores_milhas,
                   "contar_pendentes": contar_pendentes, "instagram_prontos": instagram_prontos,
-                  "respostas_whatsapp": respostas_whatsapp}
+                  "respostas_whatsapp": respostas_whatsapp, "negociacoes_aguardando": negociacoes_aguardando}
     return menu.montar(modulo or "", usuario, pagina, pode, contadores, {"api_whatsapp": api_whatsapp_pronta})
 
 
@@ -442,7 +451,7 @@ PAGINAS_DO_MODULO = {
                 "colaborador_form", "conta", "contas", "conta_form", "lancamentos", "lancamento_form", "transferencia", "fornecedores",
                 "fornecedor", "importar_manager", "clientes_manager", "cliente_manager", "cliente_manager_form",
                 "comissoes", "pedidos", "pedido_form", "agencias", "agencia", "agencia_form", "contratos",
-                "contratos_documentos", "contratos_modelos",
+                "contratos_documentos", "contratos_modelos", "negociacoes",
                 "compras_externas", "compra_externa_form", "programas", "programa_tipo", "markups-programa",
                 "markups-companhia", "grupos-produto", "classificacoes", "consolidadores", "franquias",
                 "venda_milhas", "cobrancas", "cobranca", "cobranca_nova", "cobranca_recebimento"},

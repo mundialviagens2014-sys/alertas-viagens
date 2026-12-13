@@ -1,0 +1,245 @@
+"""Negociação de milhas (13/12/2026): o ponto de entrada das milhas no estoque.
+
+Pedido do dono: registrar toda negociação de compra de milhas com um vendedor, mesmo a que não fecha (para medir a
+conversão); dizer de onde veio (Oktoplus, WhatsApp...); acompanhar o andamento (na Oktoplus a negociação fica em
+espera até a agência chamar o vendedor); fazer a triagem antes de fechar; e, concluída, dar entrada no estoque
+só com a quantidade que o vendedor anunciou.
+
+Prazos (o vencimento nunca cai em sábado, domingo ou feriado: vai para o próximo dia útil):
+- antecipado: paga em 5 dias úteis;
+- após utilização, prazo curto: paga cada uso em 1 dia útil, proporcional ao que foi usado;
+- após utilização, 30 dias corridos: no dia 30 paga o que foi usado até lá; o que for usado depois, em 1 dia útil.
+As contas a pagar pelo uso são a segunda etapa (ainda não feitas aqui).
+"""
+from __future__ import annotations
+
+import base64
+import re
+from datetime import date, datetime
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from ..models_mvo import (MOTIVOS_NEGOCIACAO, Colaborador, ContaPrograma, NegociacaoMilhas)
+from ..programas import PROGRAMA_DA_COMPANHIA
+from .contas import ErroMVO, lancar, so_digitos
+from .contratos_doc import documento_valido
+from .dias_uteis import somar_dias_corridos, somar_dias_uteis
+
+DIAS_UTEIS_ANTECIPADO = 5
+DIAS_CORRIDOS_LONGO = 30
+
+
+def eh_smiles(n: NegociacaoMilhas) -> bool:
+    return "smiles" in (n.programa or "").lower()
+
+
+def consulta_obrigatoria(n: NegociacaoMilhas) -> bool:
+    """A consulta de nome (SPC/Serasa) só é dispensada no após utilização de 30 dias."""
+    return n.modalidade != "uso_30"
+
+
+def pendencias(n: NegociacaoMilhas) -> list[str]:
+    """O que falta para poder concluir (lista vazia = pode concluir)."""
+    falta = []
+    if not (n.vendedor_nome or "").strip():
+        falta.append("Nome do vendedor")
+    if not documento_valido(n.vendedor_cpf or "") or len(so_digitos(n.vendedor_cpf)) != 11:
+        falta.append("CPF do vendedor (válido)")
+    if not n.programa:
+        falta.append("Programa")
+    if not n.pontos or n.pontos <= 0:
+        falta.append("Quantidade de milhas")
+    if n.valor is None or n.valor <= 0:
+        falta.append("Valor a pagar ao vendedor")
+    if n.origem == "oktoplus" and n.comissao is None:
+        falta.append("Comissão da Oktoplus (se não houver, preencha 0)")
+    if consulta_obrigatoria(n):
+        if not n.consulta_nome:
+            falta.append("Consulta de nome (SPC/Serasa)")
+        elif n.consulta_custo is None:
+            falta.append("Custo da consulta de nome (se não houve, preencha 0)")
+    if n.cpfs_usados is None:
+        falta.append("Conferência da conta: CPFs já utilizados")
+    if not n.pontuacao_confere:
+        falta.append("Conferência da conta: a pontuação existe")
+    if not n.sem_bloqueio:
+        falta.append("Conferência da conta: sem bloqueio nem pendência")
+    if eh_smiles(n) and not n.teste_emissao:
+        falta.append("Teste de emissão na Smiles (pede facial ou não)")
+    if n.origem != "oktoplus" and not n.contrato_enviado:
+        falta.append("Contrato enviado ao vendedor (fora da Oktoplus)")
+    return falta
+
+
+def alertas(n: NegociacaoMilhas) -> list[str]:
+    """Avisos que não travam, mas que a pessoa precisa ver antes de fechar."""
+    avisos = []
+    if n.consulta_nome == "restricao":
+        avisos.append("O nome do vendedor tem restrição no SPC/Serasa.")
+    if n.teste_emissao == "pede_facial":
+        avisos.append("A conta pede facial na emissão.")
+    return avisos
+
+
+def iniciar_contato(n: NegociacaoMilhas) -> None:
+    if n.status == "aguardando":
+        n.status, n.contato_em = "andamento", datetime.now()
+
+
+def _conta_do_vendedor(db: Session, n: NegociacaoMilhas) -> ContaPrograma:
+    cpf = so_digitos(n.vendedor_cpf)
+    col = db.scalar(select(Colaborador).where(Colaborador.cpf == cpf))
+    if col is None:
+        col = Colaborador(nome=" ".join((n.vendedor_nome or "").upper().split()), cpf=cpf,
+                          telefone=so_digitos(n.vendedor_telefone) or None, pix=n.chave_pix or None)
+        db.add(col)
+        db.flush()
+    else:
+        col.telefone = col.telefone or so_digitos(n.vendedor_telefone) or None
+        col.pix = col.pix or n.chave_pix or None
+    conta = db.scalar(select(ContaPrograma).where(ContaPrograma.colaborador_id == col.id, ContaPrograma.programa == n.programa))
+    if conta is None:
+        conta = ContaPrograma(colaborador_id=col.id, programa=n.programa)
+        db.add(conta)
+        db.flush()
+    n.colaborador_id, n.conta_id = col.id, conta.id
+    return conta
+
+
+def concluir(db: Session, n: NegociacaoMilhas, usuario: str | None, hoje: date | None = None) -> None:
+    """Fecha a negociação e dá entrada no estoque com a quantidade anunciada e o custo real (vendedor + comissão +
+    consulta). O vendedor vira colaborador (pelo CPF) com a conta do programa."""
+    if n.status == "concluida":
+        return
+    falta = pendencias(n)
+    if falta:
+        raise ErroMVO("Falta para concluir: " + "; ".join(falta) + ".")
+    hoje = hoje or date.today()
+    conta = _conta_do_vendedor(db, n)
+    origem = "Oktoplus" + (f", op. {n.numero_op}" if n.numero_op else "") if n.origem == "oktoplus" else n.origem
+    lanc = lancar(db, conta, "compra", n.pontos, valor=n.custo_total, data_efetivacao=hoje, usuario=usuario,
+                  observacao=f"Negociação de milhas nº {n.id} ({origem})")
+    n.lancamento_id = lanc.id
+    n.status, n.concluida_em = "concluida", datetime.now()
+    n.contato_em = n.contato_em or n.concluida_em
+    n.motivo = n.motivo_detalhe = None
+    if n.modalidade == "antecipado":
+        n.vencimento = somar_dias_uteis(hoje, DIAS_UTEIS_ANTECIPADO)
+    elif n.modalidade == "uso_30":
+        n.vencimento = somar_dias_corridos(hoje, DIAS_CORRIDOS_LONGO)
+    else:
+        n.vencimento = None
+
+
+def nao_fechar(n: NegociacaoMilhas, motivo: str, detalhe: str | None) -> None:
+    if n.status == "concluida":
+        raise ErroMVO("Negociação concluída não vira \"não fechada\": as milhas já entraram no estoque.")
+    if motivo not in MOTIVOS_NEGOCIACAO:
+        raise ErroMVO("Escolha o motivo de a negociação não ter fechado.")
+    detalhe = " ".join((detalhe or "").split())
+    if motivo.endswith("_outro") and not detalhe:
+        raise ErroMVO("Descreva o motivo no campo de detalhe.")
+    n.status, n.motivo, n.motivo_detalhe = "nao_fechada", motivo, detalhe or None
+    n.contato_em = n.contato_em or datetime.now()
+
+
+def reabrir(n: NegociacaoMilhas) -> None:
+    if n.status == "nao_fechada":
+        n.status, n.motivo, n.motivo_detalhe = "andamento", None, None
+
+
+def conversao(db: Session, desde: date | None = None) -> dict:
+    """Números do topo da lista: quantas fecharam, quantas não, a taxa e as milhas que não entraram."""
+    consulta = select(NegociacaoMilhas.status, func.count(), func.coalesce(func.sum(NegociacaoMilhas.pontos), 0),
+                      func.coalesce(func.sum(NegociacaoMilhas.valor), 0)).group_by(NegociacaoMilhas.status)
+    if desde:
+        consulta = consulta.where(NegociacaoMilhas.data_negociacao >= datetime.combine(desde, datetime.min.time()))
+    por = {s: {"qtd": q, "pontos": int(p or 0), "valor": float(v or 0)} for s, q, p, v in db.execute(consulta)}
+    vazio = {"qtd": 0, "pontos": 0, "valor": 0.0}
+    fechadas, perdidas = por.get("concluida", vazio), por.get("nao_fechada", vazio)
+    decididas = fechadas["qtd"] + perdidas["qtd"]
+    return {"aguardando": por.get("aguardando", vazio), "andamento": por.get("andamento", vazio), "concluida": fechadas,
+            "nao_fechada": perdidas, "taxa": round(fechadas["qtd"] / decididas * 100) if decididas else None}
+
+
+# ---------------------------------------------------------------- ler o print da Oktoplus
+
+_T, _N = {"type": "STRING"}, {"type": "NUMBER"}
+ESQUEMA_PRINT = {
+    "type": "OBJECT",
+    "properties": {"negociacoes": {"type": "ARRAY", "items": {
+        "type": "OBJECT",
+        "properties": {"numero_op": _T, "data": _T, "hora": _T, "companhia": _T, "pontos": _N, "tipo": _T,
+                       "valor_negociado": _N, "valor_a_pagar": _N, "vendedor": _T},
+        "required": ["numero_op", "pontos"],
+    }}},
+    "required": ["negociacoes"],
+}
+INSTRUCOES_PRINT = """Esta imagem é uma foto ou print da lista de negociações da plataforma Oktoplus (compra de milhas).
+Cada linha tem: Status, N. OP (número da operação), Data (dd/mm/aaaa e hora), Cia Aérea (logotipo: GOL, LATAM, Azul,
+TAP...), Pts Negociados (número com ponto de milhar e, embaixo, "antecipado" ou "após utilização"), Valor Negociado,
+Valor a Pagar e Pagar em até.
+Devolva TODAS as linhas visíveis, na ordem. Em cada uma:
+- numero_op: só os dígitos, exatamente como aparecem;
+- data: dd/mm/aaaa; hora: hh:mm;
+- companhia: o nome da companhia do logotipo (GOL, LATAM, Azul, TAP, American Airlines, Iberia...);
+- pontos: o número inteiro (868.000 = 868000);
+- tipo: "antecipado" ou "apos_utilizacao";
+- valor_negociado e valor_a_pagar: em reais, número com ponto decimal (11.631,20 = 11631.20);
+- vendedor: o nome do vendedor, só se aparecer.
+Não invente linhas nem valores: o que não der para ler, deixe de fora."""
+
+COMPANHIAS = {"GOL": "Gol", "SMILES": "Gol", "LATAM": "LATAM", "TAM": "LATAM", "AZUL": "Azul", "TAP": "TAP",
+              "AA": "American Airlines", "AMERICAN": "American Airlines", "AMERICAN AIRLINES": "American Airlines",
+              "IBERIA": "Iberia"}
+
+
+def programa_da_companhia(companhia: str | None) -> str | None:
+    chave = " ".join((companhia or "").upper().split())
+    return PROGRAMA_DA_COMPANHIA.get(COMPANHIAS.get(chave, (companhia or "").strip()))
+
+
+def interpretar_print(lido: dict | None) -> list[dict]:
+    """A resposta da IA em linhas prontas para conferir (sem gravar nada)."""
+    linhas = []
+    for item in (lido or {}).get("negociacoes") or []:
+        op = re.sub(r"\D", "", str(item.get("numero_op") or ""))
+        try:
+            pontos = int(round(float(item.get("pontos") or 0)))
+        except (TypeError, ValueError):
+            pontos = 0
+        if not op or pontos <= 0:
+            continue
+        quando = None
+        try:
+            quando = datetime.strptime(f"{str(item.get('data') or '').strip()} {str(item.get('hora') or '00:00').strip()[:5]}",
+                                       "%d/%m/%Y %H:%M")
+        except ValueError:
+            pass
+        valor = item.get("valor_a_pagar") or item.get("valor_negociado")
+        try:
+            valor = round(float(valor), 2) if valor else None
+        except (TypeError, ValueError):
+            valor = None
+        tipo = str(item.get("tipo") or "").lower()
+        linhas.append({"numero_op": op[:40], "data": quando, "companhia": str(item.get("companhia") or "").strip(),
+                       "programa": programa_da_companhia(item.get("companhia")), "pontos": pontos, "valor": valor,
+                       "modalidade": "antecipado" if "antecip" in tipo else "uso_curto",
+                       "vendedor": " ".join(str(item.get("vendedor") or "").split())[:160]})
+    return linhas
+
+
+def ler_print(imagens: list[tuple[bytes, str]], cliente_http=None) -> list[dict]:
+    from .. import ia
+
+    partes: list[dict] = [{"text": INSTRUCOES_PRINT}]
+    for dados, mime in imagens:
+        partes.append({"inline_data": {"mime_type": mime, "data": base64.b64encode(dados).decode()}})
+    return interpretar_print(ia.gerar_json(partes, ESQUEMA_PRINT, cliente_http=cliente_http))
+
+
+def ja_registradas(db: Session, numeros: list[str]) -> set[str]:
+    if not numeros:
+        return set()
+    return set(db.scalars(select(NegociacaoMilhas.numero_op).where(NegociacaoMilhas.numero_op.in_(numeros))))

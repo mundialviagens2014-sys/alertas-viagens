@@ -1,0 +1,88 @@
+{% extends "base.html" %}
+{% block titulo %}Negociação Milhas{% endblock %}
+{% block conteudo %}
+{% from "_mais.html" import mostrar_mais, id_linha with context %}{% set lim_lista = limite_lista(request) %}
+<div class="topo">
+  <div>
+    <h1>Negociação Milhas</h1>
+    <p class="sub">Toda compra de milhas começa aqui: de onde veio, o andamento, a triagem e, ao concluir, a entrada no estoque. As que não fecham também ficam registradas, com o motivo.</p>
+  </div>
+  <div class="acoes"><a class="btn primario" href="/negociacoes/nova">Nova negociação</a></div>
+</div>
+
+<div class="numeros">
+  <a class="numero {{ 'destaque' if status == 'aguardando' }}" href="/negociacoes?status=aguardando" style="text-decoration:none"><b>{{ numeros.aguardando.qtd }}</b><span>aguardando contato</span><small>{{ numeros.aguardando.pontos|pontos }} milhas</small></a>
+  <a class="numero {{ 'destaque' if status == 'andamento' }}" href="/negociacoes?status=andamento" style="text-decoration:none"><b>{{ numeros.andamento.qtd }}</b><span>em andamento</span><small>{{ numeros.andamento.pontos|pontos }} milhas</small></a>
+  <a class="numero {{ 'destaque' if status == 'concluida' }}" href="/negociacoes?status=concluida" style="text-decoration:none"><b>{{ numeros.concluida.qtd }}</b><span>concluídas</span><small>{{ numeros.concluida.pontos|pontos }} milhas no estoque</small></a>
+  <a class="numero {{ 'destaque' if status == 'nao_fechada' }}" href="/negociacoes?status=nao_fechada" style="text-decoration:none"><b>{{ numeros.nao_fechada.qtd }}</b><span>não fechadas</span><small>{{ numeros.nao_fechada.pontos|pontos }} milhas que não entraram</small></a>
+  <div class="numero"><b>{{ numeros.taxa ~ '%' if numeros.taxa is not none else '—' }}</b><span>taxa de conversão</span><small>concluídas ÷ (concluídas + não fechadas)</small></div>
+</div>
+
+<form class="cartao neg-print" method="post" action="/negociacoes/print" enctype="multipart/form-data" id="form-print">
+  <div>
+    <h2>Trazer da Oktoplus pelo print</h2>
+    <p class="muted pequeno">Tire o print da lista de negociações da Oktoplus e cole aqui (Ctrl+V) ou escolha a imagem. O MVO lê as linhas e mostra para conferir antes de gravar; as que já estão registradas ficam de fora.</p>
+  </div>
+  <div class="neg-print-acoes">
+    <input type="file" name="imagens" id="print-arquivo" accept="image/*" multiple required aria-label="Print da Oktoplus">
+    <button class="btn primario" id="print-botao">Ler o print</button>
+  </div>
+</form>
+
+<form class="filtros" method="get" action="/negociacoes">
+  <input type="search" name="q" value="{{ q }}" placeholder="Vendedor, CPF ou nº da operação" aria-label="Buscar" style="max-width:260px">
+  <select name="status" aria-label="Andamento" style="max-width:210px"><option value="">Todos os andamentos</option>
+    <option value="abertas" {{ 'selected' if status == 'abertas' }}>Abertas (aguardando e em andamento)</option>
+    {% for chave, nome in status_neg.items() %}<option value="{{ chave }}" {{ 'selected' if status == chave }}>{{ nome }}</option>{% endfor %}</select>
+  <select name="origem" aria-label="Origem" style="max-width:180px"><option value="">Todas as origens</option>
+    {% for chave, nome in origens.items() %}<option value="{{ chave }}" {{ 'selected' if origem == chave }}>{{ nome }}</option>{% endfor %}</select>
+  <button class="btn">Buscar</button>
+  {% if q or status or origem %}<a href="/negociacoes">Limpar</a>{% endif %}
+</form>
+
+{% if negociacoes %}
+<div class="rolagem">
+<table class="tabela">
+  <thead><tr><th>Andamento</th><th>Vendedor</th><th>Origem</th><th>Data</th><th>Programa</th><th class="num">Milhas</th><th class="num">Ao vendedor</th><th class="num">Milheiro</th><th>Pagamento</th><th></th></tr></thead>
+  <tbody>
+  {% for n in negociacoes[:lim_lista] %}
+    <tr{{ id_linha(loop) }}>
+      <td><span class="etiqueta neg-{{ n.status }}">{{ status_neg.get(n.status, n.status) }}</span>
+        {% if n.status == 'aguardando' %}{% set espera = (agora - n.data_negociacao).days %}<div class="muted pequeno">{{ 'há ' ~ espera ~ ' dia' ~ ('s' if espera != 1) if espera > 0 else 'chegou hoje' }}</div>
+        {% elif n.status == 'nao_fechada' and n.motivo %}<div class="muted pequeno">{{ motivos[n.motivo][1] if n.motivo in motivos else n.motivo }}</div>{% endif %}</td>
+      <td><a href="/negociacoes/{{ n.id }}"><b>{{ n.vendedor_nome or "Sem nome ainda" }}</b></a>
+        {% if n.numero_op %}<div class="muted pequeno">op. {{ n.numero_op }}</div>{% endif %}</td>
+      <td class="pequeno">{{ origens.get(n.origem, n.origem) }}</td>
+      <td class="pequeno">{{ n.data_negociacao|data }}</td>
+      <td>{{ n.programa or "—" }}</td>
+      <td class="num">{{ n.pontos|pontos if n.pontos else "—" }}</td>
+      <td class="num">{{ 'R$ ' ~ n.valor|campo if n.valor is not none else "—" }}</td>
+      <td class="num">{{ 'R$ ' ~ n.milheiro|campo if n.milheiro else "—" }}</td>
+      <td class="pequeno">{{ modalidades.get(n.modalidade, n.modalidade).split(' (')[0].split(':')[0] }}{% if n.modalidade == 'uso_30' %} · 30 dias{% elif n.modalidade == 'uso_curto' %} · a cada uso{% endif %}
+        {% if n.vencimento %}<div class="muted">{{ 'até ' if n.modalidade == 'antecipado' else 'em ' }}{{ n.vencimento|data }}</div>{% endif %}</td>
+      <td class="acoes-linha"><a class="btn mini" href="/negociacoes/{{ n.id }}">Abrir</a></td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{{ mostrar_mais(negociacoes|length, lim_lista, "negociações") }}
+{% else %}
+<div class="vazio"><b>Nenhuma negociação {{ 'encontrada' if q or status or origem else 'registrada ainda' }}</b>
+  Cole o print da Oktoplus acima ou use “Nova negociação” para as que chegam pelo WhatsApp.</div>
+{% endif %}
+<script>
+// colar o print (Ctrl+V) em qualquer lugar da página manda a imagem direto para a leitura
+document.addEventListener('paste', function (e) {
+  var arquivos = [].filter.call((e.clipboardData || {}).files || [], function (f) { return f.type.indexOf('image/') === 0; });
+  if (!arquivos.length || /^(INPUT|TEXTAREA)$/.test((e.target || {}).tagName || '') && e.target.type !== 'file') return;
+  var dt = new DataTransfer();
+  arquivos.forEach(function (f) { dt.items.add(f); });
+  document.getElementById('print-arquivo').files = dt.files;
+  document.getElementById('form-print').requestSubmit();
+});
+document.getElementById('form-print').addEventListener('submit', function () {
+  var b = document.getElementById('print-botao'); b.textContent = 'Lendo o print…'; b.disabled = true;
+});
+</script>
+{% endblock %}

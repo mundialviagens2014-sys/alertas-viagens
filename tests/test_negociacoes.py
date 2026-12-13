@@ -1,0 +1,176 @@
+"""Negociação de milhas (13/12): origem, andamento, triagem que trava a conclusão, entrada no estoque com o custo
+real, prazos em dias úteis, motivos de não fechamento, conversão e a leitura do print da Oktoplus."""
+from datetime import date, datetime
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.main import app
+from app.models import Usuario
+from app.models_mvo import Colaborador, ContaPrograma, Lancamento, NegociacaoMilhas
+from app.mvo import negociacoes as ng
+from app.mvo.dias_uteis import dia_util, proximo_dia_util, somar_dias_corridos, somar_dias_uteis
+from app.servicos import gerar_hash_senha
+
+CPF = "529.982.247-25"
+
+
+@pytest.fixture
+def admin(db):
+    site = TestClient(app)
+    site.__enter__()
+    assert site.post("/login", data={"login": "admin", "senha": "admin123"}).status_code == 200
+    yield site
+    site.__exit__(None, None, None)
+
+
+def test_dias_uteis_e_feriados():
+    assert not dia_util(date(2026, 12, 25)) and not dia_util(date(2026, 4, 3)) and not dia_util(date(2026, 2, 17))
+    assert proximo_dia_util(date(2026, 12, 25)) == date(2026, 12, 28)          # Natal na sexta: vai para segunda
+    assert somar_dias_uteis(date(2026, 12, 18), 5) == date(2026, 12, 28)       # pula o fim de semana e o Natal
+    assert somar_dias_corridos(date(2026, 12, 2), 30) == date(2027, 1, 4)      # 01/01 é feriado, depois fim de semana
+    assert somar_dias_corridos(date(2026, 12, 13), 30) == date(2027, 1, 12)
+
+
+BASE = {"origem": "oktoplus", "numero_op": "8400782101697", "programa": "Smiles", "pontos": "100", "valor": "1.340,00",
+        "modalidade": "antecipado", "vendedor_nome": "ana souza", "vendedor_cpf": CPF, "vendedor_telefone": "(85) 99999-0000",
+        "chave_pix": "ana@exemplo.com"}
+TRIAGEM = {"comissao": "60,00", "consulta_nome": "limpo", "consulta_custo": "5,00", "cpfs_usados": "3",
+           "pontuacao_confere": "1", "sem_bloqueio": "1", "teste_emissao": "sem_facial"}
+
+
+def test_triagem_trava_e_a_conclusao_da_entrada_no_estoque(db, admin):
+    r = admin.post("/negociacoes/nova", data=BASE)
+    n = db.query(NegociacaoMilhas).one()
+    assert n.status == "andamento" and n.pontos == 100_000 and n.valor == 1340 and "Falta para concluir" in r.text
+    for trecho in ("Comissão da Oktoplus", "Consulta de nome", "CPFs já utilizados", "Teste de emissão na Smiles"):
+        assert trecho in r.text
+    assert "Contrato enviado ao vendedor (fora" not in r.text   # na Oktoplus o vendedor já aceitou os termos
+
+    # sem a triagem não conclui e nada entra no estoque
+    r = admin.post(f"/negociacoes/{n.id}", data={**BASE, "acao": "concluir"})
+    db.refresh(n)
+    assert n.status == "andamento" and "Falta para concluir" in r.text and db.query(Lancamento).count() == 0
+
+    r = admin.post(f"/negociacoes/{n.id}", data={**BASE, **TRIAGEM, "acao": "concluir"})
+    db.refresh(n)
+    assert n.status == "concluida" and n.custo_total == 1405 and n.milheiro == 13.4 and n.milheiro_real == 14.05
+    assert n.vencimento == somar_dias_uteis(date.today(), 5)
+    col = db.query(Colaborador).one()
+    conta = db.query(ContaPrograma).one()
+    lanc = db.query(Lancamento).one()
+    assert col.nome == "ANA SOUZA" and col.cpf == "52998224725" and col.pix == "ana@exemplo.com"
+    assert conta.programa == "Smiles" and conta.saldo == 100_000 and round(conta.custo_total, 2) == 1405
+    assert lanc.tipo == "compra" and lanc.pontos == 100_000 and lanc.valor == 1405 and "Negociação de milhas" in lanc.observacao
+    assert "entraram no estoque" in r.text and f"/contas/{conta.id}" in r.text
+
+    # concluída: o que mexe no estoque fica travado; não vira "não fechada" nem se exclui
+    admin.post(f"/negociacoes/{n.id}", data={"acao": "salvar", "pontos": "999", "valor": "1", "chave_pix": "nova@chave.com"})
+    admin.post(f"/negociacoes/{n.id}", data={"acao": "nao_fechar", "motivo": "token", "chave_pix": "nova@chave.com"})
+    admin.post(f"/negociacoes/{n.id}/excluir")
+    db.refresh(n)
+    assert n.pontos == 100_000 and n.valor == 1340 and n.chave_pix == "nova@chave.com" and n.status == "concluida"
+    assert n.numero_op == "8400782101697"
+
+    # a mesma operação não entra duas vezes
+    assert "já está registrada" in admin.post("/negociacoes/nova", data=BASE).text
+    assert db.query(NegociacaoMilhas).count() == 1
+
+
+def test_prazos_por_modalidade_e_regras_por_origem(db, admin):
+    # WhatsApp, 30 dias: sem consulta de nome e sem comissão, mas com contrato enviado; LATAM não pede teste de emissão
+    dados = {**BASE, "origem": "whatsapp", "numero_op": "", "programa": "LATAM Pass", "modalidade": "uso_30",
+             "cpfs_usados": "0", "pontuacao_confere": "1", "sem_bloqueio": "1"}
+    admin.post("/negociacoes/nova", data=dados)
+    n = db.query(NegociacaoMilhas).one()
+    assert ng.pendencias(n) == ["Contrato enviado ao vendedor (fora da Oktoplus)"]
+    admin.post(f"/negociacoes/{n.id}", data={**dados, "contrato_enviado": "1", "acao": "concluir"})
+    db.refresh(n)
+    assert n.status == "concluida" and n.vencimento == somar_dias_corridos(date.today(), 30) and n.custo_total == 1340
+
+    curto = NegociacaoMilhas(origem="oktoplus", modalidade="uso_curto", programa="LATAM Pass", pontos=50_000, valor=1100,
+                             comissao=0, consulta_nome="restricao", consulta_custo=0, cpfs_usados=1, pontuacao_confere=True,
+                             sem_bloqueio=True, vendedor_nome="Bia Lima", vendedor_cpf="11144477735")
+    db.add(curto)
+    db.flush()
+    assert ng.pendencias(curto) == [] and "restrição" in ng.alertas(curto)[0]
+    ng.concluir(db, curto, "teste")
+    assert curto.vencimento is None and curto.status == "concluida"   # paga a cada uso: sem data fixa
+
+
+def test_nao_fechada_pede_motivo_e_entra_na_conversao(db, admin):
+    admin.post("/negociacoes/nova", data={**BASE, "numero_op": "1"})
+    admin.post("/negociacoes/nova", data={**BASE, "numero_op": "2", "pontos": "40"})
+    a, b = db.query(NegociacaoMilhas).order_by(NegociacaoMilhas.id).all()
+    assert "Escolha o motivo" in admin.post(f"/negociacoes/{b.id}", data={**BASE, "numero_op": "2", "pontos": "40", "acao": "nao_fechar"}).text
+    assert "Descreva o motivo" in admin.post(f"/negociacoes/{b.id}", data={**BASE, "numero_op": "2", "pontos": "40", "acao": "nao_fechar", "motivo": "desistiu_outro"}).text
+    admin.post(f"/negociacoes/{b.id}", data={**BASE, "numero_op": "2", "pontos": "40", "acao": "nao_fechar", "motivo": "facial"})
+    admin.post(f"/negociacoes/{a.id}", data={**BASE, **TRIAGEM, "numero_op": "1", "acao": "concluir"})
+    db.expire_all()
+    assert b.status == "nao_fechada" and b.motivo == "facial"
+    numeros = ng.conversao(db)
+    assert numeros["taxa"] == 50 and numeros["nao_fechada"]["pontos"] == 40_000 and numeros["concluida"]["pontos"] == 100_000
+    lista = admin.get("/negociacoes").text
+    assert "Não quis enviar a facial" in lista and "50%" in lista
+    admin.post(f"/negociacoes/{b.id}", data={**BASE, "numero_op": "2", "pontos": "40", "acao": "reabrir"})
+    db.expire_all()
+    assert b.status == "andamento" and b.motivo is None
+    assert "Negociação excluída" in admin.post(f"/negociacoes/{b.id}/excluir").text
+
+
+def test_print_da_oktoplus_vira_lista_de_contatos(db, admin, monkeypatch):
+    lido = {"negociacoes": [
+        {"numero_op": "8400782101697", "data": "13/12/2026", "hora": "10:27:10", "companhia": "GOL", "pontos": 868000,
+         "tipo": "apos_utilizacao", "valor_negociado": 11631.2, "valor_a_pagar": 11631.2},
+        {"numero_op": "14287792312391", "data": "11/12/2026", "hora": "21:49", "companhia": "GOL", "pontos": 35000,
+         "tipo": "antecipado", "valor_a_pagar": 447.65},
+        {"numero_op": "1932291144644", "data": "11/12/2026", "hora": "20:58", "companhia": "LATAM", "pontos": 150000,
+         "tipo": "apos_utilizacao", "valor_a_pagar": 3360},
+        {"numero_op": "", "pontos": 10},
+    ]}
+    linhas = ng.interpretar_print(lido)
+    assert [l["programa"] for l in linhas] == ["Smiles", "Smiles", "LATAM Pass"]
+    assert linhas[0]["data"] == datetime(2026, 12, 13, 10, 27) and linhas[0]["modalidade"] == "uso_curto"
+    assert linhas[1]["modalidade"] == "antecipado" and linhas[1]["valor"] == 447.65
+
+    from app import ia
+    monkeypatch.setattr(ia, "configurada", lambda: True)
+    monkeypatch.setattr(ia, "cota_disponivel", lambda db: True)
+    monkeypatch.setattr(ia, "registrar_uso", lambda db: None)
+    monkeypatch.setattr(ia, "gerar_json", lambda *a, **k: lido)
+    db.add(NegociacaoMilhas(origem="oktoplus", numero_op="1932291144644", status="andamento"))
+    db.commit()
+    from io import BytesIO
+
+    from PIL import Image
+    png = BytesIO()
+    Image.new("RGB", (40, 20), "white").save(png, "PNG")
+    r = admin.post("/negociacoes/print", files={"imagens": ("print.png", png.getvalue(), "image/png")})
+    assert r.status_code == 200 and "8400782101697" in r.text and "já registrada" in r.text and 'value="868"' in r.text
+
+    form = {"total": "3"}
+    for i, l in enumerate(linhas):
+        form.update({f"usar_{i}": "1", f"numero_op_{i}": l["numero_op"], f"data_{i}": l["data"].strftime("%Y-%m-%dT%H:%M"),
+                     f"programa_{i}": l["programa"], f"pontos_{i}": str(l["pontos"] // 1000), f"valor_{i}": f"{l['valor']:.2f}".replace(".", ","),
+                     f"modalidade_{i}": "uso_30" if i == 0 else l["modalidade"]})
+    r = admin.post("/negociacoes/print/confirmar", data=form)
+    assert "2 negociação(ões) na lista de contatos pendentes" in r.text and "1 ficaram de fora" in r.text
+    novas = db.query(NegociacaoMilhas).filter_by(status="aguardando").order_by(NegociacaoMilhas.pontos.desc()).all()
+    assert [(n.pontos, n.valor, n.modalidade, n.programa) for n in novas] == [
+        (868_000, 11631.2, "uso_30", "Smiles"), (35_000, 447.65, "antecipado", "Smiles")]
+    assert novas[0].data_negociacao == datetime(2026, 12, 13, 10, 27)
+
+    # "Iniciei o contato" tira da espera
+    admin.post(f"/negociacoes/{novas[0].id}", data={"acao": "contato", "origem": "oktoplus", "numero_op": novas[0].numero_op,
+                                                    "programa": "Smiles", "pontos": "868", "valor": "11.631,20", "modalidade": "uso_30"})
+    db.expire_all()
+    assert novas[0].status == "andamento" and novas[0].contato_em and novas[0].pontos == 868_000
+
+
+def test_so_quem_opera_e_ve_custos_abre(db):
+    db.add(Usuario(nome="Emissor", login="emissor1", senha_hash=gerar_hash_senha("senha123"), papel="emissor"))
+    db.commit()
+    with TestClient(app) as site:
+        site.post("/login", data={"login": "emissor1", "senha": "senha123"})
+        assert site.get("/negociacoes").status_code == 403
+        assert "Negociação Milhas" not in site.get("/manager").text

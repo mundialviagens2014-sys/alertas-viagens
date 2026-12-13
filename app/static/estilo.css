@@ -2555,3 +2555,35 @@ p.aviso-contrato { padding: .55rem .75rem; border-radius: 8px; background: var(-
 @media (max-width: 620px) { .contrato-previa p { text-align: left; } }
 .campos-do-tipo[hidden] { display: none; }
 @media (max-width: 999px) { .campos-do-tipo { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); } }
+
+/* ---------------------------------------------------------------- negociação de milhas (13/12/2026) */
+.etiqueta.neg-aguardando { background: var(--alerta-fundo); color: var(--alerta); }
+.etiqueta.neg-andamento { background: var(--azul-claro); color: var(--azul-texto); }
+.etiqueta.neg-concluida { background: var(--ok-fundo); color: var(--zap-escuro); }
+.etiqueta.neg-nao_fechada { background: var(--neutro); color: #6b7893; }
+.neg-print { display: flex; gap: 1rem 1.5rem; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+.neg-print h2 { margin: 0 0 .25rem; }
+.neg-print p { margin: 0; max-width: 62ch; }
+.neg-print-acoes { display: flex; gap: .6rem; align-items: center; flex-wrap: wrap; }
+.neg-print-acoes input[type="file"] { max-width: 260px; }
+.neg-colunas { display: grid; gap: 1.25rem; align-items: start; }
+.neg-colunas > * { min-width: 0; }
+@media (min-width: 1100px) {
+  .neg-colunas { grid-template-columns: minmax(0, 1fr) 330px; }
+  .neg-colunas > aside { position: sticky; top: 1rem; }
+}
+.neg-ficha h3 { margin: 1.2rem 0 .6rem; font-size: .9rem; }
+.neg-ficha h3:first-of-type { margin-top: .2rem; }
+.neg-checks { display: grid; gap: .5rem; margin-top: 1rem; }
+.neg-checks label { display: flex; gap: .5rem; align-items: flex-start; font-weight: 500; }
+.neg-checks input { width: auto; margin-top: .2rem; flex: none; }
+.neg-custo { margin: .45rem 0 0; }
+.neg-falta { margin: .2rem 0 .9rem; padding-left: 1.1rem; font-size: .86rem; color: var(--alerta); }
+.neg-falta li { margin-bottom: .2rem; }
+.neg-pronta { color: var(--zap-escuro); font-weight: 600; }
+.neg-botoes { display: grid; gap: .5rem; }
+.neg-botoes .btn { width: 100%; justify-content: center; text-align: center; }
+.neg-concluida { box-shadow: inset 3px 0 0 var(--zap-escuro), var(--sombra-xs); }
+.neg-perdida { box-shadow: inset 3px 0 0 #8a94a8, var(--sombra-xs); }
+.neg-alerta { border-left: 3px solid var(--alerta); background: var(--alerta-fundo); }
+.neg-conferir input, .neg-conferir select { min-width: 6rem; }

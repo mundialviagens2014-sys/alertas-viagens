@@ -1,0 +1,151 @@
+{% extends "base.html" %}
+{% block titulo %}{{ "Negociação nº " ~ n.id if n.id else "Nova negociação" }}{% endblock %}
+{% from "_mil.html" import campo_mil %}
+{% block conteudo %}
+{% set fechada = n.status == "concluida" %}{% set trava = 'disabled' if fechada else '' %}
+<div class="topo">
+  <div>
+    <p class="sub"><a href="/negociacoes">← Negociação Milhas</a></p>
+    <h1>{{ ("Negociação nº " ~ n.id ~ (" · " ~ n.vendedor_nome if n.vendedor_nome else "")) if n.id else "Nova negociação" }}</h1>
+    {% if n.id %}<p class="sub"><span class="etiqueta neg-{{ n.status }}">{{ status_neg.get(n.status, n.status) }}</span>
+      · {{ origens.get(n.origem, n.origem) }}{% if n.numero_op %} · op. {{ n.numero_op }}{% endif %}
+      {% if n.contato_em %} · contato em {{ n.contato_em|datahora_ano }}{% endif %}{% if n.usuario %} · por {{ n.usuario }}{% endif %}</p>{% endif %}
+  </div>
+</div>
+
+{% if fechada %}
+<div class="cartao neg-concluida">
+  <h2>Concluída em {{ n.concluida_em|datahora_ano }}</h2>
+  <p><b>{{ n.pontos|pontos }}</b> milhas de {{ n.programa }} entraram no estoque, na conta de {{ n.colaborador.nome if n.colaborador else n.vendedor_nome }}.
+    Custo real: <b>R$ {{ n.custo_total|campo }}</b> (milheiro de R$ {{ n.milheiro_real|campo }}).</p>
+  <p>{% if n.modalidade == "antecipado" %}Pagar ao vendedor <b>R$ {{ n.valor|campo }}</b> até <b>{{ n.vencimento|data }}</b> (5 dias úteis).
+    {% elif n.modalidade == "uso_30" %}Após utilização: em <b>{{ n.vencimento|data }}</b> (30 dias corridos) paga o que foi usado até lá; o que for usado depois, em 1 dia útil.
+    {% else %}Após utilização: cada uso é pago em 1 dia útil, proporcional ao que foi usado.{% endif %}
+    {% if n.comissao %} Comissão da Oktoplus, paga em separado: <b>R$ {{ n.comissao|campo }}</b>.{% endif %}</p>
+  <div class="acoes">{% if n.conta_id %}<a class="btn primario" href="/contas/{{ n.conta_id }}">Abrir a conta (login, senha e saldo)</a>{% endif %}</div>
+</div>
+{% elif n.status == "nao_fechada" %}
+<div class="cartao neg-perdida">
+  <h2>Não fechada</h2>
+  <p><b>{{ motivos[n.motivo][1] if n.motivo in motivos else "Sem motivo" }}</b>{% if n.motivo_detalhe %}: {{ n.motivo_detalhe }}{% endif %}</p>
+  <form method="post" action="/negociacoes/{{ n.id }}"><button class="btn mini" name="acao" value="reabrir">Reabrir a negociação</button></form>
+</div>
+{% endif %}
+
+{% for a in alertas %}<div class="cartao neg-alerta"><b>Atenção:</b> {{ a }}</div>{% endfor %}
+
+<form method="post" action="{{ '/negociacoes/' ~ n.id if n.id else '/negociacoes/nova' }}" class="neg-ficha">
+  <div class="neg-colunas">
+  <div>
+    <div class="cartao">
+      <h2>1. A negociação</h2>
+      <div class="campos">
+        <div><label for="origem">De onde veio *</label>
+          <select id="origem" name="origem" {{ trava }}>{% for chave, nome in origens.items() %}<option value="{{ chave }}" {{ 'selected' if n.origem == chave }}>{{ nome }}</option>{% endfor %}</select></div>
+        <div><label for="numero_op">Nº da operação (Oktoplus)</label><input id="numero_op" name="numero_op" value="{{ n.numero_op or '' }}" inputmode="numeric" autocomplete="off"></div>
+        <div><label for="data_negociacao">Data</label><input id="data_negociacao" name="data_negociacao" type="date" value="{{ n.data_negociacao.strftime('%Y-%m-%d') }}" {{ trava }}></div>
+        <div><label for="programa">Programa *</label>
+          <select id="programa" name="programa" {{ trava }}><option value="">Escolha…</option>
+            {% for p in programas %}<option {{ 'selected' if n.programa == p }}>{{ p }}</option>{% endfor %}
+            {% if n.programa and n.programa not in programas %}<option selected>{{ n.programa }}</option>{% endif %}</select></div>
+        <div><label for="pontos">Milhas anunciadas *</label>{{ campo_mil("pontos", n.pontos or none, id="pontos", unidade="milhas", exemplo="100", extra=trava) }}</div>
+        <div><label for="valor">Valor ao vendedor (R$) *</label><input id="valor" name="valor" inputmode="decimal" value="{{ n.valor|campo if n.valor is not none else '' }}" placeholder="o valor da plataforma" {{ trava }}>
+          {% if n.milheiro %}<div class="ajuda">milheiro de R$ {{ n.milheiro|campo }}</div>{% endif %}</div>
+        <div style="grid-column:1/-1"><label for="modalidade">Pagamento *</label>
+          <select id="modalidade" name="modalidade" {{ trava }}>{% for chave, nome in modalidades.items() %}<option value="{{ chave }}" {{ 'selected' if n.modalidade == chave }}>{{ nome }}</option>{% endfor %}</select>
+          <div class="ajuda">O vencimento nunca cai em sábado, domingo ou feriado: vai para o próximo dia útil.</div></div>
+        <div><label for="comissao">Comissão da Oktoplus (R$)</label><input id="comissao" name="comissao" inputmode="decimal" value="{{ n.comissao|campo if n.comissao is not none else '' }}" placeholder="obrigatória na Oktoplus" {{ trava }}>
+          <div class="ajuda">Paga à Oktoplus, em separado. O vendedor recebe só o valor da plataforma.</div></div>
+        <div><label>Custo real</label><p class="neg-custo">{% if n.pontos and n.custo_total %}<b>R$ {{ n.custo_total|campo }}</b> · milheiro R$ {{ n.milheiro_real|campo }}{% else %}—{% endif %}</p>
+          <div class="ajuda">vendedor + comissão + consulta: é o custo que entra no estoque.</div></div>
+      </div>
+    </div>
+
+    <div class="cartao">
+      <h2>2. O vendedor</h2>
+      <div class="campos">
+        <div style="grid-column:1/-1"><label for="vendedor_nome">Nome completo *</label><input id="vendedor_nome" name="vendedor_nome" value="{{ n.vendedor_nome or '' }}" maxlength="160" autocomplete="off" {{ trava }}></div>
+        <div><label for="vendedor_cpf">CPF *</label><input id="vendedor_cpf" name="vendedor_cpf" value="{{ n.vendedor_cpf|cpf if n.vendedor_cpf else '' }}" inputmode="numeric" autocomplete="off" {{ trava }}></div>
+        <div><label for="vendedor_telefone">WhatsApp</label><input id="vendedor_telefone" name="vendedor_telefone" value="{{ n.vendedor_telefone|telefone if n.vendedor_telefone else '' }}" inputmode="tel" autocomplete="off"></div>
+        <div style="grid-column:1/-1"><label for="chave_pix">Chave PIX</label><input id="chave_pix" name="chave_pix" value="{{ n.chave_pix or '' }}" maxlength="160" autocomplete="off"></div>
+      </div>
+    </div>
+
+    <div class="cartao">
+      <h2>3. Triagem</h2>
+      <h3>Consulta de nome (SPC/Serasa)</h3>
+      <div class="campos">
+        <div><label for="consulta_nome">Resultado {{ '*' if consulta_obrigatoria else '(dispensada no prazo de 30 dias)' }}</label>
+          <select id="consulta_nome" name="consulta_nome" {{ trava }}><option value="">Ainda não consultado</option>
+            <option value="limpo" {{ 'selected' if n.consulta_nome == 'limpo' }}>Nome limpo</option>
+            <option value="restricao" {{ 'selected' if n.consulta_nome == 'restricao' }}>Com restrição</option></select></div>
+        <div><label for="consulta_custo">Custo da consulta (R$)</label><input id="consulta_custo" name="consulta_custo" inputmode="decimal" value="{{ n.consulta_custo|campo if n.consulta_custo is not none else '' }}" placeholder="ex.: 4,90" {{ trava }}></div>
+      </div>
+      <h3>Conferência da conta, com o login</h3>
+      <div class="campos">
+        <div><label for="cpfs_usados">CPFs já utilizados *</label><input id="cpfs_usados" name="cpfs_usados" inputmode="numeric" value="{{ n.cpfs_usados if n.cpfs_usados is not none else '' }}" placeholder="ex.: 3" {{ trava }}></div>
+        <div><label for="validade_pontos">Próximas milhas a vencer</label>{{ campo_mil("validade_pontos", n.validade_pontos or none, id="validade_pontos", unidade="milhas", exemplo="20") }}</div>
+        <div><label for="validade_data">Vencem em</label><input id="validade_data" name="validade_data" type="date" value="{{ n.validade_data|iso if n.validade_data else '' }}"></div>
+      </div>
+      <div class="neg-checks">
+        <label><input type="checkbox" name="pontuacao_confere" value="1" {{ 'checked' if n.pontuacao_confere }} {{ trava }}> A pontuação negociada existe na conta *</label>
+        <label><input type="checkbox" name="sem_bloqueio" value="1" {{ 'checked' if n.sem_bloqueio }} {{ trava }}> Sem bloqueio nem pendência na conta *</label>
+        <label><input type="checkbox" name="contrato_enviado" value="1" {{ 'checked' if n.contrato_enviado }} {{ trava }}> Contrato enviado ao vendedor <span class="muted">(obrigatório fora da Oktoplus; lá ele já aceitou os termos)</span></label>
+      </div>
+      <h3>Teste de emissão na Smiles</h3>
+      <div class="campos">
+        <div><label for="teste_emissao">Resultado {{ '*' if eh_smiles else '(só para contas Smiles)' }}</label>
+          <select id="teste_emissao" name="teste_emissao" {{ trava }}><option value="">Ainda não testado</option>
+            <option value="sem_facial" {{ 'selected' if n.teste_emissao == 'sem_facial' }}>Não pede facial</option>
+            <option value="pede_facial" {{ 'selected' if n.teste_emissao == 'pede_facial' }}>Pede facial</option></select></div>
+      </div>
+      <label for="observacao" style="margin-top:1rem">Observações</label>
+      <textarea id="observacao" name="observacao" rows="3">{{ n.observacao or '' }}</textarea>
+    </div>
+  </div>
+
+  <aside>
+    <div class="cartao neg-acoes">
+      {% if not n.id %}
+      <h2>Registrar</h2>
+      <p class="muted pequeno">Registre mesmo sem todos os dados: a triagem se completa depois. As que vêm da Oktoplus entram mais rápido pelo print, na lista.</p>
+      <button class="btn primario">Registrar negociação</button>
+      {% elif fechada %}
+      <h2>Dados de contato</h2>
+      <p class="muted pequeno">Depois de concluída, só mudam o telefone, a chave PIX, a validade das milhas e as observações. Ajuste de saldo e pagamentos pelo uso entram na próxima etapa.</p>
+      <button class="btn primario" name="acao" value="salvar">Salvar</button>
+      {% else %}
+      <h2>Andamento</h2>
+      {% if falta %}
+      <p class="pequeno"><b>Falta para concluir:</b></p>
+      <ul class="neg-falta">{% for f in falta %}<li>{{ f }}</li>{% endfor %}</ul>
+      {% else %}<p class="neg-pronta">Triagem completa: pode concluir.</p>{% endif %}
+      <div class="neg-botoes">
+        <button class="btn" name="acao" value="salvar">Salvar</button>
+        {% if n.status == "aguardando" %}<button class="btn primario" name="acao" value="contato">Iniciei o contato</button>{% endif %}
+        {% if n.status != "nao_fechada" %}<button class="btn {{ 'primario' if n.status != 'aguardando' }}" name="acao" value="concluir" onclick="return confirm('Concluir a negociação? As milhas entram no estoque.')">Concluir e dar entrada no estoque</button>{% endif %}
+      </div>
+      {% endif %}
+    </div>
+
+    {% if n.id and n.status in ("aguardando", "andamento") %}
+    <div class="cartao">
+      <h2>Não fechou?</h2>
+      <label for="motivo">Motivo</label>
+      <select id="motivo" name="motivo"><option value="">Escolha…</option>
+        <optgroup label="O vendedor desistiu">{% for chave, (grupo, nome) in motivos.items() if grupo == "desistiu" %}<option value="{{ chave }}">{{ nome }}</option>{% endfor %}</optgroup>
+        <optgroup label="Nós recusamos">{% for chave, (grupo, nome) in motivos.items() if grupo == "recusamos" %}<option value="{{ chave }}">{{ nome }}</option>{% endfor %}</optgroup></select>
+      <label for="motivo_detalhe" style="margin-top:.6rem">Detalhe</label>
+      <input id="motivo_detalhe" name="motivo_detalhe" maxlength="300" placeholder="o que aconteceu">
+      <div class="acoes" style="margin-top:.8rem"><button class="btn" name="acao" value="nao_fechar">Marcar como não fechada</button></div>
+    </div>
+    {% endif %}
+  </aside>
+  </div>
+</form>
+{% if n.id and not fechada %}
+<form method="post" action="/negociacoes/{{ n.id }}/excluir" onsubmit="return confirm('Excluir esta negociação? Para manter o registro da conversão, prefira marcar como não fechada.')" style="margin-top:1rem">
+  <button class="btn mini perigo">Excluir (registrada por engano)</button>
+</form>
+{% endif %}
+{% endblock %}

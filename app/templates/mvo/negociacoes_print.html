@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block titulo %}Conferir o print da Oktoplus{% endblock %}
+{% from "_mil.html" import campo_mil %}
+{% block conteudo %}
+<div class="topo">
+  <div>
+    <p class="sub"><a href="/negociacoes">← Negociação Milhas</a></p>
+    <h1>Conferir o que foi lido</h1>
+    <p class="sub">{{ linhas|length }} linha{{ 's' if linhas|length != 1 }} lida{{ 's' if linhas|length != 1 }} do print. Confira os números com a tela da Oktoplus, corrija o que estiver diferente e confirme: elas entram como “Aguardando contato”. Nada foi gravado ainda.</p>
+  </div>
+</div>
+<form method="post" action="/negociacoes/print/confirmar">
+  <input type="hidden" name="total" value="{{ linhas|length }}">
+  <div class="rolagem">
+  <table class="tabela neg-conferir">
+    <thead><tr><th>Trazer</th><th>Nº da operação</th><th>Data</th><th>Programa</th><th>Milhas</th><th>Valor ao vendedor (R$)</th><th>Pagamento</th></tr></thead>
+    <tbody>
+    {% for l in linhas %}{% set repetida = l.numero_op in repetidas %}
+      <tr style="{{ 'opacity:.55' if repetida }}">
+        <td>{% if repetida %}<span class="muted pequeno">já registrada</span>{% else %}<input type="checkbox" name="usar_{{ loop.index0 }}" value="1" checked aria-label="Trazer a operação {{ l.numero_op }}" style="width:auto">{% endif %}</td>
+        <td><input name="numero_op_{{ loop.index0 }}" value="{{ l.numero_op }}" inputmode="numeric" aria-label="Nº da operação" style="min-width:10rem"><input type="hidden" name="vendedor_{{ loop.index0 }}" value="{{ l.vendedor }}"></td>
+        <td><input type="datetime-local" name="data_{{ loop.index0 }}" value="{{ l.data.strftime('%Y-%m-%dT%H:%M') if l.data else '' }}" aria-label="Data"></td>
+        <td><select name="programa_{{ loop.index0 }}" aria-label="Programa"><option value="">{{ l.companhia or 'Escolha…' }}</option>
+          {% for p in programas %}<option {{ 'selected' if p == l.programa }}>{{ p }}</option>{% endfor %}</select></td>
+        <td style="min-width:8rem">{{ campo_mil("pontos_" ~ loop.index0, l.pontos, exemplo="100") }}</td>
+        <td><input name="valor_{{ loop.index0 }}" value="{{ l.valor|campo if l.valor is not none else '' }}" inputmode="decimal" aria-label="Valor ao vendedor" style="min-width:7rem"></td>
+        <td><select name="modalidade_{{ loop.index0 }}" aria-label="Pagamento">
+          {% for chave, nome in modalidades.items() %}<option value="{{ chave }}" {{ 'selected' if chave == l.modalidade }}>{{ nome }}</option>{% endfor %}</select></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  <p class="muted pequeno">A Oktoplus mostra só “após utilização”: escolha em cada linha se paga a cada uso ou em 30 dias corridos (dá para mudar depois, na ficha).</p>
+  <div class="acoes" style="margin-top:1rem"><button class="btn primario">Trazer as marcadas</button> <a class="btn" href="/negociacoes">Cancelar</a></div>
+</form>
+{% endblock %}

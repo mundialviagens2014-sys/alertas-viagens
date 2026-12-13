@@ -1011,3 +1011,94 @@ class DocumentoContrato(Base):
     @property
     def numero(self) -> str:
         return f"{self.id:04d}" if self.id else "—"
+
+
+# ---------------------------------------------------------------- negociação de milhas — 13/12/2026
+
+ORIGENS_NEGOCIACAO = {"oktoplus": "Oktoplus", "whatsapp": "WhatsApp", "indicacao": "Indicação", "outro": "Outra origem"}
+MODALIDADES_NEGOCIACAO = {
+    "antecipado": "Antecipado (paga em 5 dias úteis)",
+    "uso_curto": "Após utilização: paga cada uso em 1 dia útil",
+    "uso_30": "Após utilização: 30 dias corridos",
+}
+STATUS_NEGOCIACAO = {"aguardando": "Aguardando contato", "andamento": "Em andamento", "concluida": "Concluída",
+                     "nao_fechada": "Não fechada"}
+# por que não fechou: o vendedor desistiu ou a agência recusou na triagem (o painel separa os dois)
+MOTIVOS_NEGOCIACAO = {
+    "facial": ("desistiu", "Não quis enviar a facial"),
+    "token": ("desistiu", "Não quis mandar o token"),
+    "formato": ("desistiu", "Não concordou com o formato ou o método de emissão"),
+    "preco": ("desistiu", "Não concordou com o preço ou o prazo"),
+    "sem_resposta": ("desistiu", "Não respondeu ao contato"),
+    "desistiu_outro": ("desistiu", "Desistiu por outro motivo"),
+    "nome_sujo": ("recusamos", "Nome com restrição (SPC/Serasa)"),
+    "conta_bloqueada": ("recusamos", "Conta com bloqueio ou pendência"),
+    "pontuacao": ("recusamos", "A pontuação não confere"),
+    "cpfs": ("recusamos", "Sem CPFs livres na conta"),
+    "recusa_outro": ("recusamos", "Recusada por outro motivo"),
+}
+
+
+class NegociacaoMilhas(Base):
+    """Uma negociação de compra de milhas com um vendedor (pessoa física): o ponto de entrada das milhas no
+    estoque. Toda negociação é registrada, mesmo a que não fecha, para medir a conversão. Ao concluir, os pontos
+    anunciados entram na conta do vendedor (lançamento de compra) com o custo real: vendedor + comissão + consulta."""
+
+    __tablename__ = "negociacoes_milhas"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    origem: Mapped[str] = mapped_column(String(15), default="oktoplus", index=True)  # ver ORIGENS_NEGOCIACAO
+    numero_op: Mapped[str | None] = mapped_column(String(40), index=True)  # nº da operação na plataforma
+    data_negociacao: Mapped[datetime] = mapped_column(DateTime, default=agora, index=True)
+    status: Mapped[str] = mapped_column(String(12), default="aguardando", index=True)
+    modalidade: Mapped[str] = mapped_column(String(12), default="antecipado")  # ver MODALIDADES_NEGOCIACAO
+    programa: Mapped[str | None] = mapped_column(String(80))
+    pontos: Mapped[int | None] = mapped_column(Integer)  # o que o vendedor anunciou (não o saldo todo dele)
+    valor: Mapped[float | None] = mapped_column(Float)  # o que vai para o vendedor (o valor da plataforma)
+    comissao: Mapped[float | None] = mapped_column(Float)  # paga à Oktoplus, em separado
+    consulta_custo: Mapped[float | None] = mapped_column(Float)  # custo da consulta de nome
+    # vendedor
+    vendedor_nome: Mapped[str | None] = mapped_column(String(160), index=True)
+    vendedor_cpf: Mapped[str | None] = mapped_column(String(14), index=True)  # só dígitos
+    vendedor_telefone: Mapped[str | None] = mapped_column(String(30))
+    chave_pix: Mapped[str | None] = mapped_column(String(160))
+    # triagem
+    consulta_nome: Mapped[str | None] = mapped_column(String(10))  # limpo, restricao
+    cpfs_usados: Mapped[int | None] = mapped_column(Integer)
+    pontuacao_confere: Mapped[bool] = mapped_column(Boolean, default=False)
+    sem_bloqueio: Mapped[bool] = mapped_column(Boolean, default=False)
+    teste_emissao: Mapped[str | None] = mapped_column(String(12))  # sem_facial, pede_facial (Smiles)
+    contrato_enviado: Mapped[bool] = mapped_column(Boolean, default=False)  # fora da Oktoplus
+    validade_pontos: Mapped[int | None] = mapped_column(Integer)  # próximas milhas a vencer na conta
+    validade_data: Mapped[date | None] = mapped_column(Date)
+    # desfecho
+    motivo: Mapped[str | None] = mapped_column(String(20))  # ver MOTIVOS_NEGOCIACAO
+    motivo_detalhe: Mapped[str | None] = mapped_column(Text)
+    observacao: Mapped[str | None] = mapped_column(Text)
+    vencimento: Mapped[date | None] = mapped_column(Date)  # antecipado: 5 dias úteis; 30 dias: a data dos 30 dias
+    contato_em: Mapped[datetime | None] = mapped_column(DateTime)
+    concluida_em: Mapped[datetime | None] = mapped_column(DateTime)
+    colaborador_id: Mapped[int | None] = mapped_column(ForeignKey("colaboradores.id", ondelete="SET NULL"), index=True)
+    conta_id: Mapped[int | None] = mapped_column(ForeignKey("contas_programa.id", ondelete="SET NULL"), index=True)
+    lancamento_id: Mapped[int | None] = mapped_column(Integer)
+    usuario: Mapped[str | None] = mapped_column(String(120))
+    criado_em: Mapped[datetime] = mapped_column(DateTime, default=agora)
+
+    colaborador: Mapped["Colaborador | None"] = relationship()
+    conta: Mapped["ContaPrograma | None"] = relationship()
+
+    @property
+    def custo_total(self) -> float:
+        return round((self.valor or 0) + (self.comissao or 0) + (self.consulta_custo or 0), 2)
+
+    @property
+    def milheiro(self) -> float | None:
+        return round(self.valor / self.pontos * 1000, 2) if self.valor and self.pontos else None
+
+    @property
+    def milheiro_real(self) -> float | None:
+        return round(self.custo_total / self.pontos * 1000, 2) if self.pontos and self.custo_total else None
+
+    @property
+    def apos_uso(self) -> bool:
+        return self.modalidade in ("uso_curto", "uso_30")
