@@ -51,9 +51,18 @@ def test_antecipado_inteiro_e_comissao_no_dia_15(db):
     assert comissao.valor == 67 and comissao.vencimento == pm.vencimento_comissao(HOJE)
     assert pm.vencimento_comissao(date(2026, 12, 13)) == date(2027, 1, 15)
     assert pm.vencimento_comissao(date(2026, 7, 31)) == date(2026, 8, 17)   # 15/08/2026 é sábado
-    # usar as milhas de uma compra antecipada não gera conta nova
-    lancar(db, n.conta, "emissao", 40_000)
-    assert len(_contas(db, n)) == 1 and pm.situacao(db, n).usados == 40_000
+    # usar as milhas de uma compra antecipada não gera conta nova, mas o valor inteiro passa a vencer no dia do uso
+    assert pm.a_pagar_ao_usar(db) == {n.conta_id: {"valor": 1340.0, "vendedor": "Ana Souza"}}
+    uso = lancar(db, n.conta, "emissao", 40_000)
+    (conta,) = _contas(db, n)
+    assert pm.situacao(db, n).usados == 40_000 and conta.vencimento == HOJE and conta.valor == 1340
+    cancelar_lancamento(db, uso)                       # uso desfeito: volta o prazo máximo dos 5 dias úteis
+    assert _contas(db, n)[0].vencimento == somar_dias_uteis(HOJE, 5)
+    # transferência e resgate não contam como uso: só a emissão
+    lancar(db, n.conta, "resgate", 5_000)
+    assert pm.situacao(db, n).usados == 0 and _contas(db, n)[0].vencimento == somar_dias_uteis(HOJE, 5)
+    pm.pagar(db, _contas(db, n), _imagem("orange"), "image/png", "gabi", 1340.0, HOJE)
+    assert pm.a_pagar_ao_usar(db) == {}
 
 
 def test_apos_utilizacao_paga_proporcional_a_cada_uso(db):
@@ -128,7 +137,7 @@ def test_comprovante_que_bate_paga_e_o_que_nao_bate_vai_para_o_administrador(db,
         assert "Anexe o print do comprovante" in gestora.post("/negociacoes/pagamentos/pagar", data={"ids": str(conta.id)}).text
         r = gestora.post("/negociacoes/pagamentos/pagar", data={"ids": [str(conta.id), str(do_outro.id)]},
                          files={"comprovante": ("c.png", _imagem(), "image/png")})
-        assert "uma pessoa só" in r.text
+        assert "comprovante próprio" in r.text
         # bate com o devido: baixa na hora
         r = gestora.post("/negociacoes/pagamentos/pagar", data={"ids": str(conta.id)},
                          files={"comprovante": ("c.png", _imagem(), "image/png")})
@@ -149,16 +158,101 @@ def test_comprovante_que_bate_paga_e_o_que_nao_bate_vai_para_o_administrador(db,
         assert "aguardando o Administrador" in r.text and comissao.status == "conferir" and comp.valor_esperado == 67
         assert gestora.post(f"/negociacoes/comprovantes/{comp.id}/decidir", data={"acao": "aprovar"}).status_code == 403
         assert gestora.get(f"/negociacoes/comprovantes/{comp.id}").headers["content-type"].startswith("image/")
-        assert "Liberar como pago" in admin.get("/negociacoes/pagamentos").text
+        assert "Liberar e ajustar a quantidade" in admin.get("/negociacoes/pagamentos").text
         admin.post(f"/negociacoes/comprovantes/{comp.id}/decidir", data={"acao": "recusar"})
         db.expire_all()
         assert comissao.status == "pendente" and comissao.comprovante_id is None
         gestora.post("/negociacoes/pagamentos/pagar", data={"ids": str(comissao.id)},
                      files={"comprovante": ("c.png", _imagem("blue"), "image/png")})
         comp = db.query(ComprovanteMilhas).filter_by(status="conferir").one()
-        assert "Pagamento liberado" in admin.post(f"/negociacoes/comprovantes/{comp.id}/decidir", data={"acao": "aprovar"}).text
+        # liberar um valor diferente do devido pede o motivo; a conta é baixada pelo valor pago e fica em Ajustes
+        assert "escreva o motivo" in admin.post(f"/negociacoes/comprovantes/{comp.id}/decidir", data={"acao": "aprovar"}).text
+        r = admin.post(f"/negociacoes/comprovantes/{comp.id}/decidir",
+                       data={"acao": "aprovar", "valor_pago": "60,00", "observacao": "a Oktoplus deu desconto na comissão"})
         db.expire_all()
-        assert comissao.status == "pago"
+        aj = db.query(AjusteNegociacao).one()
+        assert "Pagamento liberado" in r.text and comissao.status == "pago" and comissao.valor == 60
+        assert aj.tipo == "pagamento" and aj.pontos == 0 and aj.valor_devolucao == -7 and "desconto" in aj.motivo
+        assert "Pagamento ajustado" in admin.get("/negociacoes/pagamentos").text
+
+
+def test_comprovante_que_nao_bate_ajusta_a_quantidade_usada(db):
+    """Após utilização: pagou menos porque usou menos (ou mais porque usou mais) do que as emissões registram."""
+    n = _neg(db, "uso_curto")
+    lancar(db, n.conta, "emissao", 90_000)                    # registrado: 90 mil = R$ 1.206,00
+    (conta,) = _contas(db, n)
+    comp = pm.pagar(db, [conta], _imagem("gray"), "image/png", "gabi", 1072.0, HOJE)   # pagaram 80 mil
+    assert comp.status == "conferir" and conta.status == "conferir"
+    pm.decidir_comprovante(db, comp, True, "admin", "usamos 80 mil das 90 mil registradas")
+    s = pm.situacao(db, n)
+    assert conta.status == "pago" and conta.valor == 1072.0 and conta.pontos == 80_000
+    assert n.uso_ajuste == -10_000 and s.usados == 80_000 and s.a_usar == 20_000 and s.a_pagar == 0 and s.futuro == 268.0
+    assert _contas(db, n) == []                                # nenhuma conta nova nasce pela diferença
+    # usou mais do que o registrado: o acerto soma
+    lancar(db, n.conta, "emissao", 5_000)
+    (nova,) = _contas(db, n)
+    comp = pm.pagar(db, [nova], _imagem("pink"), "image/png", "gabi", None, HOJE)      # a IA não leu o valor
+    with pytest.raises(ErroMVO, match="Informe o valor"):
+        pm.decidir_comprovante(db, comp, True, "admin", "sem valor")
+    pm.decidir_comprovante(db, comp, True, "admin", "usamos 7 mil, 2 mil a mais combinadas com ele", valor_pago=93.8)
+    assert nova.pontos == 7_000 and n.uso_ajuste == -8_000 and pm.situacao(db, n).usados == 87_000
+    assert db.query(AjusteNegociacao).filter_by(tipo="pagamento").count() == 2
+
+
+def test_emissao_em_conta_antecipada_nao_paga_avisa_pagamento_imediato(db):
+    n = _neg(db, "antecipado")
+    db.commit()
+    with TestClient(app) as admin:
+        admin.post("/login", data={"login": "admin", "senha": "admin123"})
+        form = admin.get("/emissoes/nova").text
+        assert 'data-pagar="R$ 1.340,00 a Ana Souza"' in form and 'id="alerta-pagar"' in form
+        r = admin.post("/emissoes/nova", data={"forma": "programa_proprio", "conta_id": n.conta_id, "pontos": "30",
+                                               "localizador": "ABC123", "passageiro_nome": "Carlos Lima"})
+        assert "Pagamento imediato" in r.text, r.text[-1500:]
+    db.expire_all()
+    assert _contas(db, n)[0].vencimento == HOJE
+
+
+def test_historico_da_planilha_fica_fora_do_estoque_e_das_contas(db):
+    import openpyxl
+    from datetime import datetime
+
+    livro = openpyxl.Workbook()
+    aba = livro.active
+    aba.title = "Compras"
+    aba.append(["Linha original", "Recebimento", "Nome", "CPF", "Fora da Oktoplus", "Data da compra", "Pontos", "Cia",
+                "Valor a pagar", "Milheiro", "Pagar até", "Pagamento", "Dias em atraso", "Chave PIX", "Tipo da chave",
+                "Banco ou anotação", "Contato", "Conferir"])
+    aba.append([2, "Antecipado", "BRENO MAGALHAES", "", "", datetime(2020, 1, 20), 18000, "AZUL", 293.4, None,
+                datetime(2020, 1, 27), "PAGO", None, "", "", "BRADESCO", "OK", ""])
+    aba.append([6000, "Após o uso", "ANA SOUZA", "529.982.247-25", "Sim", datetime(2026, 9, 1), 100000, "GOL", 1340.0, None,
+                datetime(2026, 10, 1), "PENDENTE", None, "ana@exemplo.com", "E-mail", "", "OK", "Milheiro fora da faixa: conferir"])
+    aba.append([6001, "", "CARLA DIAS", "", "", None, "x", "LATAM", None, None, None, "CANCELADA", None, 85999990000, "", "", "", ""])
+    aba.append([None, "", "", "", "", None, None, "", None, None, None, "", None, "", "", "", "", ""])
+    saida = BytesIO()
+    livro.save(saida)
+    with TestClient(app) as admin:
+        admin.post("/login", data={"login": "admin", "senha": "admin123"})
+        r = admin.post("/negociacoes/importar", files={"planilha": ("limpa.xlsx", saida.getvalue(), "application/octet-stream")})
+        assert "Histórico importado: 3 negociações (1 com pagamento pendente" in r.text and "ANA SOUZA" in r.text
+        r = admin.post("/negociacoes/importar", files={"planilha": ("limpa.xlsx", saida.getvalue(), "application/octet-stream")})
+        assert "3 já estavam importadas" in r.text
+        sem_filtro = admin.get("/negociacoes").text
+        assert "ANA SOUZA" not in sem_filtro and "3 negociações" in sem_filtro and "1 com pagamento pendente" in sem_filtro
+        assert "ANA SOUZA" in admin.get("/negociacoes?historico=pendentes").text
+        ana = db.query(NegociacaoMilhas).filter_by(ref_importacao="planilha:6000").one()
+        ficha = admin.get(f"/negociacoes/{ana.id}").text
+        assert "Histórico da planilha antiga" in ficha and "Ajustar o saldo da negociação" not in ficha
+    assert db.query(NegociacaoMilhas).count() == 3
+    assert (ana.origem, ana.modalidade, ana.programa, ana.pagamento_planilha, ana.status) == ("outro", "uso_curto", "Smiles", "pendente", "concluida")
+    assert "Milheiro fora da faixa" in ana.observacao and ana.vendedor_cpf == "52998224725" and ana.historico
+    carla = db.query(NegociacaoMilhas).filter_by(ref_importacao="planilha:6001").one()
+    assert carla.status == "nao_fechada" and carla.pontos is None and carla.chave_pix == "85999990000" and "Sem data" in carla.observacao
+    # nada de estoque, de contas a pagar nem de conversão
+    assert db.query(ContaPrograma).count() == 0 and db.query(PagamentoMilhas).count() == 0
+    assert pm.a_usar(db) == (0.0, 0) and ng.conversao(db)["concluida"]["qtd"] == 0
+    pm.garantir(db)
+    assert db.query(PagamentoMilhas).count() == 0
 
 
 def test_ajuste_de_saldo_sem_pagar_vale_na_hora_e_pago_exige_devolucao(db):

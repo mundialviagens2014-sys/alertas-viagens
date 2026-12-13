@@ -81,6 +81,9 @@ def alertas(n: NegociacaoMilhas) -> list[str]:
     if n.consulta_nome == "restricao":
         avisos.append("O nome do vendedor tem restrição no SPC/Serasa: só pode ser pago após utilização. Se ele não "
                       "aceitar a mudança, a negociação é recusada (motivo: nome com restrição).")
+    if n.validade_data and n.status != "concluida" and (n.validade_data - date.today()).days <= 30:
+        avisos.append(f"As próximas milhas desta conta vencem em {n.validade_data:%d/%m/%Y}: vocês costumam pegar só "
+                      "contas com mais de 30 dias de validade.")
     if n.teste_emissao == "pede_facial":
         avisos.append("A conta pede facial na emissão: quem for emitir vê esse aviso na Disponibilidade e no "
                       "formulário da emissão.")
@@ -163,7 +166,8 @@ def reabrir(n: NegociacaoMilhas) -> None:
 def conversao(db: Session, desde: date | None = None) -> dict:
     """Números do topo da lista: quantas fecharam, quantas não, a taxa e as milhas que não entraram."""
     consulta = select(NegociacaoMilhas.status, func.count(), func.coalesce(func.sum(NegociacaoMilhas.pontos), 0),
-                      func.coalesce(func.sum(NegociacaoMilhas.valor), 0)).group_by(NegociacaoMilhas.status)
+                      func.coalesce(func.sum(NegociacaoMilhas.valor), 0)).where(NegociacaoMilhas.historico.is_not(True)) \
+        .group_by(NegociacaoMilhas.status)
     if desde:
         consulta = consulta.where(NegociacaoMilhas.data_negociacao >= datetime.combine(desde, datetime.min.time()))
     por = {s: {"qtd": q, "pontos": int(p or 0), "valor": float(v or 0)} for s, q, p, v in db.execute(consulta)}
@@ -333,3 +337,116 @@ def ler_ficha(imagens: list[tuple[bytes, str]], programas: list[str] | None = No
     for dados, mime in imagens:
         partes.append({"inline_data": {"mime_type": mime, "data": base64.b64encode(dados).decode()}})
     return interpretar_ficha(ia.gerar_json(partes, ESQUEMA_FICHA, cliente_http=cliente_http), programas)
+
+
+# ---------------------------------------------------------------- histórico da planilha antiga
+
+COLUNAS_PLANILHA = {"linha": "Linha original", "receb": "Recebimento", "nome": "Nome", "cpf": "CPF", "fora": "Fora da Oktoplus",
+                    "data": "Data da compra", "pontos": "Pontos", "cia": "Cia", "valor": "Valor a pagar", "ate": "Pagar até",
+                    "pagamento": "Pagamento", "pix": "Chave PIX", "banco": "Banco ou anotação", "conferir": "Conferir"}
+
+
+def importar_planilha(db: Session, dados: bytes, usuario: str | None) -> dict:
+    """Traz a planilha limpa de negociações (aba Compras) como histórico: cada linha vira uma negociação já
+    encerrada, fora do estoque e sem conta a pagar. As inconsistências da coluna Conferir vão para as observações.
+    Linha já importada fica de fora (pode rodar de novo sem duplicar)."""
+    import io
+
+    import openpyxl
+
+    try:
+        livro = openpyxl.load_workbook(io.BytesIO(dados), read_only=True, data_only=True)
+    except Exception as erro:
+        raise ErroMVO("Não consegui abrir o arquivo: envie a planilha limpa em Excel (.xlsx).") from erro
+    aba = livro["Compras"] if "Compras" in livro.sheetnames else livro.worksheets[0]
+    linhas = aba.iter_rows(values_only=True)
+    cabecalho = [str(c or "").strip() for c in next(linhas, [])]
+    indice = {chave: cabecalho.index(titulo) for chave, titulo in COLUNAS_PLANILHA.items() if titulo in cabecalho}
+    faltam = [COLUNAS_PLANILHA[c] for c in ("linha", "nome", "pontos", "valor", "pagamento") if c not in indice]
+    if faltam:
+        raise ErroMVO("Esta não parece a planilha limpa: faltam as colunas " + ", ".join(faltam) + ".")
+
+    ja = set(db.scalars(select(NegociacaoMilhas.ref_importacao).where(NegociacaoMilhas.ref_importacao.is_not(None))))
+    resumo = {"criadas": 0, "repetidas": 0, "sem_dados": 0, "pendentes": 0, "com_observacao": 0}
+    novas = []
+    for linha in linhas:
+        def v(chave):
+            i = indice.get(chave)
+            return linha[i] if i is not None and i < len(linha) else None
+
+        nome = " ".join(str(v("nome") or "").split())
+        numero = v("linha")
+        if not nome or numero in (None, ""):
+            resumo["sem_dados"] += 1
+            continue
+        ref = f"planilha:{int(numero) if isinstance(numero, (int, float)) else str(numero).strip()}"[:40]
+        if ref in ja:
+            resumo["repetidas"] += 1
+            continue
+        ja.add(ref)
+        notas = [f"Importada da planilha antiga (linha {ref.split(':')[1]})."]
+        quando = v("data")
+        if isinstance(quando, datetime):
+            data_neg = quando
+        elif isinstance(quando, date):
+            data_neg = datetime.combine(quando, datetime.min.time())
+        else:
+            ate = v("ate")
+            data_neg = ate if isinstance(ate, datetime) else datetime(2020, 1, 1)
+            notas.append("Sem data de compra na planilha" + (": usei a data do prazo." if isinstance(ate, datetime) else ": ficou 01/01/2020."))
+        receb = str(v("receb") or "").strip().lower()
+        modalidade = "uso_curto" if "uso" in receb or "utiliza" in receb else "antecipado"
+        if not receb:
+            notas.append("Sem forma de recebimento na planilha.")
+        elif "1 dia" in receb:
+            notas.append("Recebimento na planilha: pagamento em 1 dia útil.")
+        pontos, valor = v("pontos"), v("valor")
+        pontos = int(round(pontos)) if isinstance(pontos, (int, float)) and pontos > 0 else None
+        valor = round(float(valor), 2) if isinstance(valor, (int, float)) else None
+        cia = str(v("cia") or "").strip()
+        pagamento = str(v("pagamento") or "").strip().upper()
+        cancelada = pagamento == "CANCELADA"
+        if pagamento in ("PAGO", "PENDENTE"):
+            notas.append(f"Pagamento na planilha: {pagamento}.")
+        elif not cancelada:
+            notas.append("Sem situação de pagamento na planilha.")
+        ate = v("ate")
+        vencimento = ate.date() if isinstance(ate, datetime) else (ate if isinstance(ate, date) else None)
+        banco = " ".join(str(v("banco") or "").split())
+        if banco:
+            notas.append(f"Banco ou anotação: {banco}.")
+        conferir = " ".join(str(v("conferir") or "").split())
+        if conferir:
+            notas.append("Conferir: " + conferir)
+            resumo["com_observacao"] += 1
+        cpf = so_digitos(str(v("cpf") or ""))
+        pix = v("pix")
+        novas.append(NegociacaoMilhas(
+            origem="outro" if str(v("fora") or "").strip().lower() == "sim" else "oktoplus", historico=True,
+            ref_importacao=ref, data_negociacao=data_neg, concluida_em=None if cancelada else data_neg, contato_em=data_neg,
+            status="nao_fechada" if cancelada else "concluida", motivo="desistiu_outro" if cancelada else None,
+            motivo_detalhe="Cancelada na planilha" if cancelada else None, modalidade=modalidade,
+            programa=programa_da_companhia(cia) or (cia.title() if cia else None), pontos=pontos, valor=valor,
+            vendedor_nome=nome[:160], vendedor_cpf=cpf if len(cpf) == 11 else None,
+            chave_pix=" ".join(str(pix).split())[:160] if pix not in (None, "") else None, vencimento=vencimento,
+            pagamento_planilha={"PAGO": "pago", "PENDENTE": "pendente"}.get(pagamento),
+            observacao=" ".join(notas)[:4000], usuario=usuario))
+        resumo["criadas"] += 1
+        resumo["pendentes"] += pagamento == "PENDENTE"
+        if len(novas) >= 500:
+            db.add_all(novas)
+            db.flush()
+            novas = []
+    db.add_all(novas)
+    db.flush()
+    return resumo
+
+
+def historico_em_numeros(db: Session) -> dict:
+    total = db.scalar(select(func.count(NegociacaoMilhas.id)).where(NegociacaoMilhas.historico.is_(True))) or 0
+    if not total:
+        return {"total": 0, "pendentes": 0, "valor_pendente": 0.0}
+    pendentes, valor = db.execute(select(func.count(NegociacaoMilhas.id), func.coalesce(func.sum(NegociacaoMilhas.valor), 0))
+                                  .where(NegociacaoMilhas.historico.is_(True),
+                                         NegociacaoMilhas.pagamento_planilha == "pendente")).one()
+    return {"total": total, "pendentes": pendentes or 0, "valor_pendente": round(float(valor or 0), 2)}

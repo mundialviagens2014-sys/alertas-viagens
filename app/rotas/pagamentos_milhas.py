@@ -16,7 +16,7 @@ from ..models_mvo import AjusteNegociacao, ComprovanteMilhas, NegociacaoMilhas, 
 from ..mvo import pagamentos_milhas as pm
 from ..mvo.contas import ErroMVO, registrar
 from ..mvo.mil import ler_mil
-from ..web import avisar, exigir, ip_de, pode as tem_permissao, render, voltar
+from ..web import avisar, exigir, ip_de, ler_numero, pode as tem_permissao, render, voltar
 from .negociacoes import _imagem_para_leitura
 
 rotas = APIRouter()
@@ -139,7 +139,8 @@ async def decidir(comp_id: int, request: Request, db: Session = Depends(get_db),
     form = await request.form()
     aprovar = form.get("acao") == "aprovar"
     try:
-        pm.decidir_comprovante(db, comp, aprovar, usuario.nome, form.get("observacao"))
+        pm.decidir_comprovante(db, comp, aprovar, usuario.nome, form.get("observacao"),
+                               valor_pago=ler_numero(form.get("valor_pago")))
     except ErroMVO as erro:
         db.rollback()
         avisar(request, str(erro), "erro")
@@ -148,7 +149,7 @@ async def decidir(comp_id: int, request: Request, db: Session = Depends(get_db),
               ("Liberou" if aprovar else "Recusou") + f" o pagamento de {_reais(comp.valor_esperado)} com comprovante de "
               + (_reais(comp.valor_lido) if comp.valor_lido is not None else "valor não lido"), ip_de(request))
     db.commit()
-    avisar(request, "Pagamento liberado: as contas foram baixadas." if aprovar
+    avisar(request, "Pagamento liberado: as contas foram baixadas pelo valor pago (se havia diferença, ficou em Ajustes)." if aprovar
            else "Comprovante recusado: as contas voltaram para a pagar.")
     return voltar("/negociacoes/pagamentos")
 

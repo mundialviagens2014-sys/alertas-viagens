@@ -1060,6 +1060,13 @@ class NegociacaoMilhas(Base):
     comissao_pct: Mapped[float | None] = mapped_column(Float)  # % sobre o valor da negociação (define a comissão)
     comissao: Mapped[float | None] = mapped_column(Float)  # R$ pagos à Oktoplus, em separado (valor × %)
     pontos_ajustados: Mapped[int] = mapped_column(Integer, default=0)  # retirados depois por ajuste de saldo
+    # acerto do uso feito pelo Administrador ao liberar um comprovante que não bate: usou menos (negativo) ou
+    # mais (positivo) milhas do que as emissões registram. Soma ao uso para as contas a pagar.
+    uso_ajuste: Mapped[int] = mapped_column(Integer, default=0)
+    # trazida da planilha antiga: fica só como histórico (não entra no estoque nem gera conta a pagar)
+    historico: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
+    pagamento_planilha: Mapped[str | None] = mapped_column(String(10))  # pago, pendente (como estava na planilha)
+    ref_importacao: Mapped[str | None] = mapped_column(String(40), index=True)  # para não importar duas vezes
     consulta_custo: Mapped[float | None] = mapped_column(Float)  # custo da consulta de nome
     # vendedor
     vendedor_nome: Mapped[str | None] = mapped_column(String(160), index=True)
@@ -1194,6 +1201,9 @@ class AjusteNegociacao(Base):
     pontos_pagos: Mapped[int] = mapped_column(Integer, default=0)  # a parte já paga ao vendedor (exige devolução)
     valor_devolucao: Mapped[float] = mapped_column(Float, default=0.0)
     motivo: Mapped[str] = mapped_column(Text)
+    # saldo: milhas que saem da negociação. pagamento: acerto feito ao liberar um comprovante que não bate
+    # (pontos com sinal: negativo = usou menos; positivo = usou mais; valor_devolucao guarda a diferença em R$)
+    tipo: Mapped[str] = mapped_column(String(10), default="saldo")
     status: Mapped[str] = mapped_column(String(10), default="aplicado", index=True)  # aplicado, conferir, recusado
     comprovante_id: Mapped[int | None] = mapped_column(ForeignKey("comprovantes_milhas.id", ondelete="SET NULL"))
     lancamento_id: Mapped[int | None] = mapped_column(Integer)

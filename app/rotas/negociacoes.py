@@ -17,7 +17,7 @@ from ..models_mvo import (MODALIDADES_NEGOCIACAO, MOTIVOS_NEGOCIACAO, ORIGENS_NE
 from ..mvo import negociacoes as ng
 from ..mvo.contas import ErroMVO, registrar, so_digitos
 from ..mvo.mil import ler_mil
-from ..web import avisar, exigir, ip_de, ler_data, ler_numero, limite_lista, render, voltar
+from ..web import avisar, exigir, ip_de, ler_data, ler_numero, limite_lista, pode as tem_permissao, render, voltar
 
 rotas = APIRouter()
 pode = exigir("milhas_operar", "custos")
@@ -85,9 +85,16 @@ def _preencher(n: NegociacaoMilhas, form) -> None:
 
 
 @rotas.get("/negociacoes", response_class=HTMLResponse)
-def lista(request: Request, status: str = "", origem: str = "", q: str = "", db: Session = Depends(get_db),
-          usuario: Usuario = Depends(pode)):
+def lista(request: Request, status: str = "", origem: str = "", q: str = "", historico: str = "",
+          db: Session = Depends(get_db), usuario: Usuario = Depends(pode)):
     consulta = select(NegociacaoMilhas)
+    # o histórico da planilha antiga fica à parte: só aparece no filtro dele ou numa busca
+    if historico == "pendentes":
+        consulta = consulta.where(NegociacaoMilhas.historico.is_(True), NegociacaoMilhas.pagamento_planilha == "pendente")
+    elif historico:
+        consulta = consulta.where(NegociacaoMilhas.historico.is_(True))
+    elif not q.strip():
+        consulta = consulta.where(NegociacaoMilhas.historico.is_not(True))
     if status in STATUS_NEGOCIACAO:
         consulta = consulta.where(NegociacaoMilhas.status == status)
     elif status == "abertas":
@@ -112,7 +119,8 @@ def lista(request: Request, status: str = "", origem: str = "", q: str = "", db:
     from ..mvo.pagamentos_milhas import validades_proximas
 
     return render(request, "mvo/negociacoes.html", usuario, negociacoes=negociacoes, numeros=ng.conversao(db),
-                  validades=validades_proximas(db),
+                  validades=validades_proximas(db), historico=historico, hist=ng.historico_em_numeros(db),
+                  pode_importar=tem_permissao(usuario, "configurar"),
                   status=status, origem=origem, q=q, origens=ORIGENS_NEGOCIACAO, status_neg=STATUS_NEGOCIACAO,
                   modalidades=MODALIDADES_NEGOCIACAO, motivos=MOTIVOS_NEGOCIACAO, agora=datetime.now())
 
@@ -122,7 +130,7 @@ def _ficha(request: Request, db: Session, usuario: Usuario, n: NegociacaoMilhas,
     from ..mvo import pagamentos_milhas as pm
 
     sit, ajustes = None, []
-    if n.id and n.status == "concluida":
+    if n.id and n.status == "concluida" and not n.historico:
         sit = pm.situacao(db, n)
         ajustes = db.scalars(select(AjusteNegociacao).where(AjusteNegociacao.negociacao_id == n.id)
                              .order_by(AjusteNegociacao.criado_em.desc())).all()
@@ -271,6 +279,32 @@ def _imagem_para_leitura(dados: bytes, mime: str | None) -> tuple[bytes, str]:
         return saida.getvalue(), "image/jpeg"
     except Exception:
         return dados, mime or "image/jpeg"
+
+
+@rotas.post("/negociacoes/importar")
+async def importar(request: Request, db: Session = Depends(get_db), usuario: Usuario = Depends(exigir("configurar"))):
+    """O histórico da planilha antiga (a versão limpa). Só o Administrador; não mexe no estoque nem nas contas a pagar."""
+    form = await request.form()
+    arquivo = form.get("planilha")
+    dados = await arquivo.read() if arquivo is not None and hasattr(arquivo, "read") else b""
+    if not dados or len(dados) > 15 * 1024 * 1024:
+        avisar(request, "Envie a planilha limpa em Excel (.xlsx), de até 15 MB.", "erro")
+        return voltar("/negociacoes")
+    try:
+        r = ng.importar_planilha(db, dados, usuario.nome)
+    except ErroMVO as erro:
+        db.rollback()
+        avisar(request, str(erro), "erro")
+        return voltar("/negociacoes")
+    registrar(db, usuario, "negociacao", "negociacoes:importar",
+              f"Importou o histórico da planilha: {r['criadas']} negociações ({r['repetidas']} já estavam)", ip_de(request))
+    db.commit()
+    avisar(request, f"Histórico importado: {r['criadas']} negociações ({r['pendentes']} com pagamento pendente na planilha; "
+                    f"{r['com_observacao']} com inconsistência anotada nas observações)."
+           + (f" {r['repetidas']} já estavam importadas." if r["repetidas"] else "")
+           + (f" {r['sem_dados']} linhas sem nome ficaram de fora." if r["sem_dados"] else ""),
+           "ok" if r["criadas"] or r["repetidas"] else "erro")
+    return voltar("/negociacoes?historico=1")
 
 
 @rotas.post("/negociacoes/ler-ficha")

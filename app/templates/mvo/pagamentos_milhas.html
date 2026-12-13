@@ -37,14 +37,16 @@
     </div>
     {% if aprova %}
     <form method="post" action="/negociacoes/comprovantes/{{ c.id }}/decidir" class="pm-decidir">
-      <input name="observacao" placeholder="observação (opcional)" aria-label="Observação" maxlength="300">
-      <button class="btn primario" name="acao" value="aprovar">Liberar como pago</button>
-      <button class="btn perigo" name="acao" value="recusar">Recusar</button>
+      <label class="pequeno">Valor pago (R$)<input name="valor_pago" inputmode="decimal" value="{{ c.valor_lido|campo if c.valor_lido is not none else '' }}" placeholder="o do comprovante" style="max-width:130px"></label>
+      <label class="pequeno" style="flex:1 1 220px">Motivo da diferença<input name="observacao" placeholder="ex.: usamos 80 mil das 90 mil registradas" maxlength="300" style="max-width:none"></label>
+      <button class="btn primario" name="acao" value="aprovar">Liberar e ajustar a quantidade</button>
+      <button class="btn perigo" name="acao" value="recusar" formnovalidate>Recusar</button>
     </form>
+    <p class="muted pequeno" style="flex-basis:100%; margin:0">Ao liberar, a conta é baixada pelo valor pago. A diferença vira o ajuste da quantidade usada (a menos ou a mais) e fica na lista de Ajustes. Se a emissão foi registrada com as milhas erradas, corrija a emissão também, para o estoque ficar certo.</p>
     {% endif %}
   </div>
   {% endfor %}
-  {% for a in ajustes if a.status == "conferir" %}
+  {% for a in ajustes if a.status == "conferir" and a.tipo != "pagamento" %}
   <div class="pm-fila-item">
     <div>
       <b>Ajuste de saldo com devolução: {{ a.pontos|pontos }} milhas a menos na negociação nº {{ a.negociacao_id }} ({{ a.negociacao.vendedor_nome }})</b>
@@ -113,7 +115,7 @@
   <div class="cartao pm-baixa">
     <div>
       <h2>Dar baixa com o comprovante</h2>
-      <p class="muted pequeno">Marque as contas que o PIX pagou (do mesmo vendedor, ou só comissões da Oktoplus) e anexe o print do comprovante. O MVO lê o valor: se bater com o total marcado, baixa na hora; se não bater, fica para o Administrador liberar.</p>
+      <p class="muted pequeno">Marque as contas que o PIX pagou e anexe o print do comprovante. Cada negociação é paga em um comprovante próprio; só as comissões da Oktoplus vão juntas num comprovante só. O MVO lê o valor: se bater com o total marcado, baixa na hora; se não bater, fica para o Administrador liberar e ajustar a quantidade.</p>
       <p class="pm-total" id="pm-total" role="status">Nenhuma conta marcada.</p>
     </div>
     <div class="neg-print-acoes">
@@ -130,7 +132,7 @@
 
 <div class="cartao pm-ajustes" id="ajustes">
   <h2>Ajustes de saldo</h2>
-  <p class="muted pequeno">Retiradas de milhas de negociações concluídas. Ponto sensível: confira se cada ajuste é real. Milhas já pagas só saem com a devolução conferida pelo Administrador.</p>
+  <p class="muted pequeno">Retiradas de milhas de negociações concluídas e pagamentos liberados com valor diferente do devido. Ponto sensível: confira se cada ajuste é real. Milhas já pagas só saem com a devolução conferida pelo Administrador.</p>
   {% if ajustes %}
   <div class="rolagem">
   <table class="tabela">
@@ -140,9 +142,9 @@
       <tr>
         <td class="pequeno">{{ a.criado_em|datahora_ano }}<div class="muted">{{ a.usuario }}</div></td>
         <td><a href="/negociacoes/{{ a.negociacao_id }}">nº {{ a.negociacao_id }} · {{ a.negociacao.vendedor_nome }}</a></td>
-        <td class="num">−{{ a.pontos|pontos }}</td>
-        <td class="pequeno">{{ a.motivo }}</td>
-        <td class="pequeno">{% if a.pontos_pagos %}{{ a.valor_devolucao|dinheiro }}{% if a.comprovante_id %} · <a href="/negociacoes/comprovantes/{{ a.comprovante_id }}" target="_blank" rel="noopener">comprovante</a>{% endif %}{% else %}<span class="muted">milhas não pagas</span>{% endif %}</td>
+        <td class="num">{% if a.tipo == "pagamento" %}{{ ('+' if a.pontos > 0 else '−') ~ (a.pontos|abs|pontos) if a.pontos else '—' }}{% else %}−{{ a.pontos|pontos }}{% endif %}</td>
+        <td class="pequeno">{% if a.tipo == "pagamento" %}<b>Pagamento ajustado.</b> {% endif %}{{ a.motivo }}</td>
+        <td class="pequeno">{% if a.tipo == "pagamento" %}{{ 'pago a mais: ' if a.valor_devolucao > 0 else 'pago a menos: ' }}{{ a.valor_devolucao|abs|dinheiro }}{% if a.comprovante_id %} · <a href="/negociacoes/comprovantes/{{ a.comprovante_id }}" target="_blank" rel="noopener">comprovante</a>{% endif %}{% elif a.pontos_pagos %}{{ a.valor_devolucao|dinheiro }}{% if a.comprovante_id %} · <a href="/negociacoes/comprovantes/{{ a.comprovante_id }}" target="_blank" rel="noopener">comprovante</a>{% endif %}{% else %}<span class="muted">milhas não pagas</span>{% endif %}</td>
         <td><span class="etiqueta {{ {'aplicado': 'ok', 'conferir': 'revisar', 'recusado': 'off'}[a.status] }}">{{ {'aplicado': 'aplicado', 'conferir': 'aguardando o Administrador', 'recusado': 'recusado'}[a.status] }}</span>
           {% if a.decidido_por %}<div class="muted pequeno">{{ a.decidido_por }}</div>{% endif %}</td>
       </tr>
@@ -183,7 +185,7 @@
     var quem = {}; marcadas.forEach(function (c) { quem[c.dataset.quem] = 1; });
     var varios = Object.keys(quem).length > 1;
     total.textContent = !marcadas.length ? 'Nenhuma conta marcada.'
-      : varios ? 'Marque contas de uma pessoa só: um comprovante paga um vendedor (ou só a Oktoplus).'
+      : varios ? 'Marque contas de uma negociação só: cada negociação tem o seu comprovante (só a Oktoplus recebe várias juntas).'
       : marcadas.length + ' conta' + (marcadas.length > 1 ? 's' : '') + ' marcada' + (marcadas.length > 1 ? 's' : '') + ': o comprovante precisa ser de ' + reais(soma) + '.';
     total.classList.toggle('menos', varios);
     botao.disabled = !marcadas.length || varios;

@@ -97,6 +97,7 @@
                       data-saldo="{{ l.conta.saldo or 0 }}" data-reservado="{{ l.conta.saldo_reservado or 0 }}"
                       {% if programa in sem_controle %}data-sem-controle="1"{% endif %}
                       data-nome="{{ l.conta.colaborador.nome }}" {% if l.conta.pede_facial %}data-facial="1"{% endif %}
+                      {% if pagar_ao_usar and pagar_ao_usar.get(l.conta.id) %}data-pagar="{{ pagar_ao_usar[l.conta.id].valor|dinheiro }} a {{ pagar_ao_usar[l.conta.id].vendedor }}"{% endif %}
                       data-detalhe="{{ saldo_txt }}{% if l.situacao.cpfs_livres is not none %} · {{ l.situacao.cpfs_livres }} CPF(s){% endif %}{% if ve_custo and l.custo_medio %} · {{ l.custo_medio|milheiro }}/mil{% endif %}{% if l.conta.pede_facial %} · PEDE FACIAL{% endif %}"
                       data-cpfs="{{ '' if l.situacao.cpfs_livres is none else l.situacao.cpfs_livres }}"
                       {% if ve_custo %}data-custo="{{ l.custo_medio or '' }}"{% endif %}
@@ -199,6 +200,7 @@
         <p class="ajuda" data-r="aviso" style="color:var(--alerta)"></p>
       </div>
       <div class="aviso alerta" id="alerta-saldo" role="status" hidden></div>
+      <div class="aviso alerta" id="alerta-pagar" role="status" hidden></div>
       <div class="aviso alerta" id="alerta-facial" role="status" hidden>Atenção: esta conta <b>pede a facial do titular</b> na emissão. Combine com ele antes de emitir.</div>
       {% if v.pode_forcar %}
       <label class="campo-check cartao" style="padding:.8rem 1rem"><input type="checkbox" name="forcar" value="true">
@@ -457,7 +459,14 @@
 (function () {
   var sel = document.getElementById('conta'), caixa = document.getElementById('alerta-facial');
   if (!sel || !caixa) return;
-  function ver() { var o = sel.selectedOptions[0]; caixa.hidden = !(o && o.dataset.facial); }
+  var pagar = document.getElementById('alerta-pagar');
+  function ver() {
+    var o = sel.selectedOptions[0]; caixa.hidden = !(o && o.dataset.facial);
+    if (pagar) {   // compra antecipada ainda não paga: a emissão é liberada, mas o pagamento integral passa a vencer hoje
+      pagar.hidden = !(o && o.dataset.pagar);
+      pagar.textContent = o && o.dataset.pagar ? 'Pagamento imediato: esta conta é de compra antecipada ainda não paga. Ao emitir, ' + o.dataset.pagar + ' vencem hoje, por inteiro.' : '';
+    }
+  }
   sel.addEventListener('change', ver); document.addEventListener('mvo-escolha', ver); ver();
 })();
 </script>

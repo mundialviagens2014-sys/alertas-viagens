@@ -1,7 +1,8 @@
 """Contas a pagar das negociações de milhas (13/12/2026, 2ª etapa).
 
 Regras do dono:
-- Antecipado: o valor inteiro, em 5 dias úteis da conclusão.
+- Antecipado: o valor inteiro, em até 5 dias úteis da conclusão; se a conta começar a ser usada antes, o
+  pagamento integral vence no dia do primeiro uso (a emissão é liberada, com alerta de pagamento imediato).
 - Após utilização: paga só o que foi usado, proporcional. Prazo curto: cada uso em 1 dia útil. 30 dias corridos:
   o que for usado até a data dos 30 dias é pago nela; o que for usado depois, em 1 dia útil após o uso.
 - A emissão abate primeiro da negociação mais antiga da conta.
@@ -10,7 +11,9 @@ Regras do dono:
 - Comissão da Oktoplus: inteira, devida ao fechar (não é proporcional); o mês fecha no último dia e é pago
   15 dias depois (dia 15 do mês seguinte, ou o próximo dia útil).
 - Marcar como pago exige o comprovante do PIX: a IA lê o valor; se bate com o devido, baixa sozinho; se não bate,
-  fica para o Administrador liberar. O mesmo comprovante não vale duas vezes.
+  fica para o Administrador, que libera fazendo o ajuste da quantidade (usou menos ou mais milhas do que o
+  registrado). O mesmo comprovante não vale duas vezes. Cada negociação de um vendedor é paga em um comprovante
+  próprio; só a Oktoplus recebe várias comissões num comprovante só.
 - Ajuste de saldo (o vendedor retirou milhas): só de pontos não usados; se já foram pagos, só com a devolução
   do proporcional, comprovante anexado e conferência do Administrador. Tudo fica registrado e em destaque.
 """
@@ -30,7 +33,7 @@ from ..models_mvo import (AjusteNegociacao, ComprovanteMilhas, ContaPrograma, La
 from .contas import ErroMVO, lancar
 from .dias_uteis import proximo_dia_util, somar_dias_corridos, somar_dias_uteis
 
-USOS = ("emissao", "transferencia_saida", "resgate")   # saídas que contam como utilização das milhas
+USOS = ("emissao",)   # só a emissão conta como utilização (decisão do dono); expiração não muda conta já paga
 COBRE = ("pendente", "conferir", "pago")               # contas que não foram canceladas
 DIAS_ALERTA_VALIDADE = 60
 
@@ -73,7 +76,8 @@ def ao_concluir(db: Session, n: NegociacaoMilhas, hoje: date) -> None:
 def garantir(db: Session) -> None:
     """Negociações concluídas antes desta etapa: cria as contas que faltam e confere os usos."""
     com_conta = set(db.scalars(select(PagamentoMilhas.negociacao_id).distinct()))
-    for n in db.scalars(select(NegociacaoMilhas).where(NegociacaoMilhas.status == "concluida")):
+    for n in db.scalars(select(NegociacaoMilhas).where(NegociacaoMilhas.status == "concluida",
+                                                       NegociacaoMilhas.historico.is_not(True))):
         if n.id in com_conta or not n.concluida_em:
             continue
         ao_concluir(db, n, n.concluida_em.date())
@@ -87,7 +91,8 @@ def garantir(db: Session) -> None:
 def sincronizar_conta(db: Session, conta: ContaPrograma) -> None:
     """Refaz os usos das negociações desta conta a partir dos lançamentos e acerta as contas a pagar pelo uso."""
     negs = db.scalars(select(NegociacaoMilhas).where(NegociacaoMilhas.conta_id == conta.id,
-                                                     NegociacaoMilhas.status == "concluida")
+                                                     NegociacaoMilhas.status == "concluida",
+                                                     NegociacaoMilhas.historico.is_not(True))
                       .order_by(NegociacaoMilhas.concluida_em, NegociacaoMilhas.id)).all()
     if not negs:
         return
@@ -124,6 +129,35 @@ def sincronizar_conta(db: Session, conta: ContaPrograma) -> None:
     for n in negs:
         if n.apos_uso:
             _acertar_pagamentos(db, n)
+        else:
+            _vencimento_do_antecipado(db, n)
+
+
+def _vencimento_do_antecipado(db: Session, n: NegociacaoMilhas) -> None:
+    """Antecipado ainda não pago: os 5 dias úteis são o prazo máximo; começou a usar a conta, o valor inteiro
+    vence no dia do primeiro uso. Uso desfeito: volta o prazo dos 5 dias úteis."""
+    primeiro = db.scalar(select(func.min(UsoNegociacao.data_uso)).where(UsoNegociacao.negociacao_id == n.id))
+    prazo = n.vencimento or somar_dias_uteis((n.concluida_em or datetime.now()).date(), 5)
+    devido = min(prazo, primeiro) if primeiro else prazo
+    for p in db.scalars(select(PagamentoMilhas).where(
+            PagamentoMilhas.negociacao_id == n.id, PagamentoMilhas.tipo == "vendedor",
+            PagamentoMilhas.status == "pendente", PagamentoMilhas.lancamento_id.is_(None))):
+        if p.vencimento != devido:
+            p.vencimento = devido
+    db.flush()
+
+
+def a_pagar_ao_usar(db: Session) -> dict[int, dict]:
+    """Contas de compra antecipada ainda não paga: {conta_id: {valor, vendedor}}. Quem emitir nelas precisa saber
+    que o pagamento integral ao vendedor passa a vencer na hora."""
+    linhas = db.execute(select(NegociacaoMilhas.conta_id, NegociacaoMilhas.vendedor_nome, func.sum(PagamentoMilhas.valor))
+                        .join(PagamentoMilhas, PagamentoMilhas.negociacao_id == NegociacaoMilhas.id)
+                        .where(NegociacaoMilhas.modalidade == "antecipado", NegociacaoMilhas.status == "concluida",
+                               NegociacaoMilhas.conta_id.is_not(None), PagamentoMilhas.tipo == "vendedor",
+                               PagamentoMilhas.status == "pendente")
+                        .group_by(NegociacaoMilhas.conta_id, NegociacaoMilhas.vendedor_nome)).all()
+    return {conta_id: {"valor": round(float(valor or 0), 2), "vendedor": nome or "o vendedor"}
+            for conta_id, nome, valor in linhas if valor}
 
 
 def _acertar_pagamentos(db: Session, n: NegociacaoMilhas) -> None:
@@ -134,7 +168,7 @@ def _acertar_pagamentos(db: Session, n: NegociacaoMilhas) -> None:
     pags = db.scalars(select(PagamentoMilhas).where(PagamentoMilhas.negociacao_id == n.id,
                                                     PagamentoMilhas.tipo == "vendedor",
                                                     PagamentoMilhas.status.in_(COBRE))).all()
-    usados = sum(u.pontos for u in usos)
+    usados = max(sum(u.pontos for u in usos) + (n.uso_ajuste or 0), 0)
     cobertos = sum(p.pontos for p in pags)
     if usados > cobertos:
         falta = usados - cobertos
@@ -204,7 +238,7 @@ def situacao(db: Session, n: NegociacaoMilhas) -> Situacao:
                         .order_by(UsoNegociacao.data_uso, UsoNegociacao.id)).all()
     s.pagamentos = db.scalars(select(PagamentoMilhas).where(PagamentoMilhas.negociacao_id == n.id)
                               .order_by(PagamentoMilhas.vencimento, PagamentoMilhas.id)).all()
-    s.usados = sum(u.pontos for u in s.usos)
+    s.usados = max(sum(u.pontos for u in s.usos) + (n.uso_ajuste or 0), 0)
     vendedor = [p for p in s.pagamentos if p.tipo == "vendedor"]
     s.pago = round(sum(p.valor for p in s.pagamentos if p.status == "pago"), 2)
     s.a_pagar = round(sum(p.valor for p in s.pagamentos if p.status == "pendente"), 2)
@@ -268,10 +302,11 @@ def _guardar_comprovante(db: Session, dados: bytes, mime: str, esperado: float, 
 
 
 def destinatario(p: PagamentoMilhas) -> str:
-    """Para quem vai o dinheiro: a Oktoplus (comissão) ou o vendedor (pelo CPF)."""
+    """O que cabe num comprovante só: todas as comissões da Oktoplus, ou as contas de UMA negociação (o mesmo
+    vendedor com duas negociações, ex.: LATAM e Smiles, recebe em comprovantes separados)."""
     if p.tipo == "comissao":
         return "oktoplus"
-    return "v:" + (p.negociacao.vendedor_cpf or f"n{p.negociacao_id}")
+    return f"n{p.negociacao_id}"
 
 
 def pagar(db: Session, pagamentos: list[PagamentoMilhas], dados: bytes, mime: str, usuario: str | None,
@@ -282,7 +317,8 @@ def pagar(db: Session, pagamentos: list[PagamentoMilhas], dados: bytes, mime: st
     if not pagamentos:
         raise ErroMVO("Marque as contas que este comprovante paga.")
     if len({destinatario(p) for p in pagamentos}) > 1:
-        raise ErroMVO("Um comprovante paga uma pessoa só: marque contas do mesmo vendedor (ou só comissões da Oktoplus).")
+        raise ErroMVO("Cada negociação é paga em um comprovante próprio: marque contas de uma negociação só "
+                      "(só a Oktoplus recebe várias comissões num comprovante).")
     total = round(sum(p.valor for p in pagamentos), 2)
     comp = _guardar_comprovante(db, dados, mime, total, valor_lido, data_lida, usuario)
     bateu = valor_lido is not None and abs(valor_lido - total) < 0.01
@@ -299,13 +335,39 @@ def pagar(db: Session, pagamentos: list[PagamentoMilhas], dados: bytes, mime: st
 
 
 def decidir_comprovante(db: Session, comp: ComprovanteMilhas, aprovar: bool, usuario: str | None,
-                        observacao: str | None = None, hoje: date | None = None) -> None:
-    """O Administrador libera (ou recusa) o pagamento cujo comprovante não bateu com o valor devido."""
+                        observacao: str | None = None, hoje: date | None = None, valor_pago: float | None = None) -> None:
+    """O Administrador libera (ou recusa) o pagamento cujo comprovante não bateu com o valor devido. Ao liberar,
+    informa o valor realmente pago: a diferença vira o ajuste da quantidade (usou menos ou mais milhas do que o
+    registrado) e fica na lista de ajustes, com o motivo."""
     if comp.status != "conferir":
         raise ErroMVO("Este comprovante já foi decidido.")
     hoje = hoje or date.today()
+    observacao = " ".join((observacao or "").split())[:500]
     pags = db.scalars(select(PagamentoMilhas).where(PagamentoMilhas.comprovante_id == comp.id,
-                                                    PagamentoMilhas.status == "conferir")).all()
+                                                    PagamentoMilhas.status == "conferir")
+                      .order_by(PagamentoMilhas.id)).all()
+    if aprovar:
+        pago = valor_pago if valor_pago is not None else comp.valor_lido
+        if pago is None or pago <= 0:
+            raise ErroMVO("Informe o valor que foi pago (o que está no comprovante).")
+        pago = round(pago, 2)
+        devido = round(sum(p.valor for p in pags), 2)
+        diferenca = round(pago - devido, 2)
+        if abs(diferenca) >= 0.01 and pags:
+            if len(observacao) < 5:
+                raise ErroMVO("O valor pago é diferente do devido: escreva o motivo do ajuste (usou menos ou mais milhas?).")
+            n, ultimo = pags[-1].negociacao, pags[-1]
+            pontos = 0
+            if ultimo.tipo == "vendedor" and n.apos_uso and n.por_ponto:
+                pontos = round(diferenca / n.por_ponto)   # a quantidade que o pagamento mostra a mais ou a menos
+                n.uso_ajuste = (n.uso_ajuste or 0) + pontos
+                ultimo.pontos += pontos
+            ultimo.valor = round(ultimo.valor + diferenca, 2)
+            db.add(AjusteNegociacao(negociacao_id=n.id, tipo="pagamento", pontos=pontos, valor_devolucao=diferenca,
+                                    motivo=f"Pagamento de R$ {pago:.2f} para R$ {devido:.2f} devidos: {observacao}"[:1000],
+                                    status="aplicado", comprovante_id=comp.id, usuario=comp.enviado_por,
+                                    decidido_por=usuario, decidido_em=datetime.now()))
+        comp.valor_lido = pago
     for p in pags:
         if aprovar:
             p.status, p.pago_em, p.pago_por = "pago", comp.data_lida or hoje, comp.enviado_por
@@ -313,10 +375,10 @@ def decidir_comprovante(db: Session, comp: ComprovanteMilhas, aprovar: bool, usu
             p.status, p.comprovante_id = "pendente", None
     comp.status = "aprovado" if aprovar else "recusado"
     comp.decidido_por, comp.decidido_em = usuario, datetime.now()
-    comp.observacao = " ".join((observacao or "").split())[:500] or None
+    comp.observacao = observacao or None
     db.flush()
     for conta_id in {p.negociacao.conta_id for p in pags if p.negociacao.conta_id and p.negociacao.apos_uso}:
-        if conta := db.get(ContaPrograma, conta_id):   # recusado: a conta volta a valer e o uso é conferido de novo
+        if conta := db.get(ContaPrograma, conta_id):   # o uso é conferido de novo com o que ficou decidido
             sincronizar_conta(db, conta)
 
 
@@ -335,6 +397,8 @@ def ajustar(db: Session, n: NegociacaoMilhas, pontos: int | None, motivo: str | 
         raise ErroMVO("Escreva o motivo do ajuste de saldo.")
     if not pontos or pontos <= 0:
         raise ErroMVO("Informe quantas milhas saem da negociação.")
+    if n.historico:
+        raise ErroMVO("Negociação do histórico da planilha: não tem saldo no estoque para ajustar.")
     aberto = db.scalar(select(AjusteNegociacao.id).where(AjusteNegociacao.negociacao_id == n.id,
                                                          AjusteNegociacao.status == "conferir"))
     if aberto:
@@ -420,6 +484,7 @@ def abertas(db: Session) -> list[PagamentoMilhas]:
 def a_usar(db: Session) -> tuple[float, int]:
     """O que ainda pode virar conta nas negociações após utilização, se todas as milhas forem usadas (R$, milhas)."""
     negs = db.scalars(select(NegociacaoMilhas).where(NegociacaoMilhas.status == "concluida",
+                                                     NegociacaoMilhas.historico.is_not(True),
                                                      NegociacaoMilhas.modalidade.in_(("uso_curto", "uso_30")))).all()
     if not negs:
         return 0.0, 0
@@ -431,7 +496,7 @@ def a_usar(db: Session) -> tuple[float, int]:
                                       PagamentoMilhas.status.in_(COBRE)).group_by(PagamentoMilhas.negociacao_id)).all())
     valor, pontos = 0.0, 0
     for n in negs:
-        livres = max(n.capacidade - max(int(usados.get(n.id) or 0), int(cobertos.get(n.id) or 0)), 0)
+        livres = max(n.capacidade - max(int(usados.get(n.id) or 0) + (n.uso_ajuste or 0), int(cobertos.get(n.id) or 0)), 0)
         pontos += livres
         valor += livres * n.por_ponto
     return round(valor, 2), pontos

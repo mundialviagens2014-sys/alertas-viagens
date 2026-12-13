@@ -13,12 +13,19 @@
   </div>
 </div>
 
-{% if fechada %}
+{% if fechada and n.historico %}
+<div class="cartao neg-concluida">
+  <h2>Histórico da planilha antiga</h2>
+  <p>Compra de <b>{{ n.pontos|pontos if n.pontos else "—" }}</b> milhas de {{ n.programa or "—" }} em {{ n.data_negociacao|data }}{% if n.valor is not none %}, por <b>{{ n.valor|dinheiro }}</b>{% if n.milheiro %} (milheiro de {{ n.milheiro|dinheiro }}){% endif %}{% endif %}.
+    {% if n.pagamento_planilha %}Pagamento na planilha: <b class="{{ 'menos' if n.pagamento_planilha == 'pendente' }}">{{ n.pagamento_planilha }}</b>{% if n.vencimento %} (prazo: {{ n.vencimento|data }}){% endif %}.{% endif %}</p>
+  <p class="muted pequeno">Fica só como registro: não entrou no estoque do MVO nem gera conta em Milhas a pagar.</p>
+</div>
+{% elif fechada %}
 <div class="cartao neg-concluida">
   <h2>Concluída em {{ n.concluida_em|datahora_ano }}</h2>
   <p><b>{{ n.pontos|pontos }}</b> milhas de {{ n.programa }} entraram no estoque, na conta de {{ n.colaborador.nome if n.colaborador else n.vendedor_nome }}.
     Custo real: <b>{{ n.custo_total|dinheiro }}</b> (milheiro de {{ n.milheiro_real|dinheiro }}).</p>
-  <p>{% if n.modalidade == "antecipado" %}Pagar ao vendedor <b>{{ n.valor|dinheiro }}</b> até <b>{{ n.vencimento|data }}</b> (5 dias úteis).
+  <p>{% if n.modalidade == "antecipado" %}Pagar ao vendedor <b>{{ n.valor|dinheiro }}</b> até <b>{{ n.vencimento|data }}</b> (5 dias úteis, no máximo). Se a conta começar a ser usada antes, o valor inteiro vence no dia do primeiro uso.
     {% elif n.modalidade == "uso_30" %}Após utilização: em <b>{{ n.vencimento|data }}</b> (30 dias corridos) paga o que foi usado até lá; o que for usado depois, em 1 dia útil.
     {% else %}Após utilização: cada uso é pago em 1 dia útil, proporcional ao que foi usado.{% endif %}
     {% if n.comissao %} Comissão da Oktoplus, paga em separado: <b>{{ n.comissao|dinheiro }}</b>.{% endif %}</p>
@@ -32,7 +39,7 @@
   <div class="neg-uso">
     <div><span>negociadas</span><b>{{ n.pontos|pontos }}</b></div>
     {% if n.pontos_ajustados %}<div><span>retiradas por ajuste</span><b>−{{ n.pontos_ajustados|pontos }}</b></div>{% endif %}
-    <div><span>usadas</span><b>{{ sit.usados|pontos }}</b></div>
+    <div><span>usadas{{ ' (com o acerto do Administrador)' if n.uso_ajuste }}</span><b>{{ sit.usados|pontos }}</b></div>
     <div><span>ainda a usar</span><b>{{ sit.a_usar|pontos }}</b></div>
     <div><span>pago</span><b>{{ sit.pago|dinheiro }}</b></div>
     <div><span>a pagar agora</span><b class="{{ 'menos' if sit.a_pagar }}">{{ sit.a_pagar|dinheiro }}</b></div>
@@ -75,7 +82,7 @@
   {% else %}<p class="pequeno">Todas as milhas desta negociação já foram usadas: não há o que retirar.</p>{% endif %}
   {% if ajustes %}
   <ul class="resumo-lado neg-ajustes-feitos" style="margin-top:1rem">
-    {% for a in ajustes %}<li><span>{{ a.criado_em|datahora_ano }} · −{{ a.pontos|pontos }} · {{ a.motivo }} <span class="muted">({{ a.usuario }})</span></span>
+    {% for a in ajustes %}<li><span>{{ a.criado_em|datahora_ano }} · {% if a.tipo == "pagamento" %}uso {{ ('+' if a.pontos > 0 else '−') ~ (a.pontos|abs|pontos) }}{% else %}−{{ a.pontos|pontos }}{% endif %} · {{ a.motivo }} <span class="muted">({{ a.usuario }})</span></span>
       <b>{{ {'aplicado': 'aplicado', 'conferir': 'aguardando o Administrador', 'recusado': 'recusado'}[a.status] }}</b></li>{% endfor %}
   </ul>
   {% endif %}
@@ -183,7 +190,7 @@
       <button class="btn primario">Registrar negociação</button>
       {% elif fechada %}
       <h2>Dados de contato</h2>
-      <p class="muted pequeno">Depois de concluída, só mudam o telefone, a chave PIX, a validade das milhas e as observações. Para tirar milhas, use “Ajustar o saldo da negociação”, acima.</p>
+      <p class="muted pequeno">Depois de concluída, só mudam o telefone, a chave PIX, a validade das milhas e as observações. {% if not n.historico %}Para tirar milhas, use o ajuste de saldo, acima.{% endif %}</p>
       <button class="btn primario" name="acao" value="salvar">Salvar</button>
       {% else %}
       <h2>Andamento</h2>

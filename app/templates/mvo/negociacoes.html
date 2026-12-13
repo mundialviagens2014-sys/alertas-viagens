@@ -46,9 +46,13 @@
     {% for chave, nome in status_neg.items() %}<option value="{{ chave }}" {{ 'selected' if status == chave }}>{{ nome }}</option>{% endfor %}</select>
   <select name="origem" aria-label="Origem" style="max-width:180px"><option value="">Todas as origens</option>
     {% for chave, nome in origens.items() %}<option value="{{ chave }}" {{ 'selected' if origem == chave }}>{{ nome }}</option>{% endfor %}</select>
+  <select name="historico" aria-label="Histórico da planilha" style="max-width:230px"><option value="">Sem o histórico da planilha</option>
+    <option value="1" {{ 'selected' if historico == '1' }}>Só o histórico da planilha</option>
+    <option value="pendentes" {{ 'selected' if historico == 'pendentes' }}>Histórico: pendentes na planilha</option></select>
   <button class="btn">Buscar</button>
-  {% if q or status or origem %}<a href="/negociacoes">Limpar</a>{% endif %}
+  {% if q or status or origem or historico %}<a href="/negociacoes">Limpar</a>{% endif %}
 </form>
+{% if hist.total %}<p class="muted pequeno" style="margin-top:-.4rem">Histórico da planilha antiga: <a href="/negociacoes?historico=1">{{ hist.total|pontos }} negociações</a>, fora do estoque e das contas a pagar. <a href="/negociacoes?historico=pendentes">{{ hist.pendentes }} com pagamento pendente na planilha</a> ({{ hist.valor_pendente|dinheiro }}).</p>{% endif %}
 
 {% if negociacoes %}
 <div class="rolagem">
@@ -61,7 +65,8 @@
         {% if n.status == 'aguardando' %}{% set espera = (agora - n.data_negociacao).days %}<div class="muted pequeno">{{ 'há ' ~ espera ~ ' dia' ~ ('s' if espera != 1) if espera > 0 else 'chegou hoje' }}</div>
         {% elif n.status == 'nao_fechada' and n.motivo %}<div class="muted pequeno">{{ motivos[n.motivo][1] if n.motivo in motivos else n.motivo }}</div>{% endif %}</td>
       <td><a href="/negociacoes/{{ n.id }}"><b>{{ n.vendedor_nome or "Sem nome ainda" }}</b></a>
-        {% if n.numero_op %}<div class="muted pequeno">op. {{ n.numero_op }}</div>{% endif %}</td>
+        {% if n.numero_op %}<div class="muted pequeno">op. {{ n.numero_op }}</div>{% endif %}
+        {% if n.historico %}<div class="muted pequeno">histórico da planilha{% if n.pagamento_planilha %} · <span class="{{ 'menos' if n.pagamento_planilha == 'pendente' }}">{{ n.pagamento_planilha }}</span>{% endif %}</div>{% endif %}</td>
       <td class="pequeno">{{ origens.get(n.origem, n.origem) }}</td>
       <td class="pequeno">{{ n.data_negociacao|data }}</td>
       <td>{{ n.programa or "—" }}</td>
@@ -80,6 +85,16 @@
 {% else %}
 <div class="vazio"><b>Nenhuma negociação {{ 'encontrada' if q or status or origem else 'registrada ainda' }}</b>
   Cole o print da Oktoplus acima ou use “Nova negociação” para as que chegam pelo WhatsApp.</div>
+{% endif %}
+{% if pode_importar %}
+<details class="cartao" style="margin-top:1.25rem">
+  <summary><b>Importar o histórico da planilha antiga</b></summary>
+  <p class="muted pequeno" style="margin-top:.6rem">Envie a planilha limpa (“Negociacoes oktoplus - limpa.xlsx”, aba Compras). Cada linha vira uma negociação do histórico: não entra no estoque nem gera conta a pagar. As inconsistências da coluna “Conferir” vão para as observações. Dá para enviar de novo: linha já importada não duplica.</p>
+  <form method="post" action="/negociacoes/importar" enctype="multipart/form-data" class="neg-print-acoes">
+    <input type="file" name="planilha" accept=".xlsx" required aria-label="Planilha limpa">
+    <button class="btn" onclick="this.textContent='Importando…'">Importar histórico</button>
+  </form>
+</details>
 {% endif %}
 <script>
 // colar o print (Ctrl+V) em qualquer lugar da página manda a imagem direto para a leitura

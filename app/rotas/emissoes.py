@@ -444,7 +444,7 @@ def _tela_emissao(request: Request, db: Session, usuario: Usuario, v: dict, pass
                       precos=precos, formas=FORMAS_EMISSAO, equipe=equipe, metodos=METODOS_PAGAMENTO,
                       agencias=agencias, pedido=pedido, companhias=opcoes_companhias(db),
                       contas_recebedoras=opcoes_contas_recebedoras(db), todas_as_contas=todas_as_contas,
-                      sem_controle=sem_controle)
+                      sem_controle=sem_controle, pagar_ao_usar=_pagar_ao_usar(db))
     resposta.status_code = status_code
     return resposta
 
@@ -586,7 +586,21 @@ async def salvar_emissao(request: Request, db: Session = Depends(get_db), usuari
            + (f" Pedido nº {pedido.id} marcado como emitido." if pedido else ""))
     if alerta:
         avisar(request, "Atenção: " + alerta[0].lower() + alerta[1:], "alerta")
+    devido = _pagar_ao_usar(db).get(emissao.conta_id) if emissao.conta_id else None
+    if devido:   # compra antecipada ainda não paga: começou a usar, o valor inteiro vence hoje
+        avisar(request, f"Pagamento imediato: esta conta é de compra antecipada ainda não paga. Com o uso, os "
+                        f"{_em_reais(devido['valor'])} de {devido['vendedor']} vencem hoje (Milhas a pagar).", "alerta")
     return voltar(f"/emissoes/{emissao.id}")
+
+
+def _pagar_ao_usar(db: Session) -> dict:
+    from ..mvo.pagamentos_milhas import a_pagar_ao_usar
+
+    return a_pagar_ao_usar(db)
+
+
+def _em_reais(valor: float) -> str:
+    return "R$ " + f"{valor:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
 
 
 @rotas.post("/emissoes/ler-imagem")
