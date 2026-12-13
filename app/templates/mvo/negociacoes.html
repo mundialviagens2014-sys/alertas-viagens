@@ -18,6 +18,16 @@
   <div class="numero"><b>{{ numeros.taxa ~ '%' if numeros.taxa is not none else '—' }}</b><span>taxa de conversão</span><small>concluídas ÷ (concluídas + não fechadas)</small></div>
 </div>
 
+{% if validades %}
+<div class="cartao neg-alerta">
+  <b>Milhas perto de vencer:</b> priorize a emissão nestas contas.
+  <ul class="resumo-lado" style="margin-top:.5rem">
+    {% for v in validades[:8] %}<li><a href="/contas/{{ v.conta.id }}">{{ v.conta.colaborador.nome }} · {{ v.conta.programa }}</a>
+      <b class="{{ 'menos' if v.urgente }}">{{ v.pontos|pontos }} vencem em {{ v.data|data }} ({{ 'hoje' if v.dias == 0 else v.dias ~ ' dia' ~ ('s' if v.dias != 1) }})</b></li>{% endfor %}
+  </ul>
+</div>
+{% endif %}
+
 <form class="cartao neg-print" method="post" action="/negociacoes/print" enctype="multipart/form-data" id="form-print">
   <div>
     <h2>Trazer da Oktoplus pelo print</h2>
@@ -56,8 +66,8 @@
       <td class="pequeno">{{ n.data_negociacao|data }}</td>
       <td>{{ n.programa or "—" }}</td>
       <td class="num">{{ n.pontos|pontos if n.pontos else "—" }}</td>
-      <td class="num">{{ 'R$ ' ~ n.valor|campo if n.valor is not none else "—" }}</td>
-      <td class="num">{{ 'R$ ' ~ n.milheiro|campo if n.milheiro else "—" }}</td>
+      <td class="num">{{ n.valor|dinheiro if n.valor is not none else "—" }}</td>
+      <td class="num">{{ n.milheiro|dinheiro if n.milheiro else "—" }}</td>
       <td class="pequeno">{{ modalidades.get(n.modalidade, n.modalidade).split(' (')[0].split(':')[0] }}{% if n.modalidade == 'uso_30' %} · 30 dias{% elif n.modalidade == 'uso_curto' %} · a cada uso{% endif %}
         {% if n.vencimento %}<div class="muted">{{ 'até ' if n.modalidade == 'antecipado' else 'em ' }}{{ n.vencimento|data }}</div>{% endif %}</td>
       <td class="acoes-linha"><a class="btn mini" href="/negociacoes/{{ n.id }}">Abrir</a></td>

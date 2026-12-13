@@ -259,13 +259,26 @@ def negociacoes_aguardando() -> int:
         return db.scalar(select(func.count(NegociacaoMilhas.id)).where(NegociacaoMilhas.status == "aguardando")) or 0
 
 
+@_por_30s
+def pagamentos_milhas_vencendo() -> int:
+    """Contas de milhas a pagar que vencem hoje ou já venceram (aparece no menu do Manager)."""
+    from datetime import date as _data
+
+    from .models_mvo import PagamentoMilhas
+
+    with SessionLocal() as db:
+        return db.scalar(select(func.count(PagamentoMilhas.id)).where(
+            PagamentoMilhas.status == "pendente", PagamentoMilhas.vencimento <= _data.today())) or 0
+
+
 def menu_lateral(usuario, modulo: str | None, pagina: str) -> list[dict]:
     """O menu do sistema atual, como a conta organizou (ver app/menu.py)."""
     from . import menu
 
     contadores = {"pedidos_abertos": pedidos_abertos, "compradores_milhas": compradores_milhas,
                   "contar_pendentes": contar_pendentes, "instagram_prontos": instagram_prontos,
-                  "respostas_whatsapp": respostas_whatsapp, "negociacoes_aguardando": negociacoes_aguardando}
+                  "respostas_whatsapp": respostas_whatsapp, "negociacoes_aguardando": negociacoes_aguardando,
+                  "pagamentos_milhas_vencendo": pagamentos_milhas_vencendo}
     return menu.montar(modulo or "", usuario, pagina, pode, contadores, {"api_whatsapp": api_whatsapp_pronta})
 
 
@@ -451,7 +464,7 @@ PAGINAS_DO_MODULO = {
                 "colaborador_form", "conta", "contas", "conta_form", "lancamentos", "lancamento_form", "transferencia", "fornecedores",
                 "fornecedor", "importar_manager", "clientes_manager", "cliente_manager", "cliente_manager_form",
                 "comissoes", "pedidos", "pedido_form", "agencias", "agencia", "agencia_form", "contratos",
-                "contratos_documentos", "contratos_modelos", "negociacoes",
+                "contratos_documentos", "contratos_modelos", "negociacoes", "pagamentos_milhas",
                 "compras_externas", "compra_externa_form", "programas", "programa_tipo", "markups-programa",
                 "markups-companhia", "grupos-produto", "classificacoes", "consolidadores", "franquias",
                 "venda_milhas", "cobrancas", "cobranca", "cobranca_nova", "cobranca_recebimento"},

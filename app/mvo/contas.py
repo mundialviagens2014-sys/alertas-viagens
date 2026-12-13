@@ -113,6 +113,10 @@ def recalcular_conta(db: Session, conta: ContaPrograma, hoje: date | None = None
     db.flush()
     for outra in contas_a_refazer:
         recalcular_conta(db, outra, hoje, _visitadas)
+    # conta comprada por negociação de milhas: cada uso abate da negociação e gera a conta a pagar proporcional
+    from .pagamentos_milhas import sincronizar_conta
+
+    sincronizar_conta(db, conta)
     return conta
 
 

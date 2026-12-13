@@ -19,6 +19,8 @@ PERMISSOES: dict[str, str] = {
     "comissoes_definir": "Definir o percentual de comissão e a meta de cada pessoa",
     "usuarios": "Equipe e acessos: criar e alterar usuários e ver o registro de acessos",
     "relatorios": "Relatórios, dados brutos e o resumo da agência na barra da direita (telas largas)",
+    "pagamentos_aprovar": "Liberar pagamento de milhas cujo comprovante não bate com o valor e conferir a devolução "
+                          "nos ajustes de saldo",
 }
 
 # O que cada função pode fazer foi decidido pelo dono da agência (ver as notas do projeto). Em 11/12/2026, à tarde:
@@ -37,8 +39,8 @@ PAPEIS: dict[str, dict] = {
         "nome": "Gestor",
         "descricao": "Tudo o que o Administrador faz (emissões e comissões de toda a equipe, metas, Equipe e acessos), "
                      "menos mudar as Configurações e ver os Relatórios e o resumo da barra da direita. Não cria nem "
-                     "altera Administradores.",
-        "permissoes": set(PERMISSOES) - {"configurar", "relatorios"},
+                     "altera Administradores e não libera pagamento de milhas com comprovante que não bate.",
+        "permissoes": set(PERMISSOES) - {"configurar", "relatorios", "pagamentos_aprovar"},
     },
     "emissor": {
         "nome": "Emissor",

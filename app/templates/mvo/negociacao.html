@@ -17,13 +17,70 @@
 <div class="cartao neg-concluida">
   <h2>Concluída em {{ n.concluida_em|datahora_ano }}</h2>
   <p><b>{{ n.pontos|pontos }}</b> milhas de {{ n.programa }} entraram no estoque, na conta de {{ n.colaborador.nome if n.colaborador else n.vendedor_nome }}.
-    Custo real: <b>R$ {{ n.custo_total|campo }}</b> (milheiro de R$ {{ n.milheiro_real|campo }}).</p>
-  <p>{% if n.modalidade == "antecipado" %}Pagar ao vendedor <b>R$ {{ n.valor|campo }}</b> até <b>{{ n.vencimento|data }}</b> (5 dias úteis).
+    Custo real: <b>{{ n.custo_total|dinheiro }}</b> (milheiro de {{ n.milheiro_real|dinheiro }}).</p>
+  <p>{% if n.modalidade == "antecipado" %}Pagar ao vendedor <b>{{ n.valor|dinheiro }}</b> até <b>{{ n.vencimento|data }}</b> (5 dias úteis).
     {% elif n.modalidade == "uso_30" %}Após utilização: em <b>{{ n.vencimento|data }}</b> (30 dias corridos) paga o que foi usado até lá; o que for usado depois, em 1 dia útil.
     {% else %}Após utilização: cada uso é pago em 1 dia útil, proporcional ao que foi usado.{% endif %}
-    {% if n.comissao %} Comissão da Oktoplus, paga em separado: <b>R$ {{ n.comissao|campo }}</b>.{% endif %}</p>
-  <div class="acoes">{% if n.conta_id %}<a class="btn primario" href="/contas/{{ n.conta_id }}">Abrir a conta (login, senha e saldo)</a>{% endif %}</div>
+    {% if n.comissao %} Comissão da Oktoplus, paga em separado: <b>{{ n.comissao|dinheiro }}</b>.{% endif %}</p>
+  <div class="acoes">{% if n.conta_id %}<a class="btn primario" href="/contas/{{ n.conta_id }}">Abrir a conta (login, senha e saldo)</a>{% endif %}
+    <a class="btn" href="/negociacoes/pagamentos">Milhas a pagar</a></div>
 </div>
+
+{% if sit %}
+<div class="cartao">
+  <h2>Uso e pagamentos</h2>
+  <div class="neg-uso">
+    <div><span>negociadas</span><b>{{ n.pontos|pontos }}</b></div>
+    {% if n.pontos_ajustados %}<div><span>retiradas por ajuste</span><b>−{{ n.pontos_ajustados|pontos }}</b></div>{% endif %}
+    <div><span>usadas</span><b>{{ sit.usados|pontos }}</b></div>
+    <div><span>ainda a usar</span><b>{{ sit.a_usar|pontos }}</b></div>
+    <div><span>pago</span><b>{{ sit.pago|dinheiro }}</b></div>
+    <div><span>a pagar agora</span><b class="{{ 'menos' if sit.a_pagar }}">{{ sit.a_pagar|dinheiro }}</b></div>
+    {% if sit.em_conferencia %}<div><span>aguardando o Administrador</span><b>{{ sit.em_conferencia|dinheiro }}</b></div>{% endif %}
+    {% if n.apos_uso %}<div><span>pode virar conta, se usar tudo</span><b>{{ sit.futuro|dinheiro }}</b></div>{% endif %}
+  </div>
+  {% if sit.credito_pontos %}<p class="pequeno"><b>Crédito de {{ sit.credito_pontos|pontos }} milhas:</b> já foram pagas e voltaram para a conta (emissão cancelada). O próximo uso consome esse crédito antes de gerar conta nova.</p>{% endif %}
+  {% if sit.pagamentos %}
+  <div class="rolagem">
+  <table class="tabela">
+    <thead><tr><th>Vence</th><th>Conta</th><th class="num">Milhas</th><th class="num">Valor</th><th>Situação</th></tr></thead>
+    <tbody>
+    {% for p in sit.pagamentos %}
+      <tr style="{{ 'opacity:.55' if p.status == 'cancelado' }}">
+        <td class="pequeno">{{ p.vencimento|data }}</td>
+        <td class="pequeno">{% if p.tipo == "comissao" %}Comissão da Oktoplus{% elif p.valor < 0 %}Devolução do vendedor (ajuste){% elif p.lancamento_id %}Uso{% if p.emissao_id %} · <a href="/emissoes/{{ p.emissao_id }}">emissão</a>{% endif %}{% else %}Antecipado{% endif %}</td>
+        <td class="num">{{ p.pontos|pontos if p.pontos else "—" }}</td>
+        <td class="num">{{ p.valor|dinheiro }}</td>
+        <td><span class="etiqueta {{ {'pendente': 'revisar', 'conferir': 'revisar', 'pago': 'ok', 'cancelado': 'off'}[p.status] }}">{{ {'pendente': 'a pagar', 'conferir': 'aguardando o Administrador', 'pago': 'pago', 'cancelado': 'cancelada'}[p.status] }}</span>
+          {% if p.pago_em %}<span class="muted pequeno">{{ p.pago_em|data }}</span>{% endif %}
+          {% if p.comprovante_id %}<a class="pequeno" href="/negociacoes/comprovantes/{{ p.comprovante_id }}" target="_blank" rel="noopener">comprovante</a>{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% elif n.apos_uso %}<p class="muted pequeno">Ainda sem contas: elas nascem quando as milhas são usadas numa emissão.</p>{% endif %}
+</div>
+
+<form class="cartao neg-ajuste" id="ajuste" method="post" action="/negociacoes/{{ n.id }}/ajuste" enctype="multipart/form-data">
+  <h2>Ajustar o saldo da negociação</h2>
+  <p class="muted pequeno">Use quando o vendedor retirar milhas que ainda não foram usadas. Dá para retirar até <b>{{ sit.retiravel|pontos }}</b> milhas{% if sit.retiravel_sem_devolucao < sit.retiravel %}; <b>{{ (sit.retiravel - sit.retiravel_sem_devolucao)|pontos }}</b> delas já foram pagas e só saem com a devolução do vendedor, o comprovante anexado e a conferência do Administrador{% endif %}. Todo ajuste fica registrado, com quem fez.</p>
+  {% if sit.retiravel > 0 %}
+  <div class="campos">
+    <div><label for="aj-pontos">Milhas que saem *</label>{{ campo_mil("pontos", none, id="aj-pontos", unidade="milhas", exemplo="10", extra="required") }}</div>
+    <div style="grid-column:span 2"><label for="aj-motivo">Motivo *</label><input id="aj-motivo" name="motivo" required minlength="5" maxlength="500" placeholder="ex.: o vendedor usou 10 mil milhas numa viagem dele"></div>
+    <div style="grid-column:1/-1"><label for="aj-comprovante">Comprovante da devolução {{ '(obrigatório para milhas já pagas)' }}</label><input id="aj-comprovante" type="file" name="comprovante" accept="image/*"></div>
+  </div>
+  <div class="acoes" style="margin-top:.9rem"><button class="btn" onclick="return confirm('Ajustar o saldo desta negociação? As milhas saem do estoque.')">Registrar ajuste</button></div>
+  {% else %}<p class="pequeno">Todas as milhas desta negociação já foram usadas: não há o que retirar.</p>{% endif %}
+  {% if ajustes %}
+  <ul class="resumo-lado neg-ajustes-feitos" style="margin-top:1rem">
+    {% for a in ajustes %}<li><span>{{ a.criado_em|datahora_ano }} · −{{ a.pontos|pontos }} · {{ a.motivo }} <span class="muted">({{ a.usuario }})</span></span>
+      <b>{{ {'aplicado': 'aplicado', 'conferir': 'aguardando o Administrador', 'recusado': 'recusado'}[a.status] }}</b></li>{% endfor %}
+  </ul>
+  {% endif %}
+</form>
+{% endif %}
 {% elif n.status == "nao_fechada" %}
 <div class="cartao neg-perdida">
   <h2>Não fechada</h2>
@@ -64,13 +121,13 @@
             {% if n.programa and n.programa not in programas %}<option selected>{{ n.programa }}</option>{% endif %}</select></div>
         <div><label for="pontos">Milhas anunciadas *</label>{{ campo_mil("pontos", n.pontos or none, id="pontos", unidade="milhas", exemplo="100", extra=trava) }}</div>
         <div><label for="valor">Valor ao vendedor (R$) *</label><input id="valor" name="valor" inputmode="decimal" value="{{ n.valor|campo if n.valor is not none else '' }}" placeholder="o valor da plataforma" {{ trava }}>
-          {% if n.milheiro %}<div class="ajuda">milheiro de R$ {{ n.milheiro|campo }}</div>{% endif %}</div>
+          {% if n.milheiro %}<div class="ajuda">milheiro de {{ n.milheiro|dinheiro }}</div>{% endif %}</div>
         <div style="grid-column:1/-1"><label for="modalidade">Pagamento *</label>
           <select id="modalidade" name="modalidade" {{ trava }}>{% for chave, nome in modalidades.items() %}<option value="{{ chave }}" {{ 'selected' if n.modalidade == chave }}>{{ nome }}</option>{% endfor %}</select>
           <div class="ajuda">O vencimento nunca cai em sábado, domingo ou feriado: vai para o próximo dia útil.</div></div>
-        <div><label for="comissao">Comissão da Oktoplus (R$)</label><input id="comissao" name="comissao" inputmode="decimal" value="{{ n.comissao|campo if n.comissao is not none else '' }}" placeholder="obrigatória na Oktoplus" {{ trava }}>
-          <div class="ajuda">Paga à Oktoplus, em separado. O vendedor recebe só o valor da plataforma.</div></div>
-        <div><label>Custo real</label><p class="neg-custo">{% if n.pontos and n.custo_total %}<b>R$ {{ n.custo_total|campo }}</b> · milheiro R$ {{ n.milheiro_real|campo }}{% else %}—{% endif %}</p>
+        <div><label for="comissao_pct">Comissão da Oktoplus (%)</label><input id="comissao_pct" name="comissao_pct" inputmode="decimal" value="{{ n.comissao_pct|campo if n.comissao_pct is not none else '' }}" placeholder="ex.: 5 (obrigatória na Oktoplus)" {{ trava }}>
+          <div class="ajuda" id="comissao-eco">{% if n.comissao is not none %}= {{ n.comissao|dinheiro }} sobre o valor da negociação. {% endif %}Devida inteira ao fechar e paga à Oktoplus no dia 15 do mês seguinte. O vendedor recebe só o valor da plataforma.</div></div>
+        <div><label>Custo real</label><p class="neg-custo">{% if n.pontos and n.custo_total %}<b>{{ n.custo_total|dinheiro }}</b> · milheiro {{ n.milheiro_real|dinheiro }}{% else %}—{% endif %}</p>
           <div class="ajuda">vendedor + comissão + consulta: é o custo que entra no estoque.</div></div>
       </div>
     </div>
@@ -126,7 +183,7 @@
       <button class="btn primario">Registrar negociação</button>
       {% elif fechada %}
       <h2>Dados de contato</h2>
-      <p class="muted pequeno">Depois de concluída, só mudam o telefone, a chave PIX, a validade das milhas e as observações. Ajuste de saldo e pagamentos pelo uso entram na próxima etapa.</p>
+      <p class="muted pequeno">Depois de concluída, só mudam o telefone, a chave PIX, a validade das milhas e as observações. Para tirar milhas, use “Ajustar o saldo da negociação”, acima.</p>
       <button class="btn primario" name="acao" value="salvar">Salvar</button>
       {% else %}
       <h2>Andamento</h2>

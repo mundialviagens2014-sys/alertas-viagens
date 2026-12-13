@@ -25,6 +25,10 @@ def preparar_mvo(db: Session) -> None:
     # preços B2B/B2C/B2F da versão anterior passam para a lista de preços
     migrar_precos_antigos(db)
     # programas de pontos de banco (Livelo, Esfera) contam em pontos, não em milhas
+    # negociações de milhas concluídas antes das contas a pagar: cria as que faltam
+    from .pagamentos_milhas import garantir
+
+    garantir(db)
     for prog in db.scalars(select(ProgramaMilhas).where(ProgramaMilhas.nome.in_(PROGRAMAS_PONTOS))):
         if prog.unidade in (None, "Milhas"):
             prog.unidade = "Pontos"

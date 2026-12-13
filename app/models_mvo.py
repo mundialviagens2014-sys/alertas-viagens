@@ -2,6 +2,7 @@
 from datetime import date, datetime
 
 from sqlalchemy import (
+    LargeBinary,
     BigInteger,
     Boolean,
     Date,
@@ -1056,7 +1057,9 @@ class NegociacaoMilhas(Base):
     programa: Mapped[str | None] = mapped_column(String(80))
     pontos: Mapped[int | None] = mapped_column(Integer)  # o que o vendedor anunciou (não o saldo todo dele)
     valor: Mapped[float | None] = mapped_column(Float)  # o que vai para o vendedor (o valor da plataforma)
-    comissao: Mapped[float | None] = mapped_column(Float)  # paga à Oktoplus, em separado
+    comissao_pct: Mapped[float | None] = mapped_column(Float)  # % sobre o valor da negociação (define a comissão)
+    comissao: Mapped[float | None] = mapped_column(Float)  # R$ pagos à Oktoplus, em separado (valor × %)
+    pontos_ajustados: Mapped[int] = mapped_column(Integer, default=0)  # retirados depois por ajuste de saldo
     consulta_custo: Mapped[float | None] = mapped_column(Float)  # custo da consulta de nome
     # vendedor
     vendedor_nome: Mapped[str | None] = mapped_column(String(160), index=True)
@@ -1103,3 +1106,101 @@ class NegociacaoMilhas(Base):
     @property
     def apos_uso(self) -> bool:
         return self.modalidade in ("uso_curto", "uso_30")
+
+    @property
+    def capacidade(self) -> int:
+        """Os pontos da negociação que contam hoje: os anunciados menos os retirados por ajuste."""
+        return max((self.pontos or 0) - (self.pontos_ajustados or 0), 0)
+
+    @property
+    def por_ponto(self) -> float:
+        """R$ ao vendedor por ponto (o proporcional de cada uso sai daqui)."""
+        return (self.valor or 0) / self.pontos if self.pontos else 0.0
+
+
+STATUS_PAGAMENTO_MILHAS = {"pendente": "A pagar", "conferir": "Aguardando o Administrador", "pago": "Pago",
+                           "cancelado": "Cancelado"}
+
+
+class UsoNegociacao(Base):
+    """Pontos de uma negociação usados por uma emissão (a emissão abate primeiro da negociação mais antiga da
+    conta). Refeito a cada recálculo da conta (mvo/pagamentos_milhas.py)."""
+
+    __tablename__ = "usos_negociacao"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    negociacao_id: Mapped[int] = mapped_column(ForeignKey("negociacoes_milhas.id", ondelete="CASCADE"), index=True)
+    lancamento_id: Mapped[int] = mapped_column(Integer, index=True)
+    emissao_id: Mapped[int | None] = mapped_column(Integer, index=True)
+    pontos: Mapped[int] = mapped_column(Integer)
+    data_uso: Mapped[date] = mapped_column(Date)
+
+
+class ComprovanteMilhas(Base):
+    """O comprovante (print do PIX) de um pagamento de milhas ou da devolução de um ajuste. A IA lê o valor; se
+    não bater com o devido, o Administrador decide."""
+
+    __tablename__ = "comprovantes_milhas"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    imagem: Mapped[bytes] = mapped_column(LargeBinary)
+    mime: Mapped[str] = mapped_column(String(40), default="image/jpeg")
+    impressao: Mapped[str] = mapped_column(String(64), index=True)  # SHA-256: o mesmo comprovante não vale duas vezes
+    valor_lido: Mapped[float | None] = mapped_column(Float)
+    data_lida: Mapped[date | None] = mapped_column(Date)
+    valor_esperado: Mapped[float] = mapped_column(Float, default=0.0)
+    status: Mapped[str] = mapped_column(String(12), default="conferir", index=True)  # bateu, conferir, aprovado, recusado
+    observacao: Mapped[str | None] = mapped_column(Text)
+    enviado_por: Mapped[str | None] = mapped_column(String(120))
+    enviado_em: Mapped[datetime] = mapped_column(DateTime, default=agora)
+    decidido_por: Mapped[str | None] = mapped_column(String(120))
+    decidido_em: Mapped[datetime | None] = mapped_column(DateTime)
+
+
+class PagamentoMilhas(Base):
+    """Uma conta a pagar das negociações de milhas: ao vendedor (antecipado inteiro; após utilização, proporcional
+    a cada uso) ou a comissão da Oktoplus (inteira, ao fechar; paga no dia 15 do mês seguinte)."""
+
+    __tablename__ = "pagamentos_milhas"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    negociacao_id: Mapped[int] = mapped_column(ForeignKey("negociacoes_milhas.id", ondelete="CASCADE"), index=True)
+    tipo: Mapped[str] = mapped_column(String(10), default="vendedor", index=True)  # vendedor, comissao
+    pontos: Mapped[int] = mapped_column(Integer, default=0)
+    valor: Mapped[float] = mapped_column(Float, default=0.0)
+    vencimento: Mapped[date] = mapped_column(Date, index=True)
+    status: Mapped[str] = mapped_column(String(10), default="pendente", index=True)  # ver STATUS_PAGAMENTO_MILHAS
+    lancamento_id: Mapped[int | None] = mapped_column(Integer, index=True)  # o uso que gerou (após utilização)
+    emissao_id: Mapped[int | None] = mapped_column(Integer, index=True)
+    comprovante_id: Mapped[int | None] = mapped_column(ForeignKey("comprovantes_milhas.id", ondelete="SET NULL"), index=True)
+    pago_em: Mapped[date | None] = mapped_column(Date)
+    pago_por: Mapped[str | None] = mapped_column(String(120))
+    criado_em: Mapped[datetime] = mapped_column(DateTime, default=agora)
+
+    negociacao: Mapped["NegociacaoMilhas"] = relationship()
+    comprovante: Mapped["ComprovanteMilhas | None"] = relationship()
+
+
+class AjusteNegociacao(Base):
+    """Retirada de pontos de uma negociação concluída (o vendedor tirou a disponibilidade). Ponto sensível a
+    fraude: só vale para pontos não pagos; para pontos já pagos, só com a devolução do proporcional, comprovante
+    anexado e conferência do Administrador."""
+
+    __tablename__ = "ajustes_negociacao"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    negociacao_id: Mapped[int] = mapped_column(ForeignKey("negociacoes_milhas.id", ondelete="CASCADE"), index=True)
+    pontos: Mapped[int] = mapped_column(Integer)
+    pontos_pagos: Mapped[int] = mapped_column(Integer, default=0)  # a parte já paga ao vendedor (exige devolução)
+    valor_devolucao: Mapped[float] = mapped_column(Float, default=0.0)
+    motivo: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(10), default="aplicado", index=True)  # aplicado, conferir, recusado
+    comprovante_id: Mapped[int | None] = mapped_column(ForeignKey("comprovantes_milhas.id", ondelete="SET NULL"))
+    lancamento_id: Mapped[int | None] = mapped_column(Integer)
+    usuario: Mapped[str | None] = mapped_column(String(120))
+    criado_em: Mapped[datetime] = mapped_column(DateTime, default=agora, index=True)
+    decidido_por: Mapped[str | None] = mapped_column(String(120))
+    decidido_em: Mapped[datetime | None] = mapped_column(DateTime)
+
+    negociacao: Mapped["NegociacaoMilhas"] = relationship()
+    comprovante: Mapped["ComprovanteMilhas | None"] = relationship()

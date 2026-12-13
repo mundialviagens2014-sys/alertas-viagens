@@ -52,8 +52,8 @@ def pendencias(n: NegociacaoMilhas) -> list[str]:
         falta.append("Quantidade de milhas")
     if n.valor is None or n.valor <= 0:
         falta.append("Valor a pagar ao vendedor")
-    if n.origem == "oktoplus" and n.comissao is None:
-        falta.append("Comissão da Oktoplus (se não houver, preencha 0)")
+    if n.origem == "oktoplus" and n.comissao_pct is None and n.comissao is None:
+        falta.append("Comissão da Oktoplus, em % (se não houver, preencha 0)")
     if n.consulta_nome == "restricao" and n.modalidade == "antecipado":
         falta.append("Nome com restrição não pode ser antecipado: proponha ao vendedor o pagamento após utilização "
                      "(se ele não aceitar, marque como não fechada)")
@@ -137,6 +137,10 @@ def concluir(db: Session, n: NegociacaoMilhas, usuario: str | None, hoje: date |
         n.vencimento = somar_dias_corridos(hoje, DIAS_CORRIDOS_LONGO)
     else:
         n.vencimento = None
+    db.flush()
+    from .pagamentos_milhas import ao_concluir
+
+    ao_concluir(db, n, hoje)   # o antecipado inteiro e a comissão da Oktoplus viram contas a pagar
 
 
 def nao_fechar(n: NegociacaoMilhas, motivo: str, detalhe: str | None) -> None:

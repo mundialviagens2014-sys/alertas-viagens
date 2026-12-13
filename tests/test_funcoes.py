@@ -16,11 +16,11 @@ AGORA = datetime.now().replace(hour=12, minute=0, second=0, microsecond=0)
 
 def test_o_que_cada_funcao_pode():
     assert PAPEIS["admin"]["permissoes"] == set(PERMISSOES)
-    assert PAPEIS["gestor"]["permissoes"] == set(PERMISSOES) - {"configurar", "relatorios"}
+    assert PAPEIS["gestor"]["permissoes"] == set(PERMISSOES) - {"configurar", "relatorios", "pagamentos_aprovar"}
     assert PAPEIS["emissor"]["permissoes"] == {"alertas", "milhas_ver", "emitir", "senhas", "exportar"}
     assert PAPEIS["atendente"]["permissoes"] == {"alertas"}
     for papel in ("gestor", "emissor", "atendente"):
-        assert not PAPEIS[papel]["permissoes"] & {"configurar", "relatorios"}, papel
+        assert not PAPEIS[papel]["permissoes"] & {"configurar", "relatorios", "pagamentos_aprovar"}, papel
     for papel in ("emissor", "atendente"):
         assert not PAPEIS[papel]["permissoes"] & {"usuarios", "emissoes_todas", "comissoes_equipe", "comissoes_definir"}
 

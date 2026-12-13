@@ -2588,3 +2588,45 @@ p.aviso-contrato { padding: .55rem .75rem; border-radius: 8px; background: var(-
 .neg-alerta { border-left: 3px solid var(--alerta); background: var(--alerta-fundo); }
 .neg-conferir input, .neg-conferir select { min-width: 6rem; }
 .neg-lido { border-color: var(--azul-texto) !important; background: var(--azul-claro) !important; }
+
+/* ---------------------------------------------------------------- milhas a pagar (13/12/2026) */
+.pm-fila { border-left: 3px solid var(--alerta); }
+.pm-fila-item { display: flex; gap: .8rem 1.5rem; align-items: center; justify-content: space-between; flex-wrap: wrap; padding: .8rem 0; border-top: 1px solid var(--linha); }
+.pm-fila-item > div { min-width: 0; flex: 1 1 320px; }
+.pm-decidir { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; }
+.pm-decidir input { max-width: 220px; }
+.pm-baixa { display: flex; gap: 1rem 1.5rem; align-items: center; justify-content: space-between; flex-wrap: wrap; margin-top: 1rem; }
+.pm-baixa h2 { margin: 0 0 .25rem; }
+.pm-baixa p { margin: 0; max-width: 64ch; }
+.pm-total { margin-top: .5rem !important; font-weight: 600; }
+.pm-ajustes { border-left: 3px solid var(--alerta); }
+.pm-cal-topo { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: .8rem; }
+.pm-cal-topo h2 { margin: 0; }
+.pm-cal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.pm-cal-semana { padding: .2rem .4rem; color: var(--tinta-2); font-size: .72rem; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; }
+.pm-dia { min-height: 92px; padding: .4rem .45rem; border: 1px solid var(--linha); border-radius: 8px; background: var(--papel); font-size: .78rem; min-width: 0; }
+.pm-dia.fora { opacity: .4; }
+.pm-dia.hoje { border-color: var(--azul-texto); box-shadow: inset 0 0 0 1px var(--azul-texto); }
+.pm-dia.tem { background: var(--azul-claro); }
+.pm-dia.atrasado { background: var(--alerta-fundo); }
+.pm-dia-numero { display: block; color: var(--tinta-2); font-weight: 600; }
+.pm-dia-nome { display: none; }
+.pm-dia b { display: block; margin: .15rem 0; font-size: .86rem; }
+.pm-dia ul { margin: 0; padding: 0; list-style: none; }
+.pm-dia li { display: flex; justify-content: space-between; gap: .4rem; color: var(--tinta-2); }
+.pm-dia li span { flex: none; }
+.pm-dia li { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+@media (max-width: 760px) {
+  .pm-cal { grid-template-columns: 1fr; }
+  .pm-cal-semana, .pm-dia:not(.tem):not(.hoje) { display: none; }
+  .pm-dia { min-height: 0; }
+  .pm-dia-nome { display: inline; }
+}
+.neg-uso { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: .6rem; margin: .6rem 0 1rem; }
+.neg-uso div { padding: .55rem .7rem; border: 1px solid var(--linha); border-radius: 10px; }
+.neg-uso span { display: block; color: var(--tinta-2); font-size: .76rem; }
+.neg-uso b { font-size: 1.05rem; }
+.neg-ajuste { border-left: 3px solid var(--alerta); }
+.so-leitor { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.neg-ajustes-feitos li { flex-wrap: wrap; gap: .2rem .8rem; }
+.neg-ajustes-feitos li b { white-space: nowrap; }

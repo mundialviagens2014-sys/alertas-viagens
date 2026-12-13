@@ -36,7 +36,7 @@ def test_dias_uteis_e_feriados():
 BASE = {"origem": "oktoplus", "numero_op": "8400782101697", "programa": "Smiles", "pontos": "100", "valor": "1.340,00",
         "modalidade": "antecipado", "vendedor_nome": "ana souza", "vendedor_cpf": CPF, "vendedor_telefone": "(85) 99999-0000",
         "chave_pix": "ana@exemplo.com"}
-TRIAGEM = {"comissao": "60,00", "consulta_nome": "limpo", "consulta_custo": "5,00", "cpfs_usados": "3",
+TRIAGEM = {"comissao_pct": "5", "consulta_nome": "limpo", "consulta_custo": "5,00", "cpfs_usados": "3",
            "pontuacao_confere": "1", "sem_bloqueio": "1", "teste_emissao": "sem_facial"}
 
 
@@ -55,14 +55,14 @@ def test_triagem_trava_e_a_conclusao_da_entrada_no_estoque(db, admin):
 
     r = admin.post(f"/negociacoes/{n.id}", data={**BASE, **TRIAGEM, "acao": "concluir"})
     db.refresh(n)
-    assert n.status == "concluida" and n.custo_total == 1405 and n.milheiro == 13.4 and n.milheiro_real == 14.05
+    assert n.status == "concluida" and n.comissao == 67 and n.custo_total == 1412 and n.milheiro == 13.4 and n.milheiro_real == 14.12
     assert n.vencimento == somar_dias_uteis(date.today(), 5)
     col = db.query(Colaborador).one()
     conta = db.query(ContaPrograma).one()
     lanc = db.query(Lancamento).one()
     assert col.nome == "ANA SOUZA" and col.cpf == "52998224725" and col.pix == "ana@exemplo.com"
-    assert conta.programa == "Smiles" and conta.saldo == 100_000 and round(conta.custo_total, 2) == 1405
-    assert lanc.tipo == "compra" and lanc.pontos == 100_000 and lanc.valor == 1405 and "Negociação de milhas" in lanc.observacao
+    assert conta.programa == "Smiles" and conta.saldo == 100_000 and round(conta.custo_total, 2) == 1412
+    assert lanc.tipo == "compra" and lanc.pontos == 100_000 and lanc.valor == 1412 and "Negociação de milhas" in lanc.observacao
     assert "entraram no estoque" in r.text and f"/contas/{conta.id}" in r.text
 
     # concluída: o que mexe no estoque fica travado; não vira "não fechada" nem se exclui

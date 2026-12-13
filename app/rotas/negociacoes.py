@@ -55,7 +55,13 @@ def _preencher(n: NegociacaoMilhas, form) -> None:
         n.programa = _texto(form.get("programa"), 80)
         n.pontos = ler_mil(form.get("pontos"))
         n.valor = ler_numero(form.get("valor"))
-        n.comissao = ler_numero(form.get("comissao"))
+        # a comissão da Oktoplus é uma porcentagem do valor da negociação
+        n.comissao_pct = ler_numero(form.get("comissao_pct"))
+        if n.comissao_pct is not None:
+            n.comissao_pct = min(max(n.comissao_pct, 0.0), 100.0)
+            n.comissao = round((n.valor or 0) * n.comissao_pct / 100, 2)
+        else:
+            n.comissao = None
         n.consulta_custo = ler_numero(form.get("consulta_custo"))
         n.vendedor_nome = _texto(form.get("vendedor_nome"))
         n.vendedor_cpf = so_digitos(str(form.get("vendedor_cpf") or ""))[:14] or None
@@ -103,16 +109,28 @@ def lista(request: Request, status: str = "", origem: str = "", q: str = "", db:
     # entre as que esperam contato, a que espera há mais tempo vem na frente
     esperando = sorted((n for n in negociacoes if n.status == "aguardando"), key=lambda n: n.data_negociacao)
     negociacoes = esperando + [n for n in negociacoes if n.status != "aguardando"]
+    from ..mvo.pagamentos_milhas import validades_proximas
+
     return render(request, "mvo/negociacoes.html", usuario, negociacoes=negociacoes, numeros=ng.conversao(db),
+                  validades=validades_proximas(db),
                   status=status, origem=origem, q=q, origens=ORIGENS_NEGOCIACAO, status_neg=STATUS_NEGOCIACAO,
                   modalidades=MODALIDADES_NEGOCIACAO, motivos=MOTIVOS_NEGOCIACAO, agora=datetime.now())
 
 
 def _ficha(request: Request, db: Session, usuario: Usuario, n: NegociacaoMilhas, status_code: int = 200):
+    from ..models_mvo import AjusteNegociacao
+    from ..mvo import pagamentos_milhas as pm
+
+    sit, ajustes = None, []
+    if n.id and n.status == "concluida":
+        sit = pm.situacao(db, n)
+        ajustes = db.scalars(select(AjusteNegociacao).where(AjusteNegociacao.negociacao_id == n.id)
+                             .order_by(AjusteNegociacao.criado_em.desc())).all()
     resposta = render(request, "mvo/negociacao.html", usuario, pagina="negociacoes", n=n, programas=_programas(db),
                       origens=ORIGENS_NEGOCIACAO, status_neg=STATUS_NEGOCIACAO, modalidades=MODALIDADES_NEGOCIACAO,
                       motivos=MOTIVOS_NEGOCIACAO, falta=ng.pendencias(n) if n.status != "concluida" else [],
-                      alertas=ng.alertas(n), eh_smiles=ng.eh_smiles(n), consulta_obrigatoria=ng.consulta_obrigatoria(n))
+                      alertas=ng.alertas(n), eh_smiles=ng.eh_smiles(n), consulta_obrigatoria=ng.consulta_obrigatoria(n),
+                      sit=sit, ajustes=ajustes)
     resposta.status_code = status_code
     return resposta
 

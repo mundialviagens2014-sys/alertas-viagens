@@ -82,6 +82,8 @@ MENUS: dict[str, tuple[Secao, ...]] = {
                  ("lancamentos", "lancamento_form", "transferencia")),
             Item("cobrancas", "Cobranças", "/cobrancas", "banknote",
                  ("cobrancas", "cobranca", "cobranca_nova", "cobranca_recebimento"), requer=("emitir",)),
+            Item("pagamentos_milhas", "Milhas a pagar", "/negociacoes/pagamentos", "receipt-text", ("pagamentos_milhas",),
+                 requer=("milhas_operar", "custos"), contador="pagamentos_milhas_vencendo"),
             Item("venda_milhas", "Venda de milhas", "/venda-milhas", "hand-coins", ("venda_milhas",),
                  requer=("custos",), contador="compradores_milhas"),
         )),
