@@ -645,6 +645,8 @@ ACOES_REGISTRO: dict[str, str] = {
     "senha_link_enviado": "Pediu link de \"Esqueci minha senha\" (e-mail enviado)",
     "senha_link_falhou": "Pediu link de \"Esqueci minha senha\" (e-mail não enviado)",
     "senha_link_sem_email": "Pediu link de \"Esqueci minha senha\" (conta sem e-mail ou desativada)",
+    "vm_bloqueio": "Bloqueou uma pessoa no robô de venda de milhas",
+    "vm_desbloqueio": "Desbloqueou uma pessoa no robô de venda de milhas",
     "senha_link_sem_conta": "Pediu link de \"Esqueci minha senha\" (login ou e-mail não encontrado)",
     "senha_redefinida_email": "Criou senha nova pelo link do e-mail",
     "precos_alterados": "Alterou programas e preços",

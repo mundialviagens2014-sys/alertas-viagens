@@ -89,6 +89,12 @@
               title="{{ 'Já respondido em ' ~ emissao.grupo if emissao.mensagem else 'Depois de emitir: o robô responde o pedido em ' ~ emissao.grupo ~ ' com “' ~ emissao.texto ~ '”' }}">{{ "Emitido ✓" if emissao.mensagem else "Emitido" }}</button>
           </form>{% endif %}
           {% if escolhido.link_telegram %}<a class="btn mini" href="{{ escolhido.link_telegram }}" target="_blank" rel="noopener"><span class="so-largo">Abrir no&nbsp;</span>Telegram</a>{% endif %}
+          {% if escolhido_bloqueado %}<a class="etiqueta revisar" href="/venda-milhas#bloqueados" title="O robô ignora esta pessoa. Desbloqueie em Venda de milhas → Bloqueados no robô">bloqueado no robô</a>
+          {% else %}<form class="inline" method="post" action="/venda-milhas/bloqueios"
+            data-confirmar="Bloquear {{ escolhido.nome or 'esta pessoa' }} no robô? Ele para de responder os pedidos dela e de mostrar em Querem comprar. No Telegram nada muda.">
+            <input type="hidden" name="autor_id" value="{{ escolhido.autor_id }}"><input type="hidden" name="usuario" value="{{ escolhido.usuario or '' }}">
+            <input type="hidden" name="nome" value="{{ escolhido.nome or '' }}"><input type="hidden" name="voltar" value="/venda-milhas/conversas?c={{ escolhido.autor_id }}">
+            <button class="btn mini fantasma vm-bloquear" title="O robô para de responder esta pessoa (no Telegram nada muda)"><svg class="menu-icone" aria-hidden="true"><use href="#i-ban"/></svg><span class="so-largo">Bloquear no robô</span></button></form>{% endif %}
         </div>
       </header>
 

@@ -12,6 +12,7 @@ from app.collectors import telegram_vendas
 from app.main import app
 from app.models import Usuario
 from app.models_mvo import (
+    BloqueioVendaMilhas,
     Colaborador,
     CompraExterna,
     ContaPrograma,
@@ -1385,3 +1386,56 @@ def test_emitido_responde_o_pedido_no_grupo(db, site):
     assert not db.get(GrupoCompradores, balcao.id).avisar_emissao
     from app.models_mvo import CompradorMilhas
     assert vm.estado_emissao(db, db.query(CompradorMilhas).filter_by(autor_id=10).one()) is None
+
+
+def test_bloquear_pessoa_no_robo(db, site):
+    """Bloqueado no robô (14/12): não responde os pedidos, não cria "Querem comprar"; no Telegram nada muda."""
+    _estoque(db)
+    db.add(GrupoCompradores(identificador="@compradores"))
+    db.commit()
+    vm.salvar(db, {"ligado": "1", "fora": "Azul Fidelidade"})
+    falso = TelegramFalso()
+    chato, ana = Pessoa(50, "Concorrente", username="ConcorrenteMilhas"), Pessoa(51, "Ana")
+    falso.grupos["@compradores"] = [Msg(1, "bom dia", 51, autor=ana)]
+    _rodada(db, falso)  # 1ª leitura: só marca onde parou
+
+    # bloqueado pelo @ (digitado na tela, com @ e maiúsculas), antes de o robô conhecer o id
+    r = site.post("/venda-milhas/bloqueios", data={"usuario": "https://t.me/@concorrentemilhas", "motivo": "concorrente"})
+    assert "bloqueado no robô" in r.text and "No Telegram nada muda" in r.text
+    falso.grupos["@compradores"] += [Msg(2, "Compro Smiles 100k", 50, autor=chato), Msg(3, "Compro Smiles 50k", 51, autor=ana)]
+    resumo = _rodada(db, falso)
+    assert [e[2] for e in falso.enviadas] == [3]                      # só a Ana recebeu o preço
+    pulada = db.query(RespostaVendaMilhas).filter_by(mensagem_id=2).one()
+    assert (pulada.situacao, pulada.motivo, pulada.autor_id) == ("pulada", vm.MOTIVO_BLOQUEADO, 50)
+    assert resumo["puladas"] == 1
+
+    # responder ao preço e chamar no privado também não viram "Querem comprar"
+    agora = datetime.now(timezone.utc) + timedelta(seconds=5)
+    preco_da_ana = falso.enviadas[0]
+    falso.grupos["@compradores"].append(Msg(4, "fecho", 50, reply_to_msg_id=1001, autor=chato))
+    falso.privado = {50: [Msg(1, "quanto o milheiro da smiles?", 50, date=agora)]}
+    falso.dialogos = [Dialogo(chato, agora)]
+    _rodada(db, falso)
+    assert db.query(InteressadoMilhas).filter_by(autor_id=50).count() == 0 and preco_da_ana
+
+    # a tela: a lista de bloqueados, a etiqueta no registro e o desbloqueio
+    tela = site.get("/venda-milhas").text
+    assert 'id="bloqueados"' in tela and "@concorrentemilhas" in tela and "concorrente" in tela
+    assert "bloqueado no robô</span>" in tela
+    bloqueio = db.query(BloqueioVendaMilhas).one()
+    assert (bloqueio.usuario, bloqueio.por) == ("concorrentemilhas", "Administrador")
+    assert "desbloqueado" in site.post(f"/venda-milhas/bloqueios/{bloqueio.id}/desbloquear").text
+    assert db.query(BloqueioVendaMilhas).count() == 0
+    falso.grupos["@compradores"].append(Msg(2000, "Compro Smiles 30k", 50, autor=chato))   # depois das mensagens do robô
+    _rodada(db, falso)
+    assert 2000 in [e[2] for e in falso.enviadas]                    # desbloqueado: volta a receber o preço
+
+    # pelo botão (id e @): o cartão "Querem comprar" aberto dessa pessoa sai da lista
+    vm.registrar_interessado(db, "grupo", 51, "Ana", None, "quero 50k")
+    db.commit()
+    site.post("/venda-milhas/bloqueios", data={"autor_id": "51", "nome": "Ana", "voltar": "/venda-milhas#interessados"})
+    assert db.query(InteressadoMilhas).filter_by(autor_id=51).one().situacao == "descartado"
+    assert "Informe o @" in site.post("/venda-milhas/bloqueios", data={"usuario": "  "}).text
+    # bloquear a mesma pessoa de novo não duplica
+    site.post("/venda-milhas/bloqueios", data={"autor_id": "51"})
+    assert db.query(BloqueioVendaMilhas).count() == 1

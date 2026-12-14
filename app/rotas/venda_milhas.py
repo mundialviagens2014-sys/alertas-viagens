@@ -25,7 +25,7 @@ from ..models_mvo import (
 from ..mvo import avisos_aparelho
 from ..mvo import venda_milhas as vm
 from ..mvo.contas import registrar
-from ..web import Inteiro, avisar, exigir, ip_de, render, voltar
+from ..web import Inteiro, avisar, destino_seguro, exigir, ip_de, render, voltar
 
 rotas = APIRouter()
 pode_ver = exigir("custos")
@@ -84,7 +84,14 @@ def tela(request: Request, buscar: Inteiro = 0, abrir: str = "", db: Session = D
                   pedem_emitido=vm.grupos_que_pedem_emitido(db, [i.autor_id for i in [*novos, *vistos]]),
                   conversas_novas=len(vm.nao_lidas(db)),
                   abrir=abrir, **_personalizacoes(db),
-                  descrever_regra=vm.descrever_regra, acoes_regra=vm.ACOES_REGRA)
+                  descrever_regra=vm.descrever_regra, acoes_regra=vm.ACOES_REGRA,
+                  lista_bloqueados=vm.lista_de_bloqueados(db), bloqueado=_bloqueado_em(db))
+
+
+def _bloqueado_em(db: Session):
+    """Para os modelos: bloqueado(autor_id, usuario) diz se a pessoa está na lista do robô."""
+    lista = vm.bloqueados(db)
+    return lambda autor_id=None, usuario=None: vm.esta_bloqueado(lista, autor_id, usuario)
 
 
 @rotas.get("/venda-milhas/painel")
@@ -497,6 +504,8 @@ def conversas(request: Request, c: Inteiro = 0, todas: Inteiro = 0, db: Session 
         ultimas[comprador.id] = db.scalar(select(MensagemCompradorMilhas).where(
             MensagemCompradorMilhas.comprador_id == comprador.id).order_by(MensagemCompradorMilhas.id.desc()))
     return render(request, "mvo/venda_milhas_conversas.html", usuario, conversas=lista, escolhido=escolhido,
+                  escolhido_bloqueado=bool(escolhido) and vm.esta_bloqueado(vm.bloqueados(db), escolhido.autor_id,
+                                                                            escolhido.usuario),
                   aberta=bool(c), todas=bool(todas), nao_lidas=vm.nao_lidas(db), ultimas=ultimas, hoje=date.today(),
                   no_grupo=_no_grupo(db, escolhido) if escolhido else None, agendador=settings.coleta_automatica,
                   emissao=vm.estado_emissao(db, escolhido),
@@ -604,3 +613,41 @@ def marcar_interessado(interessado_id: int, request: Request, situacao: str = Fo
         interessado.atendido_por = usuario.nome if situacao != "novo" else None
         db.commit()
     return voltar("/venda-milhas#interessados")
+
+
+# ---------------------------------------------------------------- bloqueados no robô (14/12)
+
+
+@rotas.post("/venda-milhas/bloqueios")
+async def bloquear(request: Request, db: Session = Depends(get_db), usuario: Usuario = Depends(pode_ver)):
+    """O robô passa a ignorar a pessoa: não responde os pedidos dela nem cria "Querem comprar". Não mexe no Telegram."""
+    form = await request.form()
+    destino = destino_seguro(form.get("voltar"), "/venda-milhas#bloqueados")
+    try:
+        autor_id = int(str(form.get("autor_id") or "0").strip() or 0) or None
+    except ValueError:
+        autor_id = None
+    try:
+        item = vm.bloquear(db, autor_id, str(form.get("usuario") or ""), str(form.get("nome") or "") or None,
+                           str(form.get("motivo") or "").strip() or None, usuario.nome)
+    except ValueError as erro:
+        avisar(request, str(erro), "erro")
+        return voltar(destino)
+    quem = item.nome or (f"@{item.usuario}" if item.usuario else f"id {item.autor_id}")
+    registrar(db, usuario, "vm_bloqueio", f"telegram:{item.autor_id or item.usuario}", f"bloqueou {quem}"[:250], ip_de(request))
+    db.commit()
+    avisar(request, f"{quem} bloqueado no robô: ele não responde mais os pedidos dessa pessoa nem a mostra em “Querem comprar”. "
+                    "No Telegram nada muda.")
+    return voltar(destino)
+
+
+@rotas.post("/venda-milhas/bloqueios/{bloqueio_id}/desbloquear")
+def desbloquear(bloqueio_id: int, request: Request, db: Session = Depends(get_db), usuario: Usuario = Depends(pode_ver)):
+    item = vm.desbloquear(db, bloqueio_id)
+    if item is not None:
+        quem = item.nome or (f"@{item.usuario}" if item.usuario else f"id {item.autor_id}")
+        registrar(db, usuario, "vm_desbloqueio", f"telegram:{item.autor_id or item.usuario}", f"desbloqueou {quem}"[:250],
+                  ip_de(request))
+        db.commit()
+        avisar(request, f"{quem} desbloqueado: o robô volta a responder os pedidos dessa pessoa.")
+    return voltar("/venda-milhas#bloqueados")

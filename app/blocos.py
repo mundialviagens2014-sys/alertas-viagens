@@ -28,6 +28,7 @@ PAGINAS: dict[str, tuple[tuple[str, str], ...]] = {
         ("robo", "Robô"),
         ("grupos", "Grupos de compradores"),
         ("respostas", "Pedidos que o robô viu"),
+        ("bloqueados", "Bloqueados no robô"),
     ),
 }
 

@@ -193,6 +193,7 @@ async def _grupo(db: Session, client, grupo: GrupoCompradores, conf: dict, preco
         return
     mensagens = [m async for m in client.iter_messages(entidade, min_id=ultimo, limit=LIMITE_POR_GRUPO)]
     do_robo = vm.ids_do_robo(db, grupo.id)
+    bloqueados = vm.bloqueados(db)  # quem o robô ignora (Venda de milhas → Bloqueados)
     regras = vm.regras_ativas(db)  # as personalizações: quando responder, pelo que o pedido diz
     grupo.lidas_ultima, grupo.pedidos_ultima = 0, 0  # o que esta leitura achou (aparece ao lado do grupo)
     for msg in sorted(mensagens, key=lambda m: m.id):
@@ -206,6 +207,21 @@ async def _grupo(db: Session, client, grupo: GrupoCompradores, conf: dict, preco
         link = telegram._link_mensagem(grupo.identificador, msg.id)
         autor = await msg.get_sender()
         nome, usuario = _nome(autor), getattr(autor, "username", None)
+        if vm.esta_bloqueado(bloqueados, msg.sender_id, usuario):
+            # bloqueado no robô: não responde nem cria "Querem comprar"; o pedido fica só no registro, como pulado
+            pedido = vm.ler_pedido_completo(texto, list(precos)) if agora - _local(msg.date) <= vm.IDADE_MAXIMA else None
+            if pedido:
+                resumo["pedidos"] += 1
+                resumo["puladas"] += 1
+                grupo.pedidos_ultima += 1
+                db.add(RespostaVendaMilhas(grupo_id=grupo.id, grupo_nome=grupo.nome, mensagem_id=msg.id,
+                                           autor_id=msg.sender_id, autor_nome=(nome or "")[:160] or None,
+                                           autor_usuario=(usuario or "")[:80] or None, texto=texto[:2000],
+                                           programas=", ".join(pedido.programas)[:300], link=link,
+                                           quantidade=pedido.quantidade, cpfs=pedido.cpfs, oferta=pedido.oferta,
+                                           situacao="pulada", motivo=vm.MOTIVO_BLOQUEADO))
+                db.commit()
+            continue
         if getattr(msg, "reply_to_msg_id", None) in do_robo:  # respondeu ao preço: quer comprar
             vm.registrar_interessado(db, "grupo", msg.sender_id, nome, usuario, texto, grupo_nome=grupo.nome,
                                      programas=vm.programas_citados(texto, list(precos)), link=link, grupo_id=grupo.id)
@@ -300,10 +316,13 @@ async def _privado(db: Session, client, dialogos, precos: dict, eu_id: int, resu
         return
     desde = datetime.fromisoformat(desde_texto)
     compradores = vm.compradores_recentes(db)
+    bloqueados = vm.bloqueados(db)
     for dialogo in dialogos:
         pessoa = getattr(dialogo, "entity", None)
         if not getattr(dialogo, "is_user", False) or getattr(pessoa, "bot", False) or getattr(pessoa, "id", None) == eu_id:
             continue
+        if vm.esta_bloqueado(bloqueados, getattr(pessoa, "id", None), getattr(pessoa, "username", None)):
+            continue  # bloqueado no robô: o privado dele não vira "Querem comprar"
         if not getattr(dialogo, "date", None) or _local(dialogo.date) < desde:
             continue
         chave = _chave_conta(f"{vm.PREFIXO}privado:{pessoa.id}", conta)

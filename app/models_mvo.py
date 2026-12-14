@@ -712,6 +712,21 @@ class GrupoCompradores(Base):
     mensagem_emissao: Mapped[str | None] = mapped_column(String(300))  # vazio: "Emitido para {comprador}"
 
 
+class BloqueioVendaMilhas(Base):
+    """Pessoa que o robô de venda de milhas ignora (14/12): não responde os pedidos dela nos grupos e não cria
+    "Querem comprar" com o que ela escreve. Não bloqueia no Telegram. Vale pelo id do Telegram ou pelo @usuário."""
+
+    __tablename__ = "bloqueios_venda_milhas"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    autor_id: Mapped[int | None] = mapped_column(BigInteger, index=True)
+    usuario: Mapped[str | None] = mapped_column(String(80), index=True)   # sem @, minúsculo
+    nome: Mapped[str | None] = mapped_column(String(160))
+    motivo: Mapped[str | None] = mapped_column(String(200))
+    por: Mapped[str | None] = mapped_column(String(120))
+    criado_em: Mapped[datetime] = mapped_column(DateTime, default=agora)
+
+
 class RespostaVendaMilhas(Base):
     """Cada pedido de compra que o robô viu num grupo: o que a pessoa escreveu e o que o robô fez (respondeu com o
     preço ou pulou, e por quê)."""

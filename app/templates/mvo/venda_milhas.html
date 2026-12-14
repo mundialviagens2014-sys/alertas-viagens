@@ -24,6 +24,15 @@
 <div class="aviso erro">A leitura automática está desligada (COLETA_AUTOMATICA): o robô só roda com ela ligada.</div>
 {% endif %}
 
+{# bloquear no robô: o robô ignora a pessoa (não responde nem cria "Querem comprar"); no Telegram nada muda #}
+{% macro botao_bloquear(autor_id, usuario_tg, nome, voltar_para) -%}
+<form class="inline" method="post" action="/venda-milhas/bloqueios"
+  onsubmit="return confirm('Bloquear {{ (nome or usuario_tg or 'esta pessoa')|replace("'", "")|e }} no robô? Ele para de responder os pedidos dela e de mostrar em Querem comprar. No Telegram nada muda.')">
+  <input type="hidden" name="autor_id" value="{{ autor_id or '' }}"><input type="hidden" name="usuario" value="{{ usuario_tg or '' }}">
+  <input type="hidden" name="nome" value="{{ nome or '' }}"><input type="hidden" name="voltar" value="{{ voltar_para }}">
+  <button class="btn mini fantasma vm-bloquear" title="O robô para de responder esta pessoa (no Telegram nada muda)"><svg class="menu-icone" aria-hidden="true"><use href="#i-ban"/></svg>Bloquear no robô</button></form>
+{%- endmacro %}
+
 {% set bloco_interessados %}
 <section class="cartao" id="interessados">
   <div class="vm-interessados-topo">
@@ -76,6 +85,7 @@
           <button class="btn mini primario" title="O robô responde o pedido em {{ pedem_emitido[i.autor_id] }}">Emitido</button></form>{% endif %}
         <form class="inline" method="post" action="/venda-milhas/interessados/{{ i.id }}"><input type="hidden" name="situacao" value="atendido"><button class="btn mini">Atendido</button></form>
         <form class="inline" method="post" action="/venda-milhas/interessados/{{ i.id }}"><input type="hidden" name="situacao" value="descartado"><button class="btn mini fantasma">Descartar</button></form>
+        {{ botao_bloquear(i.autor_id, i.autor_usuario, i.autor_nome, "/venda-milhas#interessados") }}
       </div>
     </article>
     {% endfor %}
@@ -396,7 +406,9 @@
     <tbody>{% for r in respostas %}
       <tr>
         <td class="pequeno" style="white-space:nowrap">{{ r.criado_em|datahora }}<div class="muted">{{ r.grupo_nome or "" }}</div></td>
-        <td class="pequeno"><b>{{ r.autor_nome or "—" }}</b>{% if r.autor_usuario %}<div><a href="https://t.me/{{ r.autor_usuario }}" target="_blank" rel="noopener">@{{ r.autor_usuario }}</a></div>{% endif %}</td>
+        <td class="pequeno"><b>{{ r.autor_nome or "—" }}</b>{% if r.autor_usuario %}<div><a href="https://t.me/{{ r.autor_usuario }}" target="_blank" rel="noopener">@{{ r.autor_usuario }}</a></div>{% endif %}
+          {% if r.autor_id or r.autor_usuario %}<div style="margin-top:.3rem">{% if bloqueado(r.autor_id, r.autor_usuario) %}<span class="etiqueta revisar">bloqueado no robô</span>
+          {% else %}{{ botao_bloquear(r.autor_id, r.autor_usuario, r.autor_nome, "/venda-milhas#respostas") }}{% endif %}</div>{% endif %}</td>
         <td class="pequeno">{{ r.texto|truncate(140) }}{% if r.link %} <a href="{{ r.link }}" target="_blank" rel="noopener">ver</a>{% endif %}
           {% if r.quantidade or r.cpfs or r.oferta %}<div class="vm-pedido">
             {% if r.programas %}<span class="etiqueta">{{ r.programas }}</span>{% endif %}
@@ -417,8 +429,38 @@
 </section>
 {% endset %}
 
+{% set bloco_bloqueados %}
+<section class="cartao" id="bloqueados">
+  <h2>Bloqueados no robô</h2>
+  <p class="ajuda" style="margin-top:0">O robô ignora estas pessoas: não responde os pedidos delas nos grupos e não cria “Querem comprar” com o que elas escrevem (no grupo ou no privado). <b>No Telegram nada muda</b>: elas não são bloqueadas lá e a equipe continua podendo falar com elas. O pedido de quem está bloqueado aparece em “Pedidos que o robô viu” como “não respondeu”.</p>
+  <form class="campos vm-bloquear-form" method="post" action="/venda-milhas/bloqueios">
+    <input type="hidden" name="voltar" value="/venda-milhas#bloqueados">
+    <div><label for="bloq-usuario">@ no Telegram *</label><input id="bloq-usuario" name="usuario" placeholder="@fulano ou t.me/fulano" required autocomplete="off"></div>
+    <div><label for="bloq-nome">Nome (para lembrar)</label><input id="bloq-nome" name="nome" maxlength="160"></div>
+    <div style="grid-column:span 2"><label for="bloq-motivo">Por quê (opcional)</label><input id="bloq-motivo" name="motivo" maxlength="200" placeholder="ex.: concorrente, só pede preço"></div>
+    <div style="align-self:end"><button class="btn">Bloquear no robô</button></div>
+  </form>
+  <p class="pequeno muted" style="margin:.4rem 0 0">Também dá para bloquear direto pelo botão “Bloquear no robô” em “Querem comprar”, em “Pedidos que o robô viu” e na conversa.</p>
+  {% if lista_bloqueados %}
+  <div class="rolagem" style="margin-top:1rem"><table class="tabela cartoes-moveis">
+    <thead><tr><th>Pessoa</th><th>Por quê</th><th>Desde</th><th></th></tr></thead>
+    <tbody>{% for b in lista_bloqueados %}
+      <tr><td data-rotulo="Pessoa"><b>{{ b.nome or "—" }}</b>{% if b.usuario %} <a href="https://t.me/{{ b.usuario }}" target="_blank" rel="noopener">@{{ b.usuario }}</a>{% endif %}
+            {% if not b.autor_id %}<div class="pequeno muted">pelo @ (o robô reconhece quando a pessoa escrever)</div>{% endif %}</td>
+        <td data-rotulo="Por quê" class="pequeno">{{ b.motivo or "—" }}</td>
+        <td data-rotulo="Desde" class="pequeno">{{ b.criado_em|datahora }}{% if b.por %}<div class="muted">{{ b.por }}</div>{% endif %}</td>
+        <td style="text-align:right"><form class="inline" method="post" action="/venda-milhas/bloqueios/{{ b.id }}/desbloquear"
+            onsubmit="return confirm('Desbloquear {{ (b.nome or b.usuario or 'esta pessoa')|replace("'", "")|e }}? O robô volta a responder os pedidos dela.')"><button class="btn mini">Desbloquear</button></form></td></tr>
+    {% endfor %}</tbody>
+  </table></div>
+  {% else %}
+  <div class="vazio" style="margin-top:1rem"><b>Ninguém bloqueado</b>O robô responde todo mundo dos grupos ligados.</div>
+  {% endif %}
+</section>
+{% endset %}
+
 {{ blocos_organizaveis("venda_milhas", {"interessados": bloco_interessados, "precos": bloco_precos, "robo": bloco_robo,
-                                        "grupos": bloco_grupos, "respostas": bloco_respostas}) }}
+                                        "grupos": bloco_grupos, "respostas": bloco_respostas, "bloqueados": bloco_bloqueados}) }}
 <script>
 // Avisos de compradores (cartão com som e notificação no aparelho): as escolhas ficam neste navegador (static/avisos.js)
 (function () {

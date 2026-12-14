@@ -13,12 +13,13 @@ import re
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from ..aeroportos import sem_acento
 from .mil import em_mil, ler_mil  # noqa: F401  (o padrão único dos campos de milhas: sempre em mil)
 from ..models_mvo import (
+    BloqueioVendaMilhas,
     Colaborador,
     CompradorMilhas,
     CompraExterna,
@@ -898,6 +899,74 @@ def ids_do_robo(db: Session, grupo_id: int, dias: int = 7) -> set[int]:
 
 
 # ---------------------------------------------------------------- conversa com cada comprador (mini chat no MVO)
+
+
+# ---------------------------------------------------------------- bloqueados (o robô ignora)
+
+MOTIVO_BLOQUEADO = "pessoa bloqueada no robô"
+
+
+def _usuario_limpo(usuario: str | None) -> str | None:
+    u = (usuario or "").strip().lower().rstrip("/")
+    u = u.rsplit("/", 1)[-1] if "t.me/" in u else u   # aceita o link t.me/fulano
+    u = u.lstrip("@").split("?")[0].strip()
+    return u[:80] or None
+
+
+def bloqueados(db: Session) -> tuple[set[int], set[str]]:
+    """Os ids e os @ de quem o robô ignora (lidos uma vez por rodada)."""
+    linhas = db.execute(select(BloqueioVendaMilhas.autor_id, BloqueioVendaMilhas.usuario)).all()
+    return {a for a, _ in linhas if a}, {u for _, u in linhas if u}
+
+
+def esta_bloqueado(lista: tuple[set[int], set[str]], autor_id: int | None, usuario: str | None) -> bool:
+    ids, usuarios = lista
+    return bool((autor_id and autor_id in ids) or (_usuario_limpo(usuario) and _usuario_limpo(usuario) in usuarios))
+
+
+def lista_de_bloqueados(db: Session) -> list[BloqueioVendaMilhas]:
+    return db.scalars(select(BloqueioVendaMilhas).order_by(BloqueioVendaMilhas.criado_em.desc())).all()
+
+
+def bloquear(db: Session, autor_id: int | None, usuario: str | None, nome: str | None, motivo: str | None,
+             por: str | None) -> BloqueioVendaMilhas:
+    """Põe a pessoa na lista do robô (pelo id do Telegram, pelo @ ou pelos dois). Os cartões "Querem comprar" dela
+    que estão abertos saem da lista (descartados)."""
+    usuario = _usuario_limpo(usuario)
+    if not autor_id and not usuario:
+        raise ValueError("Informe o @ da pessoa no Telegram.")
+    condicoes = []
+    if autor_id:
+        condicoes.append(BloqueioVendaMilhas.autor_id == autor_id)
+    if usuario:
+        condicoes.append(func.lower(BloqueioVendaMilhas.usuario) == usuario)
+    existente = db.scalar(select(BloqueioVendaMilhas).where(or_(*condicoes)).limit(1))
+    if existente is None:
+        existente = BloqueioVendaMilhas()
+        db.add(existente)
+    existente.autor_id = autor_id or existente.autor_id
+    existente.usuario = usuario or existente.usuario
+    existente.nome = (nome or existente.nome or "")[:160] or None
+    existente.motivo = (motivo or existente.motivo or "")[:200] or None
+    existente.por = (por or "")[:120] or None
+    filtros = [InteressadoMilhas.situacao == "novo"]
+    alvo = []
+    if autor_id:
+        alvo.append(InteressadoMilhas.autor_id == autor_id)
+    if usuario:
+        alvo.append(func.lower(InteressadoMilhas.autor_usuario) == usuario)
+    for i in db.scalars(select(InteressadoMilhas).where(*filtros, or_(*alvo))).all():
+        i.situacao, i.atendido_por = "descartado", "bloqueado no robô"
+    db.flush()
+    return existente
+
+
+def desbloquear(db: Session, bloqueio_id: int) -> BloqueioVendaMilhas | None:
+    item = db.get(BloqueioVendaMilhas, bloqueio_id)
+    if item is not None:
+        db.delete(item)
+        db.flush()
+    return item
 
 
 def comprador_de(db: Session, autor_id: int, nome: str | None = None, usuario: str | None = None,

@@ -2941,3 +2941,8 @@ form.com-arraste, form.com-arraste * { cursor: grabbing !important; user-select:
 [data-org-colunas] { min-width: 0; max-width: 100%; }
 @media (max-width: 1100px) { .org-colunas { max-width: 100%; min-width: 0; grid-template-columns: none !important; } }
 .org-colunas, .org-linha { position: relative; }   /* os textos só para leitor de tela ficam presos à linha (não alargam a página) */
+
+.vm-bloquear { display: inline-flex; align-items: center; gap: .3rem; color: var(--tinta-2); }
+.vm-bloquear .menu-icone { width: 14px; height: 14px; }
+.vm-bloquear:hover { color: var(--erro); }
+.vm-bloquear-form { grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); }
