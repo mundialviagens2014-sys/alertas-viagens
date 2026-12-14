@@ -1767,7 +1767,8 @@ def configuracoes(request: Request, db: Session = Depends(get_db), usuario: Usua
                   previa_confirmacao=montar_confirmacao(confirmacao.texto, exemplo_cliente, exemplo_trechos, exemplo_msg),
                   pergunta=pergunta, previa_pergunta=montar_confirmacao(pergunta.texto, exemplo_cliente, [], ""),
                   pagina_modelo=pagina_modelo, link_ligado=link_ligado, whatsapp=whatsapp_agencia(db),
-                  email_pronto=email_envio.configurado(db),
+                  email_pronto=email_envio.configurado(db), email_pedidos=email_envio.ultimos_pedidos(db),
+                  email_sem_conta=email_envio.contas_sem_email(db),
                   robo=situacao_robo(db), email_bilhetes=_situacao_email_bilhetes(db),
                   email_conf={"remetente": (conf_email := email_envio.configuracao(db)).remetente, "nome": conf_email.nome},
                   previa_pagina=montar_mensagem_pagina(pagina_modelo.texto, exemplo_cliente, exemplo_promos, exemplo_link))

@@ -109,6 +109,18 @@ def pedir_link(request: Request, login: str = Form(...), db: Session = Depends(g
         except email_envio.EmailNaoEnviado as e:
             registrar(db, usuario, "senha_link_falhou", f"usuario:{usuario.id}", str(e)[:250], ip_de(request))
         db.commit()
+    else:
+        # nada é enviado, e quem pediu continua sem saber se a conta existe; fica só anotado, para o Administrador
+        # entender em Configurações → E-mail por que o link não chegou
+        if usuario is None:
+            motivo = "senha_link_sem_conta", None, f"Nenhuma conta com o login ou e-mail “{digitado[:60]}”."
+        elif not usuario.ativo:
+            motivo = "senha_link_sem_email", usuario, "A conta está desativada."
+        else:
+            motivo = "senha_link_sem_email", usuario, "A conta não tem e-mail cadastrado (Equipe e acessos)."
+        acao, quem, detalhe = motivo
+        registrar(db, quem, acao, f"usuario:{quem.id}" if quem else None, detalhe, ip_de(request))
+        db.commit()
     avisar(request, RESPOSTA_PADRAO)
     return voltar("/esqueci-senha?enviado=1")
 

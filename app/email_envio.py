@@ -84,3 +84,31 @@ def enviar(db: Session, para: str, nome_para: str, assunto: str, html: str, text
         if r.status_code == 401:
             detalhe = "chave da API recusada pela Brevo"
         raise EmailNaoEnviado(f"A Brevo recusou o envio ({r.status_code}): {detalhe}")
+
+
+ACOES_DO_LINK = ("senha_link_enviado", "senha_link_falhou", "senha_link_sem_email", "senha_link_sem_conta")
+
+
+def ultimos_pedidos(db: Session, limite: int = 6) -> list[dict]:
+    """Os últimos pedidos de "Esqueci minha senha" e o que aconteceu com cada um (para Configurações → E-mail)."""
+    from sqlalchemy import select
+
+    from .models_mvo import RegistroAcesso
+
+    linhas = db.scalars(select(RegistroAcesso).where(RegistroAcesso.acao.in_(ACOES_DO_LINK))
+                        .order_by(RegistroAcesso.criado_em.desc(), RegistroAcesso.id.desc()).limit(limite)).all()
+    resultado = {"senha_link_enviado": ("ok", "enviado"), "senha_link_falhou": ("erro", "não enviado"),
+                 "senha_link_sem_email": ("revisar", "não enviado"), "senha_link_sem_conta": ("off", "não enviado")}
+    return [{"em": r.criado_em, "quem": r.usuario_nome or "—", "cor": resultado[r.acao][0],
+             "resultado": resultado[r.acao][1], "motivo": r.detalhe or ""} for r in linhas]
+
+
+def contas_sem_email(db: Session) -> list[str]:
+    """Nomes das contas ativas sem e-mail: para elas o link nunca sai."""
+    from sqlalchemy import or_, select
+
+    from .models import Usuario
+
+    return list(db.scalars(select(Usuario.nome).where(Usuario.ativo.is_(True),
+                                                      or_(Usuario.email.is_(None), Usuario.email == ""))
+                          .order_by(Usuario.nome)).all())

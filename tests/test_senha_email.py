@@ -96,6 +96,12 @@ def test_resposta_igual_para_quem_nao_existe(db, site, enviados):
     nao_existe = anonimo.post("/esqueci-senha", data={"login": "ninguem"}).text
     assert "enviamos um link" in existe_sem_email and "enviamos um link" in nao_existe
     assert enviados == []
+    # para quem pediu, a resposta é a mesma; para o Administrador, Configurações → E-mail mostra o porquê
+    tela = site.get("/configuracoes").text
+    assert "Últimos pedidos de “Esqueci minha senha”" in tela
+    assert "A conta não tem e-mail cadastrado (Equipe e acessos)." in tela
+    assert "Nenhuma conta com o login ou e-mail “ninguem”." in tela
+    assert "Sem e-mail cadastrado (o link nunca chega para estas contas)" in tela
 
 
 def test_link_vencido_e_novo_pedido_anula_o_anterior(db, site, enviados):

@@ -224,6 +224,16 @@
       {% if email_pronto %}<button class="btn perigo" name="apagar" value="1" data-confirmar="Apagar a chave da Brevo? O “Esqueci minha senha” para de enviar até colocar outra.">Apagar chave</button>{% endif %}
     </div>
     </form>
+    {% if not email_pronto %}<p class="aviso alerta" style="margin-top:1rem">Enquanto a chave da Brevo e o remetente não estiverem aqui, <b>nenhum link de senha é enviado</b>.</p>{% endif %}
+    {% if email_sem_conta %}<p class="aviso alerta" style="margin-top:1rem">Sem e-mail cadastrado (o link nunca chega para estas contas): <b>{{ email_sem_conta|join(", ") }}</b>. Cadastre em <a href="/equipe">Equipe e acessos</a>.</p>{% endif %}
+    <h3 style="margin:1.2rem 0 .4rem">Últimos pedidos de “Esqueci minha senha”</h3>
+    {% if email_pedidos %}
+    <ul class="lista-simples">
+      {% for x in email_pedidos %}
+      <li><span class="etiqueta {{ x.cor }}">{{ x.resultado }}</span> {{ x.em|datahora }} · <b>{{ x.quem }}</b>{% if x.motivo %} <span class="muted">· {{ x.motivo }}</span>{% endif %}</li>
+      {% endfor %}
+    </ul>
+    {% else %}<p class="muted pequeno">Nenhum pedido ainda.</p>{% endif %}
   {% endcall %}
   {% set estado_bilhetes %}<span class="etiqueta {{ email_bilhetes.cor }}">{{ email_bilhetes.texto }}</span>{% endset %}
   {% call bloco("email-bilhetes", "ticket", "Bilhetes por e-mail", "O script do Gmail que manda os e-mails da LATAM, GOL/Smiles e Azul para o MVO.", estado_bilhetes) %}

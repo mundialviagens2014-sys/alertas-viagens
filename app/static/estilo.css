@@ -2830,3 +2830,4 @@ form[data-enviando] > .busca .busca-ir { opacity: 1; color: var(--azul-texto); a
 .ap-atalhos b { display: block; color: var(--forte); }
 .ap-atalhos small { color: var(--tinta-2); }
 .ap-atalhos .menu-icone { flex: none; margin-top: .15rem; color: var(--azul-texto); }
+.lista-simples { list-style: none; margin: 0; padding: 0; display: grid; gap: .35rem; font-size: .88rem; }
