@@ -121,6 +121,9 @@
             "Promoções e confirmações saem sozinhas; as respostas dos clientes chegam no sistema.", estado_api) }}
   {{ atalho("instagram", "/configuracoes/instagram", "camera", "Instagram",
             "Artes das promoções no feed e no story, sozinhas ou depois da sua aprovação.") }}
+  {% set estado_voemilhas %}<span class="etiqueta {{ 'ok' if voemilhas_ligado else 'off' }}">{{ 'chave guardada' if voemilhas_ligado else 'sem chave' }}</span>{% endset %}
+  {{ atalho("voemilhas", "/configuracoes/voemilhas", "search", "Voe Milhas (voos e hotéis em milhas)",
+            "Busca a disponibilidade em milhas na hora. Cada busca gasta créditos da sua conta de lá.", estado_voemilhas) }}
   {% if google %}
   {% set estado_google %}<span class="etiqueta {{ 'ok' if google_agenda.ligada else 'off' }}">{{ 'busca sozinha' if google_agenda.ligada else 'só na fila' }}</span><span class="config-uso">{{ google.usadas_mes }} de {{ google.limite }} no mês</span>{% endset %}
   {% call bloco("google-flights", "plane", "Google Flights (SerpApi)", "Busca ofertas para os destinos que os clientes pediram.", estado_google) %}

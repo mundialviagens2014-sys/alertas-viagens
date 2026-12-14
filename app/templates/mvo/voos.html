@@ -1,0 +1,156 @@
+{% extends "base.html" %}
+{% block titulo %}Buscar voos em milhas{% endblock %}
+{% block conteudo %}
+<div class="topo">
+  <div>
+    <h1>Buscar voos em milhas</h1>
+    <p class="sub">Disponibilidade na hora na Smiles, LATAM, Azul, AAdvantage e TAP, pelo Voe Milhas, já com o preço da sua Lista de preços.</p>
+  </div>
+  {% if pode_configurar %}<div class="acoes"><a class="btn" href="/configuracoes/voemilhas">Configurar</a></div>{% endif %}
+</div>
+
+{% set aba = "voos" %}{% include "mvo/_voemilhas_topo.html" %}
+
+<form class="cartao voo-busca" method="post" action="/voos/buscar" id="form-voos">
+  <div class="campos">
+    <div><label for="origem">Saindo de *</label>
+      <input id="origem" name="origem" list="lista-aeroportos" value="{{ f.origem }}" placeholder="ex.: FOR ou Fortaleza" required autocomplete="off"></div>
+    <div><label for="destino">Indo para *</label>
+      <input id="destino" name="destino" list="lista-aeroportos" value="{{ f.destino }}" placeholder="ex.: GRU ou São Paulo" required autocomplete="off"></div>
+    <div><label for="data_ida">Ida *</label><input id="data_ida" name="data_ida" type="date" value="{{ f.data_ida }}" min="{{ hoje.isoformat() }}" required></div>
+    <div><label for="data_volta">Volta</label><input id="data_volta" name="data_volta" type="date" value="{{ f.data_volta }}" min="{{ hoje.isoformat() }}"></div>
+    <div><label for="passageiros">Passageiros</label><input id="passageiros" name="passageiros" type="number" min="1" max="9" value="{{ f.passageiros }}"></div>
+    <div><label for="cabine">Cabine</label>
+      <select id="cabine" name="cabine">{% for chave, nome in cabines.items() %}<option value="{{ chave }}" {{ 'selected' if chave == f.cabine }}>{{ nome }}</option>{% endfor %}</select></div>
+    <div><label for="para">Preço para</label>
+      <select id="para" name="para">{% for chave, nome in tipos_negocio.items() %}<option value="{{ chave }}" {{ 'selected' if chave == para }}>{{ nome }}</option>{% endfor %}</select></div>
+  </div>
+  <span class="rotulo-campo" style="margin-top:1rem">Programas</span>
+  <div class="chips">
+    {% for chave, nome in programas.items() %}
+    <label class="chip-check"><input type="checkbox" name="programa" value="{{ chave }}" {{ 'checked' if chave in f.programas }}><span>{{ nome }}</span></label>
+    {% endfor %}
+  </div>
+  <div class="acoes" style="margin-top:1rem; align-items:center">
+    <button class="btn primario" id="botao-buscar" {{ 'disabled' if not situacao.configurada }}>Buscar voos</button>
+    <span class="pequeno muted" id="custo-busca">Pode gastar até <b data-max>—</b>. Só é cobrado o programa que devolver voo.</span>
+  </div>
+  <p class="ajuda">Sem a volta, busca só a ida. Ida e volta são duas consultas: os créditos contam em cada sentido. A busca consulta as companhias na hora e pode levar até um minuto.</p>
+</form>
+{% include "_aeroportos.html" %}
+
+{% if soma is not none %}
+<div class="cartao voo-par">
+  <span class="muted">Mais barato na ida e na volta{{ ' (' ~ sentidos[0].passageiros ~ ' passageiros)' if sentidos[0].passageiros > 1 }}</span>
+  <b>{{ soma|dinheiro }}</b>
+  <span class="pequeno muted">{{ sentidos[0].melhor.programa }} {{ sentidos[0].melhor.numero }} ({{ sentidos[0].melhor.venda|dinheiro }}) + {{ sentidos[1].melhor.programa }} {{ sentidos[1].melhor.numero }} ({{ sentidos[1].melhor.venda|dinheiro }}), com as taxas de embarque</span>
+</div>
+{% endif %}
+
+{% for s in sentidos %}
+<section class="cartao voo-sentido" data-sentido>
+  <div class="voo-cabeca">
+    <div>
+      <h2>{{ s.nome }} · {{ lugar(s.origem) }} → {{ lugar(s.destino) }}</h2>
+      <p class="pequeno muted" style="margin:.15rem 0 0">{% if s.data %}{{ s.data|data }} · {% endif %}{{ s.passageiros }} passageiro{{ 's' if s.passageiros != 1 }} · {{ cabines.get(s.cabine, s.cabine) }}
+        · buscado em {{ s.busca.criado_em|datahora }}{% if s.busca.usuario %} por {{ s.busca.usuario }}{% endif %}
+        · {{ s.busca.creditos }} crédito{{ 's' if s.busca.creditos != 1 }}</p>
+      <p class="pequeno" style="margin:.35rem 0 0">
+        {% for p in s.ok %}<span class="etiqueta ok">{{ programas.get(p, p) }}</span> {% endfor %}
+        {% for p in s.sem %}<span class="etiqueta off" title="Não devolveu voo nesta data (não foi cobrado)">{{ programas.get(p, p) }}: sem voo</span> {% endfor %}
+      </p>
+    </div>
+    <div class="voo-cabeca-acoes">
+      <form method="post" action="/voos/buscar" onsubmit="return confirm('Buscar de novo consulta as companhias outra vez e pode gastar até {{ s.pedidos|length }} crédito(s). Continuar?')">
+        <input type="hidden" name="origem" value="{{ s.origem }}"><input type="hidden" name="destino" value="{{ s.destino }}">
+        <input type="hidden" name="data_ida" value="{{ s.data.isoformat() if s.data else '' }}">
+        <input type="hidden" name="passageiros" value="{{ s.passageiros }}"><input type="hidden" name="cabine" value="{{ s.cabine }}">
+        <input type="hidden" name="para" value="{{ para }}"><input type="hidden" name="forcar" value="1">
+        {% for p in s.pedidos %}<input type="hidden" name="programa" value="{{ p }}">{% endfor %}
+        <button class="btn mini">Buscar de novo</button>
+      </form>
+      <a class="pequeno" href="/voos/resposta/{{ s.busca.id }}.json">resposta completa</a>
+    </div>
+  </div>
+
+  {% if s.voos %}
+  <div class="voo-filtros" data-filtros>
+    {% if s.programas|length > 1 %}{% for p in s.programas %}
+    <label class="chip-check"><input type="checkbox" value="{{ p }}" data-filtro-programa checked><span>{{ programas.get(p, p) }}</span></label>
+    {% endfor %}{% endif %}
+    <label class="chip-check"><input type="checkbox" data-filtro-direto><span>Só diretos</span></label>
+    <span class="pequeno muted" data-contagem>{{ s.voos|length }} voo{{ 's' if s.voos|length != 1 }}</span>
+  </div>
+  <div class="rolagem">
+  <table class="tabela cartoes-moveis">
+    <thead><tr><th>Programa</th><th>Voo</th><th>Horário</th><th>Paradas</th><th class="num">Milhas</th><th class="num">Taxa</th>
+      <th class="num">Venda</th>{% if ver_custo %}<th class="num">Custo no estoque</th>{% endif %}<th></th></tr></thead>
+    <tbody>
+    {% for v in s.voos %}
+      <tr data-programa="{{ v.programa_api }}" data-direto="{{ 1 if v.direto else 0 }}">
+        <td data-rotulo="Programa"><b>{{ v.programa }}</b></td>
+        <td data-rotulo="Voo" style="white-space:nowrap">{{ v.numero }}{% if v.companhia %}<div class="pequeno muted">{{ v.companhia }}</div>{% endif %}</td>
+        <td data-rotulo="Horário" style="white-space:nowrap">{{ v.saida }} → {{ v.chegada }}{% if v.duracao %}<div class="pequeno muted">{{ v.duracao }}</div>{% endif %}</td>
+        <td data-rotulo="Paradas">{{ v.paradas_texto }}</td>
+        <td class="num" data-rotulo="Milhas">{{ v.milhas|pontos }}{% if v.passageiros > 1 %}<div class="pequeno muted">× {{ v.passageiros }} = {{ v.milhas_total|pontos }}</div>{% endif %}</td>
+        <td class="num" data-rotulo="Taxa">{{ v.taxa|dinheiro }}</td>
+        <td class="num" data-rotulo="Venda">
+          {% if v.venda is not none %}<b>{{ v.venda_por_passageiro|dinheiro }}</b>
+            <div class="pequeno muted">por pessoa</div>
+            {% if v.passageiros > 1 %}<div class="pequeno muted">total {{ v.venda|dinheiro }}</div>{% endif %}
+            {% if v.acima_do_limite %}<span class="etiqueta revisar" title="A Lista de preços tem um limite de pontos para este preço">acima do limite da lista</span>{% endif %}
+          {% else %}<a class="pequeno" href="/precos" title="O programa {{ v.programa }} não tem preço do milheiro na Lista de preços">sem preço na lista</a>{% endif %}</td>
+        {% if ver_custo %}<td class="num pequeno" data-rotulo="Custo no estoque">{% if v.custo is not none %}{{ v.custo|dinheiro }}{% if v.lucro is not none %}<div class="{{ 'mais' if v.lucro >= 0 else 'menos' }}">lucro {{ v.lucro|dinheiro }}</div>{% endif %}{% else %}<span class="muted">sem estoque</span>{% endif %}</td>{% endif %}
+        <td class="acoes-linha voo-acoes">
+          <a class="btn mini" href="/disponibilidade?programa={{ v.programa|urlencode }}&pontos={{ v.milhas_total|mil|urlencode }}&passageiros={{ v.passageiros }}" title="Contas da agência com saldo para esta emissão">Contas</a>
+          <button type="button" class="btn mini fantasma" data-copiar="{{ s.cotacoes[loop.index0] }}">Copiar</button>
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% if s.passageiros > 1 %}<p class="ajuda">As milhas e a taxa são mostradas por passageiro, como o Voe Milhas informa. Confira na primeira busca com mais de um passageiro se o número bate com o site da companhia.</p>{% endif %}
+  {% else %}
+  <div class="vazio"><b>Nenhum voo em milhas nesta data</b><span>Nenhum programa devolveu voo, então nada foi cobrado. Tente outra data ou outros programas.</span></div>
+  {% endif %}
+</section>
+{% endfor %}
+
+<script>
+(function () {
+  var form = document.getElementById('form-voos');
+  var max = form.querySelector('[data-max]');
+  function custo() {
+    var marcados = form.querySelectorAll('input[name="programa"]:checked').length;
+    var sentidos = form.querySelector('#data_volta').value ? 2 : 1;
+    var n = marcados * sentidos;
+    max.textContent = n + (n === 1 ? ' crédito' : ' créditos');
+  }
+  form.addEventListener('input', custo); form.addEventListener('change', custo); custo();
+  form.addEventListener('submit', function () {
+    var b = document.getElementById('botao-buscar');
+    setTimeout(function () { b.disabled = true; b.textContent = 'Buscando nas companhias…'; }, 0);
+  });
+  // filtros de cada lista: por programa e só diretos (não gastam nada: é a mesma resposta)
+  document.querySelectorAll('[data-sentido]').forEach(function (secao) {
+    var filtros = secao.querySelector('[data-filtros]');
+    if (!filtros) return;
+    var linhas = secao.querySelectorAll('tbody tr');
+    var contagem = secao.querySelector('[data-contagem]');
+    function filtrar() {
+      var programas = Array.prototype.map.call(filtros.querySelectorAll('[data-filtro-programa]:checked'), function (c) { return c.value; });
+      var temFiltro = filtros.querySelectorAll('[data-filtro-programa]').length > 0;
+      var direto = filtros.querySelector('[data-filtro-direto]').checked;
+      var visiveis = 0;
+      linhas.forEach(function (l) {
+        var some = (temFiltro && programas.indexOf(l.dataset.programa) < 0) || (direto && l.dataset.direto !== '1');
+        l.hidden = some; if (!some) visiveis++;
+      });
+      contagem.textContent = visiveis + (visiveis === 1 ? ' voo' : ' voos');
+    }
+    filtros.addEventListener('change', filtrar);
+  });
+})();
+</script>
+{% endblock %}

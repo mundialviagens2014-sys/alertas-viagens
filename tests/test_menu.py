@@ -63,7 +63,8 @@ def test_cada_conta_organiza_o_proprio_menu(db):
     r = adm.post("/menu", data={"modulo": "manager", "ordem": ordem, "visivel": visiveis})
     assert r.status_code == 200 and "Menu do Manager organizado" in r.text
     novo = _menu(adm.get("/manager").text)
-    assert novo[:6] == ["Início", "Venda de milhas", "#Consulta", "Disponibilidade", "Comissões", "#Movimentação"]
+    assert novo[:7] == ["Início", "Venda de milhas", "#Consulta", "Disponibilidade", "Buscar voos", "Comissões",
+                        "#Movimentação"]
     assert "Franquias" not in novo and "Contratos" not in novo and novo.count("Pedidos de emissão") == 1
     assert len(novo) == len(padrao) - 2
 

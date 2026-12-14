@@ -1,0 +1,111 @@
+{% extends "base.html" %}
+{% block titulo %}Voe Milhas{% endblock %}
+{% block conteudo %}
+<div class="topo">
+  <div>
+    <h1>Voe Milhas</h1>
+    <p class="sub">Busca de voos e hotéis em milhas em tempo real, usada em Manager → Buscar voos. Cada busca gasta créditos da sua conta no Voe Milhas.</p>
+  </div>
+  <div class="acoes"><a class="btn" href="/voos">Abrir a busca de voos</a><a class="btn" href="/configuracoes">← Configurações</a></div>
+</div>
+
+<div class="grade-2">
+  <section class="cartao">
+    <h2>Situação</h2>
+    <p style="margin:.2rem 0 .8rem">
+      {% if situacao.configurada %}<span class="etiqueta ok">chave guardada</span>{% else %}<span class="etiqueta off">sem chave</span>{% endif %}
+      {% if conf.conta %}<span class="muted pequeno">conta: {{ conf.conta }}</span>{% endif %}
+    </p>
+    <div class="numeros" style="margin-bottom:.8rem">
+      <div class="numero"><b>{% if situacao.saldo is not none %}{{ situacao.saldo|pontos }}{% else %}—{% endif %}</b><span>créditos de saldo</span>
+        <small>{% if situacao.saldo_em %}informado em {{ situacao.saldo_em|datahora }}{% else %}teste a conexão para ver{% endif %}</small></div>
+      <div class="numero"><b>{{ uso.creditos|pontos }}</b><span>créditos gastos pelo MVO no mês</span>
+        <small>{{ uso.buscas }} busca{{ 's' if uso.buscas != 1 }}{% if situacao.teto %} · teto {{ situacao.teto|pontos }}{% endif %}</small></div>
+    </div>
+    {% if conf.limite_min %}<p class="pequeno muted" style="margin:0 0 .4rem">Limite da conta: {{ conf.limite_min }} pedidos por minuto.</p>{% endif %}
+    {% if ips %}<p class="pequeno muted" style="margin:0 0 .4rem">IPs liberados no Voe Milhas: {% for ip in ips %}<code>{{ ip }}</code>{{ ", " if not loop.last }}{% endfor %}</p>{% endif %}
+    <form method="post" action="/configuracoes/voemilhas" class="acoes" style="margin-top:.8rem">
+      <button class="btn" name="acao" value="testar" {{ 'disabled' if not situacao.configurada }}>Testar a conexão</button>
+      <span class="pequeno muted">O teste consulta o saldo e não gasta crédito.</span>
+    </form>
+    <p class="ajuda">A busca nunca roda sozinha: cada consulta é pedida por alguém da equipe (Administrador, Gestor ou Emissor) na tela Buscar voos, que avisa antes quanto pode gastar.</p>
+  </section>
+
+  <section class="cartao">
+    <h2>Como ligar (uma vez)</h2>
+    <ol class="passos">
+      <li><strong>Gere a chave no Voe Milhas</strong>
+        Na sua conta do Voe Milhas, gere a chave da API. Ela tem um prefixo público (começa com <code>vm_live_</code>) e uma chave secreta.</li>
+      <li><strong>Copie os IPs de saída do Render</strong>
+        No painel do Render, abra o serviço do MVO, clique em <b>Connect</b> (no alto, à direita) e na aba <b>Outbound</b>. Copie os endereços que aparecem.</li>
+      <li><strong>Libere esses IPs no Voe Milhas</strong>
+        Cadastre os endereços na lista de IPs liberados da API. Sem isso, toda busca volta recusada.</li>
+      <li><strong>Cole a chave aqui</strong>
+        Preencha o prefixo e a chave secreta no quadro abaixo e salve. O MVO testa na hora, sem gastar crédito.</li>
+    </ol>
+    <p class="ajuda">Os IPs de saída do Render são faixas divididas com outros clientes do Render. Se o Voe Milhas só aceitar endereços avulsos, pergunte ao suporte deles como cadastrar uma faixa.</p>
+  </section>
+</div>
+
+<form class="cartao" method="post" action="/configuracoes/voemilhas" autocomplete="off">
+  <h2>Chave e limites</h2>
+  <div class="grade-campos">
+    <div><label for="prefixo">Prefixo público</label>
+      <input id="prefixo" name="prefixo" value="{{ conf.prefixo }}" placeholder="vm_live_…" autocomplete="off" spellcheck="false"></div>
+    <div><label for="segredo">Chave secreta</label>
+      <input id="segredo" name="segredo" type="password" placeholder="{{ 'guardada (cole outra para trocar)' if tem_segredo else 'cole a chave secreta' }}" autocomplete="new-password" spellcheck="false"></div>
+  </div>
+  <p class="ajuda">A chave secreta fica guardada com criptografia e nunca aparece de novo. <b>Não mande a chave para ninguém</b>: ela só entra neste campo.</p>
+
+  <div class="grade-campos" style="margin-top:1rem">
+    <div><label for="teto_mes">Teto de créditos por mês</label>
+      <input id="teto_mes" name="teto_mes" type="number" min="0" value="{{ conf.teto_mes }}" style="max-width:160px">
+      <p class="ajuda">0 = sem teto. Ao chegar no teto, o MVO para de buscar até o mês virar ou você aumentar o número.</p></div>
+    <div><label for="cache_min">Guardar a mesma busca por (minutos)</label>
+      <input id="cache_min" name="cache_min" type="number" min="0" max="180" value="{{ conf.cache_min }}" style="max-width:160px">
+      <p class="ajuda">A mesma busca repetida nesse tempo usa a resposta guardada e não gasta crédito. 0 = sempre consulta de novo.</p></div>
+  </div>
+
+  <span class="rotulo-campo" style="margin-top:1rem">Programas já marcados na busca de voos</span>
+  <div class="chips">
+    {% for chave, nome in programas.items() %}
+    <label class="chip-check"><input type="checkbox" name="programa" value="{{ chave }}" {{ 'checked' if chave in programas_ligados }}><span>{{ nome }}</span></label>
+    {% endfor %}
+  </div>
+  <p class="ajuda">Cada programa marcado pode gastar 1 crédito por busca. Marque só os que a agência costuma emitir.</p>
+
+  <div class="acoes" style="margin-top:1rem">
+    <button class="btn primario" name="acao" value="salvar">Salvar</button>
+    {% if situacao.configurada %}<button class="btn fantasma" name="acao" value="desconectar" onclick="return confirm('Apagar a chave do Voe Milhas? As buscas ficam desligadas até colar outra.')">Apagar a chave</button>{% endif %}
+  </div>
+</form>
+
+<section class="cartao">
+  <h2>Uso neste mês</h2>
+  {% if uso.por_usuario %}
+  <p class="pequeno" style="margin:.2rem 0 .8rem">{% for nome, creditos, buscas in uso.por_usuario %}<span class="etiqueta off" style="text-transform:none">{{ nome }}: {{ creditos }} crédito{{ 's' if creditos != 1 }} em {{ buscas }} busca{{ 's' if buscas != 1 }}</span> {% endfor %}</p>
+  {% endif %}
+  {% if uso.ultimas %}
+  <div class="rolagem">
+  <table class="tabela">
+    <thead><tr><th>Quando</th><th>Quem</th><th>Busca</th><th class="num">Resultados</th><th class="num">Créditos</th><th class="num">Saldo depois</th></tr></thead>
+    <tbody>
+    {% for b in uso.ultimas %}
+      <tr class="{{ 'muted' if b.erro }}">
+        <td class="pequeno" style="white-space:nowrap">{{ b.criado_em|datahora }}</td>
+        <td class="pequeno">{{ b.usuario or "—" }}</td>
+        <td>{{ 'Voos' if b.tipo == 'voos' else 'Hotéis' }} · {{ resumo(b) }}
+          {% if b.erro %}<div class="pequeno menos">{{ b.erro }}</div>{% elif b.programas_ok %}<div class="pequeno muted">devolveram: {{ b.programas_ok }}</div>{% endif %}</td>
+        <td class="num">{{ b.resultados if not b.erro else "—" }}</td>
+        <td class="num"><b>{{ b.creditos }}</b></td>
+        <td class="num">{{ b.saldo_restante|pontos if b.saldo_restante is not none else "—" }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}
+  <p class="ajuda" style="margin-top:0">Nenhuma busca feita neste mês.</p>
+  {% endif %}
+</section>
+{% endblock %}

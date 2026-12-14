@@ -2675,3 +2675,19 @@ p.aviso-contrato { padding: .55rem .75rem; border-radius: 8px; background: var(-
 .transf-conta { min-width: 11rem; }
 .tabela td.transf-custo { min-width: 9.5rem; max-width: 14rem; white-space: normal; }
 .ajuda:empty { display: none; }
+
+/* Buscar voos em milhas (Voe Milhas) */
+.voo-busca .campos { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+.voo-par { display: grid; gap: .15rem; border-left: 4px solid var(--laranja); }
+.voo-par b { font-family: var(--titulo); font-size: 1.6rem; letter-spacing: -.01em; }
+.voo-cabeca { display: flex; flex-wrap: wrap; gap: .75rem 1.5rem; align-items: flex-start; justify-content: space-between; margin-bottom: .9rem; }
+.voo-cabeca h2 { margin: 0; }
+.voo-cabeca-acoes { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; }
+.voo-cabeca-acoes form { margin: 0; }
+.voo-filtros { display: flex; flex-wrap: wrap; gap: .4rem .5rem; align-items: center; margin-bottom: .7rem; }
+.voo-sentido tr[hidden] { display: none !important; }
+.hotel-opcoes-destino { display: flex; flex-wrap: wrap; gap: .35rem; margin-top: .45rem; font-size: .85rem; color: var(--tinta-2); }
+.hotel-opcoes-destino:empty { display: none; }
+@media (max-width: 700px) { .hotel-destino { grid-column: auto !important; } }
+.voo-sentido .tabela th, .voo-sentido .tabela td { padding-left: .55rem; padding-right: .55rem; }
+.voo-acoes { white-space: nowrap; }

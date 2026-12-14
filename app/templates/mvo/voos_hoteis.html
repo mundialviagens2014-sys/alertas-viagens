@@ -1,0 +1,133 @@
+{% extends "base.html" %}
+{% block titulo %}Hotéis em milhas{% endblock %}
+{% block conteudo %}
+<div class="topo">
+  <div>
+    <h1>Hotéis em milhas</h1>
+    <p class="sub">Hotéis da Azul Viagens e da Smiles Viagens pagos com milhas, pelo Voe Milhas.</p>
+  </div>
+  {% if pode(usuario, "configurar") %}<div class="acoes"><a class="btn" href="/configuracoes/voemilhas">Configurar</a></div>{% endif %}
+</div>
+
+{% set aba = "hoteis" %}{% include "mvo/_voemilhas_topo.html" %}
+
+<form class="cartao voo-busca" method="post" action="/voos/hoteis/buscar" id="form-hoteis">
+  <div class="campos">
+    <div class="hotel-destino" style="grid-column: span 2">
+      <label for="destino-busca">Destino ou hotel *</label>
+      <input id="destino-busca" type="search" placeholder="Digite a cidade ou o hotel (ex.: Maceió)" autocomplete="off"
+             value="{{ p.destinationName or '' }}" {{ 'disabled' if not situacao.configurada }}>
+      <div class="hotel-opcoes-destino" id="destino-opcoes" aria-live="polite"></div>
+      <p class="pequeno" id="destino-escolhido" {{ 'hidden' if not p.destinationID }}>Escolhido: <b data-nome>{{ p.destinationName or p.destinationID or '' }}</b></p>
+      <input type="hidden" name="destino_id" id="destino_id" value="{{ p.destinationID or '' }}">
+      <input type="hidden" name="destino_nome" id="destino_nome" value="{{ p.destinationName or '' }}">
+      <input type="hidden" name="destino_tipo" id="destino_tipo" value="{{ p.destinType or '' }}">
+    </div>
+    <div><label for="entrada">Entrada *</label><input id="entrada" name="entrada" type="date" value="{{ entrada }}" min="{{ hoje.isoformat() }}" required></div>
+    <div><label for="saida">Saída *</label><input id="saida" name="saida" type="date" value="{{ saida }}" min="{{ hoje.isoformat() }}" required></div>
+    <div><label for="adultos">Adultos</label><input id="adultos" name="adultos" type="number" min="1" max="9" value="{{ p.adults or 2 }}"></div>
+    <div><label for="criancas">Crianças</label><input id="criancas" name="criancas" type="number" min="0" max="6" value="{{ p.children or 0 }}"></div>
+  </div>
+  <span class="rotulo-campo" style="margin-top:1rem">Onde buscar</span>
+  <div class="chips">
+    {% for chave, nome in provedores.items() %}
+    <label class="chip-check"><input type="checkbox" name="provedor" value="{{ chave }}" {{ 'checked' if not p.providers or chave in p.providers }}><span>{{ nome }}</span></label>
+    {% endfor %}
+  </div>
+  <div class="acoes" style="margin-top:1rem; align-items:center">
+    <button class="btn primario" id="botao-buscar" {{ 'disabled' if not situacao.configurada }}>Buscar hotéis</button>
+    <span class="pequeno muted">Pode gastar até <b data-max>—</b>. Só é cobrado o provedor que devolver hotel.</span>
+  </div>
+  <p class="ajuda">Digite o destino e escolha uma das opções que aparecem: a busca usa o código do destino. Procurar o destino não gasta crédito.</p>
+</form>
+
+{% if busca %}
+<section class="cartao">
+  <div class="voo-cabeca">
+    <div>
+      <h2>{{ p.destinationName or p.destinationID }}</h2>
+      <p class="pequeno muted" style="margin:.15rem 0 0">{{ periodo }} · {{ p.adults }} adulto{{ 's' if p.adults != 1 }}{% if p.children %} · {{ p.children }} criança{{ 's' if p.children != 1 }}{% endif %}
+        · buscado em {{ busca.criado_em|datahora }}{% if busca.usuario %} por {{ busca.usuario }}{% endif %} · {{ busca.creditos }} crédito{{ 's' if busca.creditos != 1 }}</p>
+      {% if provedores_ok %}<p class="pequeno" style="margin:.35rem 0 0">{% for x in provedores_ok %}<span class="etiqueta ok">{{ provedores.get(x, x) }}</span> {% endfor %}</p>{% endif %}
+    </div>
+    <div class="voo-cabeca-acoes"><a class="btn mini" href="/voos/resposta/{{ busca.id }}.json">Baixar a resposta completa</a></div>
+  </div>
+  {% if linhas %}
+  <p class="ajuda" style="margin-top:.6rem">A documentação do Voe Milhas não mostra o formato desta resposta: a tabela traz os campos como eles vêm. Se faltar ou sobrar coluna, baixe a resposta completa e mande para ajustar a tela.</p>
+  <div class="rolagem">
+  <table class="tabela">
+    <thead><tr>{% for c in colunas %}<th>{{ c }}</th>{% endfor %}</tr></thead>
+    <tbody>
+    {% for l in linhas %}<tr>{% for c in colunas %}<td>{% set valor = l.get(c) %}{% if valor is number and valor is not string %}{{ valor|pontos if valor is integer else valor }}{% else %}{{ valor if valor is not none else '' }}{% endif %}</td>{% endfor %}</tr>{% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}
+  <div class="vazio"><b>Nenhum hotel em milhas nessas datas</b><span>Nenhum provedor devolveu hotel, então nada foi cobrado.</span></div>
+  {% endif %}
+</section>
+{% endif %}
+
+<script>
+(function () {
+  var form = document.getElementById('form-hoteis');
+  var max = form.querySelector('[data-max]');
+  function custo() {
+    var n = form.querySelectorAll('input[name="provedor"]:checked').length || {{ provedores|length }};
+    max.textContent = n + (n === 1 ? ' crédito' : ' créditos');
+  }
+  form.addEventListener('change', custo); custo();
+  form.addEventListener('submit', function (e) {
+    if (!document.getElementById('destino_id').value) {
+      e.preventDefault();
+      opcoes.textContent = 'Escolha o destino numa das opções (digite pelo menos 3 letras).';
+      campo.focus();
+      return;
+    }
+    var b = document.getElementById('botao-buscar');
+    setTimeout(function () { b.disabled = true; b.textContent = 'Buscando…'; }, 0);
+  });
+
+  // autocomplete do destino (grátis): espera a pessoa parar de digitar para não passar do limite por minuto
+  var campo = document.getElementById('destino-busca');
+  var opcoes = document.getElementById('destino-opcoes');
+  var escolhido = document.getElementById('destino-escolhido');
+  var espera = null, pedido = 0;
+  function escolher(d) {
+    document.getElementById('destino_id').value = d.id;
+    document.getElementById('destino_nome').value = d.nome;
+    document.getElementById('destino_tipo').value = d.tipo;
+    campo.value = d.nome;
+    escolhido.querySelector('[data-nome]').textContent = d.rotulo;
+    escolhido.hidden = false;
+    opcoes.innerHTML = '';
+  }
+  campo.addEventListener('input', function () {
+    document.getElementById('destino_id').value = '';
+    escolhido.hidden = true;
+    clearTimeout(espera);
+    var termo = campo.value.trim();
+    if (termo.length < 3) { opcoes.innerHTML = ''; return; }
+    espera = setTimeout(function () {
+      var meu = ++pedido;
+      opcoes.textContent = 'Procurando…';
+      fetch('/voos/hoteis/destinos?q=' + encodeURIComponent(termo))
+        .then(function (r) { return r.json(); })
+        .then(function (dados) {
+          if (meu !== pedido) return;
+          opcoes.innerHTML = '';
+          if (dados.erro) { opcoes.textContent = dados.erro; return; }
+          if (!dados.destinos.length) { opcoes.textContent = 'Nada encontrado com esse nome.'; return; }
+          dados.destinos.forEach(function (d) {
+            var b = document.createElement('button');
+            b.type = 'button'; b.className = 'btn mini'; b.textContent = d.rotulo;
+            b.addEventListener('click', function () { escolher(d); });
+            opcoes.appendChild(b);
+          });
+        })
+        .catch(function () { if (meu === pedido) opcoes.textContent = 'Não consegui procurar agora. Tente de novo.'; });
+    }, 500);
+  });
+})();
+</script>
+{% endblock %}

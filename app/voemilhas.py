@@ -1,0 +1,648 @@
+"""Voe Milhas: busca em tempo real de voos e hotéis em milhas (API v1, https://voemilhas.app/documentacao).
+
+- Autenticação: cada pedido leva uma assinatura HMAC-SHA256 de uso único. A chave secreta nunca viaja: vão só o
+  prefixo público, a hora (em milissegundos, vale 60 s), um código único (nonce) e a assinatura de
+  "MÉTODO:caminho:hora:nonce:sha256(corpo)". O caminho assinado é o canônico (/api/v1/...), sem os parâmetros.
+- O Voe Milhas só atende os IPs liberados na conta: os IPs de saída do servidor do MVO têm de estar na lista de lá.
+- Cobrança: 1 crédito por programa (voos) ou provedor (hotéis) que devolver resultado. O autocomplete e a consulta
+  de saldo são grátis. Por isso o MVO nunca busca sozinho: toda busca é pedida por uma pessoa, a tela avisa antes
+  quanto pode gastar, a mesma busca repetida em poucos minutos usa a resposta guardada e há um teto por mês.
+- Cada busca fica registrada (quem, o quê, quantos créditos) em buscas_voemilhas.
+- A documentação mostra a resposta da busca de voos, mas não a da busca de hotéis: os hotéis são mostrados com os
+  campos que vierem, sem supor nomes.
+"""
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+import logging
+import time
+import uuid
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta
+
+import httpx
+from sqlalchemy import func, select, update
+from sqlalchemy.orm import Session
+
+from . import aeroportos, cripto
+from .models import EstadoColetor, ProgramaMilhas
+from .models_mvo import TIPOS_NEGOCIO, Agencia, BuscaVoeMilhas
+from .servicos import gravar_estado
+
+log = logging.getLogger(__name__)
+
+BASE = "https://api.voemilhas.app/v1"
+CANONICO = "/api/v1"  # o caminho que entra na assinatura (a documentação assina "/api/v1/..." e chama ".../v1/...")
+TIMEOUT = 45          # a busca consulta as companhias na hora: pode levar dezenas de segundos
+GUARDAR_DIAS = 7      # as respostas saem do banco depois disso (o registro da busca fica)
+
+# nome do programa na API -> nome do programa no MVO (o da Lista de preços e das contas) e como reconhecê-lo
+PROGRAMAS: dict[str, str] = {"Smiles": "Smiles", "Latam": "LATAM Pass", "Azul": "Azul Fidelidade", "AA": "AAdvantage",
+                             "TAP": "TAP Miles&Go"}
+APELIDOS_PROGRAMA = {"Smiles": ("smiles",), "Latam": ("latam",), "Azul": ("azul",), "AA": ("aadvantage", "american"),
+                     "TAP": ("tap", "miles&go")}
+PROGRAMAS_PADRAO = ("Smiles", "Latam", "Azul")
+CABINES = {"economy": "Econômica", "business": "Executiva"}
+PROVEDORES = {"azul": "Azul Viagens", "smiles": "Smiles Viagens"}
+COMPANHIAS = {"G3": "GOL", "LA": "LATAM", "JJ": "LATAM", "AD": "Azul", "AA": "American Airlines", "TP": "TAP"}
+
+PREFIXO = "voemilhas:"
+CIFRADOS = ("segredo",)
+CAMPOS = ("prefixo", "segredo", "teto_mes", "cache_min", "programas", "saldo", "saldo_em", "conta", "limite_min", "ips")
+PADROES = {"teto_mes": "0", "cache_min": "20", "programas": ",".join(PROGRAMAS_PADRAO)}
+
+_novo_cliente = httpx.Client  # os testes trocam por um cliente falso
+
+
+class FalhaVoeMilhas(RuntimeError):
+    """Mensagem em português, para mostrar na tela. `codigo` diz o tipo: sem_chave, dados, assinatura, creditos, ip,
+    limite, teto, tempo, fora_do_ar."""
+
+    def __init__(self, mensagem: str, codigo: str = "erro", status: int | None = None):
+        super().__init__(mensagem)
+        self.codigo = codigo
+        self.status = status
+
+
+# ---------------------------------------------------------------- configuração
+
+
+def configuracao(db: Session) -> dict[str, str]:
+    guardado = dict(db.execute(
+        select(EstadoColetor.chave, EstadoColetor.valor).where(EstadoColetor.chave.in_([PREFIXO + c for c in CAMPOS]))
+    ).all())
+    conf = {}
+    for campo in CAMPOS:
+        valor = guardado.get(PREFIXO + campo) or ""
+        if campo in CIFRADOS and valor:
+            try:
+                valor = cripto.decifrar(valor) or ""
+            except cripto.SenhaIlegivel:
+                valor = ""
+        conf[campo] = valor or PADROES.get(campo, "")
+    return conf
+
+
+def configurada(conf: dict) -> bool:
+    return bool(conf.get("prefixo") and conf.get("segredo"))
+
+
+def _inteiro(valor, padrao: int, minimo: int, maximo: int) -> int:
+    try:
+        return max(minimo, min(maximo, int(str(valor).strip())))
+    except (TypeError, ValueError):
+        return padrao
+
+
+def _gravar(db: Session, campo: str, valor: str) -> None:
+    if campo in CIFRADOS and valor:
+        valor = cripto.cifrar(valor) or ""
+    gravar_estado(db, PREFIXO + campo, valor)
+
+
+def salvar(db: Session, dados: dict[str, str]) -> None:
+    """Grava o que veio da tela. A chave secreta em branco fica como estava (ela nunca é mostrada)."""
+    for campo, valor in dados.items():
+        if campo not in ("prefixo", "segredo", "teto_mes", "cache_min", "programas"):
+            continue
+        valor = (valor or "").strip()
+        if campo == "segredo" and not valor:
+            continue
+        if campo == "prefixo":
+            valor = valor[:80]
+        elif campo == "teto_mes":
+            valor = str(_inteiro(valor, 0, 0, 1_000_000))
+        elif campo == "cache_min":
+            valor = str(_inteiro(valor, 20, 0, 180))
+        elif campo == "programas":
+            valor = ",".join(programas_validos(valor.split(","))) or PADROES["programas"]
+        _gravar(db, campo, valor)
+
+
+def desconectar(db: Session) -> None:
+    """Apaga a chave e o que se sabia da conta (o registro das buscas fica)."""
+    for campo in ("prefixo", "segredo", "saldo", "saldo_em", "conta", "limite_min", "ips"):
+        gravar_estado(db, PREFIXO + campo, "")
+
+
+def teto_mes(conf: dict) -> int:
+    return _inteiro(conf.get("teto_mes"), 0, 0, 1_000_000)
+
+
+def cache_min(conf: dict) -> int:
+    return _inteiro(conf.get("cache_min"), 20, 0, 180)
+
+
+def programas_validos(nomes) -> list[str]:
+    """Os programas pedidos que a API conhece, na ordem dela e sem repetir ("latam" → "Latam")."""
+    pedidos = {str(n).strip().lower() for n in (nomes or [])}
+    return [p for p in PROGRAMAS if p.lower() in pedidos]
+
+
+def programas_padrao(conf: dict) -> list[str]:
+    return programas_validos((conf.get("programas") or "").split(",")) or list(PROGRAMAS_PADRAO)
+
+
+# ---------------------------------------------------------------- assinatura e pedidos
+
+
+def assinar(metodo: str, caminho: str, corpo: str, prefixo: str, segredo: str, agora_ms: int | None = None,
+            nonce: str | None = None) -> dict[str, str]:
+    """Os cabeçalhos de um pedido. `caminho` é o do endpoint sem os parâmetros ("/flights/search")."""
+    hora = str(int(time.time() * 1000) if agora_ms is None else agora_ms)
+    nonce = nonce or str(uuid.uuid4())
+    resumo = hashlib.sha256((corpo or "").encode("utf-8")).hexdigest()
+    canonico = f"{metodo.upper()}:{CANONICO}{caminho}:{hora}:{nonce}:{resumo}"
+    assinatura = hmac.new(segredo.encode("utf-8"), canonico.encode("utf-8"), hashlib.sha256).hexdigest()
+    return {"x-api-client": prefixo, "x-api-timestamp": hora, "x-api-nonce": nonce, "x-api-signature": assinatura,
+            "Content-Type": "application/json"}
+
+
+def _mensagem_da_api(dados) -> str:
+    """O texto de erro que a API mandou, se houver (o formato não está na documentação: tenta os nomes comuns)."""
+    if not isinstance(dados, dict):
+        return ""
+    for nome in ("error", "message", "detail", "erro"):
+        valor = dados.get(nome)
+        if isinstance(valor, dict):
+            valor = valor.get("message") or valor.get("detail")
+        if isinstance(valor, str) and valor.strip():
+            return valor.strip()[:200]
+    return ""
+
+
+def _resposta(r: httpx.Response) -> dict:
+    try:
+        dados = r.json()
+    except ValueError:
+        dados = None
+    detalhe = _mensagem_da_api(dados)
+    entre = f" ({detalhe})" if detalhe else ""
+    if r.status_code == 200 and isinstance(dados, dict) and dados.get("success") is not False:
+        return dados
+    if r.status_code == 200 and not isinstance(dados, dict):   # respondeu, mas não no formato da API
+        raise FalhaVoeMilhas("O Voe Milhas respondeu de um jeito que o MVO não entendeu. Tente de novo em instantes.",
+                             "fora_do_ar", 200)
+    if r.status_code in (200, 400):
+        raise FalhaVoeMilhas(f"O Voe Milhas recusou os dados da busca{entre}. Confira os aeroportos e as datas.",
+                             "dados", r.status_code)
+    if r.status_code == 401:
+        raise FalhaVoeMilhas("O Voe Milhas recusou a assinatura: confira o prefixo e a chave secreta em Configurações → "
+                             f"Voe Milhas{entre}.", "assinatura", 401)
+    if r.status_code == 402:
+        raise FalhaVoeMilhas("Os créditos do Voe Milhas acabaram. Recarregue na sua conta do Voe Milhas para voltar a "
+                             "buscar.", "creditos", 402)
+    if r.status_code == 403:
+        raise FalhaVoeMilhas("O Voe Milhas não liberou o IP deste servidor, ou a chave está desativada. Cadastre os IPs "
+                             "de saída do servidor do MVO na sua conta do Voe Milhas (o passo a passo está em "
+                             "Configurações → Voe Milhas).", "ip", 403)
+    if r.status_code == 429:
+        raise FalhaVoeMilhas("Muitas buscas no mesmo minuto. Espere um minuto e tente de novo.", "limite", 429)
+    raise FalhaVoeMilhas(f"O Voe Milhas não conseguiu responder agora (erro {r.status_code}){entre}. Tente de novo em "
+                         "instantes.", "fora_do_ar", r.status_code)
+
+
+def _pedir(conf: dict, metodo: str, caminho: str, params: dict | None = None, corpo: dict | None = None) -> dict:
+    """Faz um pedido assinado. Nunca registra a chave nem a assinatura."""
+    if not configurada(conf):
+        raise FalhaVoeMilhas("Falta a chave do Voe Milhas. Peça ao Administrador para colar em Configurações → Voe "
+                             "Milhas.", "sem_chave")
+    texto = json.dumps(corpo, ensure_ascii=False, separators=(",", ":")) if corpo is not None else ""
+    cabecalhos = assinar(metodo, caminho, texto, conf["prefixo"], conf["segredo"])
+    try:
+        with _novo_cliente(timeout=TIMEOUT) as cliente:
+            r = cliente.request(metodo, BASE + caminho, params=params, headers=cabecalhos,
+                                content=texto.encode("utf-8") if texto else None)
+    except httpx.TimeoutException as e:
+        raise FalhaVoeMilhas("O Voe Milhas demorou demais para responder. Tente de novo; se repetir, busque um "
+                             "programa de cada vez.", "tempo") from e
+    except httpx.HTTPError as e:
+        raise FalhaVoeMilhas("Não consegui falar com o Voe Milhas agora. Tente de novo em instantes.",
+                             "fora_do_ar") from e
+    return _resposta(r)
+
+
+# ---------------------------------------------------------------- consultas grátis
+
+
+def aeroportos_api(conf: dict, termo: str) -> list[dict]:
+    """Autocomplete de aeroportos e cidades (grátis): [{code, name, city, country, description}]."""
+    termo = (termo or "").strip()[:60]
+    if len(termo) < 2:
+        return []
+    dados = _pedir(conf, "GET", "/geo/airports", params={"q": termo})
+    return [r for r in (dados.get("results") or []) if isinstance(r, dict) and r.get("code")]
+
+
+def destinos_hoteis(conf: dict, termo: str) -> list[dict]:
+    """Autocomplete de destinos e hotéis (grátis). Junta as cidades/regiões e os hotéis numa lista só:
+    [{id, nome, tipo ("M" cidade ou "H" hotel), provedor, rotulo}]."""
+    termo = (termo or "").strip()[:60]
+    if len(termo) < 2:
+        return []
+    dados = _pedir(conf, "GET", "/geo/hotels", params={"q": termo})
+    opcoes = []
+    for grupo, tipo_padrao in (("zones", "M"), ("hotels", "H")):
+        for item in dados.get(grupo) or []:
+            if not isinstance(item, dict) or item.get("id") in (None, ""):
+                continue
+            nome = str(item.get("name") or item.get("completeNameZone") or "").strip()
+            provedor = str(item.get("provider") or "").strip().lower()
+            opcoes.append({
+                "id": str(item["id"]), "nome": nome, "tipo": str(item.get("destinType") or tipo_padrao),
+                "provedor": provedor,
+                "rotulo": str(item.get("completeNameZone") or nome) + (" (hotel)" if grupo == "hotels" else "")
+                          + (f" · {PROVEDORES.get(provedor, provedor)}" if provedor else ""),
+            })
+    return opcoes
+
+
+def consultar_saldo(db: Session, conf: dict | None = None) -> dict:
+    """Saldo de créditos, limite por minuto e IPs liberados (grátis). Guarda o que veio, para as telas."""
+    conf = conf or configuracao(db)
+    conta = _pedir(conf, "GET", "/account/credits").get("account") or {}
+    if not isinstance(conta, dict):
+        conta = {}
+    _guardar_saldo(db, conta.get("credits_balance"))
+    gravar_estado(db, PREFIXO + "conta", str(conta.get("name") or "")[:120])
+    gravar_estado(db, PREFIXO + "limite_min", str(conta.get("rate_limit_per_min") or ""))
+    ips = conta.get("allowed_ips") if isinstance(conta.get("allowed_ips"), list) else []
+    gravar_estado(db, PREFIXO + "ips", ", ".join(str(i) for i in ips)[:1000])
+    return conta
+
+
+def _guardar_saldo(db: Session, saldo) -> None:
+    if isinstance(saldo, bool) or not isinstance(saldo, (int, float)):
+        return
+    gravar_estado(db, PREFIXO + "saldo", str(int(saldo)))
+    gravar_estado(db, PREFIXO + "saldo_em", datetime.now().isoformat(timespec="seconds"))
+
+
+def saldo_conhecido(conf: dict) -> tuple[int | None, datetime | None]:
+    """O último saldo que o Voe Milhas informou (num teste de conexão ou numa busca) e quando."""
+    try:
+        return int(conf.get("saldo") or ""), datetime.fromisoformat(conf.get("saldo_em") or "")
+    except ValueError:
+        return None, None
+
+
+# ---------------------------------------------------------------- buscas pagas (registro, repetição e teto)
+
+
+def _inicio_do_mes(hoje: date | None = None) -> datetime:
+    hoje = hoje or date.today()
+    return datetime(hoje.year, hoje.month, 1)
+
+
+def creditos_do_mes(db: Session, hoje: date | None = None) -> int:
+    return int(db.scalar(select(func.coalesce(func.sum(BuscaVoeMilhas.creditos), 0))
+                         .where(BuscaVoeMilhas.criado_em >= _inicio_do_mes(hoje))) or 0)
+
+
+def _chave(tipo: str, parametros: dict) -> str:
+    return hashlib.sha1(json.dumps([tipo, parametros], sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
+
+
+def _guardada(db: Session, tipo: str, chave: str, minutos: int) -> BuscaVoeMilhas | None:
+    """A mesma busca feita há pouco e que deu certo: serve de novo, sem gastar crédito."""
+    if minutos <= 0:
+        return None
+    desde = datetime.now() - timedelta(minutes=minutos)
+    return db.scalars(select(BuscaVoeMilhas).where(
+        BuscaVoeMilhas.tipo == tipo, BuscaVoeMilhas.chave == chave, BuscaVoeMilhas.erro.is_(None),
+        BuscaVoeMilhas.resposta.is_not(None), BuscaVoeMilhas.criado_em >= desde)
+        .order_by(BuscaVoeMilhas.id.desc())).first()
+
+
+def _conferir_teto(db: Session, conf: dict, maximo: int) -> None:
+    teto = teto_mes(conf)
+    if not teto:
+        return
+    gastos = creditos_do_mes(db)
+    if gastos + maximo > teto:
+        raise FalhaVoeMilhas(
+            f"Esta busca pode gastar até {maximo} crédito{'s' if maximo != 1 else ''} e o teto do mês é {teto} "
+            f"({gastos} já usados). Busque menos programas ou peça ao Administrador para aumentar o teto em "
+            "Configurações → Voe Milhas.", "teto")
+
+
+def limpar_respostas(db: Session) -> None:
+    """As respostas guardadas saem depois de alguns dias (o registro de quem buscou e quanto gastou fica)."""
+    db.execute(update(BuscaVoeMilhas).where(BuscaVoeMilhas.resposta.is_not(None),
+                                            BuscaVoeMilhas.criado_em < datetime.now() - timedelta(days=GUARDAR_DIAS))
+               .values(resposta=None))
+
+
+def _numero(valor, padrao=None):
+    return valor if isinstance(valor, (int, float)) and not isinstance(valor, bool) else padrao
+
+
+def _buscar(db: Session, tipo: str, caminho: str, parametros: dict, maximo: int, usuario: str, forcar: bool,
+            conf: dict | None) -> BuscaVoeMilhas:
+    """Uma busca paga: reaproveita a resposta recente, respeita o teto, chama a API e registra o resultado.
+    Devolve a linha da busca, com `do_cache` dizendo se veio da resposta guardada."""
+    conf = conf or configuracao(db)
+    chave = _chave(tipo, parametros)
+    if not forcar:
+        guardada = _guardada(db, tipo, chave, cache_min(conf))
+        if guardada is not None:
+            guardada.do_cache = True
+            return guardada
+    if not configurada(conf):
+        raise FalhaVoeMilhas("Falta a chave do Voe Milhas. Peça ao Administrador para colar em Configurações → Voe "
+                             "Milhas.", "sem_chave")
+    _conferir_teto(db, conf, maximo)
+    linha = BuscaVoeMilhas(tipo=tipo, chave=chave, parametros=json.dumps(parametros, ensure_ascii=False),
+                           usuario=(usuario or "")[:120] or None)
+    try:
+        dados = _pedir(conf, "POST", caminho, corpo=parametros)
+    except FalhaVoeMilhas as e:
+        linha.erro = str(e)[:300]
+        db.add(linha)
+        db.commit()
+        raise
+    meta = dados.get("meta") if isinstance(dados.get("meta"), dict) else {}
+    resultados = dados.get("results")
+    if not isinstance(resultados, list):  # hotéis: o nome da lista não está na documentação
+        resultados = next((v for k, v in dados.items() if isinstance(v, list) and k != "errors"), [])
+    ok = meta.get("programs_succeeded") or meta.get("providers_succeeded") or []
+    linha.resposta = json.dumps(dados, ensure_ascii=False)
+    linha.creditos = int(_numero(meta.get("credits_charged"), _numero(dados.get("credits_charged"), 0)) or 0)
+    saldo = _numero(meta.get("remaining_credits"), _numero(dados.get("remaining_credits")))
+    linha.saldo_restante = int(saldo) if saldo is not None else None
+    linha.resultados = int(_numero(meta.get("total_results"), len(resultados)) or 0)
+    linha.programas_ok = ", ".join(str(p) for p in ok)[:160] if isinstance(ok, list) else None
+    latencia = _numero(meta.get("latency_ms"))
+    linha.ms = int(latencia) if latencia is not None else None
+    db.add(linha)
+    limpar_respostas(db)
+    db.commit()
+    _guardar_saldo(db, saldo)
+    linha.do_cache = False
+    return linha
+
+
+def parametros_de_voo(origem: str, destino: str, data: date, passageiros: int = 1, cabine: str = "economy",
+                      programas=None) -> dict:
+    """O corpo da busca de voos, já conferido (levanta FalhaVoeMilhas com o que faltou)."""
+    origem, destino = (origem or "").strip().upper(), (destino or "").strip().upper()
+    if not (len(origem) == 3 and origem.isalpha() and len(destino) == 3 and destino.isalpha()):
+        raise FalhaVoeMilhas("Escolha o aeroporto de origem e o de destino (código de 3 letras, como FOR e GRU).",
+                             "dados")
+    if origem == destino:
+        raise FalhaVoeMilhas("A origem e o destino são o mesmo aeroporto.", "dados")
+    if data is None or data < date.today():
+        raise FalhaVoeMilhas("Escolha uma data de hoje em diante.", "dados")
+    programas = programas_validos(programas) or list(PROGRAMAS_PADRAO)
+    return {"origin": origem, "destination": destino, "departureDate": data.isoformat(),
+            "passengers": _inteiro(passageiros, 1, 1, 9), "cabin": cabine if cabine in CABINES else "economy",
+            "programs": programas}
+
+
+def buscar_voos(db: Session, *, origem: str, destino: str, data: date, passageiros: int = 1, cabine: str = "economy",
+                programas=None, usuario: str = "", forcar: bool = False, conf: dict | None = None) -> BuscaVoeMilhas:
+    """Voos em milhas num dia e num sentido (ida e volta são duas buscas). Gasta 1 crédito por programa que
+    devolver voo; nenhum, se a mesma busca foi feita há poucos minutos (a não ser com `forcar`)."""
+    parametros = parametros_de_voo(origem, destino, data, passageiros, cabine, programas)
+    return _buscar(db, "voos", "/flights/search", parametros, len(parametros["programs"]), usuario, forcar, conf)
+
+
+def buscar_hoteis(db: Session, *, destino_id: str, inicio: date, fim: date, adultos: int = 2, criancas: int = 0,
+                  provedores=None, destino_nome: str = "", destino_tipo: str = "", usuario: str = "",
+                  forcar: bool = False, conf: dict | None = None) -> BuscaVoeMilhas:
+    """Hotéis em milhas (Azul Viagens e Smiles Viagens) num destino do autocomplete. 1 crédito por provedor que
+    devolver hotel."""
+    destino_id = str(destino_id or "").strip()
+    if not destino_id:
+        raise FalhaVoeMilhas("Escolha o destino na lista (digite a cidade ou o hotel e clique numa das opções).",
+                             "dados")
+    if inicio is None or fim is None or inicio < date.today() or fim <= inicio:
+        raise FalhaVoeMilhas("Confira as datas: a entrada é de hoje em diante e a saída vem depois dela.", "dados")
+    pedidos = {str(p).strip().lower() for p in (provedores or [])}
+    provedores = [p for p in PROVEDORES if p in pedidos] or list(PROVEDORES)
+    parametros = {"destinationID": destino_id, "startDate": inicio.isoformat(), "endDate": fim.isoformat(),
+                  "adults": _inteiro(adultos, 2, 1, 9), "children": _inteiro(criancas, 0, 0, 6), "providers": provedores}
+    if destino_nome.strip():
+        parametros["destinationName"] = destino_nome.strip()[:120]
+    if destino_tipo.strip().upper() in ("M", "H"):
+        parametros["destinType"] = destino_tipo.strip().upper()
+    return _buscar(db, "hoteis", "/hotels/search", parametros, len(provedores), usuario, forcar, conf)
+
+
+def resposta_de(busca: BuscaVoeMilhas | None) -> dict:
+    if busca is None or not busca.resposta:
+        return {}
+    try:
+        dados = json.loads(busca.resposta)
+    except ValueError:
+        return {}
+    return dados if isinstance(dados, dict) else {}
+
+
+def parametros_de(busca: BuscaVoeMilhas | None) -> dict:
+    try:
+        dados = json.loads(busca.parametros) if busca is not None else {}
+    except ValueError:
+        dados = {}
+    return dados if isinstance(dados, dict) else {}
+
+
+# ---------------------------------------------------------------- voos: o que a tela mostra
+
+
+def programa_do_mvo(db: Session, nome_api: str, _cache: dict | None = None) -> str:
+    """O programa do MVO (o nome usado na Lista de preços e nas contas) para o programa da API. Se a agência
+    cadastrou o programa com outro nome ("Latam Pass", "TudoAzul"), acha pelo apelido."""
+    if not nome_api:
+        return ""
+    cache = _cache if _cache is not None else {}
+    if nome_api not in cache:
+        padrao = PROGRAMAS.get(nome_api, nome_api)
+        nomes = cache.get("") or list(db.scalars(select(ProgramaMilhas.nome)))
+        cache[""] = nomes   # a lista dos programas cadastrados, lida uma vez por tela
+        achado = padrao if padrao in nomes else None
+        if achado is None:
+            apelidos = APELIDOS_PROGRAMA.get(nome_api, (nome_api.lower(),))
+            achado = next((n for n in nomes if any(a in aeroportos.sem_acento(n).replace(" ", "") for a in apelidos)),
+                          None)
+        cache[nome_api] = achado or padrao
+    return cache[nome_api]
+
+
+@dataclass
+class Voo:
+    programa_api: str
+    programa: str            # o nome no MVO
+    numero: str
+    companhia: str
+    origem: str
+    destino: str
+    saida: str
+    chegada: str
+    minutos: int | None
+    paradas: int | None
+    milhas: int              # por passageiro, como o Voe Milhas informa
+    taxa: float              # taxa de embarque por passageiro, em R$
+    cabine: str
+    passageiros: int = 1
+    milheiro: float | None = None    # R$ por milheiro da Lista de preços (para o tipo de cliente escolhido)
+    valor_milhas: float | None = None  # as milhas de todos os passageiros pela Lista de preços, com o markup
+    acima_do_limite: bool = False
+    custo: float | None = None       # o que essas milhas custam no estoque da agência (custo médio do programa)
+
+    @property
+    def milhas_total(self) -> int:
+        return self.milhas * self.passageiros
+
+    @property
+    def taxa_total(self) -> float:
+        return round(self.taxa * self.passageiros, 2)
+
+    @property
+    def venda(self) -> float | None:
+        """Preço de venda de todos os passageiros: as milhas pela Lista de preços mais as taxas de embarque."""
+        return None if self.valor_milhas is None else round(self.valor_milhas + self.taxa_total, 2)
+
+    @property
+    def venda_por_passageiro(self) -> float | None:
+        return None if self.venda is None else round(self.venda / self.passageiros, 2)
+
+    @property
+    def lucro(self) -> float | None:
+        return None if self.valor_milhas is None or self.custo is None else round(self.valor_milhas - self.custo, 2)
+
+    @property
+    def duracao(self) -> str:
+        if not self.minutos:
+            return ""
+        horas, minutos = divmod(int(self.minutos), 60)
+        return f"{horas}h{minutos:02d}" if horas else f"{minutos} min"
+
+    @property
+    def paradas_texto(self) -> str:
+        if self.paradas is None:
+            return ""
+        return "Direto" if self.paradas == 0 else ("1 parada" if self.paradas == 1 else f"{self.paradas} paradas")
+
+    @property
+    def direto(self) -> bool:
+        return self.paradas == 0
+
+
+def _texto(valor) -> str:
+    return str(valor).strip() if valor not in (None, "") else ""
+
+
+def voos_da_busca(db: Session, busca: BuscaVoeMilhas | None, tipo_preco: str = "B2C", ver_custo: bool = False) -> list[Voo]:
+    """Os voos de uma busca, com o preço de venda pela Lista de preços (para cliente final, agência ou franquia) e,
+    para quem vê custos, o custo dessas milhas no estoque. Os mais baratos primeiro."""
+    from .mvo import precos
+    from .mvo.contas import resumo_por_programa
+
+    dados = resposta_de(busca)
+    passageiros = _inteiro(parametros_de(busca).get("passengers"), 1, 1, 9)
+    tipo_preco = tipo_preco if tipo_preco in TIPOS_NEGOCIO else "B2C"
+    agencia = None if tipo_preco == "B2C" else Agencia(tipo_negocio=tipo_preco)  # só para escolher a coluna da lista
+    custos = {r["programa"]: r["custo_medio"] for r in resumo_por_programa(db)} if ver_custo else {}
+    nomes: dict = {}
+    sugestoes: dict[tuple[str, str], object] = {}
+    voos = []
+    for r in dados.get("results") or []:
+        if not isinstance(r, dict):
+            continue
+        milhas = _numero(r.get("miles"))
+        if not milhas or milhas <= 0:
+            continue
+        nome_api = _texto(r.get("program"))
+        programa = programa_do_mvo(db, nome_api, nomes)
+        numero = _texto(r.get("flightNumber"))
+        voo = Voo(programa_api=nome_api, programa=programa, numero=numero,
+                  companhia=COMPANHIAS.get(numero[:2].upper(), ""), origem=_texto(r.get("origin")).upper(),
+                  destino=_texto(r.get("destination")).upper(), saida=_texto(r.get("departureTime")),
+                  chegada=_texto(r.get("arrivalTime")), minutos=_numero(r.get("durationMinutes")),
+                  paradas=_numero(r.get("stops")), milhas=int(milhas), taxa=float(_numero(r.get("tax"), 0) or 0),
+                  cabine=_texto(r.get("cabin")), passageiros=passageiros)
+        if (programa, voo.companhia) not in sugestoes:  # o markup pode ser do programa ou da companhia
+            sugestoes[programa, voo.companhia] = precos.sugerir_preco(db, programa, 1000, agencia, voo.companhia or None)
+        s = sugestoes[programa, voo.companhia]
+        if s is not None and s.milheiro:
+            voo.milheiro = s.milheiro
+            voo.valor_milhas = round(voo.milhas_total / 1000 * s.milheiro * (1 + s.markup_pct / 100) + s.markup_valor, 2)
+            voo.acima_do_limite = bool(s.limite_pontos and voo.milhas_total > s.limite_pontos)
+        if custos.get(programa):
+            voo.custo = round(voo.milhas_total / 1000 * custos[programa], 2)
+        voos.append(voo)
+    return sorted(voos, key=lambda v: (v.venda is None, v.venda if v.venda is not None else v.milhas, v.milhas, v.saida))
+
+
+def mais_barato(voos: list[Voo]) -> Voo | None:
+    """O voo de menor preço de venda (sem preço na lista: o de menos milhas)."""
+    return voos[0] if voos else None
+
+
+# ---------------------------------------------------------------- hotéis: uma tabela com o que vier
+
+
+def hoteis_da_busca(busca: BuscaVoeMilhas | None, limite: int = 200) -> tuple[list[str], list[dict]]:
+    """(colunas, linhas) dos hotéis devolvidos. A documentação não mostra o formato desta resposta: a tela usa os
+    campos simples (texto e número) que vierem, na ordem em que aparecem, sem supor nomes."""
+    dados = resposta_de(busca)
+    lista = dados.get("results")
+    if not isinstance(lista, list):
+        lista = next((v for k, v in dados.items() if isinstance(v, list) and v and isinstance(v[0], dict)), [])
+    colunas: list[str] = []
+    linhas = []
+    for item in lista[:limite]:
+        if not isinstance(item, dict):
+            continue
+        linha = {}
+        for nome, valor in item.items():
+            if isinstance(valor, bool):
+                valor = "sim" if valor else "não"
+            if isinstance(valor, (str, int, float)) and str(valor).strip() != "":
+                texto = str(valor).strip()
+                if texto.startswith(("http://", "https://")) or len(texto) > 160:
+                    continue  # endereços de imagem e textos longos não cabem na tabela
+                linha[nome] = valor
+                if nome not in colunas:
+                    colunas.append(nome)
+        if linha:
+            linhas.append(linha)
+    return colunas[:12], linhas
+
+
+# ---------------------------------------------------------------- uso
+
+
+def uso(db: Session, hoje: date | None = None) -> dict:
+    """O que o MVO gastou no mês: créditos, buscas, quem buscou e as últimas buscas."""
+    inicio = _inicio_do_mes(hoje)
+    do_mes = select(BuscaVoeMilhas).where(BuscaVoeMilhas.criado_em >= inicio)
+    creditos, buscas = db.execute(select(func.coalesce(func.sum(BuscaVoeMilhas.creditos), 0), func.count(BuscaVoeMilhas.id))
+                                  .where(BuscaVoeMilhas.criado_em >= inicio, BuscaVoeMilhas.erro.is_(None))).one()
+    por_usuario = db.execute(
+        select(BuscaVoeMilhas.usuario, func.coalesce(func.sum(BuscaVoeMilhas.creditos), 0), func.count(BuscaVoeMilhas.id))
+        .where(BuscaVoeMilhas.criado_em >= inicio, BuscaVoeMilhas.erro.is_(None)).group_by(BuscaVoeMilhas.usuario)
+        .order_by(func.coalesce(func.sum(BuscaVoeMilhas.creditos), 0).desc())).all()
+    ultimas = db.scalars(do_mes.order_by(BuscaVoeMilhas.id.desc()).limit(25)).all()
+    return {"creditos": int(creditos or 0), "buscas": int(buscas or 0),
+            "por_usuario": [(nome or "—", int(c or 0), int(n or 0)) for nome, c, n in por_usuario], "ultimas": ultimas}
+
+
+def resumo_da_busca(busca: BuscaVoeMilhas) -> str:
+    """"GRU → REC · 15/02/2027 · 1 passageiro" (ou o destino e as datas, nos hotéis), para as listas."""
+    p = parametros_de(busca)
+
+    def dia(texto) -> str:
+        try:
+            return date.fromisoformat(str(texto)).strftime("%d/%m/%Y")
+        except ValueError:
+            return str(texto or "")
+
+    if busca.tipo == "voos":
+        pessoas = _inteiro(p.get("passengers"), 1, 1, 9)
+        return (f"{p.get('origin', '?')} → {p.get('destination', '?')} · {dia(p.get('departureDate'))} · "
+                f"{pessoas} passageiro{'s' if pessoas != 1 else ''}")
+    return f"{p.get('destinationName') or p.get('destinationID', '?')} · {dia(p.get('startDate'))} a {dia(p.get('endDate'))}"

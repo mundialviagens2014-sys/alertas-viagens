@@ -1237,3 +1237,25 @@ class LoteValidade(Base):
     criado_em: Mapped[datetime] = mapped_column(DateTime, default=agora)
 
     conta: Mapped["ContaPrograma"] = relationship()
+
+
+class BuscaVoeMilhas(Base):
+    """Uma busca feita no Voe Milhas (voos ou hotéis em milhas): quem pediu, o quê, quantos créditos gastou e a
+    resposta, guardada por alguns dias. A mesma busca repetida em poucos minutos reaproveita esta linha (não gasta
+    crédito de novo); as tentativas que falharam ficam com o `erro`."""
+
+    __tablename__ = "buscas_voemilhas"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    tipo: Mapped[str] = mapped_column(String(10), index=True)          # "voos" ou "hoteis"
+    chave: Mapped[str] = mapped_column(String(40), index=True)         # resumo dos parâmetros: reconhece a busca repetida
+    parametros: Mapped[str] = mapped_column(Text, default="{}")        # JSON do que foi pedido
+    resposta: Mapped[str | None] = mapped_column(Text, deferred=True)  # JSON devolvido (sai depois de alguns dias)
+    creditos: Mapped[int] = mapped_column(Integer, default=0)          # créditos cobrados por esta busca
+    saldo_restante: Mapped[int | None] = mapped_column(Integer)        # saldo informado pelo Voe Milhas logo depois
+    resultados: Mapped[int] = mapped_column(Integer, default=0)
+    programas_ok: Mapped[str | None] = mapped_column(String(160))      # programas/provedores que devolveram resultado
+    ms: Mapped[int | None] = mapped_column(Integer)                    # quanto a busca demorou
+    erro: Mapped[str | None] = mapped_column(String(300))
+    usuario: Mapped[str | None] = mapped_column(String(120))
+    criado_em: Mapped[datetime] = mapped_column(DateTime, default=agora, index=True)

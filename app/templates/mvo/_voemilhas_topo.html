@@ -1,0 +1,21 @@
+{# Topo das telas do Voe Milhas (voos e hotéis): as abas, o aviso de chave faltando e os números dos créditos.
+   Variáveis: aba ("voos" ou "hoteis"), situacao, pode_configurar #}
+<nav class="segmentos" aria-label="Buscas em milhas" style="margin-bottom:1.1rem">
+  <a class="{{ 'ativo' if aba == 'voos' }}" href="/voos" {% if aba == 'voos' %}aria-current="page"{% endif %}>Voos em milhas</a>
+  <a class="{{ 'ativo' if aba == 'hoteis' }}" href="/voos/hoteis" {% if aba == 'hoteis' %}aria-current="page"{% endif %}>Hotéis em milhas</a>
+</nav>
+
+{% if not situacao.configurada %}
+<p class="aviso alerta"><b>O Voe Milhas ainda não está ligado.</b>
+  {% if pode(usuario, "configurar") %}Cole a chave em <a href="/configuracoes/voemilhas">Configurações → Voe Milhas</a> (o passo a passo está lá).
+  {% else %}Peça ao Administrador para colar a chave em Configurações → Voe Milhas.{% endif %}</p>
+{% endif %}
+
+<div class="numeros">
+  <div class="numero"><b>{% if situacao.saldo is not none %}{{ situacao.saldo|pontos }}{% else %}—{% endif %}</b><span>créditos de saldo no Voe Milhas</span>
+    <small>{% if situacao.saldo_em %}informado em {{ situacao.saldo_em|datahora }}{% else %}aparece depois da primeira busca{% endif %}</small></div>
+  <div class="numero"><b>{{ situacao.creditos_mes|pontos }}</b><span>créditos gastos pelo MVO neste mês</span>
+    <small>{% if situacao.teto %}teto do mês: {{ situacao.teto|pontos }}{% else %}sem teto definido{% endif %}</small></div>
+  <div class="numero"><b>1</b><span>crédito por {{ 'programa' if aba == 'voos' else 'provedor' }} que devolver {{ 'voo' if aba == 'voos' else 'hotel' }}</span>
+    <small>{% if situacao.cache_min %}repetir a mesma busca em até {{ situacao.cache_min }} min não gasta{% else %}toda busca consulta de novo{% endif %}</small></div>
+</div>

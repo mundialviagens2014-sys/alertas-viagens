@@ -26,7 +26,7 @@ from sqlalchemy import and_, case, false, func, or_, select
 from sqlalchemy.orm import Session, selectinload
 from starlette.middleware.sessions import SessionMiddleware
 
-from . import aeroportos, busca, coleta, formulario, importacao, leitura
+from . import aeroportos, busca, coleta, formulario, importacao, leitura, voemilhas
 from .desempenho import Medidor
 from . import colunas as col_
 from .exportar import Coluna, exportar, quer_planilha, sim_nao
@@ -80,6 +80,7 @@ from . import email_envio
 from .mvo.bilhetes import situacao_robo
 from .rotas import assistente as rotas_assistente
 from .rotas import hoteis as rotas_hoteis
+from .rotas import voemilhas as rotas_voemilhas
 from .rotas import site as rotas_site
 from .parser import PromocaoExtraida, extrair
 from .permissoes import pode
@@ -252,6 +253,7 @@ app.include_router(rotas_equipe.rotas)
 app.include_router(rotas_menu.rotas)
 app.include_router(rotas_blocos.rotas)
 app.include_router(rotas_validade.rotas)
+app.include_router(rotas_voemilhas.rotas)
 app.include_router(rotas_pagamentos_milhas.rotas)
 app.include_router(rotas_negociacoes.rotas)
 app.include_router(rotas_contratos_doc.rotas)  # antes de cadastros: /contratos/documentos e /contratos/modelos
@@ -1756,6 +1758,7 @@ def configuracoes(request: Request, db: Session = Depends(get_db), usuario: Usua
                   google_agenda=google_flights.agenda(db) if settings.serpapi_key else None,
                   google_estimativa=google_flights.estimativa(db) if settings.serpapi_key else None,
                   google_ultima=coleta.ultima_execucao.get("google_flights"),
+                  voemilhas_ligado=voemilhas.configurada(voemilhas.configuracao(db)),
                   previa=montar_mensagem(modelo.texto, exemplo_cliente, exemplo_promo, exemplo_msg),
                   confirmacao=confirmacao,
                   previa_confirmacao=montar_confirmacao(confirmacao.texto, exemplo_cliente, exemplo_trechos, exemplo_msg),
