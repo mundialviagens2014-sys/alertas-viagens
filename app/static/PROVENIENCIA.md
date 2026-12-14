@@ -5,12 +5,9 @@
   viraram transparentes, bordas desmisturadas em relação ao azul) e as margens vazias cortadas; as marcas (m-globo
   branco com o aviãozinho e "viagens" em laranja) ficaram intactas. Usado na barra lateral azul-noite e no login.
   Gerado por script Python (Pillow) a partir de `logo.png`; para refazer, repita o processo a partir do original.
-- `app/logo-mvo.png`, `favicon.png`, `favicon-32.png`, `icone-180.png`, `app/icone-*.png` — marca do app MVO desde
-  08/12/2026: quatro formas brancas sobre degradê azul, do arquivo "Logo MVO2.pdf" fornecido pela agência. Gerados com
-  PyMuPDF + Pillow: os "any", o `logo-mvo.png` e os favicons com cantos arredondados (os pequenos com o desenho mais
-  justo), os "maskable" e o do iPhone com fundo inteiro. Não substitui o logo oficial da agência (`logo.png`).
-- `app/aviso-badge.png` — sino branco sobre fundo transparente, desenhado por nós com Pillow (09/12/2026): o ícone
-  pequeno da notificação de quem quer comprar milhas na barra do Android (só a silhueta aparece).
+- `app/logo-mvo*.png`, `app/logo-mvo*.svg`, `favicon.png`, `favicon-32.png`, `icone-180.png`, `app/icone-*.png` e
+  `app/aviso-badge.png` — a marca do app MVO: ver "Logo do MVO" no fim deste arquivo. Não substitui o logo oficial da
+  agência (`logo.png`).
 - `icone.png` — ícone derivado do logo oficial (imagem de compartilhamento da página do cliente).
 - `fontes/` — Barlow e Barlow Condensed (Jeremy Tribby), SIL Open Font License 1.1 (`LICENSE-barlow.txt`),
   subconjunto latino em woff2 obtido do pacote npm `@fontsource/barlow` / `@fontsource/barlow-condensed` 5.3.0.
@@ -33,12 +30,20 @@
   enviada pela agência ou baixada do Pexels (licença do Pexels: uso comercial grátis; o crédito do fotógrafo fica guardado
   e vai na legenda, se a agência deixar ligado). Sem foto, o fundo é desenhado com as cores da marca.
 
-## Logo do MVO e do assistente (10/12/2026)
-- Enviadas pela agência em PDF (vetor). **MVO**: o losango azul em degradê com a estrela (`MVOLOGOASSISTENTE.pdf`;
-  a agência decidiu usar esta como a logo do MVO) → `app/logo-mvo.png`, `app/icone-192.png`, `app/icone-512.png`,
-  `app/icone-maskable-*.png` (fundo branco, marca a 70%), `icone-180.png` (fundo branco), `favicon.png`,
-  `favicon-32.png`, `app/aviso-badge.png` (silhueta branca); a versão negativa (losango branco, estrela azul:
-  `MVOLOGOASSISTENTE-negativo.pdf`) → `app/logo-mvo-negativo.png`, usada em fundo escuro (barra lateral e login).
-- **Assistente**: as estrelas laranja desenhadas no próprio código (sem arquivo), num círculo azul-noite. O quadrado azul
-  com o avião (`MVOLOGO.pdf`) não é usado.
+## Logo do MVO (14/12/2026) e do assistente
+- **MVO**: o quadrado azul em degradê (#0083FD → #00094B) com o símbolo branco de quatro partes, que formam a estrela
+  no meio e levam o avião vazado na parte de baixo, à direita. Enviada pela agência em PDF (vetor), arquivo
+  `LogoMVO10.pdf`. O PDF virou SVG (pdftocairo), o SVG foi desenhado em 2160 px pelo Chromium e os tamanhos saíram
+  do Pillow:
+  - `app/logo-mvo.svg` e `app/logo-mvo.png` (256 px), `app/icone-192.png` e `app/icone-512.png`: a logo inteira, com
+    cantos arredondados (22% do lado);
+  - `app/icone-maskable-*.png` e `icone-180.png` (iPhone): a logo inteira com o fundo até a borda (o aparelho recorta;
+    o símbolo cabe na área segura);
+  - `favicon.png` (64 px) e `favicon-32.png`: cantos arredondados e o desenho mais justo, para o símbolo não sumir;
+  - `app/logo-mvo-negativo.svg` e `.png`: só o símbolo branco, sem o fundo, usado em fundo escuro (barra lateral e
+    login);
+  - `app/aviso-badge.png` (96 px): a silhueta branca do símbolo, para a barra de notificações do Android.
+- Antes (10/12 a 14/12/2026): o losango azul com a estrela (`MVOLOGOASSISTENTE.pdf`). Antes ainda (08/12): as quatro
+  formas brancas sobre degradê azul ("Logo MVO2.pdf").
+- **Assistente**: as estrelas laranja desenhadas no próprio código (sem arquivo), num círculo azul-noite.
 - A logo da agência (Mundial Viagens: `logo.png`, `logo-claro.png`, `icone.png`) não mudou.
