@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+{% from "_macros.html" import canhoto %}
+{% block titulo %}Mandar para clientes{% endblock %}
+{% block conteudo %}
+<div class="topo">
+  <div>
+    <h1>Mandar para clientes</h1>
+    <p class="sub">Escolha quem recebe esta promoção. Os escolhidos entram na Fila de envio e saem pelo WhatsApp como as outras.</p>
+  </div>
+  <div class="acoes"><a class="btn" href="{{ request.headers.get('referer') or '/promocoes' }}">← Voltar</a></div>
+</div>
+
+<section class="bilhete mandar">
+  {{ canhoto(p, acoes=false) }}
+  <form class="destinatarios mandar-form" method="post" action="/promocoes/{{ p.id }}/mandar" data-mandar>
+    {% if na_fila %}
+    <div class="cabeca-dest"><span>Já na fila ({{ na_fila|length }})</span></div>
+    <ul class="mandar-ja">
+      {% for m in na_fila %}<li><a href="/clientes/{{ m.cliente.id }}">{{ m.cliente.nome }}</a>
+        <span class="etiqueta {{ 'ok' if m.status == 'enviada' else '' }}">{{ {'nova': 'para enviar', 'enviada': 'enviada', 'descartada': 'pulada'}.get(m.status, m.status) }}</span></li>{% endfor %}
+    </ul>
+    {% endif %}
+
+    {% if sugestoes %}
+    <div class="cabeca-dest"><span>Querem esse destino ({{ sugestoes|length }})</span>
+      <button type="button" class="btn mini fantasma" data-marcar-todos>Marcar todos</button></div>
+    <div class="mandar-sugestoes">
+      {% for s in sugestoes %}
+      <label class="mandar-cliente"><input type="checkbox" name="cliente" value="{{ s.cliente.id }}" {{ 'checked' if s.porque == 'quer esse trecho' or (marcado and marcado.id == s.cliente.id) }}>
+        <span><b>{{ s.cliente.nome }}</b>
+          <small>quer {{ s.interesse.origem }} → {{ s.interesse.destino or "qualquer destino" }}{% if s.porque != "quer esse trecho" %} · <span class="mandar-porque">{{ s.porque }}</span>{% endif %}</small></span></label>
+      {% endfor %}
+    </div>
+    {% elif not na_fila %}
+    <p class="muted pequeno">Nenhum cliente cadastrado quer esse destino. Escolha abaixo para quem mandar.</p>
+    {% endif %}
+
+    <div class="cabeca-dest"><span>Outro cliente</span></div>
+    <div class="mandar-busca">
+      <input list="lista-clientes-mandar" placeholder="Digite o nome ou o telefone" autocomplete="off" data-busca-cliente aria-label="Buscar cliente">
+      <button type="button" class="btn mini" data-adicionar>Adicionar</button>
+      <datalist id="lista-clientes-mandar">{% for c in clientes %}<option value="{{ c.nome }} (#{{ c.id }})">{{ c.telefone|telefone }}</option>{% endfor %}</datalist>
+    </div>
+    <div class="mandar-escolhidos" data-escolhidos>{% if marcado and marcado.id not in na_fila|map(attribute="cliente_id")|list and marcado.id not in sugestoes|map(attribute="cliente.id")|list %}
+      <span class="chip-escolhido"><input type="hidden" name="cliente_busca" value="{{ marcado.nome }} (#{{ marcado.id }})"><b>{{ marcado.nome }}</b><button type="button" aria-label="Tirar" onclick="this.parentElement.remove()">×</button></span>{% endif %}</div>
+    <noscript><input name="cliente_busca" placeholder="Nome (#id)"></noscript>
+
+    <div class="acoes" style="margin-top:1rem">
+      <button class="btn primario">Pôr na Fila de envio</button>
+      <span class="pequeno muted" data-contagem></span>
+    </div>
+  </form>
+</section>
+
+<script>
+(() => {
+  const form = document.querySelector('[data-mandar]');
+  const busca = form.querySelector('[data-busca-cliente]'), lista = form.querySelector('[data-escolhidos]');
+  const contagem = form.querySelector('[data-contagem]');
+  const opcoes = new Set([...document.querySelectorAll('#lista-clientes-mandar option')].map((o) => o.value));
+  const contar = () => {
+    const n = form.querySelectorAll('input[name=cliente]:checked').length + lista.querySelectorAll('input').length;
+    contagem.textContent = n ? `${n} cliente${n === 1 ? '' : 's'} escolhido${n === 1 ? '' : 's'}` : '';
+  };
+  const adicionar = () => {
+    const v = busca.value.trim();
+    if (!opcoes.has(v)) { busca.setCustomValidity('Escolha um cliente da lista.'); busca.reportValidity(); return; }
+    busca.setCustomValidity('');
+    if ([...lista.querySelectorAll('input')].some((i) => i.value === v)) { busca.value = ''; return; }
+    const chip = document.createElement('span');
+    chip.className = 'chip-escolhido';
+    chip.innerHTML = '<input type="hidden" name="cliente_busca"><b></b><button type="button" aria-label="Tirar">×</button>';
+    chip.querySelector('input').value = v;
+    chip.querySelector('b').textContent = v.replace(/\s*\(#\d+\)$/, '');
+    chip.querySelector('button').onclick = () => { chip.remove(); contar(); };
+    lista.append(chip);
+    busca.value = '';
+    contar();
+  };
+  form.querySelector('[data-adicionar]').addEventListener('click', adicionar);
+  busca.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); adicionar(); } });
+  busca.addEventListener('change', () => { if (opcoes.has(busca.value.trim())) adicionar(); });
+  busca.addEventListener('input', () => busca.setCustomValidity(''));
+  form.querySelector('[data-marcar-todos]')?.addEventListener('click', () => {
+    form.querySelectorAll('input[name=cliente]').forEach((c) => { c.checked = true; });
+    contar();
+  });
+  form.addEventListener('change', contar);
+  contar();
+})();
+</script>
+{% endblock %}

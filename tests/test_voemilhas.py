@@ -759,3 +759,81 @@ def test_o_mais_barato_compara_em_reais_quando_a_lista_tem_preco(db, falso):
     assert voemilhas_fila.clientes_que_querem(db, dados) == 0
     assert voemilhas_fila.por_na_fila(db, busca).situacao == "sem_cliente"
     assert voemilhas_fila.por_na_fila(db, None).situacao == "sem_voo" and voemilhas_fila.NaFila("sem_voo").recado is None
+
+
+# ---------------------------------------------------------------- "redondo": do voo achado até os clientes (14/12)
+
+
+def test_voo_vira_promocao_e_vai_para_os_clientes_escolhidos(db, equipe, falso):
+    from app.models import Cliente, Match, Promocao
+
+    db.add(PrecoPrograma(programa="Smiles", tipo_negocio="B2C", preco_venda=20.0, limite_pontos=0))
+    db.commit()
+    ana = _cliente(db, "Ana Lima", "5585981110001", origem="FOR", destino="GRU")                   # quer o trecho
+    bia = _cliente(db, "Bia Souza", "5585981110002", origem="REC", destino="GRU")                  # outra saída
+    caio = _cliente(db, "Caio Reis", "5585981110003", origem="FOR", destino="LIS")                 # outro destino
+    adm = equipe["admin"]
+    adm.post("/voos/buscar", data={"origem": "FOR", "destino": "GRU", "data_ida": IDA.isoformat(), "cabine": "business",
+                                   "programa": ["Smiles", "Latam"]})          # executiva: nada vai sozinho para a fila
+    busca = db.query(BuscaVoeMilhas).one()
+    tela = adm.get(f"/voos?ida={busca.id}").text
+    assert tela.count("Mandar para clientes</button>") == 2 and 'name="voo" value="Smiles|G3 1612|' in tela
+
+    # o voo escolhido vira promoção (sem conferência: a pessoa escolheu) e abre a escolha dos clientes
+    chave = tela.split('name="voo" value="')[1].split('"')[0]
+    r = adm.post("/voos/promocao", data={"ida": busca.id, "voo": chave})
+    assert "Mandar para clientes" in r.text and str(r.url).endswith("/mandar")
+    promo = db.query(Promocao).filter_by(fonte="voemilhas").one()
+    assert (promo.milhas, promo.programa, promo.preco, promo.precisa_revisao) == (24500, "Smiles", 538.92, False)
+    assert promo.fonte_detalhe == "escolhido por Administrador"
+    # quem quer o trecho já está na fila; quem quer o destino por outra saída aparece como sugestão, com o porquê
+    assert [m.cliente.nome for m in promo.matches] == ["Ana Lima"]
+    assert "Já na fila (1)" in r.text and "Bia Souza" in r.text and "sai de Recife" in r.text
+    assert f'value="{caio.id}"' not in r.text.split("Outro cliente")[0]          # outro destino não é sugerido
+
+    # escolher a Bia (sugestão) e o Caio (pela busca): os dois entram na fila dessa promoção
+    r = adm.post(f"/promocoes/{promo.id}/mandar", data={"cliente": [str(bia.id)], "cliente_busca": [f"Caio Reis (#{caio.id})"]})
+    assert "2 clientes na Fila de envio com esta promoção" in r.text
+    db.expire_all()
+    nomes = {m.cliente.nome: m for m in db.query(Match).filter_by(promocao_id=promo.id)}
+    assert set(nomes) == {"Ana Lima", "Bia Souza", "Caio Reis"}
+    assert nomes["Bia Souza"].interesse.origem == "REC" and nomes["Caio Reis"].interesse is None
+    fila = adm.get("/").text
+    assert f'id="promo-{promo.id}"' in fila and "Caio Reis" in fila and f'href="/promocoes/{promo.id}/mandar"' in fila
+    # de novo os mesmos: não duplica; sem ninguém: avisa
+    assert "já estavam na fila" in adm.post(f"/promocoes/{promo.id}/mandar", data={"cliente": [str(bia.id)]}).text
+    assert "Escolha pelo menos um cliente." in adm.post(f"/promocoes/{promo.id}/mandar", data={}).text
+
+    # o caminho de volta: na página do cliente, busca de voos e hotéis pelo trecho e promoções para os destinos dele
+    davi = _cliente(db, "Davi Melo", "5585981110004", origem="FOR", destino="GRU")
+    pagina = adm.get(f"/clientes/{davi.id}").text
+    assert "/voos?origem=FOR&destino=GRU" in pagina and "/hoteis?cliente=" in pagina
+    assert "Promoções para os destinos dele" in pagina and f'action="/promocoes/{promo.id}/mandar"' in pagina
+    adm.post(f"/promocoes/{promo.id}/mandar", data={"cliente": [str(davi.id)]})
+    assert "Promoções para os destinos dele" not in adm.get(f"/clientes/{davi.id}").text
+    # voo que sumiu da busca
+    assert "não está mais na busca" in adm.post("/voos/promocao", data={"ida": busca.id, "voo": "X|Y|Z"}).text
+    assert db.query(Cliente).count() == 4
+
+
+def test_hotel_da_pesquisa_vira_promocao_para_mandar(db, equipe):
+    from app.models import Cliente, Interesse, Match, Promocao
+
+    ana = Cliente(nome="Ana Lima", telefone="5585981119991", ativo=True)
+    ana.interesses.append(Interesse(origem="FOR", destino="GRU", ativo=True))
+    db.add(ana)
+    db.commit()
+    adm = equipe["admin"]
+    r = adm.post("/hoteis/promocao", data={"nome": "Hotel Exemplo Paulista", "cidade": "São Paulo", "entrada": IDA.isoformat(),
+                                           "saida": VOLTA.isoformat(), "preco_total": "2100.5", "preco_noite": "300.07",
+                                           "estrelas": "4", "adultos": "2", "cliente": str(ana.id)})
+    assert str(r.url).endswith(f"/mandar?cliente={ana.id}")
+    p = db.query(Promocao).one()
+    assert (p.tipo, p.titulo, p.destino, p.preco, p.data_inicio) == ("hotel", "Hotel Exemplo Paulista", "SAO", 2100.5, IDA)
+    assert "7 noites" in p.resumo and "preço total" in p.resumo
+    assert "Ana Lima" in r.text                         # quer São Paulo: já entrou ou vem marcada
+    adm.post(f"/promocoes/{p.id}/mandar", data={"cliente": [str(ana.id)]})
+    assert db.query(Match).filter_by(promocao_id=p.id, cliente_id=ana.id).count() == 1
+    # sem preço não vira promoção
+    assert "não tem preço" in adm.post("/hoteis/promocao", data={"nome": "Sem preço", "cidade": "Recife"}).text
+    assert db.query(Promocao).count() == 1 and db.query(Cliente).count() == 1

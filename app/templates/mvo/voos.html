@@ -44,6 +44,11 @@
 <div class="cartao voo-par">
   <span class="muted">Mais barato na ida e na volta{{ ' (' ~ sentidos[0].passageiros ~ ' passageiros)' if sentidos[0].passageiros > 1 }}</span>
   <b>{{ soma|dinheiro }}</b>
+  {% if pode(usuario, "alertas") %}<form class="mandar-voo" method="post" action="/voos/promocao" style="margin-left:auto">
+    <input type="hidden" name="ida" value="{{ sentidos[0].busca.id }}"><input type="hidden" name="volta" value="{{ sentidos[1].busca.id }}">
+    <input type="hidden" name="voo" value="{{ sentidos[0].melhor.programa }}|{{ sentidos[0].melhor.numero }}|{{ sentidos[0].melhor.saida }}">
+    <input type="hidden" name="voo_volta" value="{{ sentidos[1].melhor.programa }}|{{ sentidos[1].melhor.numero }}|{{ sentidos[1].melhor.saida }}">
+    <button class="btn mini primario">Mandar ida e volta para clientes</button></form>{% endif %}
   <span class="pequeno muted">{{ sentidos[0].melhor.programa }} {{ sentidos[0].melhor.numero }} ({{ sentidos[0].melhor.venda|dinheiro }}) + {{ sentidos[1].melhor.programa }} {{ sentidos[1].melhor.numero }} ({{ sentidos[1].melhor.venda|dinheiro }}), com as taxas de embarque</span>
 </div>
 {% endif %}
@@ -102,10 +107,14 @@
             {% if v.acima_do_limite %}<span class="etiqueta revisar" title="A Lista de preços tem um limite de pontos para este preço">acima do limite da lista</span>{% endif %}
           {% else %}<a class="pequeno" href="/precos" title="O programa {{ v.programa }} não tem preço do milheiro na Lista de preços">sem preço na lista</a>{% endif %}</td>
         {% if ver_custo %}<td class="num pequeno" data-rotulo="Custo no estoque">{% if v.custo is not none %}{{ v.custo|dinheiro }}{% if v.lucro is not none %}<div class="{{ 'mais' if v.lucro >= 0 else 'menos' }}">lucro {{ v.lucro|dinheiro }}</div>{% endif %}{% else %}<span class="muted">sem estoque</span>{% endif %}</td>{% endif %}
-        <td class="acoes-linha voo-acoes">
+        <td class="acoes-linha voo-acoes"><div class="voo-botoes">
           <a class="btn mini" href="/disponibilidade?programa={{ v.programa|urlencode }}&pontos={{ v.milhas_total|mil|urlencode }}&passageiros={{ v.passageiros }}" title="Contas da agência com saldo para esta emissão">Contas</a>
           <button type="button" class="btn mini fantasma" data-copiar="{{ s.cotacoes[loop.index0] }}">Copiar</button>
-        </td>
+          {% if pode(usuario, "alertas") %}<form class="mandar-voo" method="post" action="/voos/promocao">
+            <input type="hidden" name="{{ 'volta' if s.nome == 'Volta' else 'ida' }}" value="{{ s.busca.id }}">
+            <input type="hidden" name="voo" value="{{ v.programa }}|{{ v.numero }}|{{ v.saida }}">
+            <button class="btn mini primario" title="Mandar para clientes: vira uma promoção (preço de uma pessoa pela Lista de preços) e você escolhe quem recebe">Mandar para clientes</button></form>{% endif %}
+        </div></td>
       </tr>
     {% endfor %}
     </tbody>

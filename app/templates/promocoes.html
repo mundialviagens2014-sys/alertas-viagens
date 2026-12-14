@@ -86,6 +86,7 @@
       <td class="pequeno">{{ p.coletada_em|datahora }}</td>
       <td class="acoes-linha">
         {% if p.status == 'ativa' %}
+          <a class="btn mini" href="/promocoes/{{ p.id }}/mandar" title="Escolher para quais clientes mandar esta promoção">Mandar para clientes</a>
           <form class="inline" method="post" action="/promocoes/{{ p.id }}/descartar"><button class="btn mini fantasma">Descartar</button></form>
         {% else %}
           <form class="inline" method="post" action="/promocoes/{{ p.id }}/reativar"><button class="btn mini">Reativar</button></form>

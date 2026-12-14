@@ -226,7 +226,7 @@
 
 {% for g in grupos %}
   {% set p = g.promo %}
-  <section class="bilhete">
+  <section class="bilhete" id="promo-{{ p.id }}">
     {{ canhoto(p, emitir=emitir.get(p.id), ve_custo=pode(usuario, "custos")) }}
     <div class="destinatarios">
       <div class="cabeca-dest"><span>{{ g.itens|length }} cliente{{ 's' if g.itens|length > 1 }} interessado{{ 's' if g.itens|length > 1 }}</span></div>
@@ -248,6 +248,7 @@
           {{ botoes_envio(item) }}
         </div>
       {% endfor %}
+      <a class="mandar-mais" href="/promocoes/{{ p.id }}/mandar">+ Mandar para outros clientes</a>
     </div>
   </section>
 {% else %}

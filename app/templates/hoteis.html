@@ -156,6 +156,13 @@
         {% if h.site %}<a class="btn mini" href="{{ h.site }}" target="_blank" rel="noopener noreferrer">Site do hotel</a>{% endif %}
         {% if h.mapa %}<a class="btn mini fantasma" href="{{ h.mapa }}" target="_blank" rel="noopener noreferrer">Mapa</a>{% endif %}
         {% if h.entrada or h.saida %}<span class="pequeno muted">Check-in {{ h.entrada or "—" }} · check-out {{ h.saida or "—" }}</span>{% endif %}
+        {% if h.preco_noite or h.preco_total %}<form class="inline" method="post" action="/hoteis/promocao" style="margin-left:auto">
+          <input type="hidden" name="nome" value="{{ h.nome }}"><input type="hidden" name="cidade" value="{{ cidade }}">
+          <input type="hidden" name="entrada" value="{{ entrada.isoformat() }}"><input type="hidden" name="saida" value="{{ saida.isoformat() }}">
+          <input type="hidden" name="preco_total" value="{{ h.preco_total or '' }}"><input type="hidden" name="preco_noite" value="{{ h.preco_noite or '' }}">
+          <input type="hidden" name="estrelas" value="{{ h.estrelas or '' }}"><input type="hidden" name="site" value="{{ h.site or '' }}">
+          <input type="hidden" name="adultos" value="{{ adultos }}">{% if cliente %}<input type="hidden" name="cliente" value="{{ cliente.id }}">{% endif %}
+          <button class="btn mini primario" title="Vira uma promoção de hotel e você escolhe para quais clientes mandar">Mandar para clientes</button></form>{% endif %}
       </div>
     </div>
   </article>

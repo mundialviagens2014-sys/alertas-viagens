@@ -30,7 +30,9 @@
               {% if i.observacao %}<div class="muted pequeno">{{ i.observacao }}</div>{% endif %}</td>
             <td class="pequeno">{{ periodo(i.periodo_inicio, i.periodo_fim) if (i.periodo_inicio or i.periodo_fim) else "qualquer data" }}</td>
             <td class="num">{{ i.preco_maximo|preco or "—" }}</td>
-            <td style="white-space:nowrap">
+            <td class="interesse-acoes">
+              {% if i.ativo and i.destino and pode(usuario, "milhas_ver", "emitir") %}<a class="btn mini" href="/voos?origem={{ i.origem|urlencode }}&destino={{ i.destino|urlencode }}{% if i.periodo_inicio and i.periodo_inicio > hoje() %}&data_ida={{ i.periodo_inicio.isoformat() }}{% endif %}" title="Abre a busca de voos em milhas com este trecho">Buscar voos</a>{% endif %}
+              {% if i.ativo and i.destino %}<a class="btn mini" href="/hoteis?cliente={{ (cliente.nome ~ ' (#' ~ cliente.id ~ ')')|urlencode }}&cidade={{ i.destino|cidade|urlencode }}" title="Hotéis no destino, com os gostos do cliente">Hotéis</a>{% endif %}
               <form class="inline" method="post" action="/interesses/{{ i.id }}/alternar"><button class="btn mini">{{ "Pausar" if i.ativo else "Reativar" }}</button></form>
               <form class="inline" method="post" action="/interesses/{{ i.id }}/excluir" onsubmit="return confirm('Excluir este trecho?')"><button class="btn mini fantasma">Excluir</button></form>
             </td>
@@ -39,6 +41,18 @@
         </tbody>
       </table>
       {% else %}<p class="muted">Nenhum trecho cadastrado ainda.</p>{% endif %}
+      {% if para_ele %}
+      <h3 style="margin:1.2rem 0 .5rem">Promoções para os destinos dele</h3>
+      <p class="muted pequeno" style="margin:0 0 .5rem">Ativas nos últimos 45 dias e que ainda não foram para ele. As que não batem em tudo dizem o porquê.</p>
+      <ul class="para-ele">
+        {% for p, porque in para_ele %}
+        <li><div><b>{{ p.origem or "" }}{{ " → " if p.origem }}{{ p.destino }}</b> · {{ p|valor }} <span class="muted pequeno">· {{ periodo(p.data_inicio, p.data_fim, p.datas_texto) }} · {{ fontes.get(p.fonte, p.fonte) }}</span>
+            {% if porque %}<div class="pequeno mandar-porque">{{ porque }}</div>{% endif %}</div>
+          <form class="inline" method="post" action="/promocoes/{{ p.id }}/mandar"><input type="hidden" name="cliente" value="{{ cliente.id }}">
+            <button class="btn mini primario" title="Entra na Fila de envio para ele">Pôr na fila</button></form></li>
+        {% endfor %}
+      </ul>
+      {% endif %}
 
       <form method="post" action="/clientes/{{ cliente.id }}/interesses">
         <h2 style="font-size:.95rem">Adicionar trecho</h2>

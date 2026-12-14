@@ -2946,3 +2946,34 @@ form.com-arraste, form.com-arraste * { cursor: grabbing !important; user-select:
 .vm-bloquear .menu-icone { width: 14px; height: 14px; }
 .vm-bloquear:hover { color: var(--erro); }
 .vm-bloquear-form { grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); }
+
+/* Mandar para clientes (14/12) */
+.mandar-form { padding: 1rem 1.1rem; }
+.mandar-form .cabeca-dest { display: flex; align-items: center; justify-content: space-between; margin: .9rem 0 .45rem; }
+.mandar-form .cabeca-dest:first-child { margin-top: 0; }
+.mandar-ja { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: .35rem .9rem; font-size: .88rem; }
+.mandar-sugestoes { display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: .4rem; }
+.mandar-cliente { position: relative; display: flex; gap: .55rem; align-items: flex-start; margin: 0; padding: .5rem .6rem; border: 1px solid var(--linha);
+  border-radius: 8px; background: var(--papel); cursor: pointer; font-weight: 400; }
+.mandar-cliente:has(input:checked) { border-color: var(--azul); background: var(--azul-claro); }
+.mandar-cliente input { margin-top: .2rem; }
+.mandar-cliente b { display: block; font-size: .88rem; color: var(--forte); }
+.mandar-cliente small { color: var(--tinta-2); font-size: .76rem; }
+.mandar-porque { color: var(--alerta); }
+.mandar-busca { display: flex; gap: .5rem; max-width: 32rem; }
+.mandar-busca input { flex: 1; min-width: 0; }
+.mandar-escolhidos { display: flex; flex-wrap: wrap; gap: .35rem; margin-top: .5rem; }
+.chip-escolhido { display: inline-flex; align-items: center; gap: .35rem; padding: .2rem .25rem .2rem .65rem; border-radius: 99px; background: var(--azul-claro);
+  color: var(--azul-texto); font-size: .82rem; }
+.chip-escolhido button { width: 1.4rem; height: 1.4rem; padding: 0; border: 0; border-radius: 50%; background: none; color: inherit; cursor: pointer; font-size: 1rem; line-height: 1; }
+.chip-escolhido button:hover { background: rgba(0, 0, 0, .08); }
+.mandar-voo { display: inline; }
+.mandar-mais { display: inline-block; margin: .6rem 0 0 1.1rem; font-size: .84rem; font-weight: 600; }
+.voo-par { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .8rem; }
+.para-ele { list-style: none; margin: 0; padding: 0; display: grid; gap: .4rem; }
+.para-ele li { display: flex; align-items: center; justify-content: space-between; gap: .8rem; padding: .5rem .65rem; border: 1px solid var(--linha); border-radius: 8px; font-size: .88rem; }
+.interesse-acoes { display: flex; flex-wrap: wrap; gap: .3rem; justify-content: flex-end; min-width: 9rem; }
+.interesse-acoes .btn, .interesse-acoes form { margin: 0; }
+.voo-botoes { display: grid; grid-template-columns: auto auto; gap: .3rem; justify-content: end; }
+.voo-botoes .mandar-voo { grid-column: 1 / -1; margin: 0; }
+.voo-botoes .mandar-voo .btn { width: 100%; }
