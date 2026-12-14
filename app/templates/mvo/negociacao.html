@@ -19,11 +19,21 @@
   <p>Compra de <b>{{ n.pontos|pontos if n.pontos else "—" }}</b> milhas de {{ n.programa or "—" }} em {{ n.data_negociacao|data }}{% if n.valor is not none %}, por <b>{{ n.valor|dinheiro }}</b>{% if n.milheiro %} (milheiro de {{ n.milheiro|dinheiro }}){% endif %}{% endif %}.
     {% if n.pagamento_planilha %}Pagamento na planilha: <b class="{{ 'menos' if n.pagamento_planilha == 'pendente' }}">{{ n.pagamento_planilha }}</b>{% if n.vencimento %} (prazo: {{ n.vencimento|data }}){% endif %}.{% endif %}</p>
   <p class="muted pequeno">Fica só como registro: não entrou no estoque do MVO nem gera conta em Milhas a pagar.</p>
+  {% if n.pagamento_planilha == "pendente" %}
+  <p><b class="menos">Pendente sem ligação com conta do MVO</b>{% if n.ligacao_planilha %} ({{ nomes_ligacao.get(n.ligacao_planilha, n.ligacao_planilha) }}){% endif %}. Escolha a conta para ela passar a gerar as contas a pagar pelo uso (as milhas não entram de novo no estoque):</p>
+  <form method="post" action="/negociacoes/{{ n.id }}/ligar" class="filtros" style="margin:0">
+    <select name="conta_id" data-escolha required aria-label="Conta do MVO" style="max-width:420px"><option value="">Escolha a conta de {{ n.programa }}…</option>
+      {% for conta_id, nome, programa in contas_para_ligar %}<option value="{{ conta_id }}">{{ nome }} · {{ programa }}</option>{% endfor %}</select>
+    <button class="btn primario">Ligar a esta conta</button>
+  </form>
+  <script src="/static/escolha.js?v={{ versao }}"></script>
+  {% endif %}
 </div>
 {% elif fechada %}
 <div class="cartao neg-concluida">
   <h2>Concluída em {{ n.concluida_em|datahora_ano }}</h2>
-  <p><b>{{ n.pontos|pontos }}</b> milhas de {{ n.programa }} entraram no estoque, na conta de {{ n.colaborador.nome if n.colaborador else n.vendedor_nome }}.
+  {% if n.ref_importacao %}<p><b>Veio da planilha antiga</b> e foi ligada à conta de {{ n.colaborador.nome if n.colaborador else n.vendedor_nome }} ({{ nomes_ligacao.get(n.ligacao_planilha, 'ligada') }}). As {{ n.pontos|pontos }} milhas já estavam no estoque: não houve nova entrada. Considera-se que nada foi pago ainda; o que já tiver sido pago é baixado com o comprovante em Milhas a pagar.</p>{% endif %}
+  <p {% if n.ref_importacao %}hidden{% endif %}><b>{{ n.pontos|pontos }}</b> milhas de {{ n.programa }} entraram no estoque, na conta de {{ n.colaborador.nome if n.colaborador else n.vendedor_nome }}.
     Custo real: <b>{{ n.custo_total|dinheiro }}</b> (milheiro de {{ n.milheiro_real|dinheiro }}).</p>
   <p>{% if n.modalidade == "antecipado" %}Pagar ao vendedor <b>{{ n.valor|dinheiro }}</b> até <b>{{ n.vencimento|data }}</b> (5 dias úteis, no máximo). Se a conta começar a ser usada antes, o valor inteiro vence no dia do primeiro uso.
     {% elif n.modalidade == "uso_30" %}Após utilização: em <b>{{ n.vencimento|data }}</b> (30 dias corridos) paga o que foi usado até lá; o que for usado depois, em 1 dia útil.

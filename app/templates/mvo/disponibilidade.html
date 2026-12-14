@@ -32,6 +32,16 @@
   </div>
 </div>
 
+{% if vencendo %}
+<div class="cartao validade-urgente" role="alert">
+  <b>Milhas vencendo em até 30 dias: emita nelas primeiro, em voos antes da data.</b> Milha que expira vira prejuízo.
+  <ul class="resumo-lado" style="margin-top:.5rem">
+    {% for v in vencendo[:10] %}<li><a href="/contas/{{ v.conta.id }}#validade">{{ v.conta.colaborador.nome }} · {{ v.conta.programa }}</a>
+      <b class="menos">{{ v.pontos|pontos }} {% if v.vencida %}venceram em {{ v.data|data }}: lance a expiração{% else %}vencem em {{ v.data|data }} ({{ 'hoje' if v.dias == 0 else v.dias ~ ' dia' ~ ('s' if v.dias != 1) }}){% endif %}</b></li>{% endfor %}
+  </ul>
+</div>
+{% endif %}
+
 {# os quadros do topo: todos os programas com pontos (antes só os 6 maiores apareciam) #}
 {% set quadros = resumo|selectattr("pontos", "gt", 0)|list %}
 {# com mais de 6, as fileiras ficam do mesmo tamanho (8 quadros = 4 + 4, e não 7 + 1) #}
@@ -104,7 +114,7 @@
         <span class="disp-celula{{ ' fora' if c.id not in servem }}">
           {%- set numero %}{% if c.negativa %}<span class="menos" title="A conta foi usada além do que tinha">{{ c.saldo|pontos }}</span>{% else %}{{ c.disponivel|pontos }}{% endif %}{% endset -%}
           {% if emite %}<a href="/emissoes/nova?conta={{ c.id }}" title="Emitir com os pontos {{ p }} de {{ l.colaborador.nome }}">{{ numero }}</a>{% else %}<a href="/contas/{{ c.id }}" title="Abrir a conta {{ p }} de {{ l.colaborador.nome }}">{{ numero }}</a>{% endif %}
-          {%- if c.uso_pessoal %} <span class="etiqueta">pessoal</span>{% endif %}{% if c.pede_facial %} <span class="etiqueta revisar" title="A emissão nesta conta pede a facial do titular">pede facial</span>{% endif %}{{ olho(c, vaga=true) }}</span>
+          {%- if c.uso_pessoal %} <span class="etiqueta">pessoal</span>{% endif %}{% if c.pede_facial %} <span class="etiqueta revisar" title="A emissão nesta conta pede a facial do titular">pede facial</span>{% endif %}{% if validades and validades.get(c.id) %}{% set vl = validades[c.id] %}{% if vl.data and vl.perto %} <span class="etiqueta {{ 'vence-ja' if vl.urgente else 'revisar' }}" title="As primeiras emissões abatem destas milhas. Use em voos antes dessa data.">{{ vl.pontos|pontos }} vencem {{ vl.data|data }}</span>{% endif %}{% if vl.vencidos %} <span class="etiqueta vence-ja" title="Lance a expiração na conta">{{ vl.vencidos|pontos }} venceram</span>{% endif %}{% endif %}{{ olho(c, vaga=true) }}</span>
         {% else %}<span class="disp-celula"><span class="muted" aria-label="sem conta">—</span>{% if ve_senha %}<span class="olho vaga" aria-hidden="true"></span>{% endif %}</span>{% endfor %}</td>
       {% endfor %}
     </tr>
@@ -131,7 +141,7 @@
   {% for l in linhas[:lim_lista] %}
     {% set c = l.conta %}
     <tr{{ id_linha(loop) }} style="{{ 'opacity:.55' if c.disponivel <= 0 and not c.negativa }}">
-      <td><a href="/contas/{{ c.id }}"><b>{{ c.colaborador.nome }}</b></a>{% if c.uso_pessoal %} <span class="etiqueta">pessoal</span>{% endif %}{% if c.pede_facial %} <span class="etiqueta revisar" title="A emissão nesta conta pede a facial do titular">pede facial</span>{% endif %}
+      <td><a href="/contas/{{ c.id }}"><b>{{ c.colaborador.nome }}</b></a>{% if c.uso_pessoal %} <span class="etiqueta">pessoal</span>{% endif %}{% if c.pede_facial %} <span class="etiqueta revisar" title="A emissão nesta conta pede a facial do titular">pede facial</span>{% endif %}{% if validades and validades.get(c.id) %}{% set vl = validades[c.id] %}{% if vl.data and vl.perto %} <span class="etiqueta {{ 'vence-ja' if vl.urgente else 'revisar' }}" title="As primeiras emissões abatem destas milhas. Use em voos antes dessa data.">{{ vl.pontos|pontos }} vencem {{ vl.data|data }}</span>{% endif %}{% if vl.vencidos %} <span class="etiqueta vence-ja" title="Lance a expiração na conta">{{ vl.vencidos|pontos }} venceram</span>{% endif %}{% endif %}
         <div class="muted pequeno"><span style="white-space:nowrap">{{ c.colaborador.cpf|cpf }}</span>{% if c.colaborador.classificacao %} {{ campos.classificacao(c.colaborador.classificacao, cores) }}{% endif %}</div></td>
       <td>{{ c.programa }}</td>
       <td class="num">{% if c.negativa %}<b class="menos" title="A conta foi usada além do que tinha">{{ c.saldo|pontos }}</b><div class="pequeno menos">negativa</div>{% else %}<b>{{ c.disponivel|pontos }}</b>{% endif %}

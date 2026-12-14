@@ -426,7 +426,10 @@ def ver_conta(conta_id: int, request: Request, todos: Inteiro = 0, db: Session =
                     vistos.add(chave)
                     passageiros.append({"nome": p.nome, "cpf": p.cpf, "data": e.data_emissao, "emissao": e.id})
     fornecedores = db.scalars(select(Fornecedor).where(Fornecedor.ativo.is_(True)).order_by(Fornecedor.nome)).all()
+    from ..mvo.validade import restos as restos_validade
+
     return render(request, "mvo/conta.html", usuario, conta=conta, lancamentos=lancamentos, total=total,
+                  lotes_validade=restos_validade(db, [conta.id]).get(conta.id, []), hoje_validade=date.today(),
                   todos=todos, sit=sit, cfg=cfg, desde=desde, passageiros=passageiros, fornecedores=fornecedores,
                   tipos=tipos_permitidos(usuario), hoje_iso=date.today().isoformat())
 

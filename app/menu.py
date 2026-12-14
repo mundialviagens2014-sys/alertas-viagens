@@ -88,7 +88,8 @@ MENUS: dict[str, tuple[Secao, ...]] = {
                  requer=("custos",), contador="compradores_milhas"),
         )),
         Secao("consulta", "Consulta", (
-            Item("disponibilidade", "Disponibilidade", "/disponibilidade", "wallet", ("disponibilidade",)),
+            Item("disponibilidade", "Disponibilidade", "/disponibilidade", "wallet", ("disponibilidade",),
+                 contador="validades_urgentes"),
             Item("comissoes", "Comissões", "/comissoes", "percent", ("comissoes",)),
         )),
         Secao("cadastro", "Cadastro", (

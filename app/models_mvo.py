@@ -1067,6 +1067,9 @@ class NegociacaoMilhas(Base):
     historico: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
     pagamento_planilha: Mapped[str | None] = mapped_column(String(10))  # pago, pendente (como estava na planilha)
     ref_importacao: Mapped[str | None] = mapped_column(String(40), index=True)  # para não importar duas vezes
+    # pendente da planilha (nov/2026 em diante): como foi ligada à conta que já existe no MVO
+    # cpf, nome, manual (ligada) · sem_conta, ambigua, ja_existe, sem_dados (não ligada)
+    ligacao_planilha: Mapped[str | None] = mapped_column(String(12))
     consulta_custo: Mapped[float | None] = mapped_column(Float)  # custo da consulta de nome
     # vendedor
     vendedor_nome: Mapped[str | None] = mapped_column(String(160), index=True)
@@ -1214,3 +1217,21 @@ class AjusteNegociacao(Base):
 
     negociacao: Mapped["NegociacaoMilhas"] = relationship()
     comprovante: Mapped["ComprovanteMilhas | None"] = relationship()
+
+
+class LoteValidade(Base):
+    """Um lote de milhas de uma conta com data para vencer (uma conta pode ter vários). As primeiras saídas da
+    conta debitam as milhas mais velhas; emissão cancelada devolve as milhas com a validade original."""
+
+    __tablename__ = "lotes_validade"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    conta_id: Mapped[int] = mapped_column(ForeignKey("contas_programa.id", ondelete="CASCADE"), index=True)
+    pontos: Mapped[int] = mapped_column(Integer)
+    data: Mapped[date] = mapped_column(Date, index=True)   # quando vencem
+    registrado_em: Mapped[date] = mapped_column(Date, default=date.today)   # saídas anteriores não abatem deste lote
+    negociacao_id: Mapped[int | None] = mapped_column(Integer)
+    usuario: Mapped[str | None] = mapped_column(String(120))
+    criado_em: Mapped[datetime] = mapped_column(DateTime, default=agora)
+
+    conta: Mapped["ContaPrograma"] = relationship()

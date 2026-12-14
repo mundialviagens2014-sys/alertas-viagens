@@ -90,7 +90,10 @@ def lista(request: Request, status: str = "", origem: str = "", q: str = "", his
     consulta = select(NegociacaoMilhas)
     # o histórico da planilha antiga fica à parte: só aparece no filtro dele ou numa busca
     if historico == "pendentes":
-        consulta = consulta.where(NegociacaoMilhas.historico.is_(True), NegociacaoMilhas.pagamento_planilha == "pendente")
+        consulta = consulta.where(NegociacaoMilhas.ref_importacao.is_not(None), NegociacaoMilhas.pagamento_planilha == "pendente")
+    elif historico == "sem_ligacao":
+        consulta = consulta.where(NegociacaoMilhas.ref_importacao.is_not(None), NegociacaoMilhas.pagamento_planilha == "pendente",
+                                  NegociacaoMilhas.conta_id.is_(None))
     elif historico:
         consulta = consulta.where(NegociacaoMilhas.historico.is_(True))
     elif not q.strip():
@@ -120,9 +123,58 @@ def lista(request: Request, status: str = "", origem: str = "", q: str = "", his
 
     return render(request, "mvo/negociacoes.html", usuario, negociacoes=negociacoes, numeros=ng.conversao(db),
                   validades=validades_proximas(db), historico=historico, hist=ng.historico_em_numeros(db),
+                  prejuizo=_prejuizo(db), nomes_ligacao=ng.NOMES_LIGACAO,
                   pode_importar=tem_permissao(usuario, "configurar"),
                   status=status, origem=origem, q=q, origens=ORIGENS_NEGOCIACAO, status_neg=STATUS_NEGOCIACAO,
                   modalidades=MODALIDADES_NEGOCIACAO, motivos=MOTIVOS_NEGOCIACAO, agora=datetime.now())
+
+
+def _prejuizo(db: Session) -> dict:
+    from datetime import date, timedelta
+
+    from ..mvo.validade import prejuizo
+
+    return prejuizo(db, date.today() - timedelta(days=365))
+
+
+@rotas.get("/negociacoes/vendedores", response_class=HTMLResponse)
+def vendedores(request: Request, q: str = "", minimo: str = "", db: Session = Depends(get_db),
+               usuario: Usuario = Depends(pode)):
+    """Quem vende milhas com recorrência: para fidelizar os que voltam e chamar os que estão no tempo de voltar."""
+    todos = ng.vendedores(db)
+    minimo = max(1, min(_inteiro(minimo) or 2, 50))
+    termo = q.strip().lower()
+    digitos = so_digitos(q)
+    lista = [v for v in todos if v["vendas"] >= minimo
+             and (not termo or termo in (v["nome"] or "").lower() or (digitos and digitos in (v["cpf"] or "")))]
+    recorrentes = [v for v in todos if v["vendas"] >= 2]
+    intervalos = sorted(v["intervalo"] for v in recorrentes if v["intervalo"])
+    resumo = {"vendedores": len(todos), "recorrentes": len(recorrentes),
+              "pontos_recorrentes": sum(v["pontos"] for v in recorrentes), "pontos": sum(v["pontos"] for v in todos),
+              "intervalo": intervalos[len(intervalos) // 2] if intervalos else None,
+              "na_hora": sum(1 for v in recorrentes if v["atrasado"] and v["sem_vender"] <= 365)}
+    lim = limite_lista(request)
+    return render(request, "mvo/negociacoes_vendedores.html", usuario, pagina="negociacoes", lista=lista[:lim + 1],
+                  resumo=resumo, q=q, minimo=minimo)
+
+
+@rotas.post("/negociacoes/{nid:int}/ligar")
+async def ligar(nid: int, request: Request, db: Session = Depends(get_db), usuario: Usuario = Depends(pode)):
+    """Liga à mão uma pendente da planilha à conta do MVO (quando o cruzamento automático não achou)."""
+    from ..models_mvo import ContaPrograma
+
+    n = _negociacao(db, nid)
+    form = await request.form()
+    conta = db.get(ContaPrograma, _inteiro(form.get("conta_id")) or 0)
+    if not n.ref_importacao or n.conta_id or n.pagamento_planilha != "pendente" or conta is None or not n.pontos or not n.valor:
+        avisar(request, "Escolha a conta do MVO desta negociação (ela precisa ter milhas e valor na planilha).", "erro")
+        return voltar(f"/negociacoes/{nid}")
+    ng.ligar_a_conta(db, n, conta, "manual", conta.colaborador.nome)
+    registrar(db, usuario, "negociacao", f"negociacao:{n.id}",
+              f"Ligou a negociação nº {n.id} (planilha) à conta de {conta.colaborador.nome} ({conta.programa})", ip_de(request))
+    db.commit()
+    avisar(request, "Negociação ligada à conta: as saídas desde a data da compra viraram contas em Milhas a pagar.")
+    return voltar(f"/negociacoes/{nid}")
 
 
 def _ficha(request: Request, db: Session, usuario: Usuario, n: NegociacaoMilhas, status_code: int = 200):
@@ -134,7 +186,15 @@ def _ficha(request: Request, db: Session, usuario: Usuario, n: NegociacaoMilhas,
         sit = pm.situacao(db, n)
         ajustes = db.scalars(select(AjusteNegociacao).where(AjusteNegociacao.negociacao_id == n.id)
                              .order_by(AjusteNegociacao.criado_em.desc())).all()
+    contas_para_ligar = []
+    if n.id and n.ref_importacao and not n.conta_id and n.pagamento_planilha == "pendente":
+        from ..models_mvo import Colaborador, ContaPrograma
+
+        contas_para_ligar = db.execute(select(ContaPrograma.id, Colaborador.nome, ContaPrograma.programa)
+                                       .join(Colaborador, Colaborador.id == ContaPrograma.colaborador_id)
+                                       .where(ContaPrograma.programa == n.programa).order_by(Colaborador.nome)).all()
     resposta = render(request, "mvo/negociacao.html", usuario, pagina="negociacoes", n=n, programas=_programas(db),
+                      contas_para_ligar=contas_para_ligar, nomes_ligacao=ng.NOMES_LIGACAO,
                       origens=ORIGENS_NEGOCIACAO, status_neg=STATUS_NEGOCIACAO, modalidades=MODALIDADES_NEGOCIACAO,
                       motivos=MOTIVOS_NEGOCIACAO, falta=ng.pendencias(n) if n.status != "concluida" else [],
                       alertas=ng.alertas(n), eh_smiles=ng.eh_smiles(n), consulta_obrigatoria=ng.consulta_obrigatoria(n),
@@ -299,12 +359,19 @@ async def importar(request: Request, db: Session = Depends(get_db), usuario: Usu
     registrar(db, usuario, "negociacao", "negociacoes:importar",
               f"Importou o histórico da planilha: {r['criadas']} negociações ({r['repetidas']} já estavam)", ip_de(request))
     db.commit()
-    avisar(request, f"Histórico importado: {r['criadas']} negociações ({r['pendentes']} com pagamento pendente na planilha; "
-                    f"{r['com_observacao']} com inconsistência anotada nas observações)."
+    c = r["cruzamento"]
+    ligadas = c["cpf"] + c["nome"] + c["manual"]
+    sem = sum(c.values()) - ligadas
+    avisar(request, f"Histórico importado: {r['criadas']} negociações novas ({r['com_observacao']} com inconsistência anotada "
+                    f"nas observações). Pendentes de novembro/2026 em diante: {r['pendentes']}. Neste cruzamento, {ligadas} "
+                    f"foram ligadas a contas do MVO ({c['cpf']} pelo CPF, {c['nome']} pelo nome)"
+                    + (f" e {sem} ficaram sem ligação ({c['sem_conta']} sem conta, {c['ambigua']} com mais de uma conta "
+                       f"parecida, {c['ja_existe']} já estavam no sistema novo, {c['sem_dados']} sem milhas ou valor)" if sem else "")
+                    + "."
            + (f" {r['repetidas']} já estavam importadas." if r["repetidas"] else "")
            + (f" {r['sem_dados']} linhas sem nome ficaram de fora." if r["sem_dados"] else ""),
            "ok" if r["criadas"] or r["repetidas"] else "erro")
-    return voltar("/negociacoes?historico=1")
+    return voltar("/negociacoes?historico=pendentes")
 
 
 @rotas.post("/negociacoes/ler-ficha")

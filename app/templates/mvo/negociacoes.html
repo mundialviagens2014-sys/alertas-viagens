@@ -7,7 +7,7 @@
     <h1>Negociação Milhas</h1>
     <p class="sub">Toda compra de milhas começa aqui: de onde veio, o andamento, a triagem e, ao concluir, a entrada no estoque. As que não fecham também ficam registradas, com o motivo.</p>
   </div>
-  <div class="acoes"><a class="btn primario" href="/negociacoes/nova">Nova negociação</a></div>
+  <div class="acoes"><a class="btn" href="/negociacoes/vendedores">Vendedores recorrentes</a><a class="btn primario" href="/negociacoes/nova">Nova negociação</a></div>
 </div>
 
 <div class="numeros">
@@ -16,6 +16,7 @@
   <a class="numero {{ 'destaque' if status == 'concluida' }}" href="/negociacoes?status=concluida" style="text-decoration:none"><b>{{ numeros.concluida.qtd }}</b><span>concluídas</span><small>{{ numeros.concluida.pontos|pontos }} milhas no estoque</small></a>
   <a class="numero {{ 'destaque' if status == 'nao_fechada' }}" href="/negociacoes?status=nao_fechada" style="text-decoration:none"><b>{{ numeros.nao_fechada.qtd }}</b><span>não fechadas</span><small>{{ numeros.nao_fechada.pontos|pontos }} milhas que não entraram</small></a>
   <div class="numero"><b>{{ numeros.taxa ~ '%' if numeros.taxa is not none else '—' }}</b><span>taxa de conversão</span><small>concluídas ÷ (concluídas + não fechadas)</small></div>
+  {% if prejuizo.qtd %}<div class="numero"><b class="menos">{{ prejuizo.valor|dinheiro }}</b><span>prejuízo com milhas expiradas</span><small>{{ prejuizo.pontos|pontos }} milhas nos últimos 12 meses</small></div>{% endif %}
 </div>
 
 {% if validades %}
@@ -23,7 +24,7 @@
   <b>Milhas perto de vencer:</b> priorize a emissão nestas contas.
   <ul class="resumo-lado" style="margin-top:.5rem">
     {% for v in validades[:8] %}<li><a href="/contas/{{ v.conta.id }}">{{ v.conta.colaborador.nome }} · {{ v.conta.programa }}</a>
-      <b class="{{ 'menos' if v.urgente }}">{{ v.pontos|pontos }} vencem em {{ v.data|data }} ({{ 'hoje' if v.dias == 0 else v.dias ~ ' dia' ~ ('s' if v.dias != 1) }})</b></li>{% endfor %}
+      <b class="{{ 'menos' if v.urgente }}">{{ v.pontos|pontos }} {% if v.vencida %}venceram em {{ v.data|data }}: lance a expiração{% else %}vencem em {{ v.data|data }} ({{ 'hoje' if v.dias == 0 else v.dias ~ ' dia' ~ ('s' if v.dias != 1) }}){% endif %}</b></li>{% endfor %}
   </ul>
 </div>
 {% endif %}
@@ -48,11 +49,12 @@
     {% for chave, nome in origens.items() %}<option value="{{ chave }}" {{ 'selected' if origem == chave }}>{{ nome }}</option>{% endfor %}</select>
   <select name="historico" aria-label="Histórico da planilha" style="max-width:230px"><option value="">Sem o histórico da planilha</option>
     <option value="1" {{ 'selected' if historico == '1' }}>Só o histórico da planilha</option>
-    <option value="pendentes" {{ 'selected' if historico == 'pendentes' }}>Histórico: pendentes na planilha</option></select>
+    <option value="pendentes" {{ 'selected' if historico == 'pendentes' }}>Planilha: pendentes (nov/2026 em diante)</option>
+    <option value="sem_ligacao" {{ 'selected' if historico == 'sem_ligacao' }}>Planilha: pendentes sem ligação com conta</option></select>
   <button class="btn">Buscar</button>
   {% if q or status or origem or historico %}<a href="/negociacoes">Limpar</a>{% endif %}
 </form>
-{% if hist.total %}<p class="muted pequeno" style="margin-top:-.4rem">Histórico da planilha antiga: <a href="/negociacoes?historico=1">{{ hist.total|pontos }} negociações</a>, fora do estoque e das contas a pagar. <a href="/negociacoes?historico=pendentes">{{ hist.pendentes }} com pagamento pendente na planilha</a> ({{ hist.valor_pendente|dinheiro }}).</p>{% endif %}
+{% if hist.total %}<p class="muted pequeno" style="margin-top:-.4rem">Histórico da planilha antiga: <a href="/negociacoes?historico=1">{{ hist.total|pontos }} negociações</a>, fora do estoque e das contas a pagar. <a href="/negociacoes?historico=pendentes">{{ hist.pendentes }} pendentes de novembro/2026 em diante</a> ({{ hist.valor_pendente|dinheiro }}): {{ hist.ligadas }} ligadas a contas do MVO{% if hist.sem_ligacao %} e <a href="/negociacoes?historico=sem_ligacao"><b class="menos">{{ hist.sem_ligacao }} sem ligação</b></a>{% endif %}.</p>{% endif %}
 
 {% if negociacoes %}
 <div class="rolagem">
@@ -66,7 +68,7 @@
         {% elif n.status == 'nao_fechada' and n.motivo %}<div class="muted pequeno">{{ motivos[n.motivo][1] if n.motivo in motivos else n.motivo }}</div>{% endif %}</td>
       <td><a href="/negociacoes/{{ n.id }}"><b>{{ n.vendedor_nome or "Sem nome ainda" }}</b></a>
         {% if n.numero_op %}<div class="muted pequeno">op. {{ n.numero_op }}</div>{% endif %}
-        {% if n.historico %}<div class="muted pequeno">histórico da planilha{% if n.pagamento_planilha %} · <span class="{{ 'menos' if n.pagamento_planilha == 'pendente' }}">{{ n.pagamento_planilha }}</span>{% endif %}</div>{% endif %}</td>
+        {% if n.ref_importacao %}<div class="muted pequeno">da planilha{% if n.pagamento_planilha %} · <span class="{{ 'menos' if n.pagamento_planilha == 'pendente' }}">{{ n.pagamento_planilha }}</span>{% endif %}{% if n.ligacao_planilha %} · <span class="{{ 'menos' if not n.conta_id }}">{{ nomes_ligacao.get(n.ligacao_planilha, n.ligacao_planilha) }}</span>{% endif %}</div>{% endif %}</td>
       <td class="pequeno">{{ origens.get(n.origem, n.origem) }}</td>
       <td class="pequeno">{{ n.data_negociacao|data }}</td>
       <td>{{ n.programa or "—" }}</td>

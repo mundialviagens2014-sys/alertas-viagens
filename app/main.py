@@ -50,6 +50,7 @@ from .rotas import cadastros as rotas_cadastros
 from .rotas import contratos_doc as rotas_contratos_doc
 from .rotas import negociacoes as rotas_negociacoes
 from .rotas import pagamentos_milhas as rotas_pagamentos_milhas
+from .rotas import validade as rotas_validade
 from .rotas import canva as rotas_canva
 from .rotas import cobrancas as rotas_cobrancas
 from .rotas import configuracao as rotas_configuracao
@@ -250,6 +251,7 @@ app.include_router(rotas_site.rotas)
 app.include_router(rotas_equipe.rotas)
 app.include_router(rotas_menu.rotas)
 app.include_router(rotas_blocos.rotas)
+app.include_router(rotas_validade.rotas)
 app.include_router(rotas_pagamentos_milhas.rotas)
 app.include_router(rotas_negociacoes.rotas)
 app.include_router(rotas_contratos_doc.rotas)  # antes de cadastros: /contratos/documentos e /contratos/modelos

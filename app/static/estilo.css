@@ -2630,3 +2630,8 @@ p.aviso-contrato { padding: .55rem .75rem; border-radius: 8px; background: var(-
 .so-leitor { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 .neg-ajustes-feitos li { flex-wrap: wrap; gap: .2rem .8rem; }
 .neg-ajustes-feitos li b { white-space: nowrap; }
+
+/* ---------------------------------------------------------------- validade das milhas (13/12/2026) */
+.etiqueta.vence-ja { background: var(--erro-fundo, #fde8e8); color: var(--erro, #b42318); font-weight: 700; }
+.validade-urgente { border: 1px solid var(--erro, #b42318); border-left-width: 4px; background: var(--erro-fundo, #fde8e8); }
+.validade-urgente > b { color: var(--erro, #b42318); }

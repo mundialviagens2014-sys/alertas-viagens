@@ -37,7 +37,7 @@
     <ul class="resumo-lado">
       {% for c in am.negativas[:5] %}<li><a href="/contas/{{ c.id }}" title="Conta usada além do que tinha: lance a compra ou a transferência dos pontos">Conta negativa: {{ c.colaborador.nome }} · {{ c.programa }}</a><b class="menos">{{ c.saldo|pontos }}</b></li>{% endfor %}
       {% if am.negativas|length > 5 %}<li><a href="/disponibilidade?zeradas=1&ordem=disponivel">Mais {{ am.negativas|length - 5 }} conta(s) negativa(s)</a><b class="menos">{{ am.negativas|length }}</b></li>{% endif %}
-      {% for v in am.validades[:5] %}<li><a href="/contas/{{ v.conta.id }}" title="Milhas compradas perto de vencer: priorize a emissão nesta conta">Vencem em {{ v.data|data }}: {{ v.conta.colaborador.nome }} · {{ v.conta.programa }}</a><b class="{{ 'menos' if v.urgente }}">{{ v.pontos|pontos }}</b></li>{% endfor %}
+      {% for v in am.validades[:5] %}<li><a href="/contas/{{ v.conta.id }}#validade" title="Milhas perto de vencer: priorize a emissão nesta conta, em voos antes da data">{{ 'Venceram' if v.vencida else 'Vencem' }} em {{ v.data|data }}: {{ v.conta.colaborador.nome }} · {{ v.conta.programa }}</a><b class="{{ 'menos' if v.urgente }}">{{ v.pontos|pontos }}</b></li>{% endfor %}
       {% if am.contratos_vencidos %}<li><a href="/contratos?status=ativo&vencimento=vencidos">Contratos ativos vencidos</a><b class="menos">{{ am.contratos_vencidos }}</b></li>{% endif %}
       {% if am.contratos_vencem %}<li><a href="/contratos?status=ativo&vencimento=30dias">Contratos vencendo em 30 dias</a><b>{{ am.contratos_vencem }}</b></li>{% endif %}
       {% if am.compras_receber %}<li><a href="/compras-externas?status=abertas">Compras externas a receber</a><b>{{ am.pontos_receber|pontos }} pts</b></li>{% endif %}

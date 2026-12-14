@@ -172,7 +172,11 @@ def tela_disponibilidade(request: Request, programa: str = "", pontos: str = "",
                "margem_ate": margem_ate}
     ordens = {k: v for k, v in ORDENS_DISPONIBILIDADE.items() if ve_custo or k not in ORDENS_COM_CUSTO}
     filtrando = bool(programa or q or pessoal or zeradas or ordem or any(not f.vazia for f in faixas.values()))
-    resposta = render(request, "mvo/disponibilidade.html", usuario, linhas=linhas, resumo=resumo, programas=programas,
+    from ..mvo import validade as _validade
+
+    resposta = render(request, "mvo/disponibilidade.html", usuario, validades=_validade.por_conta(db),
+                      vencendo=[v for v in _validade.proximas(db) if v["urgente"]],
+                      linhas=linhas, resumo=resumo, programas=programas,
                       programa=programa, minimo=minimo, valores=valores, ordem=ordem, ordens=ordens, q=q, pessoal=pessoal,
                       zeradas=zeradas, precos=precos, filtrando=filtrando, ver=ver, por=por, colunas=colunas,
                       pessoas=pessoas, servem={l.conta.id for l in linhas},
@@ -444,7 +448,7 @@ def _tela_emissao(request: Request, db: Session, usuario: Usuario, v: dict, pass
                       precos=precos, formas=FORMAS_EMISSAO, equipe=equipe, metodos=METODOS_PAGAMENTO,
                       agencias=agencias, pedido=pedido, companhias=opcoes_companhias(db),
                       contas_recebedoras=opcoes_contas_recebedoras(db), todas_as_contas=todas_as_contas,
-                      sem_controle=sem_controle, pagar_ao_usar=_pagar_ao_usar(db))
+                      sem_controle=sem_controle, pagar_ao_usar=_pagar_ao_usar(db), validades=_validades(db))
     resposta.status_code = status_code
     return resposta
 
@@ -586,11 +590,30 @@ async def salvar_emissao(request: Request, db: Session = Depends(get_db), usuari
            + (f" Pedido nº {pedido.id} marcado como emitido." if pedido else ""))
     if alerta:
         avisar(request, "Atenção: " + alerta[0].lower() + alerta[1:], "alerta")
+    # milhas que vencem antes do voo: se a passagem for cancelada depois, elas voltam vencidas
+    lotes = _validades(db, ignorar_emissao_id=emissao.id).get(emissao.conta_id) if emissao.conta_id else None
+    if lotes and lotes["lotes"]:
+        from ..mvo.validade import risco_na_emissao
+
+        voo = emissao.data_volta or emissao.data_ida
+        risco = risco_na_emissao(lotes["lotes"], emissao.pontos or 0, voo)
+        if risco:
+            texto = (f"{formatar_pontos(risco['pontos'])} das milhas desta emissão vencem em {risco['data']:%d/%m/%Y}, antes "
+                     f"do voo ({voo:%d/%m/%Y}). Se a passagem for cancelada depois dessa data, essas milhas voltam vencidas.")
+            registrar(db, usuario, "emissao_validade", f"emissao:{emissao.id}", texto[:250], ip_de(request))
+            db.commit()
+            avisar(request, "Atenção à validade: " + texto, "alerta")
     devido = _pagar_ao_usar(db).get(emissao.conta_id) if emissao.conta_id else None
     if devido:   # compra antecipada ainda não paga: começou a usar, o valor inteiro vence hoje
         avisar(request, f"Pagamento imediato: esta conta é de compra antecipada ainda não paga. Com o uso, os "
                         f"{_em_reais(devido['valor'])} de {devido['vendedor']} vencem hoje (Milhas a pagar).", "alerta")
     return voltar(f"/emissoes/{emissao.id}")
+
+
+def _validades(db: Session, ignorar_emissao_id: int | None = None) -> dict:
+    from ..mvo.validade import por_conta
+
+    return por_conta(db, ignorar_emissao_id=ignorar_emissao_id)
 
 
 def _pagar_ao_usar(db: Session) -> dict:

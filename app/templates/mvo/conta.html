@@ -136,6 +136,27 @@
     </div>
     {% endif %}
 
+    <div class="cartao" id="validade">
+      <h2>Validade das milhas</h2>
+      <p class="muted pequeno">Os lotes de milhas com data para vencer. As primeiras saídas da conta abatem das milhas mais velhas. Se uma passagem for cancelada, as milhas voltam com a validade original.</p>
+      {% if lotes_validade %}
+      <ul class="resumo-lado">
+        {% for item in lotes_validade %}{% set faltam = (item.lote.data - hoje_validade).days %}
+        <li><span>{{ item.lote.pontos|pontos }} vencem em {{ item.lote.data|data }}
+          <span class="{{ 'menos' if faltam <= 30 and item.resto > 0 else 'muted' }}">· {% if item.resto <= 0 %}já usadas{% elif faltam < 0 %}venceram: lance a expiração de {{ item.resto|pontos }}{% else %}restam {{ item.resto|pontos }} · {{ 'hoje' if faltam == 0 else 'em ' ~ faltam ~ ' dia' ~ ('s' if faltam != 1) }}{% endif %}</span></span>
+          {% if opera %}<form method="post" action="/contas/{{ conta.id }}/lotes/{{ item.lote.id }}/excluir" onsubmit="return confirm('Apagar este lote de validade?')"><button class="btn mini">Apagar</button></form>{% endif %}</li>
+        {% endfor %}
+      </ul>
+      {% else %}<p class="pequeno">Nenhuma validade registrada para esta conta.</p>{% endif %}
+      {% if opera %}
+      <form method="post" action="/contas/{{ conta.id }}/lotes" class="campos" style="margin-top:.8rem; align-items:end">
+        <div><label for="lote-pontos">Milhas que vencem</label>{{ campo_mil("pontos", none, id="lote-pontos", unidade="milhas", exemplo="10", extra="required") }}</div>
+        <div><label for="lote-data">Vencem em</label><input id="lote-data" name="data" type="date" required></div>
+        <div><button class="btn">Registrar validade</button></div>
+      </form>
+      {% endif %}
+    </div>
+
     <form class="cartao" method="post" action="/contas/{{ conta.id }}/editar">
       <h2>Dados da conta</h2>
       {% set bloqueado = 'disabled' if not opera %}

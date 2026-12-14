@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import base64
 import re
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -131,6 +131,9 @@ def concluir(db: Session, n: NegociacaoMilhas, usuario: str | None, hoje: date |
     n.lancamento_id = lanc.id
     if n.teste_emissao:   # o emissor precisa saber antes de usar a conta
         conta.pede_facial = n.teste_emissao == "pede_facial"
+    from .validade import registrar_lote
+
+    registrar_lote(db, conta, n.validade_pontos, n.validade_data, usuario, n.id)   # as milhas mais perto de vencer
     n.status, n.concluida_em = "concluida", datetime.now()
     n.contato_em = n.contato_em or n.concluida_em
     n.motivo = n.motivo_detalhe = None
@@ -166,7 +169,7 @@ def reabrir(n: NegociacaoMilhas) -> None:
 def conversao(db: Session, desde: date | None = None) -> dict:
     """Números do topo da lista: quantas fecharam, quantas não, a taxa e as milhas que não entraram."""
     consulta = select(NegociacaoMilhas.status, func.count(), func.coalesce(func.sum(NegociacaoMilhas.pontos), 0),
-                      func.coalesce(func.sum(NegociacaoMilhas.valor), 0)).where(NegociacaoMilhas.historico.is_not(True)) \
+                      func.coalesce(func.sum(NegociacaoMilhas.valor), 0)).where(NegociacaoMilhas.ref_importacao.is_(None)) \
         .group_by(NegociacaoMilhas.status)
     if desde:
         consulta = consulta.where(NegociacaoMilhas.data_negociacao >= datetime.combine(desde, datetime.min.time()))
@@ -346,10 +349,95 @@ COLUNAS_PLANILHA = {"linha": "Linha original", "receb": "Recebimento", "nome": "
                     "pagamento": "Pagamento", "pix": "Chave PIX", "banco": "Banco ou anotação", "conferir": "Conferir"}
 
 
+CORTE_PENDENTES = date(2026, 11, 1)   # pendente anterior a isso fica só na observação (decisão do dono, 13/12/2026)
+LIGADAS = ("cpf", "nome", "manual")
+NOMES_LIGACAO = {"cpf": "ligada pelo CPF", "nome": "ligada pelo nome", "manual": "ligada à mão", "sem_conta": "sem conta no MVO",
+                 "ambigua": "mais de uma conta parecida", "ja_existe": "já está no sistema novo", "sem_dados": "sem milhas ou valor"}
+_SOLTAS = {"de", "da", "do", "dos", "das", "e"}
+
+
+def _linha_da_planilha(linha, indice) -> dict | None:
+    """Uma linha da planilha limpa nos campos da negociação (None quando não tem nome nem número de linha)."""
+    def v(chave):
+        i = indice.get(chave)
+        return linha[i] if i is not None and i < len(linha) else None
+
+    nome = " ".join(str(v("nome") or "").split())
+    numero = v("linha")
+    if not nome or numero in (None, ""):
+        return None
+    ref = f"planilha:{int(numero) if isinstance(numero, (int, float)) else str(numero).strip()}"[:40]
+    notas = [f"Importada da planilha antiga (linha {ref.split(':')[1]})."]
+    quando, ate = v("data"), v("ate")
+    ate = ate.date() if isinstance(ate, datetime) else (ate if isinstance(ate, date) else None)
+    if isinstance(quando, datetime):
+        data_neg, tem_data = quando, True
+    elif isinstance(quando, date):
+        data_neg, tem_data = datetime.combine(quando, datetime.min.time()), True
+    else:
+        data_neg, tem_data = (datetime.combine(ate, datetime.min.time()) if ate else datetime(2020, 1, 1)), False
+        notas.append("Sem data de compra na planilha" + (": usei a data do prazo." if ate else ": ficou 01/01/2020."))
+    receb = str(v("receb") or "").strip().lower()
+    apos_uso = "uso" in receb or "utiliza" in receb
+    modalidade = "antecipado"
+    if apos_uso:
+        # o prazo dado: a diferença entre a data da negociação e a data de pagar
+        dias = (ate - data_neg.date()).days if tem_data and ate else None
+        if dias is None or dias < 0:
+            modalidade = "uso_curto"
+            notas.append("Após o uso sem prazo claro na planilha (datas faltando ou trocadas): ficou como prazo curto.")
+        elif dias <= 20:
+            modalidade = "uso_curto"
+        else:
+            modalidade = "uso_30"
+            if dias > 45:
+                notas.append(f"Prazo de {dias} dias na planilha (acima de 45).")
+    elif not receb:
+        notas.append("Sem forma de recebimento na planilha.")
+    elif "1 dia" in receb:
+        notas.append("Recebimento na planilha: pagamento em 1 dia útil.")
+    pontos, valor = v("pontos"), v("valor")
+    pontos = int(round(pontos)) if isinstance(pontos, (int, float)) and pontos > 0 else None
+    valor = round(float(valor), 2) if isinstance(valor, (int, float)) else None
+    cia = str(v("cia") or "").strip()
+    pagamento = str(v("pagamento") or "").strip().upper()
+    cancelada = pagamento == "CANCELADA"
+    conta_como_pendente = pagamento == "PENDENTE" and tem_data and data_neg.date() >= CORTE_PENDENTES
+    if pagamento == "PENDENTE" and not conta_como_pendente:
+        notas.append("Pagamento na planilha: PENDENTE (anterior a novembro/2026 ou sem data: fica só nesta observação, "
+                     "sem conta a pagar).")
+    elif pagamento in ("PAGO", "PENDENTE"):
+        notas.append(f"Pagamento na planilha: {pagamento}.")
+    elif not cancelada:
+        notas.append("Sem situação de pagamento na planilha.")
+    banco = " ".join(str(v("banco") or "").split())
+    if banco:
+        notas.append(f"Banco ou anotação: {banco}.")
+    conferir = " ".join(str(v("conferir") or "").split())
+    if conferir:
+        notas.append("Conferir: " + conferir)
+    cpf = so_digitos(str(v("cpf") or ""))
+    pix = v("pix")
+    return {
+        "ref": ref, "com_observacao": bool(conferir),
+        "campos": dict(
+            origem="outro" if str(v("fora") or "").strip().lower() == "sim" else "oktoplus",
+            data_negociacao=data_neg, concluida_em=None if cancelada else data_neg, contato_em=data_neg,
+            status="nao_fechada" if cancelada else "concluida", motivo="desistiu_outro" if cancelada else None,
+            motivo_detalhe="Cancelada na planilha" if cancelada else None, modalidade=modalidade,
+            programa=programa_da_companhia(cia) or (cia.title() if cia else None), pontos=pontos, valor=valor,
+            vendedor_nome=nome[:160], vendedor_cpf=cpf if len(cpf) == 11 else None,
+            chave_pix=" ".join(str(pix).split())[:160] if pix not in (None, "") else None, vencimento=ate,
+            pagamento_planilha="pendente" if conta_como_pendente else ("pago" if pagamento == "PAGO" else None),
+            observacao=" ".join(notas)[:4000]),
+    }
+
+
 def importar_planilha(db: Session, dados: bytes, usuario: str | None) -> dict:
     """Traz a planilha limpa de negociações (aba Compras) como histórico: cada linha vira uma negociação já
-    encerrada, fora do estoque e sem conta a pagar. As inconsistências da coluna Conferir vão para as observações.
-    Linha já importada fica de fora (pode rodar de novo sem duplicar)."""
+    encerrada, fora do estoque e sem conta a pagar; as inconsistências da coluna Conferir vão para as observações.
+    As pendentes de novembro/2026 em diante são ligadas à conta que já existe no MVO (sem nova entrada de milhas)
+    e passam a gerar as contas a pagar pelo uso. Enviar de novo não duplica: só refaz o que ainda é histórico."""
     import io
 
     import openpyxl
@@ -366,87 +454,188 @@ def importar_planilha(db: Session, dados: bytes, usuario: str | None) -> dict:
     if faltam:
         raise ErroMVO("Esta não parece a planilha limpa: faltam as colunas " + ", ".join(faltam) + ".")
 
-    ja = set(db.scalars(select(NegociacaoMilhas.ref_importacao).where(NegociacaoMilhas.ref_importacao.is_not(None))))
+    existentes = {n.ref_importacao: n for n in db.scalars(select(NegociacaoMilhas).where(
+        NegociacaoMilhas.ref_importacao.is_not(None)))}
     resumo = {"criadas": 0, "repetidas": 0, "sem_dados": 0, "pendentes": 0, "com_observacao": 0}
-    novas = []
+    novas, vistas = [], set()
     for linha in linhas:
-        def v(chave):
-            i = indice.get(chave)
-            return linha[i] if i is not None and i < len(linha) else None
-
-        nome = " ".join(str(v("nome") or "").split())
-        numero = v("linha")
-        if not nome or numero in (None, ""):
+        lida = _linha_da_planilha(linha, indice)
+        if lida is None:
             resumo["sem_dados"] += 1
             continue
-        ref = f"planilha:{int(numero) if isinstance(numero, (int, float)) else str(numero).strip()}"[:40]
-        if ref in ja:
-            resumo["repetidas"] += 1
+        ref = lida["ref"]
+        if ref in vistas:
             continue
-        ja.add(ref)
-        notas = [f"Importada da planilha antiga (linha {ref.split(':')[1]})."]
-        quando = v("data")
-        if isinstance(quando, datetime):
-            data_neg = quando
-        elif isinstance(quando, date):
-            data_neg = datetime.combine(quando, datetime.min.time())
-        else:
-            ate = v("ate")
-            data_neg = ate if isinstance(ate, datetime) else datetime(2020, 1, 1)
-            notas.append("Sem data de compra na planilha" + (": usei a data do prazo." if isinstance(ate, datetime) else ": ficou 01/01/2020."))
-        receb = str(v("receb") or "").strip().lower()
-        modalidade = "uso_curto" if "uso" in receb or "utiliza" in receb else "antecipado"
-        if not receb:
-            notas.append("Sem forma de recebimento na planilha.")
-        elif "1 dia" in receb:
-            notas.append("Recebimento na planilha: pagamento em 1 dia útil.")
-        pontos, valor = v("pontos"), v("valor")
-        pontos = int(round(pontos)) if isinstance(pontos, (int, float)) and pontos > 0 else None
-        valor = round(float(valor), 2) if isinstance(valor, (int, float)) else None
-        cia = str(v("cia") or "").strip()
-        pagamento = str(v("pagamento") or "").strip().upper()
-        cancelada = pagamento == "CANCELADA"
-        if pagamento in ("PAGO", "PENDENTE"):
-            notas.append(f"Pagamento na planilha: {pagamento}.")
-        elif not cancelada:
-            notas.append("Sem situação de pagamento na planilha.")
-        ate = v("ate")
-        vencimento = ate.date() if isinstance(ate, datetime) else (ate if isinstance(ate, date) else None)
-        banco = " ".join(str(v("banco") or "").split())
-        if banco:
-            notas.append(f"Banco ou anotação: {banco}.")
-        conferir = " ".join(str(v("conferir") or "").split())
-        if conferir:
-            notas.append("Conferir: " + conferir)
-            resumo["com_observacao"] += 1
-        cpf = so_digitos(str(v("cpf") or ""))
-        pix = v("pix")
-        novas.append(NegociacaoMilhas(
-            origem="outro" if str(v("fora") or "").strip().lower() == "sim" else "oktoplus", historico=True,
-            ref_importacao=ref, data_negociacao=data_neg, concluida_em=None if cancelada else data_neg, contato_em=data_neg,
-            status="nao_fechada" if cancelada else "concluida", motivo="desistiu_outro" if cancelada else None,
-            motivo_detalhe="Cancelada na planilha" if cancelada else None, modalidade=modalidade,
-            programa=programa_da_companhia(cia) or (cia.title() if cia else None), pontos=pontos, valor=valor,
-            vendedor_nome=nome[:160], vendedor_cpf=cpf if len(cpf) == 11 else None,
-            chave_pix=" ".join(str(pix).split())[:160] if pix not in (None, "") else None, vencimento=vencimento,
-            pagamento_planilha={"PAGO": "pago", "PENDENTE": "pendente"}.get(pagamento),
-            observacao=" ".join(notas)[:4000], usuario=usuario))
+        vistas.add(ref)
+        antiga = existentes.get(ref)
+        if antiga is not None:
+            resumo["repetidas"] += 1
+            if antiga.historico and not antiga.conta_id:   # ainda é só histórico: refaz com as regras de agora
+                for campo, valor in lida["campos"].items():
+                    setattr(antiga, campo, valor)
+            continue
+        novas.append(NegociacaoMilhas(historico=True, ref_importacao=ref, usuario=usuario, **lida["campos"]))
         resumo["criadas"] += 1
-        resumo["pendentes"] += pagamento == "PENDENTE"
+        resumo["com_observacao"] += lida["com_observacao"]
         if len(novas) >= 500:
             db.add_all(novas)
             db.flush()
             novas = []
     db.add_all(novas)
     db.flush()
+    resumo["pendentes"] = db.scalar(select(func.count(NegociacaoMilhas.id)).where(
+        NegociacaoMilhas.ref_importacao.is_not(None), NegociacaoMilhas.pagamento_planilha == "pendente")) or 0
+    resumo["cruzamento"] = cruzar_pendentes(db)
     return resumo
 
 
+# ---------------------------------------------------------------- pendentes da planilha × contas do MVO
+
+
+def _palavras(nome: str | None) -> list[str]:
+    from ..busca import sem_acento
+
+    return [p for p in "".join(c if c.isalnum() else " " for c in sem_acento(nome)).split()
+            if len(p) > 2 and p not in _SOLTAS and not p.isdigit()]
+
+
+def achar_conta(db: Session, n: NegociacaoMilhas, colaboradores: list | None = None) -> tuple[ContaPrograma | None, str, str]:
+    """A conta do MVO que corresponde a esta negociação da planilha: pelo CPF; senão, pelo nome e sobrenome (no
+    MVO o nome costuma vir com códigos no fim). Devolve (conta, como, detalhe)."""
+    if not n.pontos or not n.valor or not n.programa:
+        return None, "sem_dados", "a planilha não traz milhas, valor ou programa"
+    if colaboradores is None:
+        colaboradores = db.execute(select(Colaborador.id, Colaborador.nome, Colaborador.cpf)).all()
+
+    def conta_de(col_id):
+        return db.scalar(select(ContaPrograma).where(ContaPrograma.colaborador_id == col_id, ContaPrograma.programa == n.programa))
+
+    if n.vendedor_cpf:
+        for col_id, nome, cpf in colaboradores:
+            if so_digitos(cpf) == n.vendedor_cpf:
+                conta = conta_de(col_id)
+                if conta:
+                    return conta, "cpf", nome
+                return None, "sem_conta", f"{nome} está no MVO (mesmo CPF), mas sem conta de {n.programa}"
+    alvo = _palavras(n.vendedor_nome)
+    if len(alvo) < 2:
+        return None, "sem_conta", "nome curto demais para cruzar"
+    candidatos = []
+    for col_id, nome, _cpf in colaboradores:
+        partes = _palavras(nome)
+        if not partes or partes[0] != alvo[0]:
+            continue
+        iguais = len(set(partes[1:]) & set(alvo[1:]))   # o nome e pelo menos um sobrenome
+        if iguais:
+            candidatos.append((iguais, col_id, nome))
+    com_conta = [(pontos, conta, nome) for pontos, col_id, nome in candidatos if (conta := conta_de(col_id))]
+    if not com_conta:
+        if candidatos:
+            return None, "sem_conta", f"{candidatos[0][2]} parece ser a pessoa, mas não tem conta de {n.programa}"
+        return None, "sem_conta", "nenhum colaborador com esse CPF ou com esse nome e sobrenome"
+    melhor = max(p for p, _, _ in com_conta)
+    melhores = [(conta, nome) for p, conta, nome in com_conta if p == melhor]
+    if len(melhores) > 1:
+        return None, "ambigua", "parecidos: " + "; ".join(nome for _, nome in melhores[:4])
+    return melhores[0][0], "nome", melhores[0][1]
+
+
+def ligar_a_conta(db: Session, n: NegociacaoMilhas, conta: ContaPrograma, como: str, detalhe: str = "") -> None:
+    """Liga a negociação da planilha à conta que já existe: as milhas NÃO entram de novo no estoque. A partir daí
+    as saídas da conta desde a data da negociação geram as contas a pagar (considera que nada foi pago ainda)."""
+    from .pagamentos_milhas import ao_concluir, sincronizar_conta
+
+    n.conta_id, n.colaborador_id, n.historico, n.ligacao_planilha = conta.id, conta.colaborador_id, False, como
+    n.concluida_em = n.concluida_em or n.data_negociacao
+    n.observacao = ((n.observacao or "") + f" Ligada à conta do MVO ({NOMES_LIGACAO[como]}{': ' + detalhe if detalhe else ''}); "
+                    "as milhas já estavam no estoque, sem nova entrada.")[:4000]
+    db.flush()
+    ao_concluir(db, n, n.concluida_em.date())   # o antecipado vira conta inteira; após utilização nasce pelos usos
+    sincronizar_conta(db, conta)
+
+
+def cruzar_pendentes(db: Session) -> dict:
+    """Cruza as pendentes da planilha (nov/2026 em diante) com as contas do MVO. Antes de ligar, confere se a
+    mesma compra já não está no sistema novo, para não gerar a pendência duas vezes."""
+    pendentes = db.scalars(select(NegociacaoMilhas).where(
+        NegociacaoMilhas.ref_importacao.is_not(None), NegociacaoMilhas.pagamento_planilha == "pendente",
+        NegociacaoMilhas.conta_id.is_(None), NegociacaoMilhas.status == "concluida")
+        .order_by(NegociacaoMilhas.data_negociacao, NegociacaoMilhas.id)).all()
+    resultado = {chave: 0 for chave in NOMES_LIGACAO}
+    if not pendentes:
+        return resultado
+    colaboradores = db.execute(select(Colaborador.id, Colaborador.nome, Colaborador.cpf)).all()
+    for n in pendentes:
+        conta, como, detalhe = achar_conta(db, n, colaboradores)
+        if conta is not None:
+            dia = n.data_negociacao.date()
+            repetida = [x for x in db.scalars(select(NegociacaoMilhas).where(
+                NegociacaoMilhas.conta_id == conta.id, NegociacaoMilhas.ref_importacao.is_(None),
+                NegociacaoMilhas.status == "concluida", NegociacaoMilhas.pontos == n.pontos))
+                if abs((x.data_negociacao.date() - dia).days) <= 5]
+            if repetida:
+                como, detalhe, conta = "ja_existe", f"negociação nº {repetida[0].id} do sistema novo, mesma conta e mesmas milhas", None
+        n.ligacao_planilha = como
+        resultado[como] += 1
+        if conta is not None:
+            ligar_a_conta(db, n, conta, como, detalhe)
+        else:
+            marca = f" Sem ligação com conta do MVO ({NOMES_LIGACAO[como]}): {detalhe}."
+            if marca.strip() not in (n.observacao or ""):
+                n.observacao = ((n.observacao or "") + marca)[:4000]
+    db.flush()
+    return resultado
+
+
 def historico_em_numeros(db: Session) -> dict:
-    total = db.scalar(select(func.count(NegociacaoMilhas.id)).where(NegociacaoMilhas.historico.is_(True))) or 0
+    da_planilha = NegociacaoMilhas.ref_importacao.is_not(None)
+    total = db.scalar(select(func.count(NegociacaoMilhas.id)).where(da_planilha)) or 0
     if not total:
-        return {"total": 0, "pendentes": 0, "valor_pendente": 0.0}
+        return {"total": 0, "pendentes": 0, "valor_pendente": 0.0, "ligadas": 0, "sem_ligacao": 0}
+    pendente = NegociacaoMilhas.pagamento_planilha == "pendente"
     pendentes, valor = db.execute(select(func.count(NegociacaoMilhas.id), func.coalesce(func.sum(NegociacaoMilhas.valor), 0))
-                                  .where(NegociacaoMilhas.historico.is_(True),
-                                         NegociacaoMilhas.pagamento_planilha == "pendente")).one()
-    return {"total": total, "pendentes": pendentes or 0, "valor_pendente": round(float(valor or 0), 2)}
+                                  .where(da_planilha, pendente)).one()
+    ligadas = db.scalar(select(func.count(NegociacaoMilhas.id)).where(da_planilha, pendente,
+                                                                      NegociacaoMilhas.conta_id.is_not(None))) or 0
+    return {"total": total, "pendentes": pendentes or 0, "valor_pendente": round(float(valor or 0), 2), "ligadas": ligadas,
+            "sem_ligacao": (pendentes or 0) - ligadas}
+
+
+# ---------------------------------------------------------------- vendedores recorrentes
+
+
+def vendedores(db: Session, hoje: date | None = None) -> list[dict]:
+    """Quem vende milhas para a agência, com a recorrência: quantas vezes, quanto, de quanto em quanto tempo e há
+    quanto tempo foi a última. Junta as negociações concluídas do sistema novo e do histórico, pelo CPF (ou pelo
+    nome, quando a planilha não tinha CPF)."""
+    hoje = hoje or date.today()
+    linhas = db.execute(select(NegociacaoMilhas.vendedor_cpf, NegociacaoMilhas.vendedor_nome, NegociacaoMilhas.data_negociacao,
+                               NegociacaoMilhas.pontos, NegociacaoMilhas.valor, NegociacaoMilhas.programa)
+                        .where(NegociacaoMilhas.status == "concluida", NegociacaoMilhas.vendedor_nome.is_not(None))).all()
+    por: dict[str, dict] = {}
+    for cpf, nome, quando, pontos, valor, programa in linhas:
+        chave = cpf or " ".join(_palavras(nome))
+        if not chave:
+            continue
+        v = por.setdefault(chave, {"cpf": cpf, "nome": nome, "datas": set(), "vendas": 0, "pontos": 0, "valor": 0.0,
+                                   "programas": {}})
+        v["vendas"] += 1
+        v["pontos"] += pontos or 0
+        v["valor"] += valor or 0
+        v["datas"].add(quando.date())
+        if programa:
+            v["programas"][programa] = v["programas"].get(programa, 0) + 1
+    lista = []
+    for v in por.values():
+        datas = sorted(v.pop("datas"))
+        intervalos = [(b - a).days for a, b in zip(datas, datas[1:])]
+        medio = round(sum(intervalos) / len(intervalos)) if intervalos else None
+        v.update(primeira=datas[0], ultima=datas[-1], dias_distintos=len(datas), intervalo=medio,
+                 sem_vender=(hoje - datas[-1]).days, valor=round(v["valor"], 2),
+                 programas=", ".join(p for p, _ in sorted(v["programas"].items(), key=lambda x: -x[1])),
+                 proxima=datas[-1] + timedelta(days=medio) if medio else None)
+        v["atrasado"] = bool(v["proxima"] and v["proxima"] < hoje)
+        lista.append(v)
+    return sorted(lista, key=lambda v: (-v["vendas"], -v["pontos"]))
+
+

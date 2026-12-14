@@ -260,6 +260,15 @@ def negociacoes_aguardando() -> int:
 
 
 @_por_30s
+def validades_urgentes() -> int:
+    """Contas com milhas vencendo em até 30 dias (aparece no menu, na Disponibilidade)."""
+    from .mvo.validade import proximas
+
+    with SessionLocal() as db:
+        return len({v["conta"].id for v in proximas(db) if v["urgente"]})
+
+
+@_por_30s
 def pagamentos_milhas_vencendo() -> int:
     """Contas de milhas a pagar que vencem hoje ou já venceram (aparece no menu do Manager)."""
     from datetime import date as _data
@@ -278,7 +287,7 @@ def menu_lateral(usuario, modulo: str | None, pagina: str) -> list[dict]:
     contadores = {"pedidos_abertos": pedidos_abertos, "compradores_milhas": compradores_milhas,
                   "contar_pendentes": contar_pendentes, "instagram_prontos": instagram_prontos,
                   "respostas_whatsapp": respostas_whatsapp, "negociacoes_aguardando": negociacoes_aguardando,
-                  "pagamentos_milhas_vencendo": pagamentos_milhas_vencendo}
+                  "pagamentos_milhas_vencendo": pagamentos_milhas_vencendo, "validades_urgentes": validades_urgentes}
     return menu.montar(modulo or "", usuario, pagina, pode, contadores, {"api_whatsapp": api_whatsapp_pronta})
 
 

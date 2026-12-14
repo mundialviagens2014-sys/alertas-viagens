@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block titulo %}Vendedores recorrentes{% endblock %}
+{% block conteudo %}
+{% from "_mais.html" import mostrar_mais, id_linha with context %}{% set lim_lista = limite_lista(request) %}
+<div class="topo">
+  <div>
+    <p class="sub"><a href="/negociacoes">← Negociação Milhas</a></p>
+    <h1>Vendedores recorrentes</h1>
+    <p class="sub">Quem vende milhas para a agência mais de uma vez: quantas vezes, quanto, de quanto em quanto tempo e há quanto tempo foi a última venda. Junta o sistema novo e o histórico da planilha.</p>
+  </div>
+</div>
+<div class="numeros">
+  <div class="numero"><b>{{ resumo.vendedores|pontos }}</b><span>vendedores</span><small>com pelo menos uma venda concluída</small></div>
+  <div class="numero destaque"><b>{{ resumo.recorrentes|pontos }}</b><span>recorrentes</span><small>venderam 2 vezes ou mais</small></div>
+  <div class="numero"><b>{{ ((resumo.pontos_recorrentes / resumo.pontos * 100)|round|int) if resumo.pontos else 0 }}%</b><span>das milhas compradas</span><small>vieram de vendedores recorrentes</small></div>
+  <div class="numero"><b>{{ resumo.intervalo ~ ' dias' if resumo.intervalo else '—' }}</b><span>intervalo típico</span><small>entre uma venda e a seguinte</small></div>
+  <div class="numero"><b>{{ resumo.na_hora|pontos }}</b><span>no tempo de vender de novo</span><small>já passou o intervalo deles (último ano)</small></div>
+</div>
+<form class="filtros" method="get" action="/negociacoes/vendedores">
+  <input type="search" name="q" value="{{ q }}" placeholder="Nome ou CPF" aria-label="Buscar vendedor" style="max-width:240px">
+  <select name="minimo" aria-label="Quantidade de vendas" style="max-width:200px">
+    {% for n, nome in ((1, "Todos"), (2, "2 vendas ou mais"), (3, "3 ou mais"), (5, "5 ou mais"), (10, "10 ou mais")) %}<option value="{{ n }}" {{ 'selected' if minimo == n }}>{{ nome }}</option>{% endfor %}</select>
+  <button class="btn">Buscar</button>
+</form>
+{% if lista %}
+<div class="rolagem">
+<table class="tabela">
+  <thead><tr><th>Vendedor</th><th class="num">Vendas</th><th class="num">Milhas</th><th class="num">Valor pago</th><th>Programas</th><th>Primeira</th><th>Última</th><th class="num">Intervalo médio</th><th>Próxima esperada</th></tr></thead>
+  <tbody>
+  {% for v in lista[:lim_lista] %}
+    <tr{{ id_linha(loop) }}>
+      <td><a href="/negociacoes?q={{ (v.cpf or v.nome)|urlencode }}"><b>{{ v.nome }}</b></a>{% if v.cpf %}<div class="muted pequeno">{{ v.cpf|cpf }}</div>{% endif %}</td>
+      <td class="num">{{ v.vendas }}</td>
+      <td class="num">{{ v.pontos|pontos }}</td>
+      <td class="num">{{ v.valor|dinheiro }}</td>
+      <td class="pequeno">{{ v.programas or "—" }}</td>
+      <td class="pequeno">{{ v.primeira|data }}</td>
+      <td class="pequeno">{{ v.ultima|data }}<div class="muted">há {{ v.sem_vender }} dia{{ 's' if v.sem_vender != 1 }}</div></td>
+      <td class="num">{{ v.intervalo ~ ' dias' if v.intervalo else "—" }}</td>
+      <td class="pequeno">{% if v.proxima %}<span class="{{ 'menos' if v.atrasado and v.sem_vender <= 365 else ('muted' if v.atrasado) }}">{{ v.proxima|data }}{% if v.atrasado %}<div>{{ 'já passou: vale chamar' if v.sem_vender <= 365 else 'parou de vender' }}</div>{% endif %}</span>{% else %}—{% endif %}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{{ mostrar_mais(lista|length, lim_lista, "vendedores") }}
+{% else %}
+<div class="vazio"><b>Nenhum vendedor {{ 'encontrado' if q else 'recorrente ainda' }}</b>Os dados aparecem com as negociações concluídas e com o histórico da planilha importado.</div>
+{% endif %}
+{% endblock %}

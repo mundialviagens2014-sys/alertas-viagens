@@ -33,7 +33,9 @@ from ..models_mvo import (AjusteNegociacao, ComprovanteMilhas, ContaPrograma, La
 from .contas import ErroMVO, lancar
 from .dias_uteis import proximo_dia_util, somar_dias_corridos, somar_dias_uteis
 
-USOS = ("emissao",)   # só a emissão conta como utilização (decisão do dono); expiração não muda conta já paga
+# saídas que contam como utilização das milhas (decisão do dono): emissão, transferência e resgate de produto
+# ou serviço. Expiração não é uso: é prejuízo (no após utilização, só a comissão e a consulta).
+USOS = ("emissao", "transferencia_saida", "resgate")
 COBRE = ("pendente", "conferir", "pago")               # contas que não foram canceladas
 DIAS_ALERTA_VALIDADE = 60
 
@@ -83,6 +85,18 @@ def garantir(db: Session) -> None:
         ao_concluir(db, n, n.concluida_em.date())
         if n.conta_id and n.apos_uso and (conta := db.get(ContaPrograma, n.conta_id)):
             sincronizar_conta(db, conta)
+    # validade informada na triagem antes de existirem os lotes por conta
+    from ..models_mvo import LoteValidade
+    from .validade import registrar_lote
+
+    com_lote = set(db.scalars(select(LoteValidade.negociacao_id).where(LoteValidade.negociacao_id.is_not(None))))
+    for n in db.scalars(select(NegociacaoMilhas).where(NegociacaoMilhas.status == "concluida",
+                                                       NegociacaoMilhas.validade_data.is_not(None),
+                                                       NegociacaoMilhas.conta_id.is_not(None))):
+        if n.id not in com_lote and n.validade_pontos and (conta := db.get(ContaPrograma, n.conta_id)):
+            lote = registrar_lote(db, conta, n.validade_pontos, n.validade_data, n.usuario, n.id)
+            if lote and n.concluida_em:
+                lote.registrado_em = n.concluida_em.date()
 
 
 # ---------------------------------------------------------------- usos: a emissão abate da negociação mais antiga
@@ -541,18 +555,7 @@ def calendario(pendentes: list[PagamentoMilhas], ano: int, mes: int, hoje: date 
 
 
 def validades_proximas(db: Session, hoje: date | None = None, dias: int = DIAS_ALERTA_VALIDADE) -> list[dict]:
-    """Milhas compradas que vencem nos próximos dias em contas que ainda têm saldo: para priorizar a emissão nelas."""
-    hoje = hoje or date.today()
-    negs = db.scalars(select(NegociacaoMilhas).where(
-        NegociacaoMilhas.status == "concluida", NegociacaoMilhas.validade_data.is_not(None),
-        NegociacaoMilhas.validade_data >= hoje, NegociacaoMilhas.validade_data <= hoje + timedelta(days=dias),
-        NegociacaoMilhas.conta_id.is_not(None)).options(selectinload(NegociacaoMilhas.conta))
-        .order_by(NegociacaoMilhas.validade_data)).all()
-    vistos, lista = set(), []
-    for n in negs:
-        if n.conta is None or (n.conta.saldo or 0) <= 0 or n.conta_id in vistos:
-            continue
-        vistos.add(n.conta_id)
-        lista.append({"negociacao": n, "conta": n.conta, "data": n.validade_data, "dias": (n.validade_data - hoje).days,
-                      "pontos": min(n.validade_pontos or n.conta.saldo, n.conta.saldo), "urgente": (n.validade_data - hoje).days <= 30})
-    return lista
+    """Milhas que vencem nos próximos dias, por lote (ver mvo/validade.py)."""
+    from .validade import proximas
+
+    return proximas(db, hoje, dias)

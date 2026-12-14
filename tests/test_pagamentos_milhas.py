@@ -58,9 +58,9 @@ def test_antecipado_inteiro_e_comissao_no_dia_15(db):
     assert pm.situacao(db, n).usados == 40_000 and conta.vencimento == HOJE and conta.valor == 1340
     cancelar_lancamento(db, uso)                       # uso desfeito: volta o prazo máximo dos 5 dias úteis
     assert _contas(db, n)[0].vencimento == somar_dias_uteis(HOJE, 5)
-    # transferência e resgate não contam como uso: só a emissão
+    # transferência e resgate também contam como uso (decisão do dono): o valor inteiro vence no dia
     lancar(db, n.conta, "resgate", 5_000)
-    assert pm.situacao(db, n).usados == 0 and _contas(db, n)[0].vencimento == somar_dias_uteis(HOJE, 5)
+    assert pm.situacao(db, n).usados == 5_000 and _contas(db, n)[0].vencimento == HOJE
     pm.pagar(db, _contas(db, n), _imagem("orange"), "image/png", "gabi", 1340.0, HOJE)
     assert pm.a_pagar_ao_usar(db) == {}
 
@@ -213,9 +213,8 @@ def test_emissao_em_conta_antecipada_nao_paga_avisa_pagamento_imediato(db):
     assert _contas(db, n)[0].vencimento == HOJE
 
 
-def test_historico_da_planilha_fica_fora_do_estoque_e_das_contas(db):
+def _planilha(linhas) -> bytes:
     import openpyxl
-    from datetime import datetime
 
     livro = openpyxl.Workbook()
     aba = livro.active
@@ -223,36 +222,101 @@ def test_historico_da_planilha_fica_fora_do_estoque_e_das_contas(db):
     aba.append(["Linha original", "Recebimento", "Nome", "CPF", "Fora da Oktoplus", "Data da compra", "Pontos", "Cia",
                 "Valor a pagar", "Milheiro", "Pagar até", "Pagamento", "Dias em atraso", "Chave PIX", "Tipo da chave",
                 "Banco ou anotação", "Contato", "Conferir"])
-    aba.append([2, "Antecipado", "BRENO MAGALHAES", "", "", datetime(2020, 1, 20), 18000, "AZUL", 293.4, None,
-                datetime(2020, 1, 27), "PAGO", None, "", "", "BRADESCO", "OK", ""])
-    aba.append([6000, "Após o uso", "ANA SOUZA", "529.982.247-25", "Sim", datetime(2026, 9, 1), 100000, "GOL", 1340.0, None,
-                datetime(2026, 10, 1), "PENDENTE", None, "ana@exemplo.com", "E-mail", "", "OK", "Milheiro fora da faixa: conferir"])
-    aba.append([6001, "", "CARLA DIAS", "", "", None, "x", "LATAM", None, None, None, "CANCELADA", None, 85999990000, "", "", "", ""])
-    aba.append([None, "", "", "", "", None, None, "", None, None, None, "", None, "", "", "", "", ""])
+    for linha in linhas:
+        aba.append(linha)
     saida = BytesIO()
     livro.save(saida)
+    return saida.getvalue()
+
+
+def test_historico_da_planilha_e_cruzamento_das_pendentes(db):
+    from datetime import datetime
+
+    from app.models_mvo import Colaborador, Lancamento
+
+    # contas que já existem no MVO (as milhas já estão no estoque): uma pelo CPF, outra só pelo nome com código no fim
+    ana = Colaborador(nome="ANA SOUZA 0412", cpf="529.982.247-25")
+    carlos = Colaborador(nome="Carlos Pereira LT01")
+    db.add_all([ana, carlos])
+    db.flush()
+    conta_ana = ContaPrograma(colaborador_id=ana.id, programa="Smiles")
+    conta_carlos = ContaPrograma(colaborador_id=carlos.id, programa="LATAM Pass")
+    db.add_all([conta_ana, conta_carlos])
+    db.flush()
+    lancar(db, conta_ana, "compra", 200_000, valor=2000.0, data_efetivacao=date(2026, 10, 1))
+    lancar(db, conta_ana, "emissao", 30_000, data_efetivacao=date(2026, 12, 1))     # usada depois da negociação de novembro
+    lancar(db, conta_carlos, "compra", 50_000, valor=1000.0, data_efetivacao=date(2026, 11, 25))
+    db.commit()
+    lancamentos_antes = db.query(Lancamento).count()
+
+    arquivo = _planilha([
+        [2, "Antecipado", "BRENO MAGALHAES", "", "", datetime(2020, 1, 20), 18000, "AZUL", 293.4, None, datetime(2020, 1, 27), "PAGO", None, "", "", "BRADESCO", "OK", ""],
+        [5000, "Após o uso", "DAVI ROCHA", "111.444.777-35", "", datetime(2026, 9, 1), 60000, "GOL", 800.0, None, datetime(2026, 10, 1), "PENDENTE", None, "", "", "", "OK", "Milheiro fora da faixa: conferir"],
+        [6000, "Após o uso", "ANA SOUZA LIMA", "529.982.247-25", "Sim", datetime(2026, 11, 20), 100000, "GOL", 1340.0, None, datetime(2026, 12, 21), "PENDENTE", None, "ana@exemplo.com", "E-mail", "", "OK", ""],
+        [6001, "Após o uso", "CARLOS LIMA PEREIRA", "", "", datetime(2026, 11, 25), 50000, "LATAM", 1120.0, None, datetime(2026, 12, 2), "PENDENTE", None, 85999990000, "", "", "", ""],
+        [6002, "Após o uso", "MARIA SILVA COSTA", "", "", datetime(2026, 12, 1), 20000, "GOL", 268.0, None, datetime(2026, 12, 31), "PENDENTE", None, "", "", "", "", ""],
+        [6003, "", "ELIAS NUNES", "", "", None, "x", "LATAM", None, None, None, "CANCELADA", None, "", "", "", "", ""],
+        [None, "", "", "", "", None, None, "", None, None, None, "", None, "", "", "", "", ""],
+    ])
     with TestClient(app) as admin:
         admin.post("/login", data={"login": "admin", "senha": "admin123"})
-        r = admin.post("/negociacoes/importar", files={"planilha": ("limpa.xlsx", saida.getvalue(), "application/octet-stream")})
-        assert "Histórico importado: 3 negociações (1 com pagamento pendente" in r.text and "ANA SOUZA" in r.text
-        r = admin.post("/negociacoes/importar", files={"planilha": ("limpa.xlsx", saida.getvalue(), "application/octet-stream")})
-        assert "3 já estavam importadas" in r.text
-        sem_filtro = admin.get("/negociacoes").text
-        assert "ANA SOUZA" not in sem_filtro and "3 negociações" in sem_filtro and "1 com pagamento pendente" in sem_filtro
-        assert "ANA SOUZA" in admin.get("/negociacoes?historico=pendentes").text
-        ana = db.query(NegociacaoMilhas).filter_by(ref_importacao="planilha:6000").one()
-        ficha = admin.get(f"/negociacoes/{ana.id}").text
-        assert "Histórico da planilha antiga" in ficha and "Ajustar o saldo da negociação" not in ficha
-    assert db.query(NegociacaoMilhas).count() == 3
-    assert (ana.origem, ana.modalidade, ana.programa, ana.pagamento_planilha, ana.status) == ("outro", "uso_curto", "Smiles", "pendente", "concluida")
-    assert "Milheiro fora da faixa" in ana.observacao and ana.vendedor_cpf == "52998224725" and ana.historico
-    carla = db.query(NegociacaoMilhas).filter_by(ref_importacao="planilha:6001").one()
-    assert carla.status == "nao_fechada" and carla.pontos is None and carla.chave_pix == "85999990000" and "Sem data" in carla.observacao
-    # nada de estoque, de contas a pagar nem de conversão
-    assert db.query(ContaPrograma).count() == 0 and db.query(PagamentoMilhas).count() == 0
-    assert pm.a_usar(db) == (0.0, 0) and ng.conversao(db)["concluida"]["qtd"] == 0
-    pm.garantir(db)
-    assert db.query(PagamentoMilhas).count() == 0
+        r = admin.post("/negociacoes/importar", files={"planilha": ("limpa.xlsx", arquivo, "application/octet-stream")})
+        assert "Histórico importado: 6 negociações novas" in r.text
+        assert "Pendentes de novembro/2026 em diante: 3" in r.text
+        assert "2 foram ligadas a contas do MVO (1 pelo CPF, 1 pelo nome) e 1 ficaram sem ligação (1 sem conta" in r.text
+        contas_antes = db.query(PagamentoMilhas).count()
+        r = admin.post("/negociacoes/importar", files={"planilha": ("limpa.xlsx", arquivo, "application/octet-stream")})
+        assert "0 negociações novas" in r.text and db.query(PagamentoMilhas).count() == contas_antes   # não duplica
+        assert db.query(NegociacaoMilhas).count() == 6
+
+        neg_ana = db.query(NegociacaoMilhas).filter_by(ref_importacao="planilha:6000").one()
+        neg_carlos = db.query(NegociacaoMilhas).filter_by(ref_importacao="planilha:6001").one()
+        maria = db.query(NegociacaoMilhas).filter_by(ref_importacao="planilha:6002").one()
+        davi = db.query(NegociacaoMilhas).filter_by(ref_importacao="planilha:5000").one()
+        # o prazo sai do cruzamento das datas: 31 dias = 30 dias corridos; 7 dias = prazo curto
+        assert (neg_ana.modalidade, neg_carlos.modalidade, davi.modalidade) == ("uso_30", "uso_curto", "uso_30")
+        # pendente anterior a novembro: só na observação, sem conta a pagar
+        assert davi.pagamento_planilha is None and davi.historico and "anterior a novembro/2026" in davi.observacao
+        assert "Milheiro fora da faixa" in davi.observacao and _contas(db, davi, status=("pendente", "pago")) == []
+        # ligadas à conta que já existia: nada entra de novo no estoque; o que foi usado desde a compra vira conta
+        assert neg_ana.conta_id == conta_ana.id and neg_ana.ligacao_planilha == "cpf" and not neg_ana.historico
+        assert neg_carlos.conta_id == conta_carlos.id and neg_carlos.ligacao_planilha == "nome"
+        assert db.query(Lancamento).count() == lancamentos_antes
+        db.refresh(conta_ana)
+        assert conta_ana.saldo == 170_000
+        (da_ana,) = _contas(db, neg_ana)
+        assert da_ana.pontos == 30_000 and da_ana.valor == 402.0 and da_ana.vencimento == date(2026, 12, 21)
+        assert _contas(db, neg_carlos) == []                       # ainda não usada: nada a pagar
+        # a que não achou conta fica no histórico, marcada, e dá para ligar à mão
+        assert maria.conta_id is None and maria.ligacao_planilha == "sem_conta" and maria.historico
+        sem = admin.get("/negociacoes?historico=sem_ligacao").text
+        assert "MARIA SILVA COSTA" in sem and "ANA SOUZA LIMA" not in sem and "sem conta no MVO" in sem
+        ficha = admin.get(f"/negociacoes/{maria.id}").text
+        assert "Pendente sem ligação" in ficha and "Ligar a esta conta" in ficha and "ANA SOUZA 0412" in ficha
+        r = admin.post(f"/negociacoes/{maria.id}/ligar", data={"conta_id": conta_ana.id})
+        assert "Negociação ligada à conta" in r.text
+        db.expire_all()
+        assert maria.conta_id == conta_ana.id and maria.ligacao_planilha == "manual"
+        assert "Veio da planilha antiga" in admin.get(f"/negociacoes/{neg_ana.id}").text
+        lista = admin.get("/negociacoes").text
+        assert "BRENO MAGALHAES" not in lista and "6 negociações" in lista
+        # recorrência dos vendedores (sistema novo + histórico)
+        vend = admin.get("/negociacoes/vendedores?minimo=1").text
+        assert "Vendedores recorrentes" in vend and "BRENO MAGALHAES" in vend
+    elias = db.query(NegociacaoMilhas).filter_by(ref_importacao="planilha:6003").one()
+    assert elias.status == "nao_fechada" and elias.pontos is None and "Sem data" in elias.observacao
+    assert ng.conversao(db)["concluida"]["qtd"] == 0               # nada da planilha entra na taxa de conversão
+    v = {x["nome"]: x for x in ng.vendedores(db)}
+    assert v["ANA SOUZA LIMA"]["vendas"] == 1 and v["DAVI ROCHA"]["pontos"] == 60_000
+
+    # a mesma compra já registrada no sistema novo não gera a pendência de novo
+    novo = _neg(db, "uso_curto", pontos=20_000, valor=268.0, cpf="39053344705")
+    novo.vendedor_nome = "Bruna Alves"
+    db.commit()
+    r = ng.importar_planilha(db, _planilha([[7000, "Após o uso", "BRUNA ALVES", "390.533.447-05", "", datetime.now(), 20000,
+                                             "LATAM", 268.0, None, datetime.now() + timedelta(days=7), "PENDENTE", None, "", "", "", "", ""]]), "admin")
+    assert r["cruzamento"]["ja_existe"] == 1
+    assert db.query(NegociacaoMilhas).filter_by(ref_importacao="planilha:7000").one().conta_id is None
 
 
 def test_ajuste_de_saldo_sem_pagar_vale_na_hora_e_pago_exige_devolucao(db):
@@ -293,29 +357,75 @@ def test_ajuste_de_saldo_sem_pagar_vale_na_hora_e_pago_exige_devolucao(db):
 
 
 def test_numeros_da_tela_e_alerta_de_validade(db):
-    curto = _neg(db, "uso_curto", validade_pontos=20_000, validade_data=HOJE + timedelta(days=20))
+    from app.mvo import validade
+
+    curto = _neg(db, "uso_curto")
     lancar(db, curto.conta, "emissao", 25_000)
-    _neg(db, "antecipado", pontos=10_000, valor=200.0, cpf="11144477735", validade_data=HOJE + timedelta(days=200))
+    pago = _neg(db, "antecipado", pontos=10_000, valor=200.0, cpf="11144477735", validade_pontos=4_000,
+                validade_data=HOJE + timedelta(days=20))
     db.commit()
     abertas = pm.abertas(db)
     n = pm.numeros(db, abertas, HOJE)
     assert n["real"] == 535.0 and n["a_usar"] == 1005.0 and n["total"] == 1540.0 and n["pontos_a_usar"] == 75_000
-    assert n["mes"]["qtd"] + n["vencidas"]["qtd"] >= 0 and n["hoje"]["qtd"] == 0
     semanas = pm.calendario(abertas, HOJE.year, HOJE.month, HOJE)
     assert len(semanas[0]) == 7 and any(d["hoje"] for s in semanas for d in s)
 
-    (alerta,) = pm.validades_proximas(db, HOJE)
-    assert alerta["dias"] == 20 and alerta["pontos"] == 20_000 and alerta["urgente"]
+    # a validade informada na triagem virou um lote da conta
+    (alerta,) = validade.proximas(db, HOJE)
+    assert alerta["dias"] == 20 and alerta["pontos"] == 4_000 and alerta["urgente"] and alerta["conta"].id == pago.conta_id
+    lotes = validade.por_conta(db)[pago.conta_id]["lotes"]
+    # as primeiras milhas debitadas são as mais velhas: voo depois do vencimento põe essas milhas em risco
+    assert validade.risco_na_emissao(lotes, 6_000, HOJE + timedelta(days=40)) == {"pontos": 4_000, "data": HOJE + timedelta(days=20)}
+    assert validade.risco_na_emissao(lotes, 6_000, HOJE + timedelta(days=10)) is None
     with TestClient(app) as admin:
         admin.post("/login", data={"login": "admin", "senha": "admin123"})
         assert "Milhas perto de vencer" in admin.get("/negociacoes").text
         assert "Vencem em" in admin.get("/manager").text
+        disp = admin.get("/disponibilidade").text
+        assert "Milhas vencendo em até 30 dias" in disp and "4.000 vencem" in disp
+        form = admin.get("/emissoes/nova").text
+        assert "data-lotes='[[4000," in form and 'id="alerta-validade"' in form
+        conta_pagina = admin.get(f"/contas/{pago.conta_id}").text
+        assert "Validade das milhas" in conta_pagina and "restam 4.000" in conta_pagina
+        # emissão para um voo depois do vencimento: destaque ao registrar
+        r = admin.post("/emissoes/nova", data={"forma": "programa_proprio", "conta_id": pago.conta_id, "pontos": "3",
+                                               "localizador": "VAL123", "passageiro_nome": "Carlos Lima",
+                                               "data_ida": (HOJE + timedelta(days=40)).isoformat()})
+        assert "Atenção à validade: 3.000 das milhas desta emissão vencem" in r.text and "voltam vencidas" in r.text
         ficha = admin.get(f"/negociacoes/{curto.id}").text
         assert "Uso e pagamentos" in ficha and "Ajustar o saldo" in ficha and "335,00" in ficha
         r = admin.post(f"/negociacoes/{curto.id}/ajuste", data={"pontos": "5", "motivo": "o vendedor retirou 5 mil"})
         assert "Saldo ajustado" in r.text
         assert "Ajustes de saldo" in admin.get("/negociacoes/pagamentos").text
+        # mais um lote na mesma conta, pela página da conta
+        admin.post(f"/contas/{pago.conta_id}/lotes", data={"pontos": "2", "data": (HOJE + timedelta(days=90)).isoformat()})
     db.expire_all()
     assert curto.capacidade == 95_000
     assert db.query(ContaPrograma).filter_by(id=curto.conta_id).one().saldo == 70_000
-    assert proximo_dia_util(HOJE) >= HOJE
+    # 3 mil já saíram do lote de 4 mil; o segundo lote ficou inteiro
+    assert validade.por_conta(db)[pago.conta_id]["lotes"] == [[1_000, (HOJE + timedelta(days=20)).isoformat()],
+                                                             [2_000, (HOJE + timedelta(days=90)).isoformat()]]
+
+
+def test_lotes_de_validade_abatem_dos_mais_velhos_e_voltam_no_cancelamento(db):
+    from app.models_mvo import LoteValidade
+    from app.mvo import validade
+
+    n = _neg(db, "uso_curto")
+    conta = n.conta
+    db.add(LoteValidade(conta_id=conta.id, pontos=10_000, data=HOJE + timedelta(days=30), registrado_em=HOJE))
+    db.add(LoteValidade(conta_id=conta.id, pontos=90_000, data=HOJE + timedelta(days=300), registrado_em=HOJE))
+    db.flush()
+    uso = lancar(db, conta, "emissao", 25_000)
+    assert [i["resto"] for i in validade.restos(db, [conta.id])[conta.id]] == [0, 75_000]
+    assert validade.proximas(db, HOJE) == []                       # as 10 mil que venciam já foram usadas
+    cancelar_lancamento(db, uso)                                   # cancelou: voltam com a validade original
+    assert [i["resto"] for i in validade.restos(db, [conta.id])[conta.id]] == [10_000, 90_000]
+    # passou da data sem usar: aparece como vencida até lançarem a expiração, que vira prejuízo
+    depois = HOJE + timedelta(days=31)
+    (vencida,) = [v for v in validade.proximas(db, depois) if v["vencida"]]
+    assert vencida["pontos"] == 10_000
+    lancar(db, conta, "expiracao", 10_000, data_efetivacao=HOJE)
+    assert validade.prejuizo(db)["pontos"] == 10_000 and validade.prejuizo(db)["valor"] == 134.0
+    assert _contas(db, n) == []                                    # expiração não é uso: não gera conta a pagar
+
