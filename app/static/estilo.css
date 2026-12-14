@@ -2691,3 +2691,7 @@ p.aviso-contrato { padding: .55rem .75rem; border-radius: 8px; background: var(-
 @media (max-width: 700px) { .hotel-destino { grid-column: auto !important; } }
 .voo-sentido .tabela th, .voo-sentido .tabela td { padding-left: .55rem; padding-right: .55rem; }
 .voo-acoes { white-space: nowrap; }
+.vm-ips { margin: .8rem 0 0; padding-top: .7rem; border-top: 1px solid var(--linha); font-size: .9rem; }
+.vm-ips ul { list-style: none; margin: .35rem 0 0; padding: 0; display: grid; gap: .35rem; }
+.vm-ips li { display: flex; flex-wrap: wrap; gap: .3rem .55rem; align-items: center; }
+.vm-ips code { font-size: .98rem; font-weight: 600; }

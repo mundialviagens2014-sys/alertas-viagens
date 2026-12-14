@@ -15,8 +15,11 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import html
+import ipaddress
 import json
 import logging
+import re
 import time
 import uuid
 from dataclasses import dataclass
@@ -37,6 +40,7 @@ BASE = "https://api.voemilhas.app/v1"
 CANONICO = "/api/v1"  # o caminho que entra na assinatura (a documentação assina "/api/v1/..." e chama ".../v1/...")
 TIMEOUT = 45          # a busca consulta as companhias na hora: pode levar dezenas de segundos
 GUARDAR_DIAS = 7      # as respostas saem do banco depois disso (o registro da busca fica)
+MAX_IPS_VISTOS = 24     # endereços de saída que a tela de configurações lembra
 
 # nome do programa na API -> nome do programa no MVO (o da Lista de preços e das contas) e como reconhecê-lo
 PROGRAMAS: dict[str, str] = {"Smiles": "Smiles", "Latam": "LATAM Pass", "Azul": "Azul Fidelidade", "AA": "AAdvantage",
@@ -50,20 +54,30 @@ COMPANHIAS = {"G3": "GOL", "LA": "LATAM", "JJ": "LATAM", "AD": "Azul", "AA": "Am
 
 PREFIXO = "voemilhas:"
 CIFRADOS = ("segredo",)
-CAMPOS = ("prefixo", "segredo", "teto_mes", "cache_min", "programas", "saldo", "saldo_em", "conta", "limite_min", "ips")
+CAMPOS = ("prefixo", "segredo", "teto_mes", "cache_min", "programas", "saldo", "saldo_em", "conta", "limite_min", "ips",
+          "ips_saida")
 PADROES = {"teto_mes": "0", "cache_min": "20", "programas": ",".join(PROGRAMAS_PADRAO)}
+# Serviços públicos que só devolvem o IP de quem chama (texto puro, grátis, sem chave). Servem para o MVO dizer por
+# qual endereço o servidor está saindo, que é o que precisa estar na lista de IPs liberados do Voe Milhas.
+SERVICOS_DE_IP = ("https://api.ipify.org", "https://checkip.amazonaws.com", "https://icanhazip.com")
+AGENTE = "MVO/1.0"   # nome genérico do sistema nos pedidos à API (sem dados da agência)
 
 _novo_cliente = httpx.Client  # os testes trocam por um cliente falso
+_novo_cliente_ip = httpx.Client  # idem, para a consulta do IP de saída
 
 
 class FalhaVoeMilhas(RuntimeError):
     """Mensagem em português, para mostrar na tela. `codigo` diz o tipo: sem_chave, dados, assinatura, creditos, ip,
     limite, teto, tempo, fora_do_ar."""
 
-    def __init__(self, mensagem: str, codigo: str = "erro", status: int | None = None):
+    def __init__(self, mensagem: str, codigo: str = "erro", status: int | None = None, detalhe: str = "",
+                 ips: list[str] | None = None, da_api: bool = True):
         super().__init__(mensagem)
         self.codigo = codigo
         self.status = status
+        self.detalhe = detalhe   # o texto que a API mandou junto com o erro, se mandou
+        self.ips = list(ips or [])   # recusa por IP: os endereços pelos quais o servidor estava saindo
+        self.da_api = da_api     # False: a recusa não veio no formato da API (firewall na frente dela, por exemplo)
 
 
 # ---------------------------------------------------------------- configuração
@@ -122,7 +136,7 @@ def salvar(db: Session, dados: dict[str, str]) -> None:
 
 
 def desconectar(db: Session) -> None:
-    """Apaga a chave e o que se sabia da conta (o registro das buscas fica)."""
+    """Apaga a chave e o que se sabia da conta (o registro das buscas e os IPs de saída vistos ficam)."""
     for campo in ("prefixo", "segredo", "saldo", "saldo_em", "conta", "limite_min", "ips"):
         gravar_estado(db, PREFIXO + campo, "")
 
@@ -173,6 +187,128 @@ def _mensagem_da_api(dados) -> str:
     return ""
 
 
+def _texto_curto(r: httpx.Response) -> str:
+    """Resposta que não é JSON (página de firewall, texto solto): o começo dela, sem as marcas de HTML."""
+    texto = re.sub(r"<(script|style)\b.*?</\1>", " ", r.text or "", flags=re.S | re.I)
+    texto = " ".join(html.unescape(re.sub(r"<[^>]+>", " ", texto)).split())
+    return texto[:140]
+
+
+def _ips_no_texto(texto: str) -> list[str]:
+    """Endereços IP escritos num texto (a API às vezes diz qual IP ela recusou)."""
+    achados = []
+    for pedaco in re.findall(r"(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?![\w.])|(?<![\w:])[0-9a-fA-F]{1,4}(?::[0-9a-fA-F]{0,4}){2,7}(?![\w:])",
+                             texto or ""):
+        try:
+            ip = str(ipaddress.ip_address(pedaco))
+        except ValueError:
+            continue
+        if ip not in achados:
+            achados.append(ip)
+    return achados
+
+
+def ips_de_saida() -> list[str]:
+    """Os endereços pelos quais este servidor saiu para a internet agora. Pergunta a três serviços públicos que só
+    devolvem o IP de quem chama, cada um numa conexão nova; nada do MVO é enviado. Um endereço só: a saída está
+    estável. Mais de um: o provedor está alternando entre os da faixa dele. Vazio: nenhum respondeu."""
+    vistos: list[str] = []
+    for endereco in SERVICOS_DE_IP:
+        try:
+            with _novo_cliente_ip(timeout=4) as cliente:
+                texto = cliente.get(endereco, headers={"Accept": "text/plain"}).text.strip()
+            ip = str(ipaddress.ip_address(texto))
+        except (httpx.HTTPError, ValueError):
+            continue
+        if ip not in vistos:
+            vistos.append(ip)
+    return vistos
+
+
+def _recado_do_ip(detalhe: str, ips: list[str], da_api: bool = True) -> str:
+    """O recado da recusa 403 (IP fora da lista ou chave desativada), com o que o Voe Milhas respondeu e o IP de
+    saída deste servidor, quando deu para descobrir."""
+    if da_api:
+        inicio = "O Voe Milhas não liberou o IP deste servidor, ou a chave está desativada"
+        inicio += f" (resposta do Voe Milhas: “{detalhe}”)." if detalhe else "."
+    else:   # nem chegou na API: quem respondeu foi outra coisa na frente dela
+        inicio = ("O pedido foi barrado antes de chegar à API do Voe Milhas: a recusa não veio no formato da API"
+                  + (f" (“{detalhe}”)" if detalhe else "") + ". Isso costuma ser um bloqueio do lado deles: mande este "
+                  "recado ao suporte do Voe Milhas.")
+    if len(ips) == 1:
+        return (f"{inicio} O MVO está saindo agora pelo IP {ips[0]}: é esse endereço que precisa estar na lista de IPs "
+                "liberados da sua conta do Voe Milhas.")
+    if ips:
+        return (f"{inicio} O MVO está saindo agora por mais de um endereço ({', '.join(ips)}): todos precisam estar na "
+                "lista de IPs liberados da sua conta do Voe Milhas.")
+    return (f"{inicio} Cadastre os IPs de saída do servidor do MVO na sua conta do Voe Milhas (o passo a passo está em "
+            "Configurações → Voe Milhas).")
+
+
+def anotar_ips_de_saida(db: Session, ips: list[str], agora: datetime | None = None) -> None:
+    """Guarda os endereços pelos quais o servidor já saiu (o provedor pode trocar entre os da faixa dele): a tela
+    mostra todos, do visto por último para o mais antigo, para a agência liberar cada um."""
+    if not ips:
+        return
+    item = db.get(EstadoColetor, PREFIXO + "ips_saida")
+    try:
+        vistos = json.loads(item.valor if item and item.valor else "[]")
+    except ValueError:
+        vistos = []
+    vistos = [x for x in vistos if isinstance(x, dict) and x.get("ip")] if isinstance(vistos, list) else []
+    momento = (agora or datetime.now()).isoformat(timespec="seconds")
+    for ip in ips:
+        atual = next((x for x in vistos if x["ip"] == ip), None)
+        if atual:
+            atual["ultimo"] = momento
+            atual["vezes"] = int(atual.get("vezes") or 1) + 1
+        else:
+            vistos.append({"ip": ip, "primeiro": momento, "ultimo": momento, "vezes": 1})
+    # o visto por último primeiro; no empate, o que apareceu há menos tempo (o endereço novo é o que falta liberar)
+    vistos = sorted(vistos, key=lambda x: (str(x.get("ultimo") or ""), str(x.get("primeiro") or "")),
+                    reverse=True)[:MAX_IPS_VISTOS]
+    gravar_estado(db, PREFIXO + "ips_saida", json.dumps(vistos))
+
+
+def ip_liberado(ip: str, liberados: list[str]) -> bool:
+    """O endereço está na lista que o Voe Milhas informou? A lista pode ter endereços avulsos ou faixas (a.b.c.0/24)."""
+    try:
+        alvo = ipaddress.ip_address(ip)
+    except ValueError:
+        return False
+    for item in liberados:
+        try:
+            if alvo in ipaddress.ip_network(str(item).strip(), strict=False):
+                return True
+        except ValueError:
+            continue
+    return False
+
+
+def ips_liberados(conf: dict) -> list[str]:
+    """A lista de IPs liberados que o Voe Milhas informou no último teste que passou."""
+    return [i.strip() for i in (conf.get("ips") or "").split(",") if i.strip()]
+
+
+def ips_de_saida_vistos(conf: dict) -> list[dict]:
+    """[{ip, primeiro, ultimo, vezes, liberado}] do que já foi visto, do mais recente para o mais antigo."""
+    try:
+        vistos = json.loads(conf.get("ips_saida") or "[]")
+    except ValueError:
+        return []
+    liberados, saida = ips_liberados(conf), []
+    for x in vistos if isinstance(vistos, list) else []:
+        if not isinstance(x, dict) or not x.get("ip"):
+            continue
+        try:
+            saida.append({"ip": str(x["ip"]), "primeiro": datetime.fromisoformat(str(x.get("primeiro") or "")),
+                          "ultimo": datetime.fromisoformat(str(x.get("ultimo") or "")),
+                          "vezes": int(x.get("vezes") or 1), "liberado": ip_liberado(str(x["ip"]), liberados)})
+        except ValueError:
+            continue
+    return saida
+
+
 def _resposta(r: httpx.Response) -> dict:
     try:
         dados = r.json()
@@ -195,9 +331,9 @@ def _resposta(r: httpx.Response) -> dict:
         raise FalhaVoeMilhas("Os créditos do Voe Milhas acabaram. Recarregue na sua conta do Voe Milhas para voltar a "
                              "buscar.", "creditos", 402)
     if r.status_code == 403:
-        raise FalhaVoeMilhas("O Voe Milhas não liberou o IP deste servidor, ou a chave está desativada. Cadastre os IPs "
-                             "de saída do servidor do MVO na sua conta do Voe Milhas (o passo a passo está em "
-                             "Configurações → Voe Milhas).", "ip", 403)
+        da_api = isinstance(dados, dict)
+        detalhe = detalhe if da_api else _texto_curto(r)
+        raise FalhaVoeMilhas(_recado_do_ip(detalhe, [], da_api), "ip", 403, detalhe=detalhe, da_api=da_api)
     if r.status_code == 429:
         raise FalhaVoeMilhas("Muitas buscas no mesmo minuto. Espere um minuto e tente de novo.", "limite", 429)
     raise FalhaVoeMilhas(f"O Voe Milhas não conseguiu responder agora (erro {r.status_code}){entre}. Tente de novo em "
@@ -210,7 +346,8 @@ def _pedir(conf: dict, metodo: str, caminho: str, params: dict | None = None, co
         raise FalhaVoeMilhas("Falta a chave do Voe Milhas. Peça ao Administrador para colar em Configurações → Voe "
                              "Milhas.", "sem_chave")
     texto = json.dumps(corpo, ensure_ascii=False, separators=(",", ":")) if corpo is not None else ""
-    cabecalhos = assinar(metodo, caminho, texto, conf["prefixo"], conf["segredo"])
+    cabecalhos = {**assinar(metodo, caminho, texto, conf["prefixo"], conf["segredo"]), "User-Agent": AGENTE,
+                  "Accept": "application/json"}
     try:
         with _novo_cliente(timeout=TIMEOUT) as cliente:
             r = cliente.request(metodo, BASE + caminho, params=params, headers=cabecalhos,
@@ -221,7 +358,17 @@ def _pedir(conf: dict, metodo: str, caminho: str, params: dict | None = None, co
     except httpx.HTTPError as e:
         raise FalhaVoeMilhas("Não consegui falar com o Voe Milhas agora. Tente de novo em instantes.",
                              "fora_do_ar") from e
-    return _resposta(r)
+    try:
+        return _resposta(r)
+    except FalhaVoeMilhas as e:
+        if e.codigo != "ip":
+            raise
+        # recusa por IP: descobre por qual endereço o servidor está saindo, para a pessoa saber o que liberar
+        # (se a própria API disse qual IP recusou, esse vem primeiro: é o que ela viu)
+        ips = _ips_no_texto(e.detalhe) if e.da_api else []
+        ips += [ip for ip in ips_de_saida() if ip not in ips]
+        raise FalhaVoeMilhas(_recado_do_ip(e.detalhe, ips, e.da_api), "ip", 403, detalhe=e.detalhe, ips=ips,
+                             da_api=e.da_api) from None
 
 
 # ---------------------------------------------------------------- consultas grátis

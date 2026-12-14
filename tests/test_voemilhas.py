@@ -103,6 +103,33 @@ class VoeMilhasFalso:
         return httpx.Response(404, json={"success": False})
 
 
+class ServicoDeIp:
+    """Os serviços "qual é o meu IP" simulados: cada consulta devolve o próximo endereço da lista (o último se repete).
+    Sem endereço nenhum, ficam fora do ar."""
+
+    def __init__(self, *ips):
+        self.ips, self.consultas = list(ips), []
+
+    def cliente(self, **k):
+        return httpx.Client(transport=httpx.MockTransport(self), **k)
+
+    def __call__(self, pedido: httpx.Request) -> httpx.Response:
+        self.consultas.append(pedido)
+        assert not pedido.content and not pedido.url.query and "x-api-client" not in pedido.headers \
+            and "mundial" not in json.dumps(dict(pedido.headers)).lower(), "nada do MVO vai para o serviço de IP"
+        if not self.ips:
+            raise httpx.ConnectError("fora do ar", request=pedido)
+        return httpx.Response(200, text=self.ips[min(len(self.consultas), len(self.ips)) - 1] + "\n")
+
+
+@pytest.fixture(autouse=True)
+def meu_ip(monkeypatch):
+    """Nenhum teste pergunta o IP na internet de verdade: o servidor "sai" sempre por 74.220.49.37."""
+    servico = ServicoDeIp("74.220.49.37")
+    monkeypatch.setattr(vm, "_novo_cliente_ip", servico.cliente)
+    return servico
+
+
 @pytest.fixture()
 def falso(db, monkeypatch):
     servidor = VoeMilhasFalso()
@@ -219,6 +246,91 @@ def test_erros_viram_recado_e_nao_contam_credito(db, falso, monkeypatch):
     vm.desconectar(db)
     with pytest.raises(vm.FalhaVoeMilhas, match="Falta a chave"):
         vm.buscar_voos(db, **busca)
+
+
+def test_recusa_por_ip_diz_o_que_o_voe_milhas_respondeu_e_por_onde_o_mvo_saiu(db, falso, meu_ip, monkeypatch):
+    # a recusa da API: o recado traz a resposta dela e o endereço pelo qual o servidor está saindo
+    falso.ip_liberado = False
+    with pytest.raises(vm.FalhaVoeMilhas) as erro:
+        vm.consultar_saldo(db)
+    recado = str(erro.value)
+    assert "resposta do Voe Milhas: “IP não liberado”" in recado and "saindo agora pelo IP 74.220.49.37" in recado
+    assert (erro.value.codigo, erro.value.status, erro.value.ips, erro.value.da_api) == ("ip", 403, ["74.220.49.37"], True)
+    assert len(meu_ip.consultas) == 3                       # três serviços, cada um numa conexão nova
+    # quem chama se identifica, e isso não mexe na assinatura (o simulado só chega no 403 depois de conferi-la)
+    assert falso.pedidos[-1].headers["user-agent"] == "MVO/1.0"
+
+    # o provedor alternando: os endereços diferentes aparecem todos, sem repetir
+    monkeypatch.setattr(vm, "_novo_cliente_ip", ServicoDeIp("74.220.49.37", "74.220.57.9", "74.220.49.37").cliente)
+    with pytest.raises(vm.FalhaVoeMilhas, match="mais de um endereço \\(74.220.49.37, 74.220.57.9\\)") as erro:
+        vm.consultar_saldo(db)
+    assert erro.value.ips == ["74.220.49.37", "74.220.57.9"]
+
+    # se a própria API diz qual IP recusou, esse vem primeiro (é o que ela viu)
+    class DizOIp(VoeMilhasFalso):
+        def __call__(self, pedido):
+            return httpx.Response(403, json={"success": False, "error": {"message": "IP 74.220.57.200 not allowed"}})
+
+    monkeypatch.setattr(vm, "_novo_cliente", DizOIp().cliente)
+    monkeypatch.setattr(vm, "_novo_cliente_ip", ServicoDeIp("74.220.49.37").cliente)
+    with pytest.raises(vm.FalhaVoeMilhas) as erro:
+        vm.consultar_saldo(db)
+    assert erro.value.ips == ["74.220.57.200", "74.220.49.37"] and "IP 74.220.57.200 not allowed" in str(erro.value)
+
+    # recusa que não vem no formato da API (um firewall na frente dela): outro recado, com o começo do que veio
+    class Firewall(VoeMilhasFalso):
+        def __call__(self, pedido):
+            return httpx.Response(403, html="<html><head><style>b{color:red}</style></head><body><h1>Access "
+                                            "denied</h1><p>error code: 1010</p><script>x()</script></body></html>")
+
+    monkeypatch.setattr(vm, "_novo_cliente", Firewall().cliente)
+    with pytest.raises(vm.FalhaVoeMilhas, match="barrado antes de chegar à API") as erro:
+        vm.consultar_saldo(db)
+    assert "“Access denied error code: 1010”" in str(erro.value) and not erro.value.da_api
+    assert "color:red" not in str(erro.value) and "x()" not in str(erro.value) and erro.value.ips == ["74.220.49.37"]
+
+    # os serviços de IP fora do ar: o recado antigo, sem endereço, e nada quebra
+    monkeypatch.setattr(vm, "_novo_cliente", VoeMilhasFalso(ip_liberado=False).cliente)
+    monkeypatch.setattr(vm, "_novo_cliente_ip", ServicoDeIp().cliente)
+    with pytest.raises(vm.FalhaVoeMilhas, match="Cadastre os IPs de saída do servidor do MVO") as erro:
+        vm.consultar_saldo(db)
+    assert erro.value.ips == [] and vm.ips_de_saida() == []
+    # resposta que não é um endereço (página de erro do serviço) também não vira IP
+    class Lixo(ServicoDeIp):
+        def __call__(self, pedido):
+            return httpx.Response(200, text="<html>503</html>")
+
+    monkeypatch.setattr(vm, "_novo_cliente_ip", Lixo().cliente)
+    assert vm.ips_de_saida() == []
+
+
+def test_lista_de_ips_de_saida_e_o_que_esta_liberado(db):
+    # endereço avulso ou faixa: os dois contam como liberado
+    liberados = ["177.22.10.5", "74.220.49.0/24", "lixo", ""]
+    assert vm.ip_liberado("177.22.10.5", liberados) and vm.ip_liberado("74.220.49.201", liberados)
+    assert not vm.ip_liberado("74.220.57.9", liberados) and not vm.ip_liberado("não é ip", liberados)
+    assert vm._ips_no_texto("recusado: 74.220.49.37, 74.220.49.37 e 999.1.1.1; v6 2001:db8::1; versão 1.2.3") == [
+        "74.220.49.37", "2001:db8::1"]
+
+    # a lista lembra de cada endereço, quando foi visto e quantas vezes; o mais recente vem primeiro
+    from datetime import datetime
+
+    vm.anotar_ips_de_saida(db, ["74.220.49.37"], agora=datetime(2026, 12, 14, 10, 0))
+    vm.anotar_ips_de_saida(db, ["74.220.57.9", "74.220.49.37"], agora=datetime(2026, 12, 14, 11, 30))
+    vm.anotar_ips_de_saida(db, [], agora=datetime(2026, 12, 14, 12, 0))          # nada visto: nada muda
+    gravar = vm.gravar_estado
+    gravar(db, "voemilhas:ips", "74.220.57.0/24")
+    vistos = vm.ips_de_saida_vistos(vm.configuracao(db))
+    assert [(x["ip"], x["vezes"], x["liberado"]) for x in vistos] == [("74.220.57.9", 1, True), ("74.220.49.37", 2, False)]
+    assert vistos[1]["primeiro"] == datetime(2026, 12, 14, 10, 0) and vistos[1]["ultimo"] == datetime(2026, 12, 14, 11, 30)
+    # não cresce sem fim
+    vm.anotar_ips_de_saida(db, [f"10.0.0.{n}" for n in range(1, 60)])
+    assert len(vm.ips_de_saida_vistos(vm.configuracao(db))) == vm.MAX_IPS_VISTOS
+    # valor estragado no banco não derruba a tela
+    gravar(db, "voemilhas:ips_saida", "{quebrado")
+    assert vm.ips_de_saida_vistos(vm.configuracao(db)) == []
+    vm.anotar_ips_de_saida(db, ["74.220.49.37"])
+    assert [x["ip"] for x in vm.ips_de_saida_vistos(vm.configuracao(db))] == ["74.220.49.37"]
 
 
 def test_teto_do_mes(db, falso):
@@ -341,9 +453,36 @@ def test_configuracoes_pela_tela(db, monkeypatch):
         db.expire_all()
         assert vm.configuracao(db)["segredo"] == SEGREDO and vm.configuracao(db)["teto_mes"] == "0"
 
-        # IP não liberado: o teste explica o que fazer
+        # IP não liberado: o teste explica o que fazer, diz por onde o MVO saiu e guarda o endereço na tela
         servidor.ip_liberado = False
-        assert "não liberou o IP deste servidor" in adm.post("/configuracoes/voemilhas", data={"acao": "testar"}).text
+        tela = adm.post("/configuracoes/voemilhas", data={"acao": "testar"}).text
+        assert "não liberou o IP deste servidor" in tela and "saindo agora pelo IP 74.220.49.37" in tela
+        assert 'data-copiar="74.220.49.37"' in tela and "liberado no Voe Milhas" not in tela
+        # "Ver o IP de saída agora" não precisa da chave nem chama o Voe Milhas
+        antes = len(servidor.pedidos)
+        tela = adm.post("/configuracoes/voemilhas", data={"acao": "ver_ip"}).text
+        assert "O MVO está saindo agora pelo IP 74.220.49.37" in tela and len(servidor.pedidos) == antes
+        assert "2 vezes" in tela
+        monkeypatch.setattr(vm, "_novo_cliente_ip", ServicoDeIp("74.220.49.37", "74.220.57.9").cliente)
+        tela = adm.post("/configuracoes/voemilhas", data={"acao": "ver_ip"}).text
+        assert "mais de um endereço: 74.220.49.37, 74.220.57.9" in tela and "Copiar todos" in tela
+        monkeypatch.setattr(vm, "_novo_cliente_ip", ServicoDeIp().cliente)
+        assert "Não consegui descobrir o IP de saída agora" in adm.post("/configuracoes/voemilhas",
+                                                                        data={"acao": "ver_ip"}).text
+        # liberado lá (a conta informa uma faixa que cobre o endereço): a tela marca
+        class ComFaixa(VoeMilhasFalso):
+            def __call__(self, pedido):
+                r = super().__call__(pedido)
+                if pedido.url.path == "/v1/account/credits":
+                    dados = r.json()
+                    dados["account"]["allowed_ips"] = ["74.220.49.0/24"]
+                    return httpx.Response(200, json=dados)
+                return r
+
+        monkeypatch.setattr(vm, "_novo_cliente", ComFaixa().cliente)
+        tela = adm.post("/configuracoes/voemilhas", data={"acao": "testar"}).text
+        assert "Conectado ao Voe Milhas" in tela and tela.count("liberado no Voe Milhas") == 1
+        monkeypatch.setattr(vm, "_novo_cliente", servidor.cliente)
         r = adm.post("/configuracoes/voemilhas", data={"acao": "desconectar"})
         assert "Chave do Voe Milhas apagada" in r.text
         db.expire_all()

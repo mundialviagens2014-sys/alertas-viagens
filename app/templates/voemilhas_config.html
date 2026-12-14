@@ -24,9 +24,29 @@
     </div>
     {% if conf.limite_min %}<p class="pequeno muted" style="margin:0 0 .4rem">Limite da conta: {{ conf.limite_min }} pedidos por minuto.</p>{% endif %}
     {% if ips %}<p class="pequeno muted" style="margin:0 0 .4rem">IPs liberados no Voe Milhas: {% for ip in ips %}<code>{{ ip }}</code>{{ ", " if not loop.last }}{% endfor %}</p>{% endif %}
+    <div class="vm-ips">
+      <b>IP de saída do MVO</b>
+      {% if ips_saida %}
+      <ul>
+        {% for x in ips_saida %}
+        <li><code>{{ x.ip }}</code>
+          <button type="button" class="btn mini fantasma" data-copiar="{{ x.ip }}">Copiar</button>
+          {% if x.liberado %}<span class="etiqueta ok">liberado no Voe Milhas</span>{% endif %}
+          <small class="muted">visto em {{ x.ultimo|datahora }}{% if x.vezes > 1 %} · {{ x.vezes }} vezes{% endif %}</small></li>
+        {% endfor %}
+      </ul>
+      {% if ips_saida|length > 1 %}
+      <p class="pequeno muted" style="margin:.5rem 0 .35rem">O Render já usou mais de um endereço. {% if ips_saida|length >= 3 %}Como ele alterna entre vários, liberar um por um não segura: peça ao suporte do Voe Milhas para liberar as faixas que o Render mostra em Outbound.{% else %}Libere todos.{% endif %}</p>
+      <button type="button" class="btn mini" data-copiar="{{ ips_saida|map(attribute='ip')|join('\n') }}">Copiar todos</button>
+      {% endif %}
+      {% else %}
+      <p class="pequeno muted" style="margin:.2rem 0 0">Ainda não consultado. É o endereço pelo qual o MVO chega no Voe Milhas: ele precisa estar na lista de IPs liberados de lá.</p>
+      {% endif %}
+    </div>
     <form method="post" action="/configuracoes/voemilhas" class="acoes" style="margin-top:.8rem">
       <button class="btn" name="acao" value="testar" {{ 'disabled' if not situacao.configurada }}>Testar a conexão</button>
-      <span class="pequeno muted">O teste consulta o saldo e não gasta crédito.</span>
+      <button class="btn" name="acao" value="ver_ip">Ver o IP de saída agora</button>
+      <span class="pequeno muted">Os dois são grátis: não gastam crédito.</span>
     </form>
     <p class="ajuda">A busca nunca roda sozinha: cada consulta é pedida por alguém da equipe (Administrador, Gestor ou Emissor) na tela Buscar voos, que avisa antes quanto pode gastar.</p>
   </section>
@@ -36,14 +56,14 @@
     <ol class="passos">
       <li><strong>Gere a chave no Voe Milhas</strong>
         Na sua conta do Voe Milhas, gere a chave da API. Ela tem um prefixo público (começa com <code>vm_live_</code>) e uma chave secreta.</li>
-      <li><strong>Copie os IPs de saída do Render</strong>
-        No painel do Render, abra o serviço do MVO, clique em <b>Connect</b> (no alto, à direita) e na aba <b>Outbound</b>. Copie os endereços que aparecem.</li>
-      <li><strong>Libere esses IPs no Voe Milhas</strong>
-        Cadastre os endereços na lista de IPs liberados da API. Sem isso, toda busca volta recusada.</li>
+      <li><strong>Descubra o IP de saída do MVO</strong>
+        Clique em <b>Ver o IP de saída agora</b>, no quadro ao lado: aparece o endereço pelo qual o MVO está chegando no Voe Milhas. As faixas completas ficam no painel do Render: serviço do MVO, <b>Connect</b> (no alto, à direita), aba <b>Outbound</b>.</li>
+      <li><strong>Libere no Voe Milhas</strong>
+        Cadastre na lista de IPs liberados da API o endereço que apareceu aqui. Se o Voe Milhas aceitar faixas (do tipo <code>74.220.49.0/24</code>), cadastre as do Render: assim não importa qual endereço o Render usar.</li>
       <li><strong>Cole a chave aqui</strong>
         Preencha o prefixo e a chave secreta no quadro abaixo e salve. O MVO testa na hora, sem gastar crédito.</li>
     </ol>
-    <p class="ajuda">Os IPs de saída do Render são faixas divididas com outros clientes do Render. Se o Voe Milhas só aceitar endereços avulsos, pergunte ao suporte deles como cadastrar uma faixa.</p>
+    <p class="ajuda">O Render pode trocar o endereço de saída por outro da faixa dele (depois de uma publicação, por exemplo). Se o teste voltar a falhar, o recado mostra o endereço novo e ele entra na lista ao lado: libere esse também.</p>
   </section>
 </div>
 

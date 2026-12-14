@@ -256,9 +256,10 @@ def resposta_completa(busca_id: int, db: Session = Depends(get_db), usuario: Usu
 def tela_config(request: Request, db: Session = Depends(get_db), usuario: Usuario = Depends(pode_configurar)):
     conf = vm.configuracao(db)
     return render(request, "voemilhas_config.html", usuario, conf=conf, situacao=_situacao(db, conf),
+                  ips_saida=vm.ips_de_saida_vistos(conf),
                   tem_segredo=bool(conf.get("segredo")), uso=vm.uso(db), programas=vm.PROGRAMAS,
                   programas_ligados=vm.programas_padrao(conf), resumo=vm.resumo_da_busca, pagina="configuracoes",
-                  ips=[i.strip() for i in (conf.get("ips") or "").split(",") if i.strip()])
+                  ips=vm.ips_liberados(conf))
 
 
 @rotas.post("/configuracoes/voemilhas")
@@ -280,6 +281,19 @@ def salvar_config(request: Request, acao: str = Form("salvar"), prefixo: str = F
                   ("chave trocada · " if segredo.strip() else "") + f"teto do mês: {vm.teto_mes(salvo) or 'sem teto'} · "
                   f"programas: {', '.join(vm.programas_padrao(salvo))}", ip_de(request))
         db.commit()
+    if acao == "ver_ip":   # por qual endereço o servidor está saindo agora (o que tem de estar liberado no Voe Milhas)
+        ips = vm.ips_de_saida()
+        vm.anotar_ips_de_saida(db, ips)
+        if len(ips) == 1:
+            avisar(request, f"O MVO está saindo agora pelo IP {ips[0]}. É esse endereço que precisa estar na lista de IPs "
+                            "liberados do Voe Milhas.")
+        elif ips:
+            avisar(request, f"O MVO saiu agora por mais de um endereço: {', '.join(ips)}. O Render está alternando entre "
+                            "eles: todos precisam estar liberados no Voe Milhas.", "erro")
+        else:
+            avisar(request, "Não consegui descobrir o IP de saída agora. Veja a lista no Render: serviço do MVO → Connect "
+                            "→ Outbound.", "erro")
+        return voltar("/configuracoes/voemilhas")
     conf = vm.configuracao(db)
     if acao == "testar" or (acao == "salvar" and segredo.strip()):  # chave nova: já confere se funciona (é grátis)
         if not vm.configurada(conf):
@@ -289,6 +303,7 @@ def salvar_config(request: Request, acao: str = Form("salvar"), prefixo: str = F
                 conta = vm.consultar_saldo(db, conf)
                 avisar(request, f"Conectado ao Voe Milhas: {conta.get('credits_balance', '?')} créditos de saldo.")
             except vm.FalhaVoeMilhas as e:
+                vm.anotar_ips_de_saida(db, e.ips)
                 avisar(request, f"Configuração salva, mas o teste não passou: {e}" if acao == "salvar" else str(e),
                        "erro")
     elif acao == "salvar":
