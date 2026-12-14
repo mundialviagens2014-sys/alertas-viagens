@@ -14,6 +14,7 @@
   const seta = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>';
   const LIMITE = 200;   // opções desenhadas de uma vez (o resto aparece ao digitar)
   let contador = 0;
+  let avisouAgora = false;   // um aviso de campo obrigatório por envio do formulário
 
   function itensDe(origem) {
     const datalist = origem.tagName === 'DATALIST';
@@ -264,6 +265,20 @@
       set(v) { nativo.set.call(this, v); if (!calado) sincronizar(); },
     });
     if (fechada) campo.addEventListener('change', () => { if (!calado) sincronizar(); });
+    // escolha obrigatória ainda vazia: o <select> está escondido e o navegador não consegue apontar para ele (o botão
+    // de enviar parecia não fazer nada). O aviso vai para o campo que a pessoa vê.
+    if (fechada) {
+      campo.addEventListener('invalid', (e) => {
+        e.preventDefault();
+        entrada.setCustomValidity(entrada.value.trim() ? 'Escolha uma opção da lista.' : 'Preencha este campo.');
+        if (avisouAgora) return;   // vários vazios no mesmo envio: o aviso fica no primeiro
+        avisouAgora = true; setTimeout(() => { avisouAgora = false; }, 0);
+        entrada.reportValidity();
+        entrada.focus();
+      });
+      entrada.addEventListener('input', () => entrada.setCustomValidity(''));
+      campo.addEventListener('change', () => entrada.setCustomValidity(''));
+    }
     new MutationObserver(sincronizar).observe(campo, { attributes: true, attributeFilter: ['class', 'disabled', 'readonly'] });
     new MutationObserver(() => { itens = itensDe(origem); if (fechada) entrada.placeholder = placeholder(); sincronizar(); })
       .observe(origem, { childList: true, subtree: true });

@@ -26,8 +26,8 @@
   <form method="post" action="/contratos/novo" style="margin-top:1rem">
     <div class="campos" style="margin-bottom:1rem">
       <div style="grid-column:1/-1"><label for="col">Colaborador *</label>
-        <select id="col" name="colaborador_id" required><option value="">Escolha…</option>
-          {% for c in colaboradores %}<option value="{{ c.id }}">{{ c.nome }}{% if c.cpf %} · {{ c.cpf|cpf }}{% endif %}</option>{% endfor %}</select></div>
+        <select id="col" name="colaborador_id" required data-escolha data-escolha-dica="Digite o nome ou o CPF"><option value="">Escolha…</option>
+          {% for c in colaboradores %}<option value="{{ c.id }}" data-nome="{{ c.nome }}" data-detalhe="{{ c.cpf|cpf if c.cpf else '' }}">{{ c.nome }}{% if c.cpf %} · {{ c.cpf|cpf }}{% endif %}</option>{% endfor %}</select></div>
     </div>
     {% set kk = none %}{% include "mvo/_contrato_campos.html" %}
     <div class="acoes" style="margin-top:1rem"><button class="btn primario">Incluir contrato</button></div>
@@ -97,4 +97,5 @@
   {% if opera %}Use “Novo contrato”, acima, ou a página do colaborador.{% endif %}</div>
 {% endif %}
 <datalist id="lista-tipos-contrato">{% for t in tipos_contrato %}<option value="{{ t }}">{% endfor %}</datalist>
+<script src="/static/escolha.js?v={{ versao }}"></script>
 {% endblock %}

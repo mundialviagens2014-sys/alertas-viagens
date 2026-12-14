@@ -14,11 +14,11 @@
 <form class="cartao" method="post" action="/contas/nova" style="max-width:900px" data-nova-conta>
   <div class="campos">
     <div style="grid-column:span 2"><label for="col">Colaborador *</label>
-      <select id="col" name="colaborador_id" required><option value="">Escolha…</option>
-        {% for c in colaboradores %}<option value="{{ c.id }}" {{ 'selected' if colaborador_id == c.id }}>{{ c.nome }}{% if c.cpf %} · {{ c.cpf|cpf }}{% endif %}</option>{% endfor %}</select>
+      <select id="col" name="colaborador_id" required data-escolha data-escolha-dica="Digite o nome ou o CPF"><option value="">Escolha…</option>
+        {% for c in colaboradores %}<option value="{{ c.id }}" data-nome="{{ c.nome }}" data-detalhe="{{ c.cpf|cpf if c.cpf else '' }}" {{ 'selected' if colaborador_id == c.id }}>{{ c.nome }}{% if c.cpf %} · {{ c.cpf|cpf }}{% endif %}</option>{% endfor %}</select>
       <div class="ajuda">Não está na lista? <a href="/colaboradores/novo">Cadastre o colaborador</a>.</div></div>
     <div><label for="programa">Programa *</label>
-      <select id="programa" name="programa" required><option value="">Escolha…</option>
+      <select id="programa" name="programa" required data-escolha data-escolha-dica="Digite…"><option value="">Escolha…</option>
         {% for p in programas %}<option data-login="{{ 0 if p.necessita_login == false else 1 }}">{{ p.nome }}</option>{% endfor %}</select></div>
     <div><label for="numero">Número / CPF na conta</label><input id="numero" name="numero" type="text"></div>
     <div><label for="email_programa">E-mail no programa</label><input id="email_programa" name="email_programa" type="email"></div>
@@ -48,4 +48,5 @@
     sel.addEventListener('change', ajustar); ajustar();
   });
 </script>
+<script src="/static/escolha.js?v={{ versao }}"></script>
 {% endblock %}
