@@ -218,7 +218,8 @@
       })();
     </script>
   </aside>
-  <main class="conteudo{{ ' largo' if pagina == 'crm' }}">
+  {% set _arrumacao = blocos_automaticos(usuario, pagina) %}
+  <main class="conteudo{{ ' largo' if pagina == 'crm' }}" data-pagina="{{ pagina }}"{% if _arrumacao %} data-blocos-auto="{{ _arrumacao }}"{% endif %}>
     {% if request.session.get("senha_fraca") and pagina != "configuracoes" %}
     <div class="aviso erro"><b>Troque a sua senha:</b> ela é a senha padrão, comum ou curta. Como o endereço do sistema
       agora vai nas mensagens para os clientes, use uma senha forte (8 ou mais caracteres) em
@@ -228,6 +229,7 @@
     {% endif %}
     {% for a in avisos %}<div class="aviso {{ a.tipo }}">{{ a.texto }}</div>{% endfor %}
     {% block conteudo %}{% endblock %}
+    <script src="/static/blocos-auto.js?v={{ versao }}"></script>
   </main>
   {% if pode(usuario, "relatorios") and pagina not in ("crm", "relatorios") %}
   {# resumo do administrador: só nas telas largas, carregado depois da página #}

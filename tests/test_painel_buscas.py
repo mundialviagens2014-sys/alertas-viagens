@@ -152,47 +152,51 @@ def test_situacao_de_cada_botao(db, fontes):
 
 
 def test_painel_na_tela_da_fila(db, fontes):
+    """Tela inicial no desenho do dono (14/12): fileira de atalhos (Google Flights, Telegram, Site, Hotéis) e o cartão
+    do Voe Milhas com a busca de voos ali mesmo."""
     adm = _site()
     try:
         tela = adm.get("/").text
-        painel = tela[tela.index('<section class="buscas"'):tela.index("</section>", tela.index('<section class="buscas"'))]
-        assert "Buscar promoções de passagens" in painel and "Buscar hotéis" in painel
-        # as três fontes continuam sendo formulários que rodam na hora; o resto são links
+        fileira = tela[tela.index('<section class="atalhos"'):tela.index("</section>", tela.index('<section class="atalhos"'))]
+        assert re.findall(r"<b>([^<]+)</b>", fileira) == ["Google Flights", "Telegram", "Site da agência", "Hotéis"]
         for fonte in ("google_flights", "telegram", "site"):
-            assert f'<form method="post" action="/coletar/{fonte}"><button class="busca tom-{fonte}"' in painel
-        assert '<a class="busca tom-hoteis" href="/hoteis"' in painel
-        assert '<a class="busca tom-voemilhas" href="/configuracoes/voemilhas"' in painel and "falta ligar a chave" in painel
-        assert [n for n in re.findall(r"<b>([^<]+)</b>", painel)] == [
-            "Google Flights", "Telegram", "Site da agência", "Voe Milhas", "Em reais", "Em milhas"]
-        # o seletor de preço do Google Flights mora no painel (só para quem configura)
-        assert 'action="/configuracoes/google-flights/nivel"' in painel and 'value="baixo" checked' in painel
-        # os botões antigos do cabeçalho saíram; "Colar promoção" continua lá
-        assert "Ler Telegram agora" not in tela and ">Buscar no Google Flights<" not in tela
-        assert '<a class="btn" href="/promocoes/nova">+ Colar promoção</a>' in tela
+            assert f'<form method="post" action="/coletar/{fonte}"><button class="atalho tom-{fonte}"' in fileira
+        assert '<a class="atalho tom-hoteis" href="/hoteis"' in fileira
+        assert 'action="/configuracoes/google-flights/nivel"' in tela and 'value="baixo" checked' in tela
+        assert "Ler Telegram agora" not in tela and '<a class="btn" href="/promocoes/nova">+ Colar promoção</a>' in tela
+        # sem a chave: o cartão do Voe Milhas leva a Configurações e não tem o formulário
+        assert "O Voe Milhas ainda não está ligado" in tela and 'name="data_ida"' not in tela
+        # os blocos nascem no desenho: Voe Milhas e Números com meia largura, lado a lado
+        assert re.findall(r'<div class="bloco([^"]*)" data-bloco="([a-z_]+)"', tela) == [
+            ("", "buscas"), (" bloco-metade", "voemilhas"), (" bloco-metade", "numeros"), ("", "lista")]
 
-        # com a chave e o saldo conhecido, o Voe Milhas abre a busca e mostra os créditos
+        # com a chave e o saldo: a busca está no cartão, com os créditos, e vai para /voos/buscar
         vm.salvar(db, {"prefixo": PREFIXO, "segredo": SEGREDO})
         db.commit()
         vm.consultar_saldo(db)
         tela = adm.get("/").text
-        assert '<a class="busca tom-voemilhas" href="/voos"' in tela and "1.500 créditos" in tela
-        assert '<a class="busca tom-hoteis_milhas" href="/voos/hoteis"' in tela
-        # a situação com aviso leva a classe própria (não a do recado da página)
+        cartao = tela[tela.index('<form class="cartao vm-cartao"'):tela.index("</form>", tela.index('<form class="cartao vm-cartao"'))]
+        assert 'action="/voos/buscar"' in cartao and "Créditos: <b>1.500</b>" in cartao
+        for campo in ("origem", "destino", "passageiros", "data_ida", "data_volta", "cabine", "para"):
+            assert f'name="{campo}"' in cartao
+        assert 'value="Smiles" checked' in cartao and 'value="TAP" checked' not in cartao
+        assert '<option value="B2C" selected' in cartao and 'href="/voos/hoteis"' in cartao
+        assert tela.count('id="lista-aeroportos"') == 1
+        # recusa por IP: o cartão avisa
         fontes.recusar = True
         with pytest.raises(vm.FalhaVoeMilhas):
             vm.consultar_saldo(db)
-        tela = adm.get("/").text
-        assert '<small class="busca-situacao situacao-aviso">falta liberar o IP</small>' in tela
+        assert "falta liberar o IP do MVO" in adm.get("/").text
     finally:
         adm.__exit__(None, None, None)
 
-    # o Atendente vê as fontes e os hotéis em reais, sem o Voe Milhas e sem o seletor de preço
+    # o Atendente vê os atalhos, sem o Voe Milhas e sem o seletor de preço
     _usuario(db, "atendente")
     atendente = _site("atendente", "senha123")
     try:
         tela = atendente.get("/").text
         assert 'action="/coletar/telegram"' in tela and 'href="/hoteis"' in tela
-        assert "tom-voemilhas" not in tela and "tom-hoteis_milhas" not in tela
+        assert "vm-cartao" not in tela and 'data-bloco="voemilhas"' not in tela
         assert "google-flights/nivel" not in tela
     finally:
         atendente.__exit__(None, None, None)

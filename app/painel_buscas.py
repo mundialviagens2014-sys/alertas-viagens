@@ -84,6 +84,47 @@ def _voemilhas(db: Session, usuario: Usuario) -> tuple[Busca, Busca] | None:
     return voos, hoteis
 
 
+def atalhos(db: Session, usuario: Usuario) -> list[Busca]:
+    """A fileira de cima da Fila de envio (desenho do dono, 14/12): Google Flights, Telegram e Site (leem na hora) e
+    Hotéis (abre a pesquisa). Só o que está ligado."""
+    saida: list[Busca] = []
+    if settings.serpapi_key:
+        situacao, estado = _ultima("google_flights")
+        saida.append(Busca("google_flights", "Google Flights", "trechos dos clientes", "plane-takeoff",
+                           "/coletar/google_flights", True,
+                           "Buscar agora no Google Flights os trechos que os clientes querem", situacao, estado))
+    if settings.telegram_api_id:
+        situacao, estado = _ultima("telegram")
+        saida.append(Busca("telegram", "Telegram", "grupos de promoção", "send", "/coletar/telegram", True,
+                           "Ler agora as promoções dos grupos do Telegram", situacao, estado))
+    if settings.site_firebase_projeto:
+        situacao, estado = _ultima("site")
+        saida.append(Busca("site", "Site da agência", "viagens à venda", "globe", "/coletar/site", True,
+                           "Ler agora as viagens publicadas no site da agência", situacao, estado))
+    if settings.serpapi_key:
+        saida.append(Busca("hoteis", "Hotéis", "preços em reais", "bed-double", "/hoteis",
+                           dica="Pesquisar os hotéis de uma cidade, com preços em reais (Google Hotels)"))
+    return saida
+
+
+def cartao_voemilhas(db: Session, usuario: Usuario) -> dict | None:
+    """O cartão do Voe Milhas na Fila de envio, com a busca de voos ali mesmo. None para quem não pode buscar (e, sem a
+    chave, para quem também não pode colar a chave)."""
+    if not (pode(usuario, "milhas_ver") and pode(usuario, "emitir")):
+        return None
+    from .models_mvo import TIPOS_NEGOCIO
+
+    conf = voemilhas.configuracao(db)
+    configura = pode(usuario, "configurar")
+    configurada = voemilhas.configurada(conf)
+    if not configurada and not configura:
+        return None
+    saldo, _ = voemilhas.saldo_conhecido(conf)
+    return {"configurada": configurada, "recusada": configurada and voemilhas.recusada(conf), "configura": configura,
+            "saldo": saldo, "programas": voemilhas.PROGRAMAS, "marcados": voemilhas.programas_padrao(conf),
+            "cabines": voemilhas.CABINES, "tipos": TIPOS_NEGOCIO, "hoje": date.today()}
+
+
 def da_fila(db: Session, usuario: Usuario) -> list[Grupo]:
     """Os grupos de busca que esta pessoa vê na Fila de envio (grupo sem nenhuma busca não aparece)."""
     passagens: list[Busca] = []

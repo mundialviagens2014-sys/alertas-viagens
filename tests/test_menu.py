@@ -48,7 +48,7 @@ def test_cada_conta_organiza_o_proprio_menu(db):
 
     # a tela mostra o menu do sistema para organizar, com as seções e os itens
     tela = adm.get("/menu?modulo=manager").text
-    assert "Organizar menu" in tela and 'value="@movimentacao"' in tela and 'value="venda_milhas"' in tela
+    assert "Organizar menu" in tela and 'data-chave="@movimentacao"' in tela and 'data-chave="manager:venda_milhas"' in tela
 
     # Venda de milhas sobe para o topo, Consulta vem antes de Movimentação, Franquias e Contratos somem
     linhas = menu.para_organizar("manager", db.query(Usuario).filter_by(login="admin").one(), pode, {})

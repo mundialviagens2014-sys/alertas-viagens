@@ -292,6 +292,38 @@ def guardar(usuario, modulo: str, ordem: list[str], visiveis: list[str]) -> None
     usuario.menu = json.dumps(dados, ensure_ascii=False)
 
 
+def colunas(usuario, modulos: list[str], pode, condicoes: dict) -> list[dict]:
+    """A tela Organizar menu em colunas (uma por sistema): cada linha com o id global do item ("sistema:item", o
+    sistema de onde ele vem) para poder ir de uma coluna para outra."""
+    saida = []
+    for modulo in modulos:
+        linhas = []
+        for linha in para_organizar(modulo, usuario, pode, condicoes):
+            if linha["tipo"] == "item":
+                linha = {**linha, "global": linha["id"] if ":" in linha["id"] else f"{modulo}:{linha['id']}"}
+            linhas.append(linha)
+        saida.append({"modulo": modulo, "nome": NOMES_MODULOS[modulo], "linhas": linhas,
+                      "personalizado": modulo in preferencias(usuario)})
+    return saida
+
+
+def guardar_colunas(usuario, escolhas: dict[str, tuple[list[str], list[str]]], pode, condicoes: dict) -> None:
+    """Guarda as colunas da tela de uma vez. `escolhas[sistema] = (ordem, visiveis)`, com os itens pelo id global.
+    Item de um sistema que foi arrastado para a coluna de outro sai do dele (fica escondido lá) e entra no outro."""
+    for modulo, (ordem, visiveis) in escolhas.items():
+        if modulo not in MENUS:
+            continue
+        local = lambda g: g.split(":", 1)[1] if g.startswith(modulo + ":") else g   # noqa: E731 (o próprio: sem prefixo)
+        ordem_local = [x if x.startswith("@") else local(x) for x in ordem]
+        visiveis_local = [local(x) for x in visiveis]
+        presentes = set(ordem_local)
+        for secao, itens in _organizado(modulo, preferencias(usuario).get(modulo, {})):
+            for chave, item in itens:   # foi para outra coluna: aqui ele fica escondido
+                if ":" not in chave and chave not in presentes and _pode_ver(item, usuario, pode, condicoes, chave):
+                    ordem_local.append(chave)
+        guardar(usuario, modulo, ordem_local, visiveis_local)
+
+
 def restaurar(usuario, modulo: str) -> None:
     dados = preferencias(usuario)
     dados.pop(modulo, None)

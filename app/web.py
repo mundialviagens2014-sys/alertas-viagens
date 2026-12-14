@@ -303,6 +303,12 @@ def aparencia_da_conta(usuario) -> dict:
     return aparencia.da_conta(usuario) if usuario else {"cor": "azul", "letra": "normal"}
 
 
+def blocos_automaticos(usuario, pagina: str) -> str:
+    from . import blocos
+
+    return blocos.automatica(usuario, pagina) if usuario and pagina else ""
+
+
 def blocos_personalizada(usuario, pagina: str) -> bool:
     from . import blocos
 
@@ -376,6 +382,7 @@ templates.env.globals.update(
     menu_lateral=menu_lateral,
     blocos_da_pagina=blocos_da_pagina,
     blocos_personalizada=blocos_personalizada,
+    blocos_automaticos=blocos_automaticos,
     aparencia_da_conta=aparencia_da_conta,
     agencia=settings.agencia_nome,
     tipos_viagem=TIPOS_VIAGEM,

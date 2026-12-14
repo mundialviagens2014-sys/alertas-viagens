@@ -4,170 +4,212 @@
 <div class="topo">
   <div>
     <h1>Organizar menu</h1>
-    <p class="sub">A ordem e os itens do seu menu lateral. Vale só para a sua conta ({{ usuario.nome }}); cada pessoa da equipe organiza o dela.</p>
+    <p class="sub">Os menus lado a lado. Segure a alça <svg class="menu-icone" aria-hidden="true"><use href="#i-grip-vertical"/></svg> e arraste um item para outro lugar, inclusive para a coluna de outro sistema. Vale só para a sua conta ({{ usuario.nome }}).</p>
   </div>
 </div>
 
-{% if modulos_da_conta|length > 1 %}
-<nav class="segmentos org-sistemas" aria-label="Sistema">
-  {% for m, nome in modulos_da_conta %}<a href="/menu?modulo={{ m }}" class="{{ 'ativo' if m == escolhido }}" {{ 'aria-current=page' if m == escolhido }}>{{ nome }}</a>{% endfor %}
-</nav>
-{% endif %}
-
-<form class="cartao org-menu" method="post" action="/menu" data-org-menu>
-  <input type="hidden" name="modulo" value="{{ escolhido }}">
-  <p class="ajuda" style="margin-top:0">Arraste pela alça <svg class="menu-icone" aria-hidden="true"><use href="#i-grip-vertical"/></svg> (ou use as setas)
-    para mudar a ordem. Os itens que ficam embaixo do título de uma seção aparecem nela; dá para mudar as seções de lugar também.
-    O olho mostra ou esconde o item.</p>
-  <ol class="org-lista" data-lista>
-    {% for l in linhas %}
-    {% if l.tipo == "secao" %}
-    <li class="org-linha org-secao" draggable="true" data-titulo="{{ l.titulo }}">
-      <input type="hidden" name="ordem" value="{{ l.id }}">
-      <span class="org-alca" aria-hidden="true"><svg class="menu-icone"><use href="#i-grip-vertical"/></svg></span>
-      <b class="org-nome">{{ l.titulo }}</b>
-      <span class="org-setas">
-        <button type="button" class="org-seta" data-mover="-1" aria-label="Subir a seção {{ l.titulo }}"><svg class="menu-icone" aria-hidden="true"><use href="#i-arrow-up"/></svg></button>
-        <button type="button" class="org-seta" data-mover="1" aria-label="Descer a seção {{ l.titulo }}"><svg class="menu-icone" aria-hidden="true"><use href="#i-arrow-down"/></svg></button>
-      </span>
-    </li>
-    {% else %}
-    <li class="org-linha org-item{{ '' if l.visivel else ' escondido' }}" draggable="true" data-titulo="{{ l.titulo }}">
-      <input type="hidden" name="ordem" value="{{ l.id }}">
-      <span class="org-alca" aria-hidden="true"><svg class="menu-icone"><use href="#i-grip-vertical"/></svg></span>
-      <svg class="menu-icone org-icone" aria-hidden="true"><use href="#i-{{ l.icone }}"/></svg>
-      <span class="org-nome">{{ l.titulo }}{% if l.de %} <span class="etiqueta">do {{ l.de }}</span>{% endif %}</span>
-      <label class="org-olho" title="{{ 'Esconder tira o item deste menu (ao salvar)' if l.de else 'Mostrar ou esconder no menu' }}">
-        <input type="checkbox" name="visivel" value="{{ l.id }}" {{ "checked" if l.visivel }} aria-label="Mostrar {{ l.titulo }} no menu">
-        <svg class="menu-icone so-visivel" aria-hidden="true"><use href="#i-eye"/></svg><svg class="menu-icone so-escondido" aria-hidden="true"><use href="#i-eye-off"/></svg>
-        <span class="org-olho-texto">{{ "aparece" if l.visivel else "escondido" }}</span>
-      </label>
-      <span class="org-setas">
-        <button type="button" class="org-seta" data-mover="-1" aria-label="Subir {{ l.titulo }}"><svg class="menu-icone" aria-hidden="true"><use href="#i-arrow-up"/></svg></button>
-        <button type="button" class="org-seta" data-mover="1" aria-label="Descer {{ l.titulo }}"><svg class="menu-icone" aria-hidden="true"><use href="#i-arrow-down"/></svg></button>
-      </span>
-    </li>
-    {% endif %}
+{# uma coluna por sistema (Alertas, Manager, CRM). Cada item leva o id global ("sistema:item"); ao salvar, a ordem de
+   cada coluna vai em ordem_<sistema> e os itens que aparecem em visivel_<sistema> (ver menu.guardar_colunas) #}
+<form method="post" action="/menu/colunas" data-org-colunas data-sem-bloco>
+  <div class="org-colunas" style="--n:{{ colunas|length }}">
+    {% for c in colunas %}
+    <section class="org-coluna" data-coluna="{{ c.modulo }}" aria-labelledby="col-{{ c.modulo }}">
+      <header><h2 id="col-{{ c.modulo }}">{{ c.nome }}</h2><span class="pequeno muted" data-contagem></span></header>
+      <ol class="org-lista" data-lista>
+        {% for l in c.linhas %}
+        {% if l.tipo == "secao" %}
+        <li class="org-linha org-secao" data-chave="{{ l.id }}" data-titulo="{{ l.titulo }}">
+          <span class="org-alca" aria-hidden="true"><svg class="menu-icone"><use href="#i-grip-vertical"/></svg></span>
+          <b class="org-nome">{{ l.titulo }}</b>
+          <span class="org-setas">
+            <button type="button" class="org-seta" data-mover="-1" aria-label="Subir a seção {{ l.titulo }}"><svg class="menu-icone" aria-hidden="true"><use href="#i-arrow-up"/></svg></button>
+            <button type="button" class="org-seta" data-mover="1" aria-label="Descer a seção {{ l.titulo }}"><svg class="menu-icone" aria-hidden="true"><use href="#i-arrow-down"/></svg></button>
+          </span>
+        </li>
+        {% else %}
+        <li class="org-linha org-item{{ '' if l.visivel else ' escondido' }}" data-chave="{{ l.global }}" data-titulo="{{ l.titulo }}" data-casa="{{ l.global.split(':')[0] }}">
+          <span class="org-alca" aria-hidden="true"><svg class="menu-icone"><use href="#i-grip-vertical"/></svg></span>
+          <svg class="menu-icone org-icone" aria-hidden="true"><use href="#i-{{ l.icone }}"/></svg>
+          <span class="org-nome">{{ l.titulo }}<span class="etiqueta org-de" data-de hidden></span></span>
+          <button type="button" class="org-olho" data-olho aria-pressed="{{ 'true' if l.visivel else 'false' }}" title="Mostrar ou esconder no menu">
+            <svg class="menu-icone so-visivel" aria-hidden="true"><use href="#i-eye"/></svg><svg class="menu-icone so-escondido" aria-hidden="true"><use href="#i-eye-off"/></svg>
+            <span class="sr-only">{{ l.titulo }}: </span><span class="org-olho-texto">{{ "aparece" if l.visivel else "escondido" }}</span></button>
+          {% if colunas|length > 1 %}
+          <label class="org-para" title="Mandar para o menu de outro sistema"><span class="sr-only">Mandar {{ l.titulo }} para</span>
+            <select data-mandar>
+              <option value="">↦</option>
+              {% for outra in colunas %}<option value="{{ outra.modulo }}">{{ outra.nome }}</option>{% endfor %}
+            </select></label>
+          {% endif %}
+          <span class="org-setas">
+            <button type="button" class="org-seta" data-mover="-1" aria-label="Subir {{ l.titulo }}"><svg class="menu-icone" aria-hidden="true"><use href="#i-arrow-up"/></svg></button>
+            <button type="button" class="org-seta" data-mover="1" aria-label="Descer {{ l.titulo }}"><svg class="menu-icone" aria-hidden="true"><use href="#i-arrow-down"/></svg></button>
+          </span>
+        </li>
+        {% endif %}
+        {% endfor %}
+      </ol>
+    </section>
     {% endfor %}
-  </ol>
-  <div class="acoes" style="margin-top:1rem">
+  </div>
+  <div class="acoes org-rodape">
     <button class="btn primario">Salvar</button>
-    {% if personalizado %}<button class="btn fantasma" form="org-padrao">Voltar ao menu de sempre</button>{% endif %}
-    <span class="pequeno muted" data-org-mudou hidden role="status">Mudou: salve para o menu ficar assim.</span>
+    {% if colunas|selectattr("personalizado")|list %}<button class="btn fantasma" form="org-padrao">Voltar ao menu de sempre</button>{% endif %}
+    <span class="pequeno muted" data-org-mudou hidden role="status"></span>
   </div>
+  <p class="ajuda">Item arrastado para a coluna de outro sistema sai de onde estava e passa a aparecer lá; ao abrir, o menu ao lado continua o do sistema em que você está. O olho esconde sem tirar do lugar. No celular, use as setas e o <b>↦</b> para mandar um item para outro sistema.</p>
 </form>
-{% if trazer %}
-<form class="cartao org-trazer" method="post" action="/menu/trazer" style="margin-top:1rem">
-  <input type="hidden" name="modulo" value="{{ escolhido }}">
-  <h2 style="margin-top:0">Trazer de outro sistema</h2>
-  <p class="ajuda" style="margin-top:0">Coloque no menu do {{ nome_escolhido }} um item que fica em outro sistema (por exemplo, Emissões do Manager no Alertas). Ele entra no fim do menu; depois é só arrastar para o lugar. Ao abrir, o menu ao lado continua o do {{ nome_escolhido }}. Para tirar, esconda o item na lista acima e salve. No outro sistema ele continua onde estava (esconda lá, se quiser).</p>
-  <div class="campos" style="align-items:end">
-    <div style="grid-column:span 2"><label for="trazer-item">Item</label>
-      <select id="trazer-item" name="item" required data-escolha data-escolha-dica="Digite o nome do item">
-        <option value="">Escolha…</option>
-        {% for x in trazer %}<option value="{{ x.chave }}" data-nome="{{ x.titulo }}" data-detalhe="{{ x.de }}" data-grupo="{{ x.de }}">{{ x.titulo }} ({{ x.de }})</option>{% endfor %}
-      </select></div>
-    <div><button class="btn">Trazer para o {{ nome_escolhido }}</button></div>
-  </div>
-</form>
-<script src="/static/escolha.js?v={{ versao }}"></script>
-{% endif %}
-<form id="org-padrao" method="post" action="/menu/padrao" onsubmit="return confirm('Voltar o menu do {{ nome_escolhido }} ao de sempre?')">
-  <input type="hidden" name="modulo" value="{{ escolhido }}">
-</form>
+<form id="org-padrao" method="post" action="/menu/padrao-todos" onsubmit="return confirm('Voltar todos os menus ao de sempre?')"></form>
 
 <script>
 (() => {
-  const lista = document.querySelector('[data-lista]');
-  if (!lista) return;
-  const mudou = document.querySelector('[data-org-mudou]');
-  const anunciar = (linha, texto) => { mudou.hidden = false; mudou.textContent = `${linha.dataset.titulo}: ${texto}. Salve para o menu ficar assim.`; };
-
+  const form = document.querySelector('[data-org-colunas]');
+  if (!form) return;
+  const nomes = {{ colunas|map(attribute="nome")|list|tojson }}, mods = {{ colunas|map(attribute="modulo")|list|tojson }};
+  const nomeDe = Object.fromEntries(mods.map((m, i) => [m, nomes[i]]));
+  const mudou = form.querySelector('[data-org-mudou]');
+  const calmo = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const ehSecao = (li) => li && li.classList.contains('org-secao');
-  // a seção anda com os itens dela (do título até a próxima seção)
   const bloco = (cab) => { const b = [cab]; let n = cab.nextElementSibling; while (n && !ehSecao(n)) { b.push(n); n = n.nextElementSibling; } return b; };
   const secaoDe = (li) => { let n = li; while (n && !ehSecao(n)) n = n.previousElementSibling; return n; };
-  const piscar = (linha) => { linha.classList.remove('mexeu'); void linha.offsetWidth; linha.classList.add('mexeu'); };
+  const anunciar = (texto) => { mudou.hidden = false; mudou.textContent = `${texto} Salve para o menu ficar assim.`; };
+
+  // etiqueta "do Manager" no item que está fora do sistema de origem, e a contagem de cada coluna
+  function marcar() {
+    form.querySelectorAll('[data-coluna]').forEach((col) => {
+      const aqui = col.dataset.coluna;
+      let n = 0;
+      col.querySelectorAll('.org-item').forEach((li) => {
+        const fora = li.dataset.casa !== aqui;
+        li.querySelector('[data-de]').textContent = fora ? `do ${nomeDe[li.dataset.casa] || li.dataset.casa}` : '';
+        li.querySelector('[data-de]').hidden = !fora;
+        li.classList.toggle('de-fora', fora);
+        if (!li.classList.contains('escondido')) n++;
+      });
+      col.querySelector('[data-contagem]').textContent = `${n} ite${n === 1 ? 'm' : 'ns'}`;
+    });
+  }
+  marcar();
+
+  function animar(mudar) {
+    const linhas = [...form.querySelectorAll('.org-linha')];
+    const antes = new Map(linhas.map((l) => [l, l.getBoundingClientRect()]));
+    mudar();
+    marcar();
+    if (calmo) return;
+    linhas.forEach((l) => {
+      if (l.classList.contains('arrastando')) return;
+      const a = antes.get(l), d = l.getBoundingClientRect();
+      if (a.left === d.left && a.top === d.top) return;
+      l.animate([{ transform: `translate(${a.left - d.left}px, ${a.top - d.top}px)` }, { transform: 'none' }], { duration: 160, easing: 'cubic-bezier(.23, 1, .32, 1)' });
+    });
+  }
 
   function moverSecao(cab, direcao) {
     const meu = bloco(cab);
-    if (direcao < 0) {
-      const acima = secaoDe(cab.previousElementSibling);
-      if (!acima) return false;
-      acima.before(...meu);
-    } else {
-      const abaixo = meu[meu.length - 1].nextElementSibling;
-      if (!abaixo) return false;
-      const outro = bloco(abaixo);
-      outro[outro.length - 1].after(...meu);
-    }
+    if (direcao < 0) { const acima = secaoDe(cab.previousElementSibling); if (!acima) return false; acima.before(...meu); }
+    else { const abaixo = meu[meu.length - 1].nextElementSibling; if (!abaixo) return false; const outro = bloco(abaixo); outro[outro.length - 1].after(...meu); }
     return true;
   }
   function moverItem(linha, direcao) {
     const vizinho = direcao < 0 ? linha.previousElementSibling : linha.nextElementSibling;
-    if (!vizinho || (direcao < 0 && ehSecao(vizinho) && !vizinho.previousElementSibling)) return false;  // antes da 1ª seção, não
+    if (!vizinho || (direcao < 0 && ehSecao(vizinho) && !vizinho.previousElementSibling)) return false;
     if (direcao < 0) vizinho.before(linha); else vizinho.after(linha);
     return true;
   }
 
-  // setas: um lugar para cima ou para baixo (funciona no celular e no teclado)
-  lista.addEventListener('click', (e) => {
+  form.addEventListener('click', (e) => {
     const seta = e.target.closest('[data-mover]');
-    if (!seta) return;
-    const linha = seta.closest('li'), direcao = Number(seta.dataset.mover);
-    const moveu = ehSecao(linha) ? moverSecao(linha, direcao) : moverItem(linha, direcao);
-    if (!moveu) return;
-    seta.focus();
-    piscar(linha);
-    anunciar(linha, direcao < 0 ? 'subiu' : 'desceu');
-  });
-
-  // olho: aparece / escondido
-  lista.addEventListener('change', (e) => {
-    const caixa = e.target.closest('input[name="visivel"]');
-    if (!caixa) return;
-    const linha = caixa.closest('li');
-    linha.classList.toggle('escondido', !caixa.checked);
-    linha.querySelector('.org-olho-texto').textContent = caixa.checked ? 'aparece' : 'escondido';
-    anunciar(linha, caixa.checked ? 'aparece no menu' : 'escondido do menu');
-  });
-
-  // arrastar (no computador): o item vai para onde o mouse está; a seção vai inteira, antes ou depois de outra
-  let arrastando = null;
-  lista.addEventListener('dragstart', (e) => {
-    arrastando = e.target.closest('li');
-    if (!arrastando) return;
-    (ehSecao(arrastando) ? bloco(arrastando) : [arrastando]).forEach((l) => l.classList.add('arrastando'));
-    e.dataTransfer.effectAllowed = 'move';
-    try { e.dataTransfer.setData('text/plain', arrastando.dataset.titulo); } catch {}
-  });
-  lista.addEventListener('dragover', (e) => {
-    if (!arrastando) return;
-    e.preventDefault();
-    const alvo = e.target.closest('li');
-    if (!alvo || alvo === arrastando) return;
-    if (ehSecao(arrastando)) {
-      const outra = secaoDe(alvo), meu = bloco(arrastando);
-      if (!outra || outra === arrastando || meu.includes(alvo)) return;
-      const acima = outra.compareDocumentPosition(arrastando) & Node.DOCUMENT_POSITION_FOLLOWING;
-      if (acima) outra.before(...meu);
-      else { const dela = bloco(outra); dela[dela.length - 1].after(...meu); }
+    if (seta) {
+      const linha = seta.closest('li'), d = Number(seta.dataset.mover);
+      let moveu = false;
+      animar(() => { moveu = ehSecao(linha) ? moverSecao(linha, d) : moverItem(linha, d); });
+      if (moveu) { seta.focus(); anunciar(`${linha.dataset.titulo} ${d < 0 ? 'subiu' : 'desceu'}.`); }
       return;
     }
-    const caixa = alvo.getBoundingClientRect();
-    if (e.clientY < caixa.top + caixa.height / 2) {
-      if (ehSecao(alvo) && !alvo.previousElementSibling) return;  // antes da 1ª seção, não
-      alvo.before(arrastando);
-    } else alvo.after(arrastando);
+    const olho = e.target.closest('[data-olho]');
+    if (olho) {
+      const li = olho.closest('li'), escondido = li.classList.toggle('escondido');
+      olho.setAttribute('aria-pressed', String(!escondido));
+      li.querySelector('.org-olho-texto').textContent = escondido ? 'escondido' : 'aparece';
+      marcar();
+      anunciar(`${li.dataset.titulo}: ${escondido ? 'escondido' : 'aparece'}.`);
+    }
+  });
+
+  // ↦ mandar para outro sistema (sem arrastar; bom no celular): vai para o fim da coluna escolhida
+  form.addEventListener('change', (e) => {
+    const sel = e.target.closest('[data-mandar]');
+    if (!sel || !sel.value) return;
+    const li = sel.closest('li'), destino = form.querySelector(`[data-coluna="${sel.value}"] [data-lista]`);
+    sel.value = '';
+    if (!destino || destino.contains(li)) return;
+    animar(() => destino.append(li));
+    anunciar(`${li.dataset.titulo} foi para o ${nomeDe[destino.closest('[data-coluna]').dataset.coluna]}.`);
+    li.scrollIntoView({ block: 'nearest', behavior: calmo ? 'auto' : 'smooth' });
+  });
+
+  // arrastar pela alça (mouse ou dedo): o item muda de lugar enquanto passa por cima dos outros, em qualquer coluna;
+  // a seção anda com os itens dela, só dentro da própria coluna
+  let arrastando = null, grupo = [];
+  form.addEventListener('pointerdown', (e) => {
+    const alca = e.target.closest('.org-alca');
+    if (!alca || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    e.preventDefault();
+    arrastando = alca.closest('li');
+    grupo = ehSecao(arrastando) ? bloco(arrastando) : [arrastando];
+    grupo.forEach((l) => l.classList.add('arrastando'));
+    form.classList.add('com-arraste');
+    alca.setPointerCapture(e.pointerId);
+  });
+  form.addEventListener('pointermove', (e) => {
+    if (!arrastando) return;
+    const sob = document.elementFromPoint(e.clientX, e.clientY);
+    if (!sob) return;
+    const lista = sob.closest('[data-lista]');
+    if (!lista) return;
+    const alvo = sob.closest('li');
+    if (ehSecao(arrastando)) {
+      if (lista !== arrastando.parentElement || !alvo || grupo.includes(alvo)) return;
+      const outra = secaoDe(alvo);
+      if (!outra || outra === arrastando) return;
+      const acima = outra.compareDocumentPosition(arrastando) & Node.DOCUMENT_POSITION_FOLLOWING;
+      animar(() => { if (acima) outra.before(...grupo); else { const dela = bloco(outra); dela[dela.length - 1].after(...grupo); } });
+      return;
+    }
+    if (!alvo) {   // espaço vazio da coluna: vai para o fim dela
+      if (lista.lastElementChild !== arrastando) animar(() => lista.append(arrastando));
+      return;
+    }
+    if (alvo === arrastando) return;
+    const r = alvo.getBoundingClientRect(), antes = e.clientY < r.top + r.height / 2;
+    if (antes && ehSecao(alvo) && !alvo.previousElementSibling) return;   // antes da 1ª seção, não
+    if (antes && alvo.previousElementSibling === arrastando) return;
+    if (!antes && alvo.nextElementSibling === arrastando) return;
+    animar(() => (antes ? alvo.before(arrastando) : alvo.after(arrastando)));
   });
   const soltar = () => {
     if (!arrastando) return;
-    lista.querySelectorAll('.arrastando').forEach((l) => l.classList.remove('arrastando'));
-    anunciar(arrastando, 'mudou de lugar');
-    arrastando = null;
+    grupo.forEach((l) => l.classList.remove('arrastando'));
+    form.classList.remove('com-arraste');
+    anunciar(`${arrastando.dataset.titulo} mudou de lugar.`);
+    arrastando = null; grupo = [];
   };
-  lista.addEventListener('drop', (e) => { e.preventDefault(); soltar(); });
-  lista.addEventListener('dragend', soltar);
+  form.addEventListener('pointerup', soltar);
+  form.addEventListener('pointercancel', soltar);
+
+  // salvar: a ordem e o que aparece em cada coluna
+  form.addEventListener('submit', () => {
+    form.querySelectorAll('input[data-gerado]').forEach((i) => i.remove());
+    const campo = (nome, valor) => { const i = document.createElement('input'); i.type = 'hidden'; i.name = nome; i.value = valor; i.dataset.gerado = '1'; form.append(i); };
+    form.querySelectorAll('[data-coluna]').forEach((col) => {
+      const m = col.dataset.coluna;
+      col.querySelectorAll('.org-linha').forEach((li) => {
+        campo(`ordem_${m}`, li.dataset.chave);
+        if (li.classList.contains('org-item') && !li.classList.contains('escondido')) campo(`visivel_${m}`, li.dataset.chave);
+      });
+    });
+  });
 })();
 </script>
 {% endblock %}

@@ -31,7 +31,8 @@ def organizar(request: Request, modulo: str = "", db: Session = Depends(get_db),
     request.session["modulo"] = escolhido  # o menu ao lado é o que está sendo organizado: o resultado aparece na hora
     linhas = menu.para_organizar(escolhido, usuario, pode, {"api_whatsapp": api_whatsapp_pronta})
     trazer = menu.para_trazer(escolhido, usuario, pode, {"api_whatsapp": api_whatsapp_pronta})
-    return render(request, "menu_organizar.html", usuario, escolhido=escolhido, linhas=linhas, trazer=trazer,
+    colunas = menu.colunas(usuario, _modulos(usuario), pode, {"api_whatsapp": api_whatsapp_pronta})
+    return render(request, "menu_organizar.html", usuario, escolhido=escolhido, linhas=linhas, trazer=trazer, colunas=colunas,
                   modulos_da_conta=[(m, menu.NOMES_MODULOS[m]) for m in _modulos(usuario)],
                   nome_escolhido=menu.NOMES_MODULOS[escolhido],
                   personalizado=escolhido in menu.preferencias(usuario))
@@ -72,3 +73,24 @@ async def trazer(request: Request, db: Session = Depends(get_db), usuario: Usuar
     else:
         avisar(request, "Escolha um item da lista.", "erro")
     return voltar(f"/menu?modulo={escolhido}")
+
+
+@rotas.post("/menu/colunas")
+async def guardar_colunas(request: Request, db: Session = Depends(get_db), usuario: Usuario = Depends(usuario_atual)):
+    """Os menus dos sistemas de uma vez (a tela em colunas): ordem_<sistema> e visivel_<sistema>, itens pelo id global."""
+    form = await request.form()
+    escolhas = {m: ([str(x) for x in form.getlist(f"ordem_{m}")], [str(x) for x in form.getlist(f"visivel_{m}")])
+                for m in _modulos(usuario) if f"ordem_{m}" in form}
+    menu.guardar_colunas(usuario, escolhas, pode, {"api_whatsapp": api_whatsapp_pronta})
+    db.commit()
+    avisar(request, "Menu organizado.")
+    return voltar("/menu")
+
+
+@rotas.post("/menu/padrao-todos")
+async def padrao_todos(request: Request, db: Session = Depends(get_db), usuario: Usuario = Depends(usuario_atual)):
+    for m in _modulos(usuario):
+        menu.restaurar(usuario, m)
+    db.commit()
+    avisar(request, "Os menus voltaram ao de sempre.")
+    return voltar("/menu")

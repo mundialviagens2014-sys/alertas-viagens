@@ -8,10 +8,17 @@ Bloco que não está na ordem guardada (novo numa versão do MVO) entra no lugar
 ignorado. Esconder só tira o bloco da tela daquela conta: não muda permissão nem o que o sistema faz.
 """
 import json
+import re
+
+# telas sem blocos próprios: as partes são achadas na própria tela (static/blocos-auto.js) e a arrumação fica em
+# "auto:<tela>", com as chaves que o navegador deu a cada parte
+AUTO = "auto:"
+CHAVE_AUTO = re.compile(r"^[#a-z0-9][\w.:~#-]{0,79}$")
 
 PAGINAS: dict[str, tuple[tuple[str, str], ...]] = {
     "fila": (
-        ("buscas", "Buscar"),
+        ("buscas", "Buscar promoções e hotéis"),
+        ("voemilhas", "Voe Milhas (buscar voos em milhas)"),
         ("numeros", "Números e última leitura"),
         ("lista", "Promoções para enviar"),
     ),
@@ -23,6 +30,9 @@ PAGINAS: dict[str, tuple[tuple[str, str], ...]] = {
         ("respostas", "Pedidos que o robô viu"),
     ),
 }
+
+# os blocos que nascem com meia largura (enquanto a conta não escolher outra coisa)
+PADRAO_METADE: dict[str, tuple[str, ...]] = {"fila": ("voemilhas", "numeros")}
 
 
 def _escolhas(usuario) -> dict:
@@ -41,8 +51,14 @@ def da_pagina(usuario, pagina: str) -> list[dict]:
     ordem = [b for b in dict.fromkeys(escolha.get("ordem") or []) if b in titulos]
     ordem += [b for b, _ in padrao if b not in ordem]
     ocultos = set(escolha.get("ocultos") or [])
-    metade = set(escolha.get("metade") or [])
+    metade = set(escolha["metade"] if "metade" in escolha else PADRAO_METADE.get(pagina, ()))
     return [{"id": b, "titulo": titulos[b], "oculto": b in ocultos, "metade": b in metade} for b in ordem]
+
+
+def automatica(usuario, pagina: str) -> str:
+    """A arrumação salva da tela sem blocos próprios, em JSON (para o data-blocos-auto do <main>); "" se não há."""
+    escolha = _escolhas(usuario).get(AUTO + pagina)
+    return json.dumps(escolha, ensure_ascii=False) if isinstance(escolha, dict) else ""
 
 
 def personalizada(usuario, pagina: str) -> bool:
@@ -50,9 +66,13 @@ def personalizada(usuario, pagina: str) -> bool:
 
 
 def guardar(usuario, pagina: str, ordem: list[str], ocultos: list[str], metade: list[str] | None = None) -> None:
-    if pagina not in PAGINAS:
+    if pagina.startswith(AUTO) and re.fullmatch(r"[a-z0-9_-]{1,60}", pagina[len(AUTO):]):
+        validos = {b for b in ordem if CHAVE_AUTO.match(b)}
+        ordem = ordem[:80]
+    elif pagina not in PAGINAS:
         raise ValueError("Esta página não tem blocos para organizar.")
-    validos = {b for b, _ in PAGINAS[pagina]}
+    else:
+        validos = {b for b, _ in PAGINAS[pagina]}
     ordem = [b for b in dict.fromkeys(ordem) if b in validos]
     ocultos = [b for b in dict.fromkeys(ocultos) if b in validos]
     if len(ocultos) == len(validos):

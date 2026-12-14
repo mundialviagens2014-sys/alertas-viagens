@@ -15,39 +15,88 @@
 </div>
 
 {% set bloco_buscas %}
-{# o painel "Buscar": de onde vêm as promoções de passagem e as pesquisas de hotel (app/painel_buscas.py). As buscas
-   com a seta circular rodam na hora e voltam para a fila; as com a seta para a direita abrem a tela de pesquisa #}
-{% if buscas %}
-<section class="buscas" aria-label="Buscar"><div class="buscas-dentro">
-  {% for g in buscas %}
-  <div class="buscas-grupo" style="--n:{{ g.itens|length }};--colunas:{{ (g.itens|length + 1) // 2 }}">
-    <h2>{{ g.titulo }}</h2>
-    <div class="buscas-grade">
-      {% for b in g.itens %}
-      {% if b.agora %}<form method="post" action="{{ b.acao }}"><button class="busca tom-{{ b.id }}" title="{{ b.dica }}">
-      {% else %}<a class="busca tom-{{ b.id }}" href="{{ b.acao }}" title="{{ b.dica }}">{% endif %}
-        <span class="busca-icone" aria-hidden="true"><svg><use href="#i-{{ b.icone }}"/></svg></span>
-        <span class="busca-texto"><b>{{ b.nome }}</b><small class="busca-faz">{{ b.faz }}</small>{% if b.situacao %}<small class="busca-situacao{{ ' situacao-' ~ b.estado if b.estado }}">{{ b.situacao }}</small>{% endif %}</span>
-        <svg class="busca-ir" aria-hidden="true"><use href="#i-{{ 'refresh-cw' if b.agora else 'arrow-right' }}"/></svg>
-      {% if b.agora %}</button></form>{% else %}</a>{% endif %}
-      {% endfor %}
-    </div>
-    {% if nivel_google and loop.first %}
-    <form method="post" action="/configuracoes/google-flights/nivel" class="buscas-nivel nivel-google"
-          title="Procurar promoções por preço no Google Flights: o nível de preço que a busca traz para a fila">
-      <span id="rotulo-nivel-google"><span class="longo">Google Flights traz preço</span><span class="curto">Google traz preço</span></span>
-      <span class="buscas-niveis" role="radiogroup" aria-labelledby="rotulo-nivel-google">
-      {% for valor, nome in [("baixo", "Baixo"), ("medio", "Médio"), ("alto", "Alto")] %}
-      <label><input type="radio" name="nivel_preco" value="{{ valor }}" {{ 'checked' if nivel_google == valor }}
-        onchange="this.form.requestSubmit()"><span>{{ nome }}</span></label>
-      {% endfor %}
-      </span>
-      <noscript><button class="btn mini">Salvar</button></noscript>
-    </form>
-    {% endif %}
-  </div>
+{# a fileira de cima (desenho do dono, 14/12): Google Flights, Telegram e Site leem na hora (seta circular); Hotéis
+   abre a pesquisa. Ver app/painel_buscas.atalhos #}
+{% if atalhos %}
+<section class="atalhos" aria-label="Buscar promoções e hotéis" style="--n:{{ atalhos|length }}">
+  {% for b in atalhos %}
+  {% if b.agora %}<form method="post" action="{{ b.acao }}"><button class="atalho tom-{{ b.id }}" title="{{ b.dica }}">
+  {% else %}<a class="atalho tom-{{ b.id }}" href="{{ b.acao }}" title="{{ b.dica }}">{% endif %}
+    <span class="atalho-icone" aria-hidden="true"><svg><use href="#i-{{ b.icone }}"/></svg></span>
+    <span class="atalho-texto"><b>{{ b.nome }}</b><small class="busca-faz">{{ b.faz }}</small>{% if b.situacao %}<small class="busca-situacao{{ ' situacao-' ~ b.estado if b.estado }}">{{ b.situacao }}</small>{% endif %}</span>
+    <svg class="busca-ir" aria-hidden="true"><use href="#i-{{ 'refresh-cw' if b.agora else 'arrow-right' }}"/></svg>
+  {% if b.agora %}</button></form>{% else %}</a>{% endif %}
   {% endfor %}
-</div></section>
+</section>
+{% if nivel_google %}
+<form method="post" action="/configuracoes/google-flights/nivel" class="buscas-nivel nivel-google atalhos-nivel"
+      title="Procurar promoções por preço no Google Flights: o nível de preço que a busca traz para a fila">
+  <span id="rotulo-nivel-google">Google Flights traz preço</span>
+  <span class="buscas-niveis" role="radiogroup" aria-labelledby="rotulo-nivel-google">
+  {% for valor, nome in [("baixo", "Baixo"), ("medio", "Médio"), ("alto", "Alto")] %}
+  <label><input type="radio" name="nivel_preco" value="{{ valor }}" {{ 'checked' if nivel_google == valor }}
+    onchange="this.form.requestSubmit()"><span>{{ nome }}</span></label>
+  {% endfor %}
+  </span>
+  <noscript><button class="btn mini">Salvar</button></noscript>
+</form>
+{% endif %}
+{% endif %}
+{% endset %}
+
+{% set bloco_voemilhas %}
+{# o Voe Milhas com a busca de voos ali mesmo; o resultado abre na tela Buscar voos (/voos) #}
+{% if cartao_vm %}{% set vm = cartao_vm %}
+<form class="cartao vm-cartao" method="post" action="/voos/buscar" data-vm-fila>
+  <div class="vm-cartao-topo">
+    <span class="atalho-icone tom-voemilhas" aria-hidden="true"><svg><use href="#i-plane"/></svg></span>
+    <div class="vm-cartao-nome"><b>Voe Milhas</b><small>voos em milhas · <a href="/voos/hoteis">hotéis em milhas</a></small></div>
+    <span class="vm-cartao-saldo">{% if vm.saldo is not none %}Créditos: <b>{{ vm.saldo|pontos }}</b>{% endif %}</span>
+  </div>
+  {% if not vm.configurada %}
+  <p class="aviso alerta" style="margin:.2rem 0 0">O Voe Milhas ainda não está ligado. <a href="/configuracoes/voemilhas">Colar a chave em Configurações → Voe Milhas</a>.</p>
+  {% else %}
+  {% if vm.recusada %}<p class="aviso alerta" style="margin:.2rem 0 .6rem">O Voe Milhas recusou o último pedido: falta liberar o IP do MVO.{% if vm.configura %} <a href="/configuracoes/voemilhas">Ver o IP</a>.{% endif %}</p>{% endif %}
+  <div class="vm-grade">
+    <div class="vm-trecho">
+      <div><label for="vm-origem">Saindo de *</label><input id="vm-origem" name="origem" list="lista-aeroportos" placeholder="FOR" required autocomplete="off"></div>
+      <button type="button" class="vm-trocar" data-vm-trocar aria-label="Trocar origem e destino" title="Trocar origem e destino"><svg aria-hidden="true"><use href="#i-plane"/></svg></button>
+      <div><label for="vm-destino">Indo para *</label><input id="vm-destino" name="destino" list="lista-aeroportos" placeholder="GRU" required autocomplete="off"></div>
+    </div>
+    <div><label for="vm-passageiros">Passageiros</label><input id="vm-passageiros" name="passageiros" type="number" min="1" max="9" value="1"></div>
+    <div class="vm-datas">
+      <div><label for="vm-ida">Ida *</label><input id="vm-ida" name="data_ida" type="date" min="{{ vm.hoje.isoformat() }}" required></div>
+      <div><label for="vm-volta">Volta</label><input id="vm-volta" name="data_volta" type="date" min="{{ vm.hoje.isoformat() }}"></div>
+    </div>
+    <div><label for="vm-cabine">Cabine</label>
+      <select id="vm-cabine" name="cabine">{% for chave, nome in vm.cabines.items() %}<option value="{{ chave }}">{{ nome }}</option>{% endfor %}</select></div>
+    <div class="vm-programas"><span class="rotulo-campo">Programa</span>
+      <div class="chips">{% for chave, nome in vm.programas.items() %}<label class="chip-check"><input type="checkbox" name="programa" value="{{ chave }}" {{ 'checked' if chave in vm.marcados }}><span>{{ chave }}</span></label>{% endfor %}</div>
+      <div class="vm-para"><label for="vm-para">Preço para</label>
+        <select id="vm-para" name="para">{% for chave, nome in vm.tipos.items() %}<option value="{{ chave }}" {{ 'selected' if chave == 'B2C' }}>{{ nome }}</option>{% endfor %}</select></div>
+    </div>
+    <div class="vm-buscar"><button class="btn primario">Buscar</button>
+      <small class="muted" data-vm-custo>até 0 créditos</small></div>
+  </div>
+  {% endif %}
+</form>
+<script>
+(() => {
+  const form = document.querySelector('[data-vm-fila]');
+  if (!form || !form.querySelector('[name=data_ida]')) return;
+  const custo = form.querySelector('[data-vm-custo]');
+  const conta = () => {
+    const n = form.querySelectorAll('input[name=programa]:checked').length * (form.querySelector('#vm-volta').value ? 2 : 1);
+    custo.textContent = `pode gastar até ${n} crédito${n === 1 ? '' : 's'}`;
+  };
+  form.addEventListener('change', conta); form.addEventListener('input', conta); conta();
+  form.querySelector('[data-vm-trocar]').addEventListener('click', () => {
+    const a = form.querySelector('#vm-origem'), b = form.querySelector('#vm-destino');
+    [a.value, b.value] = [b.value, a.value];
+  });
+  form.addEventListener('submit', () => { const b = form.querySelector('.vm-buscar .btn'); setTimeout(() => { b.disabled = true; b.textContent = 'Buscando…'; }, 0); });
+})();
+</script>
 {% endif %}
 {% endset %}
 
@@ -95,7 +144,6 @@
 {# no app (celular): "Já enviadas" vira um bloco verde ao lado das abas e da busca #}
 <a class="am-enviadas{{ ' ativo' if ver == 'enviadas' }}" href="{{ url_filtro(request, ver='enviadas' if ver != 'enviadas' else '', revisar='') }}"
    aria-label="Já enviadas: {{ resumo.enviadas_vigentes }}"><b>{{ resumo.enviadas_vigentes }}</b><span>Enviadas</span></a>
-{% include "_aeroportos.html" %}
 <form class="filtros" method="get" action="/">
   {% if ver != 'pendentes' %}<input type="hidden" name="ver" value="{{ ver }}">{% endif %}
   <input type="search" name="q" value="{{ q }}" placeholder="Cliente, telefone ou cidade" style="flex:1 1 170px; max-width:235px">
@@ -219,5 +267,6 @@
 {% endfor %}
 {% endset %}
 
-{{ blocos_organizaveis("fila", {"buscas": bloco_buscas, "numeros": bloco_numeros, "lista": bloco_lista}, rodape=False) }}
+{% include "_aeroportos.html" %}
+{{ blocos_organizaveis("fila", {"buscas": bloco_buscas, "voemilhas": bloco_voemilhas, "numeros": bloco_numeros, "lista": bloco_lista}, rodape=False) }}
 {% endblock %}
