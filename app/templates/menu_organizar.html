@@ -36,8 +36,8 @@
       <input type="hidden" name="ordem" value="{{ l.id }}">
       <span class="org-alca" aria-hidden="true"><svg class="menu-icone"><use href="#i-grip-vertical"/></svg></span>
       <svg class="menu-icone org-icone" aria-hidden="true"><use href="#i-{{ l.icone }}"/></svg>
-      <span class="org-nome">{{ l.titulo }}</span>
-      <label class="org-olho" title="Mostrar ou esconder no menu">
+      <span class="org-nome">{{ l.titulo }}{% if l.de %} <span class="etiqueta">do {{ l.de }}</span>{% endif %}</span>
+      <label class="org-olho" title="{{ 'Esconder tira o item deste menu (ao salvar)' if l.de else 'Mostrar ou esconder no menu' }}">
         <input type="checkbox" name="visivel" value="{{ l.id }}" {{ "checked" if l.visivel }} aria-label="Mostrar {{ l.titulo }} no menu">
         <svg class="menu-icone so-visivel" aria-hidden="true"><use href="#i-eye"/></svg><svg class="menu-icone so-escondido" aria-hidden="true"><use href="#i-eye-off"/></svg>
         <span class="org-olho-texto">{{ "aparece" if l.visivel else "escondido" }}</span>
@@ -56,6 +56,22 @@
     <span class="pequeno muted" data-org-mudou hidden role="status">Mudou: salve para o menu ficar assim.</span>
   </div>
 </form>
+{% if trazer %}
+<form class="cartao org-trazer" method="post" action="/menu/trazer" style="margin-top:1rem">
+  <input type="hidden" name="modulo" value="{{ escolhido }}">
+  <h2 style="margin-top:0">Trazer de outro sistema</h2>
+  <p class="ajuda" style="margin-top:0">Coloque no menu do {{ nome_escolhido }} um item que fica em outro sistema (por exemplo, Emissões do Manager no Alertas). Ele entra no fim do menu; depois é só arrastar para o lugar. Ao abrir, o menu ao lado continua o do {{ nome_escolhido }}. Para tirar, esconda o item na lista acima e salve. No outro sistema ele continua onde estava (esconda lá, se quiser).</p>
+  <div class="campos" style="align-items:end">
+    <div style="grid-column:span 2"><label for="trazer-item">Item</label>
+      <select id="trazer-item" name="item" required data-escolha data-escolha-dica="Digite o nome do item">
+        <option value="">Escolha…</option>
+        {% for x in trazer %}<option value="{{ x.chave }}" data-nome="{{ x.titulo }}" data-detalhe="{{ x.de }}" data-grupo="{{ x.de }}">{{ x.titulo }} ({{ x.de }})</option>{% endfor %}
+      </select></div>
+    <div><button class="btn">Trazer para o {{ nome_escolhido }}</button></div>
+  </div>
+</form>
+<script src="/static/escolha.js?v={{ versao }}"></script>
+{% endif %}
 <form id="org-padrao" method="post" action="/menu/padrao" onsubmit="return confirm('Voltar o menu do {{ nome_escolhido }} ao de sempre?')">
   <input type="hidden" name="modulo" value="{{ escolhido }}">
 </form>

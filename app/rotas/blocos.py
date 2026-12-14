@@ -16,7 +16,7 @@ async def guardar(request: Request, db: Session = Depends(get_db), usuario: Usua
     form = await request.form()
     try:
         blocos.guardar(usuario, str(form.get("pagina") or ""), [str(b) for b in form.getlist("ordem")],
-                       [str(b) for b in form.getlist("oculto")])
+                       [str(b) for b in form.getlist("oculto")], [str(b) for b in form.getlist("metade")])
     except ValueError as erro:
         return JSONResponse({"erro": str(erro)}, status_code=400)
     db.commit()

@@ -57,6 +57,7 @@ from .rotas import configuracao as rotas_configuracao
 from .rotas import emissoes as rotas_emissoes
 from .rotas import equipe as rotas_equipe
 from .rotas import importar_manager as rotas_importar
+from .rotas import aparencia as rotas_aparencia
 from .rotas import blocos as rotas_blocos
 from .rotas import menu as rotas_menu
 from .rotas import manager as rotas_manager
@@ -252,6 +253,7 @@ app.include_router(rotas_site.rotas)
 app.include_router(rotas_equipe.rotas)
 app.include_router(rotas_menu.rotas)
 app.include_router(rotas_blocos.rotas)
+app.include_router(rotas_aparencia.rotas)
 app.include_router(rotas_validade.rotas)
 app.include_router(rotas_voemilhas.rotas)
 app.include_router(rotas_pagamentos_milhas.rotas)

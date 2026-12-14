@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from "_macros.html" import canhoto, botoes_envio, botoes_confirmacao, botoes_pagina %}
+{% from "_blocos.html" import blocos_organizaveis, botao_organizar with context %}
 {% block titulo %}Fila de envio{% endblock %}
 {% block conteudo %}
 <div class="topo">
@@ -9,9 +10,11 @@
   </div>
   <div class="acoes">
     <a class="btn" href="/promocoes/nova">+ Colar promoção</a>
+    {{ botao_organizar("fila") }}
   </div>
 </div>
 
+{% set bloco_buscas %}
 {# o painel "Buscar": de onde vêm as promoções de passagem e as pesquisas de hotel (app/painel_buscas.py). As buscas
    com a seta circular rodam na hora e voltam para a fila; as com a seta para a direita abrem a tela de pesquisa #}
 {% if buscas %}
@@ -46,6 +49,7 @@
   {% endfor %}
 </div></section>
 {% endif %}
+{% endset %}
 
 {# no app (celular): as fontes de promoção em quadradinhos numa bandeja sobre o topo; tocar lê a fonte na hora #}
 <div class="am-stories am-fontes" aria-label="Buscar promoções">
@@ -59,6 +63,7 @@
     <img src="/static/app/fonte-site.svg?v={{ versao }}" alt=""><span class="am-fonte-rotulo" aria-hidden="true">Site</span></button></form>{% endif %}
 </div>
 
+{% set bloco_numeros %}
 <div class="numeros">
   <div class="numero destaque"><b>{{ resumo.pendentes }}</b><span>envios pendentes</span></div>
   <div class="numero"><b>{{ resumo.promocoes }}</b><span>promoções com interessados</span></div>
@@ -75,7 +80,9 @@
   {% endfor %}
 </p>
 {% endif %}
+{% endset %}
 
+{% set bloco_lista %}
 {% set limpar = url_filtro(request, q='', origem='', destino='', tipo='', fonte='', ordem='') %}
 <div class="painel-filtros">
 <div class="linha-filtros"><div class="segmentos" role="group" aria-label="O que ver">
@@ -210,4 +217,7 @@
   {% endif %}
   {% endif %}
 {% endfor %}
+{% endset %}
+
+{{ blocos_organizaveis("fila", {"buscas": bloco_buscas, "numeros": bloco_numeros, "lista": bloco_lista}, rodape=False) }}
 {% endblock %}

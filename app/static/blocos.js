@@ -11,6 +11,7 @@
     b.className = 'bloco-barra';
     b.innerHTML = `<span class="bloco-alca" aria-hidden="true">${svg('grip-vertical')}</span>
       <b class="bloco-nome"></b>
+      <button type="button" class="bloco-olho bloco-largura" data-largura></button>
       <button type="button" class="bloco-olho" data-olho></button>
       <span class="bloco-setas">
         <button type="button" class="org-seta" data-mover="-1">${svg('arrow-up')}</button>
@@ -31,6 +32,14 @@
     botao.setAttribute('aria-label', `${escondido ? 'Mostrar' : 'Esconder'} o bloco ${bloco.dataset.titulo}`);
   }
 
+  function largura(bloco) {
+    const meia = bloco.classList.contains('bloco-metade');
+    const botao = bloco.querySelector('[data-largura]');
+    botao.innerHTML = `${svg(meia ? 'columns-2' : 'rectangle-horizontal')}<span>${meia ? 'metade' : 'inteira'}</span>`;
+    botao.setAttribute('aria-label', `Largura do bloco ${bloco.dataset.titulo}: ${meia ? 'metade' : 'inteira'}. Tocar para trocar`);
+    botao.title = 'Largura: inteira ou metade (dois blocos de metade seguidos ficam lado a lado no computador)';
+  }
+
   function organizar(caixa, botao) {
     if (caixa.classList.contains('organizando')) return;
     const pagina = caixa.dataset.blocos;
@@ -42,7 +51,7 @@
     topo.className = 'blocos-edicao';
     topo.setAttribute('role', 'region');
     topo.setAttribute('aria-label', 'Organizar blocos');
-    topo.innerHTML = `<p><b>Organizando a página.</b> Arraste pela alça ou use as setas; o olho esconde o bloco (só para você).</p>
+    topo.innerHTML = `<p><b>Organizando a página.</b> Arraste pela alça ou use as setas; “inteira/metade” muda a largura e o olho esconde o bloco (só para você).</p>
       <div class="acoes"><button type="button" class="btn primario" data-salvar>Salvar</button>
         <button type="button" class="btn" data-cancelar>Cancelar</button>
         ${caixa.dataset.personalizada ? '<button type="button" class="btn fantasma" data-padrao>Voltar à ordem de sempre</button>' : ''}
@@ -54,6 +63,7 @@
       if (bloco.hasAttribute('data-oculto')) { bloco.hidden = false; bloco.classList.add('bloco-escondido'); }
       bloco.draggable = true;
       olho(bloco);
+      largura(bloco);
     });
     topo.scrollIntoView({ block: 'start', behavior: 'smooth' });
 
@@ -66,6 +76,8 @@
         seta.focus();
         return;
       }
+      const larg = e.target.closest('[data-largura]');
+      if (larg) { const bloco = larg.closest('.bloco'); bloco.classList.toggle('bloco-metade'); largura(bloco); larg.focus(); return; }
       const ver = e.target.closest('[data-olho]');
       if (ver) { const bloco = ver.closest('.bloco'); bloco.classList.toggle('bloco-escondido'); olho(bloco); ver.focus(); }
     });
@@ -103,6 +115,7 @@
       blocos().forEach((b) => {
         dados.append('ordem', b.dataset.bloco);
         if (b.classList.contains('bloco-escondido')) dados.append('oculto', b.dataset.bloco);
+        if (b.classList.contains('bloco-metade')) dados.append('metade', b.dataset.bloco);
       });
       try { await enviar('/blocos', dados); } catch (falha) { erro.textContent = falha.message; erro.hidden = false; }
     });

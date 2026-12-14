@@ -1,5 +1,5 @@
 {# Organizar blocos: os blocos de uma página na ordem da conta (app/blocos.py), e o botão que abre o modo de organizar
-   (arrastar ou setas, esconder/mostrar). Usar com: {% from "_blocos.html" import blocos_organizaveis, botao_organizar with context %} #}
+   (arrastar ou setas, esconder/mostrar, largura inteira ou metade). Usar com: {% from "_blocos.html" import blocos_organizaveis, botao_organizar with context %} #}
 
 {% macro botao_organizar(pagina) -%}
 {% set lista = blocos_da_pagina(usuario, pagina) %}
@@ -9,13 +9,13 @@
   Organizar blocos{% if escondidos %} <span class="muted">· {{ escondidos }} escondido{{ 's' if escondidos != 1 }}</span>{% endif %}</button>
 {%- endmacro %}
 
-{% macro blocos_organizaveis(pagina, conteudo) -%}
+{% macro blocos_organizaveis(pagina, conteudo, rodape=True) -%}
 <div class="blocos" data-blocos="{{ pagina }}" data-personalizada="{{ '1' if blocos_personalizada(usuario, pagina) else '' }}">
-  {% for bloco in blocos_da_pagina(usuario, pagina) %}
-  <div class="bloco" data-bloco="{{ bloco.id }}" data-titulo="{{ bloco.titulo }}"{% if bloco.oculto %} data-oculto hidden{% endif %}>
+  {% for bloco in blocos_da_pagina(usuario, pagina) if conteudo[bloco.id]|trim %}{# bloco sem nada (ex.: Buscar sem fonte ligada) não ocupa lugar #}
+  <div class="bloco{{ ' bloco-metade' if bloco.metade }}" data-bloco="{{ bloco.id }}" data-titulo="{{ bloco.titulo }}"{% if bloco.oculto %} data-oculto hidden{% endif %}>
     {{ conteudo[bloco.id] }}
   </div>
   {% endfor %}
 </div>
-<div class="blocos-rodape">{{ botao_organizar(pagina) }}</div>
+{% if rodape %}<div class="blocos-rodape">{{ botao_organizar(pagina) }}</div>{% endif %}
 {%- endmacro %}

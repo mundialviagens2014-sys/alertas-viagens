@@ -297,6 +297,12 @@ def blocos_da_pagina(usuario, pagina: str) -> list[dict]:
     return blocos.da_pagina(usuario, pagina)
 
 
+def aparencia_da_conta(usuario) -> dict:
+    from . import aparencia
+
+    return aparencia.da_conta(usuario) if usuario else {"cor": "azul", "letra": "normal"}
+
+
 def blocos_personalizada(usuario, pagina: str) -> bool:
     from . import blocos
 
@@ -370,6 +376,7 @@ templates.env.globals.update(
     menu_lateral=menu_lateral,
     blocos_da_pagina=blocos_da_pagina,
     blocos_personalizada=blocos_personalizada,
+    aparencia_da_conta=aparencia_da_conta,
     agencia=settings.agencia_nome,
     tipos_viagem=TIPOS_VIAGEM,
     tipos_lancamento=TIPOS_LANCAMENTO,
@@ -487,6 +494,11 @@ def modulo_da_pagina(request: Request, pagina: str, usuario: Usuario | None) -> 
     if usuario is None:
         return None
     modulo = next((m for m, paginas in PAGINAS_DO_MODULO.items() if pagina in paginas), None)
+    atual = request.session.get("modulo")
+    if modulo and atual in MODULOS and atual != modulo:
+        from . import menu   # a pessoa trouxe esta página para o menu do sistema em que está: o menu ao lado fica
+        if pagina in menu.paginas_trazidas(usuario, atual):
+            modulo = atual
     if modulo:
         request.session["modulo"] = modulo
     else:

@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block titulo %}Aparência{% endblock %}
+{% block conteudo %}
+<div class="topo">
+  <div>
+    <h1>Aparência e organização</h1>
+    <p class="sub">Deixe o MVO do seu jeito. Vale só para a sua conta ({{ usuario.nome }}); cada pessoa da equipe escolhe a dela.</p>
+  </div>
+</div>
+
+<form class="cartao" method="post" action="/aparencia" data-aparencia>
+  <h2 style="margin-top:0">Cor do MVO</h2>
+  <p class="ajuda" style="margin-top:0">Muda os botões, os links, o item marcado e a barra do menu. Os avisos (verde, vermelho, amarelo) continuam iguais.</p>
+  <fieldset class="ap-opcoes">
+    <legend class="sr-only">Cor</legend>
+    {% for id, (nome, cor, noite) in cores.items() %}
+    <label class="ap-opcao"><input type="radio" name="cor" value="{{ id }}" {{ 'checked' if escolha.cor == id }}>
+      <span class="ap-amostra" style="--a-cor:{{ cor }};--a-noite:{{ noite }}" aria-hidden="true"><i></i><i></i></span>
+      <span><b>{{ nome }}</b></span></label>
+    {% endfor %}
+  </fieldset>
+
+  <h2>Tamanho da letra</h2>
+  <fieldset class="ap-opcoes">
+    <legend class="sr-only">Tamanho da letra</legend>
+    {% for id, nome in letras.items() %}
+    <label class="ap-opcao"><input type="radio" name="letra" value="{{ id }}" {{ 'checked' if escolha.letra == id }}>
+      <span class="ap-letra" style="font-size:{{ {'menor': '.85rem', 'normal': '1rem', 'maior': '1.12rem', 'grande': '1.25rem'}[id] }}" aria-hidden="true">Aa</span>
+      <span><b>{{ nome }}</b></span></label>
+    {% endfor %}
+  </fieldset>
+
+  <p class="ajuda">Claro, escuro ou automático: no rodapé do menu, em <b>Tema</b> (vale para cada aparelho). A cor escolhida aqui vale nos dois.</p>
+  <div class="acoes" style="margin-top:.8rem"><button class="btn primario">Salvar</button>
+    <span class="pequeno muted">Ao tocar numa opção, a tela já mostra como fica; só vale depois de salvar.</span></div>
+</form>
+
+<section class="cartao">
+  <h2 style="margin-top:0">Organizar</h2>
+  <div class="ap-atalhos">
+    <a href="/menu"><svg class="menu-icone" aria-hidden="true"><use href="#i-sliders-horizontal"/></svg>
+      <span><b>Organizar menu</b><small>Ordem dos itens e das seções, esconder o que não usa e trazer itens de outro sistema (por exemplo, coisas do Manager para o Alertas).</small></span></a>
+    <a href="/"><svg class="menu-icone" aria-hidden="true"><use href="#i-columns-2"/></svg>
+      <span><b>Blocos da Fila de envio</b><small>Na Fila de envio, toque em “Organizar blocos”: mude a ordem, esconda e escolha largura inteira ou metade.</small></span></a>
+    {% if pode(usuario, "milhas_ver") %}<a href="/venda-milhas"><svg class="menu-icone" aria-hidden="true"><use href="#i-columns-2"/></svg>
+      <span><b>Blocos da Venda de milhas</b><small>O mesmo “Organizar blocos”, no fim da página.</small></span></a>{% endif %}
+  </div>
+</section>
+
+<script>
+  // prévia: tocar numa opção já mostra a cor e a letra (só vale depois de salvar)
+  document.querySelector('[data-aparencia]').addEventListener('change', (e) => {
+    const raiz = document.documentElement;
+    if (e.target.name === 'cor') raiz.dataset.cor = e.target.value;
+    if (e.target.name === 'letra') raiz.dataset.letra = e.target.value;
+  });
+</script>
+{% endblock %}

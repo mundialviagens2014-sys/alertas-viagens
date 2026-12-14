@@ -1,5 +1,6 @@
 <!doctype html>
-<html lang="pt-BR">
+{% set _ap = aparencia_da_conta(usuario) %}
+<html lang="pt-BR" data-cor="{{ _ap.cor }}" data-letra="{{ _ap.letra }}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -175,6 +176,7 @@
           <button type="button" data-valor="auto" title="Automático (segue o aparelho)" aria-label="Tema automático, segue o aparelho"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg></button>
         </div>
       </div>
+      <a class="tema-mais" href="/aparencia"><svg class="menu-icone" aria-hidden="true"><use href="#i-palette"/></svg>Cor, letra e organização</a>
     </div>
     <script>
       // "Instalar o app": aparece só quando dá para instalar e o MVO ainda não está aberto como app

@@ -54,6 +54,8 @@ class Usuario(Base):
     menu: Mapped[str | None] = mapped_column(Text)
     # a ordem dos blocos de cada página e os escondidos (Organizar blocos; ver app/blocos.py)
     blocos: Mapped[str | None] = mapped_column(Text)
+    # cor do MVO e tamanho da letra escolhidos pela pessoa (Aparência; ver app/aparencia.py)
+    aparencia: Mapped[str | None] = mapped_column(Text)
 
 
 class RedefinicaoSenha(Base):

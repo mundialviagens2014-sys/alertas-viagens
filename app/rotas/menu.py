@@ -30,7 +30,8 @@ def organizar(request: Request, modulo: str = "", db: Session = Depends(get_db),
     escolhido = _modulo(request, usuario, modulo)
     request.session["modulo"] = escolhido  # o menu ao lado é o que está sendo organizado: o resultado aparece na hora
     linhas = menu.para_organizar(escolhido, usuario, pode, {"api_whatsapp": api_whatsapp_pronta})
-    return render(request, "menu_organizar.html", usuario, escolhido=escolhido, linhas=linhas,
+    trazer = menu.para_trazer(escolhido, usuario, pode, {"api_whatsapp": api_whatsapp_pronta})
+    return render(request, "menu_organizar.html", usuario, escolhido=escolhido, linhas=linhas, trazer=trazer,
                   modulos_da_conta=[(m, menu.NOMES_MODULOS[m]) for m in _modulos(usuario)],
                   nome_escolhido=menu.NOMES_MODULOS[escolhido],
                   personalizado=escolhido in menu.preferencias(usuario))
@@ -53,4 +54,21 @@ async def padrao(request: Request, db: Session = Depends(get_db), usuario: Usuar
     menu.restaurar(usuario, escolhido)
     db.commit()
     avisar(request, f"O menu do {menu.NOMES_MODULOS[escolhido]} voltou ao de sempre.")
+    return voltar(f"/menu?modulo={escolhido}")
+
+
+@rotas.post("/menu/trazer")
+async def trazer(request: Request, db: Session = Depends(get_db), usuario: Usuario = Depends(usuario_atual)):
+    """Traz um item de outro sistema (ex.: Emissões, do Manager) para o fim do menu deste."""
+    form = await request.form()
+    escolhido = _modulo(request, usuario, str(form.get("modulo") or ""))
+    chave = str(form.get("item") or "")
+    disponiveis = {x["chave"]: x for x in menu.para_trazer(escolhido, usuario, pode, {"api_whatsapp": api_whatsapp_pronta})}
+    if chave in disponiveis and menu.trazer(usuario, escolhido, chave):
+        db.commit()
+        x = disponiveis[chave]
+        avisar(request, f"“{x['titulo']}” ({x['de']}) entrou no fim do menu do {menu.NOMES_MODULOS[escolhido]}. "
+                        "Arraste para o lugar que quiser e salve.")
+    else:
+        avisar(request, "Escolha um item da lista.", "erro")
     return voltar(f"/menu?modulo={escolhido}")
