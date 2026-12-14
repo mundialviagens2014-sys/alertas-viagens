@@ -449,6 +449,8 @@ class FotoDestino(Base):
     altura: Mapped[int] = mapped_column(Integer, default=0)
     dados: Mapped[bytes] = mapped_column(LargeBinary, deferred=True)  # JPEG com até 1600 px no lado maior
     escolhida: Mapped[bool] = mapped_column(Boolean, default=False)  # a que vai nas artes do destino
+    # pré-selecionada pela equipe para o destino (Instagram → Fotos dos destinos): o automático reveza entre elas
+    pre: Mapped[bool] = mapped_column(Boolean, default=False)
     criado_em: Mapped[datetime] = mapped_column(DateTime, default=agora)
 
 

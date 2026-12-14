@@ -184,6 +184,13 @@
   <p class="ajuda">Só nacionais: marque só Brasil. Só internacionais: desmarque o Brasil. Com alguma região desmarcada, ofertas
     sem destino conhecido (ex.: cruzeiro “Caribe”) ficam de fora.</p>
 
+  <label class="rotulo-campo" for="viagem" style="margin-top:1rem">Passagens: tipo de viagem</label>
+  <select id="viagem" name="viagem" style="max-width:340px">
+    {% for chave, nome in viagens.items() %}<option value="{{ chave }}" {{ "selected" if chave == viagem_ligada }}>{{ nome }}</option>{% endfor %}
+  </select>
+  <p class="ajuda">“Só ida e volta” deixa entrar apenas a passagem que diz ida e volta. Se a lista ficar curta demais,
+    use “Ida e volta e as que não dizem o tipo”: só as de somente ida ficam de fora. Pacotes, hotéis e cruzeiros não mudam.</p>
+
   <span class="rotulo-campo" style="margin-top:1rem">Tipos de promoção</span>
   <div class="chips">
     {% for chave, nome in tipos_promocao.items() if chave != "outro" %}

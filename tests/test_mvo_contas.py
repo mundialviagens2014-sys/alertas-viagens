@@ -157,3 +157,57 @@ def test_saldo_inicial_vale_desde_o_comeco(db):
     lancar(db, c, "saldo_inicial", 10_000, preco_milheiro=20)
     saida = lancar(db, c, "emissao", 5_000, data_efetivacao=hoje - timedelta(days=3))
     assert saida.valor == 100.0 and (c.saldo, c.custo_medio) == (5_000, 20.0)
+
+
+def test_transferencia_no_mesmo_programa_so_soma_o_valor_pago(db):
+    """AAdvantage → AAdvantage: os pontos mudam de conta com o custo que tinham; o único ajuste é a taxa paga."""
+    de = _conta(db, programa="AAdvantage")
+    para = _conta(db, nome="Bruno Reis", programa="AAdvantage")
+    lancar(db, de, "compra", 50_000, preco_milheiro=60)          # R$ 3.000
+    saida, entrada = transferir(db, de, para, 20_000, taxa=250.0)
+    assert (de.saldo, para.saldo) == (30_000, 20_000)
+    assert saida.valor == 1200.0                                  # o custo que os pontos já tinham
+    assert entrada.taxa == 250.0 and entrada.valor == 1450.0      # mais o que se pagou para transferir
+    assert de.custo_total == 1800.0 and para.custo_total == 1450.0
+    assert para.custo_medio == 72.5
+
+    # mudar o custo da origem (compra lançada depois, com data anterior) refaz o destino sem perder a taxa
+    lancar(db, de, "compra", 50_000, preco_milheiro=40, data_efetivacao=date.today() - timedelta(days=3))
+    db.refresh(entrada)
+    assert saida.valor == 1000.0 and entrada.valor == 1250.0
+
+    cancelar_lancamento(db, saida)
+    assert (de.saldo, para.saldo, para.custo_total) == (100_000, 0, 0.0)
+
+
+def test_transferencia_sem_valor_pago_continua_igual(db):
+    de, para = _conta(db, programa="ALL Accor"), _conta(db, nome="Bruno Reis", programa="ALL Accor")
+    lancar(db, de, "compra", 10_000, preco_milheiro=30)
+    saida, entrada = transferir(db, de, para, 10_000)
+    assert entrada.taxa is None and entrada.valor == saida.valor == 300.0
+
+
+def test_acompanhamento_das_transferencias(db):
+    from app.mvo import transferencias as transf
+
+    aa1, aa2 = _conta(db, programa="AAdvantage"), _conta(db, nome="Bruno Reis", programa="AAdvantage")
+    livelo, smiles = _conta(db, programa="Livelo"), _conta(db, programa="Smiles")
+    lancar(db, aa1, "compra", 30_000, preco_milheiro=50)
+    lancar(db, livelo, "compra", 10_000, preco_milheiro=35)
+    transferir(db, aa1, aa2, 10_000, taxa=120.0)
+    s2, _ = transferir(db, livelo, smiles, 10_000, bonus_pct=100)
+
+    todas = transf.listar(db)
+    assert len(todas) == 2
+    mesmo = transf.listar(db, entre="mesmo")
+    assert len(mesmo) == 1 and mesmo[0].mesmo_programa and mesmo[0].taxa == 120.0
+    assert (mesmo[0].enviados, mesmo[0].recebidos, mesmo[0].custo_levado, mesmo[0].custo_no_destino) == (
+        10_000, 10_000, 500.0, 620.0)
+    outros = transf.listar(db, entre="outros")
+    assert len(outros) == 1 and outros[0].bonus_pct == 100.0 and outros[0].taxa == 0.0
+    assert [t.destino.programa for t in transf.listar(db, programa="Smiles")] == ["Smiles"]
+    n = transf.numeros(todas)
+    assert (n["quantas"], n["enviados"], n["recebidos"], n["taxas"], n["mesmo_programa"]) == (2, 20_000, 30_000, 120.0, 1)
+
+    cancelar_lancamento(db, s2)
+    assert len(transf.listar(db)) == 1 and len(transf.listar(db, ver="canceladas")) == 1

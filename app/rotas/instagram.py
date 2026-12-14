@@ -5,6 +5,7 @@ import io
 import logging
 import re
 from datetime import datetime, timedelta
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse, Response
@@ -16,8 +17,8 @@ from ..config import settings
 from ..database import get_db
 from ..instagram import api, artes, carrosseis, fotos, posts
 from ..instagram import carrossel as cr
-from ..instagram.conf import (LEGENDA_PADRAO, VARIAVEIS_LEGENDA, apagar_segredos, conectada, configuracao, formatos,
-                              horarios, modelos, origens, regioes, salvar, so_reais, tipos)
+from ..instagram.conf import (LEGENDA_PADRAO, VARIAVEIS_LEGENDA, VIAGENS, apagar_segredos, conectada, configuracao,
+                              formatos, horarios, modelos, origens, regioes, salvar, so_reais, tipos, viagem)
 from ..models import TIPOS_PROMOCAO, FotoDestino, PostInstagram, Promocao, Usuario
 from ..web import Inteiro, avisar, endereco_site, exigir, render, voltar
 
@@ -114,7 +115,7 @@ def tela_criar(request: Request, promocao_id: int, formato: str = "feed", db: Se
     return render(request, "instagram_criar.html", usuario, p=p, conf=conf, conectada=conectada(conf), foto=foto,
                   legenda=posts.legenda(p, d, conf, foto), dados=d, formato=formato, nomes_modelos=artes.MODELOS,
                   modelos_ligados=modelos(conf), nomes_formatos=artes.NOMES_FORMATOS, lugar=nome, busca=busca,
-                  guardadas=fotos.guardadas(db, chave) if chave else [], banco=fotos.nome_bancos(conf),
+                  guardadas=fotos.guardadas(db, chave) if chave else [], banco=fotos.nome_bancos(conf), chave_foto=chave,
                   servico_fotos=fotos.servico(conf)[0], bancos_nomes=fotos.SERVICOS,
                   pagina="instagram", posts_da_promocao=db.scalars(select(PostInstagram).where(
                       PostInstagram.promocao_id == p.id).order_by(PostInstagram.id.desc())).all(),
@@ -220,6 +221,111 @@ def trocar_foto(request: Request, promocao_id: int, acao: str = Form(...), foto_
         return volta
     db.commit()
     avisar(request, f"Foto de {nome} trocada. Vale para as próximas artes deste destino.")
+    return volta
+
+
+# ---------------------------------------------------------------- pré-seleção de fotos por destino
+
+
+@rotas.get("/instagram/fotos", response_class=HTMLResponse)
+def tela_fotos(request: Request, q: str = "", db: Session = Depends(get_db), usuario: Usuario = Depends(pode_alertas)):
+    """Os destinos das promoções (dentro dos filtros) e as fotos pré-selecionadas de cada um."""
+    conf = configuracao(db)
+    destinos = posts.destinos_para_fotos(db, conf)
+    termo = aeroportos.sem_acento(q.strip())
+    if termo:
+        destinos = [d for d in destinos if termo in aeroportos.sem_acento(d["nome"])]
+    return render(request, "instagram_fotos.html", usuario, destinos=destinos, q=q, banco=fotos.nome_bancos(conf),
+                  filtros=posts.resumo_filtros(conf), pagina="instagram",
+                  cidades=sorted({aeroportos.nome_curto(c) for c in aeroportos.AEROPORTOS}, key=aeroportos.sem_acento),
+                  sem_pre=sum(1 for d in destinos if d["promocoes"] and not d["pre"]))
+
+
+def _destino_das_fotos(db: Session, chave: str, lugar: str = "") -> tuple[str, str, str]:
+    """(chave, nome, busca) do destino pedido: pela chave de um destino já listado ou pelo nome digitado."""
+    chave = (chave or "").strip()[:80]
+    if chave and chave != "carrossel":
+        if chave.startswith("lugar:") or chave.upper() in aeroportos.AEROPORTOS:
+            chave = chave if chave.startswith("lugar:") else chave.upper()
+            return (chave, *fotos.lugar_da_chave(db, chave))
+    return fotos.chave_do_lugar(lugar)
+
+
+@rotas.get("/instagram/fotos/destino", response_class=HTMLResponse)
+def tela_fotos_destino(request: Request, chave: str = "", lugar: str = "", db: Session = Depends(get_db),
+                       usuario: Usuario = Depends(pode_alertas)):
+    chave, nome, busca = _destino_das_fotos(db, chave, lugar)
+    if not chave:
+        avisar(request, "Escreva o nome do destino (a cidade ou o lugar).", "erro")
+        return voltar("/instagram/fotos")
+    conf = configuracao(db)
+    pre = fotos.pre_selecionadas(db, chave)
+    ids_pre = {f.id for f in pre}
+    return render(request, "instagram_fotos_destino.html", usuario, chave=chave, lugar=nome, busca=busca, pre=pre,
+                  principal=fotos.escolhida(db, chave), outras=[f for f in fotos.guardadas(db, chave) if f.id not in ids_pre],
+                  banco=fotos.nome_bancos(conf), servico_fotos=fotos.servico(conf)[0], bancos_nomes=fotos.SERVICOS,
+                  pagina="instagram")
+
+
+@rotas.get("/instagram/fotos/buscar")
+def buscar_fotos_do_destino(busca: str = "", db: Session = Depends(get_db), usuario: Usuario = Depends(pode_alertas)):
+    conf = configuracao(db)
+    termo = busca.strip()[:80]
+    if not termo:
+        return JSONResponse({"erro": "Escreva o que buscar."}, status_code=400)
+    try:
+        return {"busca": termo, "servico": fotos.servico(conf)[0], "fotos": fotos.buscar_fotos(conf, termo, quantidade=18)}
+    except fotos.FotoFalhou as e:
+        return JSONResponse({"erro": str(e)}, status_code=400)
+
+
+@rotas.post("/instagram/fotos/destino")
+def mexer_nas_fotos_do_destino(
+        request: Request, chave: str = Form(...), acao: str = Form(...), foto_id: int = Form(0),
+        endereco: str = Form(""), externo_id: str = Form(""), fotografo: str = Form(""), link: str = Form(""),
+        servico: str = Form("pixabay"), arquivos: list[UploadFile] = File([]),
+        db: Session = Depends(get_db), usuario: Usuario = Depends(pode_alertas)):
+    chave, nome, _ = _destino_das_fotos(db, chave)
+    if not chave:
+        raise HTTPException(400, "Destino inválido")
+    volta = voltar("/instagram/fotos/destino?chave=" + quote(chave))
+    try:
+        if acao == "banco":
+            if servico not in fotos.SERVICOS or not fotos.endereco_valido(servico, endereco):
+                raise HTTPException(400, "Endereço de foto inválido")
+            fotos.baixar(db, chave, nome, {"foto": endereco, "id": externo_id[:40], "fotografo": fotografo[:120],
+                                           "link": link}, servico, pre=True)
+            avisar(request, f"Foto incluída na pré-seleção de {nome}.")
+        elif acao == "enviar":
+            enviados = [a for a in arquivos if a and a.filename][:10]
+            if not enviados:
+                raise fotos.FotoFalhou("Escolha o arquivo da foto.")
+            for arquivo in enviados:
+                dados = arquivo.file.read(15 * 1024 * 1024 + 1)
+                if len(dados) > 15 * 1024 * 1024:
+                    raise fotos.FotoFalhou(f"A foto {arquivo.filename} passa de 15 MB. Mande uma menor.")
+                fotos.guardar(db, chave, nome, dados, fonte="agencia", credito=None, pre=True)
+            avisar(request, f"{len(enviados)} foto(s) incluída(s) na pré-seleção de {nome}.")
+        elif acao in ("principal", "tirar", "incluir"):
+            foto = db.get(FotoDestino, foto_id)
+            if foto is None or foto.chave != chave:
+                raise HTTPException(404, "Foto não encontrada")
+            if acao == "principal":
+                fotos.tornar_principal(db, foto)
+                avisar(request, f"Esta passa a ser a foto principal de {nome}.")
+            elif acao == "tirar":
+                fotos.tirar_da_pre(db, foto)
+                avisar(request, "Foto tirada da pré-seleção (continua guardada, mais abaixo).")
+            else:
+                fotos.incluir_na_pre(db, foto)
+                avisar(request, f"Foto incluída na pré-seleção de {nome}.")
+        else:
+            raise HTTPException(400, "Ação inválida")
+    except fotos.FotoFalhou as e:
+        db.rollback()
+        avisar(request, str(e), "erro")
+        return volta
+    db.commit()
     return volta
 
 
@@ -329,6 +435,7 @@ def tela_config(request: Request, db: Session = Depends(get_db), usuario: Usuari
                   canva_retorno=canva.endereco_de_retorno(endereco_site(request)), canva_escopos=canva.ESCOPOS.split(),
                   cidades=_cidades_para_escolher(db, conf), nomes_regioes=aeroportos.REGIOES,
                   regioes_ligadas=regioes(conf), so_reais=so_reais(conf), filtros=posts.resumo_filtros(conf),
+                  viagens=VIAGENS, viagem_ligada=viagem(conf),
                   passam=len(posts.recentes(db, conf, dias=7, limite=200)),
                   tem_token=bool(conf.get("token")), tem_pexels=bool(conf.get("pexels")),
                   tem_pixabay=bool(conf.get("pixabay")), tem_unsplash=bool(conf.get("unsplash")),
@@ -348,7 +455,7 @@ def salvar_config(request: Request, acao: str = Form("salvar"), token: str = For
                   tipo: list[str] = Form([]), legenda: str = Form(""), legenda_padrao: str = Form(""),
                   hashtags: str = Form(""), chamada: str = Form(""), creditar_foto: str = Form(""),
                   origem: list[str] = Form([]), origem_outra: str = Form(""), regiao: list[str] = Form([]),
-                  preco_reais: str = Form(""),
+                  preco_reais: str = Form(""), viagem_escolhida: str = Form("", alias="viagem"),
                   db: Session = Depends(get_db), usuario: Usuario = Depends(pode_configurar)):
     if acao == "conectar":
         try:
@@ -378,7 +485,7 @@ def salvar_config(request: Request, acao: str = Form("salvar"), token: str = For
                 avisar(request, f"{nome}: {e}", "erro")
         return voltar("/configuracoes/instagram")
     if acao == "salvar_filtros":
-        return _salvar_filtros(request, db, tipo, origem, origem_outra, regiao, preco_reais)
+        return _salvar_filtros(request, db, tipo, origem, origem_outra, regiao, preco_reais, viagem_escolhida)
     if acao in ("salvar_fotos", "salvar_pexels"):
         salvar(db, {"pixabay": pixabay, "pexels": pexels, "unsplash": unsplash, "wikimedia": "1" if wikimedia else "0",
                     "openverse": "1" if openverse else "0", "creditar_foto": "1" if creditar_foto else "0"})
@@ -399,7 +506,7 @@ def salvar_config(request: Request, acao: str = Form("salvar"), token: str = For
 
 
 def _salvar_filtros(request: Request, db: Session, tipo: list[str], origem: list[str], origem_outra: str,
-                    regiao: list[str], preco_reais: str):
+                    regiao: list[str], preco_reais: str, viagem_escolhida: str = ""):
     """Quais promoções vão para o Instagram (o automático e a lista de Alertas → Instagram)."""
     cidades, desconhecidas = list(origem), []
     for nome in re.split(r"[,;\n]+", origem_outra or ""):
@@ -410,7 +517,8 @@ def _salvar_filtros(request: Request, db: Session, tipo: list[str], origem: list
             else:
                 desconhecidas.append(nome.strip()[:40])
     salvar(db, {"tipos": ",".join(t for t in TIPOS_PROMOCAO if t in tipo) or "passagem", "origens": ",".join(cidades),
-                "regioes": ",".join(regiao), "so_reais": "1" if preco_reais else "0"})
+                "regioes": ",".join(regiao), "so_reais": "1" if preco_reais else "0",
+                "viagem": viagem_escolhida or "todas"})
     db.commit()
     if desconhecidas:
         avisar(request, f"Não achei a cidade: {', '.join(desconhecidas)}. Use o nome da cidade ou o código do aeroporto "

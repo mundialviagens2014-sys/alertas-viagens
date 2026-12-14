@@ -470,7 +470,7 @@ PAGINAS_DO_MODULO = {
     "crm": {"crm", "reengajar"},
     "manager": {"painel", "disponibilidade", "emissoes", "emissao", "emissao_form", "bilhetes", "bilhete", "computador",
                 "colaboradores", "colaborador",
-                "colaborador_form", "conta", "contas", "conta_form", "lancamentos", "lancamento_form", "transferencia", "fornecedores",
+                "colaborador_form", "conta", "contas", "conta_form", "lancamentos", "lancamento_form", "transferencia", "transferencias", "fornecedores",
                 "fornecedor", "importar_manager", "clientes_manager", "cliente_manager", "cliente_manager_form",
                 "comissoes", "pedidos", "pedido_form", "agencias", "agencia", "agencia_form", "contratos",
                 "contratos_documentos", "contratos_modelos", "negociacoes", "pagamentos_milhas",

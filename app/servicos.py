@@ -312,6 +312,9 @@ def preparar_banco(db: Session) -> None:
     from .mvo.migracoes import preparar_mvo
 
     preparar_mvo(db)
+    from .instagram.conf import ajuste_fortaleza_ida_e_volta
+
+    ajuste_fortaleza_ida_e_volta(db)
 
 
 def programas_em_uso(db: Session) -> set[str]:

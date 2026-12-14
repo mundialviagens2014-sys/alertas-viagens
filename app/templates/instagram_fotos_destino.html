@@ -1,0 +1,123 @@
+{% extends "base.html" %}
+{% block titulo %}Fotos de {{ lugar }}{% endblock %}
+{% block conteudo %}
+<div class="topo">
+  <div>
+    <h1>Fotos de {{ lugar }}</h1>
+    <p class="sub">As fotos pré-selecionadas valem para todas as artes de {{ lugar }}. A principal abre na tela da arte; com duas ou mais, o automático reveza entre elas.</p>
+  </div>
+  <div class="ig-acoes"><a class="btn" href="/instagram/fotos">← Fotos dos destinos</a></div>
+</div>
+
+<section class="cartao">
+  <h2>Pré-selecionadas{% if pre %} <small class="muted">({{ pre|length }})</small>{% endif %}</h2>
+  {% if pre %}
+  <div class="ig-pre-grade">
+    {% for f in pre %}
+    <figure class="ig-pre {{ 'principal' if f.escolhida }}">
+      <img src="/instagram/foto/{{ f.id }}.jpg?mini=1" alt="Foto de {{ lugar }}" loading="lazy">
+      {% if f.escolhida %}<span class="etiqueta ok ig-pre-selo">Principal</span>{% endif %}
+      <figcaption>
+        <small class="muted">{% if f.credito %}{{ f.credito }}{% else %}Enviada pela agência{% endif %}</small>
+        <span class="ig-pre-acoes">
+          {% if not f.escolhida %}
+          <form method="post" action="/instagram/fotos/destino"><input type="hidden" name="chave" value="{{ chave }}"><input type="hidden" name="foto_id" value="{{ f.id }}">
+            <button class="btn mini" name="acao" value="principal">Tornar principal</button></form>
+          {% endif %}
+          <form method="post" action="/instagram/fotos/destino"><input type="hidden" name="chave" value="{{ chave }}"><input type="hidden" name="foto_id" value="{{ f.id }}">
+            <button class="btn mini fantasma" name="acao" value="tirar">Tirar</button></form>
+        </span>
+      </figcaption>
+    </figure>
+    {% endfor %}
+  </div>
+  {% else %}
+  <p class="ajuda" style="margin-top:0">Nenhuma foto pré-selecionada ainda.
+    {% if principal %}Hoje as artes de {{ lugar }} usam a foto que o sistema buscou sozinho (está em “Outras fotos guardadas”, mais abaixo).{% else %}Sem foto, as artes saem com o fundo da marca.{% endif %}</p>
+  {% endif %}
+</section>
+
+<section class="cartao">
+  <h2>Incluir fotos</h2>
+  {% if banco %}
+  <form class="ig-busca" data-busca>
+    <input name="busca" value="{{ busca }}" aria-label="Buscar fotos no {{ banco }}">
+    <button class="btn primario">Buscar no {{ banco }}</button>
+  </form>
+  <p class="ajuda">Clique numa foto para incluir na pré-seleção. Fotos grátis para uso comercial; o banco aparece embaixo de cada uma.</p>
+  <div class="ig-opcoes ig-opcoes-pagina" data-opcoes aria-live="polite"></div>
+  {% else %}
+  <p class="ajuda" style="margin-top:0">Nenhum banco de fotos ligado. Ligue um em Configurações → Instagram → Fotos dos destinos, ou envie as fotos da agência.</p>
+  {% endif %}
+  <form method="post" action="/instagram/fotos/destino" enctype="multipart/form-data" class="ig-enviar" style="margin-top:1rem">
+    <input type="hidden" name="chave" value="{{ chave }}"><input type="hidden" name="acao" value="enviar">
+    <label class="btn">Enviar fotos da agência<input type="file" name="arquivos" accept="image/jpeg,image/png,image/webp" multiple hidden data-enviar-foto></label>
+    <span class="muted pequeno ig-enviar-dica">JPG, PNG ou WebP, até 15 MB cada (até 10 de uma vez).</span>
+  </form>
+</section>
+
+{% if outras %}
+<section class="cartao">
+  <h2>Outras fotos guardadas</h2>
+  <p class="ajuda" style="margin-top:0">Fotos que o sistema buscou sozinho ou que já foram usadas em {{ lugar }}. Clique para incluir na pré-seleção.</p>
+  <div class="ig-guardadas">
+    {% for g in outras %}
+    <form method="post" action="/instagram/fotos/destino">
+      <input type="hidden" name="chave" value="{{ chave }}"><input type="hidden" name="foto_id" value="{{ g.id }}">
+      <button class="ig-guardada grande {{ 'ativa' if g.escolhida }}" name="acao" value="incluir" title="{{ (g.credito or 'Enviada pela agência') ~ (' · em uso nas artes' if g.escolhida else '') }}">
+        <img src="/instagram/foto/{{ g.id }}.jpg?mini=1" alt="" loading="lazy"></button>
+    </form>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+
+<form method="post" action="/instagram/fotos/destino" id="form-banco" hidden>
+  <input type="hidden" name="chave" value="{{ chave }}"><input type="hidden" name="acao" value="banco">
+  <input type="hidden" name="servico" value="{{ servico_fotos }}">
+  <input type="hidden" name="endereco"><input type="hidden" name="externo_id">
+  <input type="hidden" name="fotografo"><input type="hidden" name="link">
+</form>
+
+<script>
+(function () {
+  var envio = document.querySelector('[data-enviar-foto]');
+  if (envio) envio.addEventListener('change', function () { if (envio.files.length) envio.form.submit(); });
+
+  var busca = document.querySelector('[data-busca]');
+  if (!busca) return;
+  var lista = document.querySelector('[data-opcoes]');
+  var escolha = document.getElementById('form-banco');
+  var BANCOS = {{ bancos_nomes|tojson }};
+
+  function buscar(termo) {
+    lista.innerHTML = '<p class="muted">Buscando…</p>';
+    fetch('/instagram/fotos/buscar?busca=' + encodeURIComponent(termo || ''))
+      .then(function (r) { return r.json(); })
+      .then(function (dados) {
+        lista.innerHTML = '';
+        if (dados.erro) { var e = document.createElement('p'); e.className = 'ig-erro'; e.textContent = dados.erro; lista.appendChild(e); return; }
+        if (!dados.fotos.length) { lista.innerHTML = '<p class="muted">Nada encontrado. Tente outro nome.</p>'; return; }
+        dados.fotos.forEach(function (f) {
+          var b = document.createElement('button');
+          b.type = 'button'; b.className = 'ig-opcao';
+          b.title = (f.alt || '') + (f.fotografo ? ' · ' + f.fotografo : '');
+          var img = document.createElement('img'); img.src = f.miniatura; img.alt = f.alt || ''; img.loading = 'lazy';
+          var nome = document.createElement('span'); nome.textContent = [f.fotografo, BANCOS[f.servico] || ''].filter(Boolean).join(' · ') + (f.licenca ? ' (' + f.licenca + ')' : '');
+          b.appendChild(img); b.appendChild(nome);
+          b.addEventListener('click', function () {
+            escolha.servico.value = f.servico || escolha.servico.value;
+            escolha.endereco.value = f.foto; escolha.externo_id.value = f.id;
+            escolha.fotografo.value = f.fotografo; escolha.link.value = f.link;
+            b.classList.add('escolhendo'); escolha.submit();
+          });
+          lista.appendChild(b);
+        });
+      })
+      .catch(function () { lista.innerHTML = '<p class="ig-erro">Não consegui buscar agora. Tente de novo.</p>'; });
+  }
+  busca.addEventListener('submit', function (e) { e.preventDefault(); buscar(busca.busca.value); });
+  buscar(busca.busca.value);
+})();
+</script>
+{% endblock %}

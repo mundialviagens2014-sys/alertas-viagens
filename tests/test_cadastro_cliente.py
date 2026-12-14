@@ -71,3 +71,43 @@ def test_robo_e_muitos_envios(db):
         for n in range(6):
             visitante.post("/cadastro", data=_envio(whatsapp=f"85 98888-12{n:02d}"))
         assert visitante.post("/cadastro", data=_envio(whatsapp="85 97777-0000")).status_code == 429
+
+
+def test_pais_no_lugar_da_cidade_pede_a_cidade(db):
+    """O alerta casa pelo aeroporto: país, estado ou região no destino volta com o pedido da cidade."""
+    with TestClient(app) as visitante:
+        r = visitante.post("/cadastro", data=_envio(destino="Portugal"))
+        assert r.status_code == 400 and db.scalar(select(Cliente)) is None
+        assert "“Portugal” é um país. Escreva a cidade, por exemplo: Lisboa, Porto ou Faro." in r.text
+        assert 'value="Portugal"' in r.text                       # a resposta volta para a pessoa corrigir
+        r = visitante.post("/cadastro", data=_envio(destino="Paris e Bahia"))
+        assert r.status_code == 400 and "“Bahia” é um estado" in r.text and "Salvador" in r.text
+        r = visitante.post("/cadastro", data=_envio(origem="outro", origem_outra="Ceará"))
+        assert r.status_code == 400 and "De onde você sai: “Ceará” é um estado" in r.text
+        # São Paulo e Rio de Janeiro são estado e cidade: valem como cidade
+        r = visitante.post("/cadastro", data=_envio(destino="São Paulo, Rio de Janeiro"))
+        assert r.status_code == 200 and "Pronto, Maria!" in r.text
+
+
+def test_cidade_que_o_sistema_nao_conhece_entra_anotada(db):
+    """Cidade sem aeroporto na tabela não barra o cadastro (a página avisa antes); fica anotada para a equipe."""
+    with TestClient(app) as visitante:
+        r = visitante.post("/cadastro", data=_envio(destino="Gramado, Lisboa"))
+    assert r.status_code == 200
+    cliente = db.scalar(select(Cliente))
+    assert [i.destino for i in cliente.interesses] == ["LIS"]
+    assert "Destino não reconhecido: Gramado" in cliente.observacoes
+
+
+def test_pagina_leva_a_lista_de_lugares_para_conferir(db):
+    import html
+    import json
+    import re
+
+    with TestClient(app) as visitante:
+        pagina = visitante.get("/cadastro").text
+    lugares = json.loads(html.unescape(re.search(r'data-lugares="([^"]*)"', pagina).group(1)))
+    assert lugares["cidades"]["lisboa"] == "Lisboa" and lugares["cidades"]["for"] == "Fortaleza"
+    assert lugares["amplos"]["portugal"].startswith("“Portugal” é um país")
+    assert "sao paulo" not in lugares["amplos"] and "qualquer destino" in lugares["qualquer"]
+    assert "Escreva a cidade, não o país" in pagina

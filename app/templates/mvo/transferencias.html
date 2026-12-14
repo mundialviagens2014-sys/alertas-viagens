@@ -1,0 +1,88 @@
+{% extends "base.html" %}
+{% block titulo %}Transferências{% endblock %}
+{% block conteudo %}
+{% set ve_custo = pode(usuario, "custos") %}
+{% set opera = pode(usuario, "milhas_operar") %}
+<div class="topo">
+  <div>
+    <h1>Transferências</h1>
+    <p class="sub">Cada transferência de pontos em uma linha: de onde saiu, onde entrou, quanto chegou e o valor pago para transferir.</p>
+  </div>
+  <div class="acoes">
+    {% include "_exportar.html" %}
+    {% if opera %}<a class="btn primario" href="/transferencias/nova">+ Transferência</a>{% endif %}
+  </div>
+</div>
+
+<nav class="segmentos" aria-label="Partes de Lançamentos" style="margin-bottom:1.1rem">
+  <a href="/lancamentos">Todos os lançamentos</a>
+  <a class="ativo" href="/transferencias" aria-current="page">Transferências</a>
+</nav>
+
+<div class="numeros">
+  <div class="numero"><b>{{ numeros.quantas }}{% if mais %}+{% endif %}</b><span>transferências na lista</span><small>{{ numeros.mesmo_programa }} entre contas do mesmo programa</small></div>
+  <div class="numero"><b class="menos">−{{ numeros.enviados|pontos }}</b><span>pontos enviados</span></div>
+  <div class="numero"><b class="mais">+{{ numeros.recebidos|pontos }}</b><span>pontos recebidos</span></div>
+  {% if ve_custo %}<div class="numero"><b>{{ numeros.taxas|dinheiro }}</b><span>pago para transferir</span></div>{% endif %}
+</div>
+
+<form class="filtros" method="get" action="/transferencias">
+  <input type="search" name="q" value="{{ q }}" placeholder="Colaborador ou observação" style="max-width:220px">
+  <select name="programa" style="max-width:180px"><option value="">Todos os programas</option>
+    {% for p in programas %}<option {{ 'selected' if p == programa }}>{{ p }}</option>{% endfor %}</select>
+  <select name="entre" style="max-width:230px">
+    <option value="">Qualquer transferência</option>
+    <option value="mesmo" {{ 'selected' if entre == 'mesmo' }}>Entre contas do mesmo programa</option>
+    <option value="outros" {{ 'selected' if entre == 'outros' }}>De um programa para outro</option>
+  </select>
+  <input type="date" name="de" value="{{ de }}" style="max-width:160px" title="De">
+  <input type="date" name="ate" value="{{ ate }}" style="max-width:160px" title="Até">
+  <select name="ver" style="max-width:150px">
+    <option value="ativas" {{ 'selected' if ver == 'ativas' }}>Válidas</option>
+    <option value="canceladas" {{ 'selected' if ver == 'canceladas' }}>Canceladas</option>
+    <option value="todas" {{ 'selected' if ver == 'todas' }}>Todas</option>
+  </select>
+  <button class="btn">Filtrar</button>
+  {% if q or programa or entre or de or ate or ver != 'ativas' %}<a href="/transferencias">Limpar</a>{% endif %}
+</form>
+
+{% if transferencias %}
+<div class="rolagem">
+<table class="tabela cartoes-moveis">
+  <thead><tr><th>Data</th><th>Sai de</th><th>Entra em</th><th class="num">Enviados</th><th class="num">Recebidos</th>
+    {% if ve_custo %}<th class="num">Pago para transferir</th><th class="num">Custo no destino</th>{% endif %}<th></th></tr></thead>
+  <tbody>
+  {% for t in transferencias %}
+    <tr class="{{ 'cancelado' if t.saida.status == 'cancelado' else 'muted' if t.saida.status == 'historico' }}">
+      <td class="pequeno" data-rotulo="Data" style="white-space:nowrap">{{ t.saida.data_efetivacao|data }}
+        {% if t.data_credito and t.data_credito != t.saida.data_efetivacao %}<div class="muted">crédito em {{ t.data_credito|data }}</div>{% endif %}
+        {% if t.entrada and t.entrada.futuro and t.saida.status == 'ativo' %}<div><span class="etiqueta futuro">a creditar</span></div>{% endif %}
+        {% if t.saida.usuario %}<div class="muted">{{ t.saida.usuario }}</div>{% endif %}</td>
+      <td data-rotulo="Sai de" class="transf-conta"><a href="/contas/{{ t.origem.id }}"><b>{{ t.origem.colaborador.nome }}</b></a><div class="muted pequeno">{{ t.origem.programa }}</div></td>
+      <td data-rotulo="Entra em" class="transf-conta">{% if t.destino %}<a href="/contas/{{ t.destino.id }}"><b>{{ t.destino.colaborador.nome }}</b></a><div class="muted pequeno">{{ t.destino.programa }}</div>{% else %}<span class="muted">—</span>{% endif %}
+        {% if t.mesmo_programa %}<span class="etiqueta futuro">mesmo programa</span>{% endif %}
+        {% if t.saida.status == 'cancelado' %}<span class="etiqueta off">cancelada</span>{% elif t.saida.status == 'historico' %}<span class="etiqueta off" title="Movimento do Manager: não muda o saldo">histórico</span>{% endif %}
+        {% if t.saida.observacao and not t.saida.observacao.startswith("Transferência ") %}<div class="pequeno muted">{{ t.saida.observacao }}</div>{% endif %}</td>
+      <td class="num" data-rotulo="Enviados"><span class="menos">−{{ t.enviados|pontos }}</span></td>
+      <td class="num" data-rotulo="Recebidos">{% if t.recebidos is not none %}<span class="mais">+{{ t.recebidos|pontos }}</span>{% if t.bonus_pct %}<div class="muted pequeno">{{ 'bônus' if t.bonus_pct > 0 else 'paridade' }} {{ '%g'|format(t.bonus_pct) }}%</div>{% endif %}{% else %}—{% endif %}</td>
+      {% if ve_custo %}
+      <td class="num" data-rotulo="Pago para transferir">{% if t.taxa %}<b>{{ t.taxa|dinheiro }}</b>{% else %}<span class="muted">—</span>{% endif %}</td>
+      <td class="num pequeno transf-custo" data-rotulo="Custo no destino">{% if t.custo_no_destino is not none %}{{ t.custo_no_destino|dinheiro }}{% if t.milheiro_no_destino %}<div class="muted">{{ t.milheiro_no_destino|milheiro }}/mil</div>{% endif %}{% if t.taxa and t.custo_levado %}<div class="muted">{{ t.custo_levado|dinheiro }} dos pontos + {{ t.taxa|dinheiro }} da transferência</div>{% endif %}{% endif %}</td>
+      {% endif %}
+      <td class="acoes-linha">
+        {% if opera and t.saida.status == 'ativo' %}
+        <form class="inline" method="post" action="/lancamentos/{{ t.saida.id }}/cancelar"
+              onsubmit="return confirm('Cancelar esta transferência? Os pontos voltam para a conta de origem e o custo das duas contas é recalculado.')">
+          <button class="btn mini fantasma">Cancelar</button></form>
+        {% endif %}
+      </td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% if mais %}<p class="pequeno"><a href="?q={{ q|urlencode }}&programa={{ programa|urlencode }}&entre={{ entre }}&de={{ de }}&ate={{ ate }}&ver={{ ver }}&limite={{ limite * 3 }}">Mostrar mais</a></p>{% endif %}
+{% else %}
+<div class="vazio"><b>Nenhuma transferência com esses filtros</b>{% if opera %}<a href="/transferencias/nova">Fazer uma transferência</a>{% endif %}</div>
+{% endif %}
+{% endblock %}

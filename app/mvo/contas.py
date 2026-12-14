@@ -101,8 +101,10 @@ def recalcular_conta(db: Session, conta: ContaPrograma, hoje: date | None = None
                     emissao.custo_milhas = custo_saida
             if l.tipo == "transferencia_saida" and l.par_id:
                 par = db.get(Lancamento, l.par_id)
-                if par and par.status == "ativo" and par.valor != custo_saida:
-                    par.valor = custo_saida
+                # o destino recebe o custo que os pontos já tinham mais o que se pagou para transferir
+                recebido = round(custo_saida + (par.taxa or 0.0), 2) if par else 0.0
+                if par and par.status == "ativo" and par.valor != recebido:
+                    par.valor = recebido
                     if par.conta_id not in _visitadas:
                         contas_a_refazer.append(par.conta)
 
@@ -194,12 +196,17 @@ def transferir(
     data_credito: date | None = None,
     observacao: str | None = None,
     usuario: str | None = None,
+    taxa: float | None = None,
 ) -> tuple[Lancamento, Lancamento]:
-    """Transfere pontos de uma conta para outra (ex.: Livelo → Smiles com bônus). O custo vai junto."""
+    """Transfere pontos de uma conta para outra: entre programas (Livelo → Smiles com bônus) ou entre contas do
+    mesmo programa (AAdvantage → AAdvantage). O custo dos pontos vai junto; `taxa` é o que se pagou ao programa
+    para transferir e soma-se a esse custo no destino (é o único ajuste financeiro da transferência)."""
     if origem.id == destino.id:
         raise ErroMVO("Escolha contas diferentes para a transferência.")
     if not pontos or pontos <= 0:
         raise ErroMVO("Informe a quantidade de pontos a transferir.")
+    if taxa is not None and taxa < 0:
+        raise ErroMVO("O valor pago pela transferência não pode ser negativo.")
     recebidos = pontos_recebidos or int(round(pontos * (1 + (bonus_pct or 0) / 100)))
     obs = observacao or f"Transferência {origem.programa} → {destino.programa}"
     saida = lancar(db, origem, "transferencia_saida", pontos, data_efetivacao=data_efetivacao,
@@ -208,6 +215,7 @@ def transferir(
                      data_efetivacao=data_credito or data_efetivacao, valor=0.0,
                      observacao=obs + (f" (bônus {bonus_pct:g}%)" if bonus_pct else ""), usuario=usuario,
                      recalcular=False)
+    entrada.taxa = round(taxa, 2) if taxa else None
     saida.par_id, entrada.par_id = entrada.id, saida.id
     db.flush()
     recalcular_conta(db, origem)  # apura o custo da saída e repassa para a entrada

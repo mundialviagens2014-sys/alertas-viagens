@@ -17,6 +17,11 @@
   </div>
 </div>
 
+<nav class="segmentos" aria-label="Partes de Lançamentos" style="margin-bottom:1.1rem">
+  <a class="ativo" href="/lancamentos" aria-current="page">Todos os lançamentos</a>
+  <a href="/transferencias">Transferências</a>
+</nav>
+
 <div class="numeros">
   <div class="numero"><b class="mais">+{{ resumo.entradas|pontos }}</b><span>pontos que entraram</span></div>
   <div class="numero"><b class="menos">−{{ resumo.saidas|pontos }}</b><span>pontos que saíram</span></div>
@@ -56,9 +61,11 @@
       <td><span class="etiqueta {{ 'entrada' if l.entrada else 'saida' }}">{{ l.nome_tipo }}</span>
         {% if l.status == 'historico' %}<span class="etiqueta off" title="Movimento do Manager: não muda o saldo">histórico</span>{% elif l.status != 'ativo' %}<span class="etiqueta off">cancelado</span>{% endif %}
         <div class="pequeno">{% if l.emissao_id %}<a href="/emissoes/{{ l.emissao_id }}">{{ l.observacao or "Emissão" }}</a>{% else %}{{ l.observacao or "" }}{% endif %}</div>
+        {% set par = pares.get(l.id) %}
+        {% if par %}<div class="pequeno">{{ 'Veio de' if l.entrada else 'Foi para' }} <a href="/contas/{{ par.conta.id }}">{{ par.conta.colaborador.nome }} · {{ par.conta.programa }}</a></div>{% endif %}
         <div class="pequeno muted">{% if l.fornecedor %}{{ l.fornecedor.nome }} · {% endif %}{{ l.usuario or "" }}</div></td>
       <td class="num"><span class="{{ 'mais' if l.entrada else 'menos' }}">{{ l.pontos|sinal }}</span></td>
-      {% if ve_custo %}<td class="num pequeno">{% if l.valor is not none %}{{ l.valor|dinheiro }}{% if l.preco_milheiro %}<div class="muted">{{ l.preco_milheiro|milheiro }}/mil</div>{% endif %}{% endif %}</td>{% endif %}
+      {% if ve_custo %}<td class="num pequeno">{% if l.valor is not none %}{{ l.valor|dinheiro }}{% if l.preco_milheiro %}<div class="muted">{{ l.preco_milheiro|milheiro }}/mil</div>{% endif %}{% if l.taxa %}<div class="muted">inclui {{ l.taxa|dinheiro }} pagos para transferir</div>{% endif %}{% endif %}</td>{% endif %}
       <td class="acoes-linha">
         {% if opera and l.status == 'ativo' and not (l.emissao_id and l.tipo == 'emissao') %}
         <form class="inline" method="post" action="/lancamentos/{{ l.id }}/cancelar"

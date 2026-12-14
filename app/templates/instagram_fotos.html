@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block titulo %}Fotos dos destinos{% endblock %}
+{% block conteudo %}
+<div class="topo">
+  <div>
+    <h1>Fotos dos destinos</h1>
+    <p class="sub">Deixe escolhidas as fotos de cada destino antes de a promoção aparecer. A principal abre na tela da arte; com duas ou mais, o automático reveza entre elas.</p>
+  </div>
+  <div class="ig-acoes"><a class="btn" href="/instagram">← Instagram</a></div>
+</div>
+
+<div class="cartao">
+  <form class="ig-fotos-novo" method="get" action="/instagram/fotos/destino">
+    <label for="lugar"><b>Escolher fotos de outro destino</b></label>
+    <div class="campo-junto">
+      <input id="lugar" name="lugar" list="lista-aeroportos-nomes" placeholder="Cidade ou lugar (ex.: Lisboa, Porto de Galinhas)" required maxlength="70">
+      <button class="btn primario">Abrir</button>
+    </div>
+  </form>
+  <p class="ajuda" style="margin-bottom:0">Abaixo, os destinos das promoções dos últimos 60 dias dentro dos filtros do Instagram ({{ filtros|join(" · ") }}) e os que já têm fotos.
+    {% if not banco %}Sem banco de fotos ligado em Configurações → Instagram, dá para enviar as fotos da agência.{% endif %}</p>
+</div>
+
+<form class="filtros" method="get" action="/instagram/fotos">
+  <input type="search" name="q" value="{{ q }}" placeholder="Filtrar pelo nome do destino" style="max-width:280px">
+  <button class="btn">Filtrar</button>
+  {% if q %}<a href="/instagram/fotos">Limpar</a>{% endif %}
+  {% if sem_pre %}<span class="muted pequeno">{{ sem_pre }} destino{{ "s" if sem_pre != 1 }} com promoção ainda sem fotos pré-selecionadas</span>{% endif %}
+</form>
+
+{% if destinos %}
+<div class="ig-destinos">
+  {% for d in destinos %}
+  <a class="ig-destino {{ 'sem-pre' if not d.pre }}" href="/instagram/fotos/destino?chave={{ d.chave|urlencode }}">
+    <span class="ig-destino-fotos">
+      {% for foto_id in d.pre[:3] %}<img src="/instagram/foto/{{ foto_id }}.jpg?mini=1" alt="" loading="lazy">{% endfor %}
+      {% if not d.pre and d.principal %}<img class="automatica" src="/instagram/foto/{{ d.principal }}.jpg?mini=1" alt="" loading="lazy">{% endif %}
+      {% if not d.pre and not d.principal %}<span class="ig-destino-vazio">sem foto</span>{% endif %}
+    </span>
+    <span class="ig-destino-texto">
+      <b>{{ d.nome }}</b>
+      <small class="muted">{% if d.promocoes %}{{ d.promocoes }} promoç{{ "ão" if d.promocoes == 1 else "ões" }}{% if d.saidas %} · saindo de {{ d.saidas[:2]|join(", ") }}{% endif %}{% else %}sem promoção recente{% endif %}</small>
+      {% if d.pre %}<span class="etiqueta ok">{{ d.pre|length }} foto{{ "s" if d.pre|length != 1 }} pré-selecionada{{ "s" if d.pre|length != 1 }}</span>
+      {% elif d.principal %}<span class="etiqueta revisar">só a foto automática</span>
+      {% else %}<span class="etiqueta revisar">escolher fotos</span>{% endif %}
+    </span>
+  </a>
+  {% endfor %}
+</div>
+{% else %}
+<div class="vazio"><b>Nenhum destino {{ "com esse nome" if q else "por enquanto" }}</b><span>Os destinos aparecem aqui quando chegam promoções dentro dos filtros. Use o campo acima para escolher as fotos de qualquer destino.</span></div>
+{% endif %}
+
+<datalist id="lista-aeroportos-nomes">
+  {% for nome in cidades %}<option value="{{ nome }}"></option>{% endfor %}
+</datalist>
+{% endblock %}

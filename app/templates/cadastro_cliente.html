@@ -36,7 +36,7 @@
     <p>Seu cadastro foi recebido. Quando aparecer uma promoção para o seu trecho, a {{ agencia }} te avisa pelo WhatsApp.</p>
   </section>
 {% else %}
-  <form class="cad-cartao" method="post" action="/cadastro" novalidate data-passos {{ 'data-com-erro' if erros }}>
+  <form class="cad-cartao" method="post" action="/cadastro" novalidate data-passos {{ 'data-com-erro' if erros }} data-lugares="{{ lugares }}">
     <div class="cad-progresso" aria-hidden="true"><span data-barra></span></div>
     <p class="cad-contagem" data-contagem aria-live="polite"></p>
 
@@ -74,13 +74,13 @@
         <label class="cad-opcao"><input type="radio" name="origem" value="outro" {{ 'checked' if dados.origem == 'outro' }} data-outro> <span>Outra cidade</span></label>
       </div>
       <input class="cad-campo cad-outro" name="origem_outra" maxlength="120" placeholder="Qual cidade?" aria-label="Qual cidade?"
-             value="{{ dados.origem_outra or '' }}" data-campo-outro>
+             value="{{ dados.origem_outra or '' }}" data-campo-outro data-cidades>
     </fieldset>
 
     <section class="cad-passo" data-passo>
       <label class="cad-pergunta" for="destino">Para onde você quer viajar? <span class="cad-obrig">*</span></label>
-      <p class="cad-ajuda">Um ou mais destinos. Exemplo: Rio de Janeiro, São Paulo, Paris</p>
-      <input class="cad-campo" id="destino" name="destino" maxlength="300" required value="{{ dados.destino or '' }}">
+      <p class="cad-ajuda">Escreva a cidade, não o país. Pode ser mais de uma. Exemplo: Rio de Janeiro, Lisboa, Paris</p>
+      <input class="cad-campo" id="destino" name="destino" maxlength="300" required value="{{ dados.destino or '' }}" data-cidades>
     </section>
 
     <fieldset class="cad-passo" data-passo>

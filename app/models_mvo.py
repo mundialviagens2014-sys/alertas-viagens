@@ -317,6 +317,8 @@ class Lancamento(Base):
     fornecedor_id: Mapped[int | None] = mapped_column(ForeignKey("fornecedores.id", ondelete="SET NULL"))
     emissao_id: Mapped[int | None] = mapped_column(ForeignKey("emissoes.id", ondelete="SET NULL"), index=True)
     par_id: Mapped[int | None] = mapped_column(Integer, index=True)  # transferência: o lançamento da outra conta
+    # transferência recebida: R$ pago para transferir (taxa do programa). Soma-se ao custo que veio da origem
+    taxa: Mapped[float | None] = mapped_column(Float)
     id_manager: Mapped[int | None] = mapped_column(Integer, index=True)  # lançamento trazido do Manager (histórico)
     observacao: Mapped[str | None] = mapped_column(Text)
     status: Mapped[str] = mapped_column(String(15), default="ativo", index=True)  # ativo, cancelado

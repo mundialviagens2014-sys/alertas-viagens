@@ -27,11 +27,11 @@ from urllib.parse import urlsplit
 
 import httpx
 from PIL import Image, ImageOps
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from .. import aeroportos
-from ..models import FotoDestino, Promocao
+from ..models import FotoDestino, PostInstagram, Promocao
 
 log = logging.getLogger(__name__)
 PEXELS_BUSCA = "https://api.pexels.com/v1/search"
@@ -103,12 +103,15 @@ def reduzir(dados: bytes) -> tuple[bytes, int, int]:
 
 
 def guardar(db: Session, chave: str, nome: str, dados: bytes, fonte: str = "agencia", credito: str | None = None,
-            link: str | None = None, externo_id: str | None = None) -> FotoDestino:
-    """Guarda a foto e faz dela a escolhida do destino (as outras continuam guardadas, para voltar)."""
+            link: str | None = None, externo_id: str | None = None, pre: bool = False) -> FotoDestino:
+    """Guarda a foto e faz dela a escolhida do destino (as outras continuam guardadas, para voltar).
+    `pre`: a foto entra na pré-seleção do destino e só vira a principal se o destino ainda não tiver uma."""
     jpeg, largura, altura = reduzir(dados)
-    db.execute(update(FotoDestino).where(FotoDestino.chave == chave).values(escolhida=False))
+    principal = not pre or escolhida(db, chave) is None
+    if principal:
+        db.execute(update(FotoDestino).where(FotoDestino.chave == chave).values(escolhida=False))
     foto = FotoDestino(chave=chave, nome=nome[:120], fonte=fonte, credito=credito, link=link, externo_id=externo_id,
-                       largura=largura, altura=altura, dados=jpeg, escolhida=True)
+                       largura=largura, altura=altura, dados=jpeg, escolhida=principal, pre=pre)
     db.add(foto)
     db.flush()
     return foto
@@ -125,6 +128,81 @@ def escolher_guardada(db: Session, foto_id: int) -> FotoDestino | None:
 
 def guardadas(db: Session, chave: str) -> list[FotoDestino]:
     return list(db.scalars(select(FotoDestino).where(FotoDestino.chave == chave).order_by(FotoDestino.id.desc())))
+
+
+# ---------------------------------------------------------------- pré-seleção por destino
+# A equipe escolhe com calma as fotos de cada destino (Instagram → Fotos dos destinos), antes de a promoção
+# aparecer. A principal é a que abre na tela da arte; o automático reveza entre as pré-selecionadas.
+
+
+def pre_selecionadas(db: Session, chave: str) -> list[FotoDestino]:
+    """As fotos pré-selecionadas do destino, a principal primeiro."""
+    if not chave:
+        return []
+    return list(db.scalars(select(FotoDestino).where(FotoDestino.chave == chave, FotoDestino.pre.is_(True))
+                           .order_by(FotoDestino.escolhida.desc(), FotoDestino.id)))
+
+
+def incluir_na_pre(db: Session, foto: FotoDestino) -> None:
+    foto.pre = True
+    if escolhida(db, foto.chave) is None:
+        foto.escolhida = True
+    db.flush()
+
+
+def tirar_da_pre(db: Session, foto: FotoDestino) -> None:
+    """Tira a foto da pré-seleção (continua guardada). Se era a principal, a principal passa a ser outra
+    pré-selecionada, quando houver."""
+    foto.pre = False
+    db.flush()
+    if foto.escolhida:
+        outras = pre_selecionadas(db, foto.chave)
+        if outras:
+            foto.escolhida = False
+            outras[0].escolhida = True
+            db.flush()
+
+
+def tornar_principal(db: Session, foto: FotoDestino) -> None:
+    db.execute(update(FotoDestino).where(FotoDestino.chave == foto.chave).values(escolhida=False))
+    foto.escolhida = True
+    foto.pre = True
+    db.flush()
+
+
+def foto_da_vez(db: Session, chave: str) -> FotoDestino | None:
+    """Entre as pré-selecionadas do destino, a que está há mais tempo sem ir num post (a nunca usada primeiro).
+    None quando o destino tem menos de duas: aí vale a principal."""
+    opcoes = pre_selecionadas(db, chave)
+    if len(opcoes) < 2:
+        return None
+    usos = dict(db.execute(select(PostInstagram.foto_id, func.max(PostInstagram.id)).where(
+        PostInstagram.foto_id.in_([f.id for f in opcoes])).group_by(PostInstagram.foto_id)).all())
+    return min(opcoes, key=lambda f: (usos.get(f.id, 0), not f.escolhida, f.id))
+
+
+def chave_do_lugar(texto: str) -> tuple[str, str, str]:
+    """(chave, nome, busca) de um destino digitado: a cidade do aeroporto, quando o sistema conhece; senão o
+    próprio lugar ("Porto de Galinhas"), como nos pacotes e hotéis."""
+    texto = " ".join((texto or "").split())[:70]
+    if not texto:
+        return "", "", ""
+    codigo = aeroportos.resolver(texto)
+    if codigo:
+        cidade = aeroportos.grupo(codigo) or codigo
+        nome = aeroportos.nome_curto(cidade)
+        return cidade, nome, f"{nome} Brasil" if cidade in aeroportos.BRASIL or codigo in aeroportos.BRASIL else nome
+    return "lugar:" + aeroportos.sem_acento(texto), texto, texto
+
+
+def lugar_da_chave(db: Session, chave: str) -> tuple[str, str]:
+    """(nome, busca) de uma chave de foto já conhecida ("LIS" ou "lugar:porto de galinhas")."""
+    if chave.startswith("lugar:"):
+        nome = db.scalar(select(FotoDestino.nome).where(FotoDestino.chave == chave).order_by(FotoDestino.id.desc()))
+        nome = nome or chave.removeprefix("lugar:").title()
+        return nome, nome
+    nome = aeroportos.nome_curto(chave)
+    return nome, f"{nome} Brasil" if chave in aeroportos.BRASIL else nome
 
 
 # ---------------------------------------------------------------- bancos de fotos
@@ -249,8 +327,8 @@ def endereco_valido(nome_servico: str, endereco: str) -> bool:
 
 
 def baixar(db: Session, chave: str, nome: str, opcao: dict, nome_servico: str = "",
-           cliente_http: httpx.Client | None = None) -> FotoDestino:
-    """Baixa a foto escolhida do banco de fotos e guarda como a foto do destino."""
+           cliente_http: httpx.Client | None = None, pre: bool = False) -> FotoDestino:
+    """Baixa a foto escolhida do banco de fotos e guarda como a foto do destino (`pre`: na pré-seleção)."""
     nome_servico = nome_servico or opcao.get("servico") or "pexels"
     rotulo = SERVICOS.get(nome_servico, nome_servico)
     cliente = cliente_http or httpx.Client(timeout=TIMEOUT, follow_redirects=True, headers={"User-Agent": AGENTE})
@@ -267,7 +345,7 @@ def baixar(db: Session, chave: str, nome: str, opcao: dict, nome_servico: str = 
     link = opcao.get("link") or ""
     return guardar(db, chave, nome, r.content, fonte=nome_servico, credito=credito(opcao, nome_servico),
                    link=link[:400] if link.startswith(PAGINAS.get(nome_servico, "-")) else None,
-                   externo_id=opcao.get("id"))
+                   externo_id=opcao.get("id"), pre=pre)
 
 
 # ---------------------------------------------------------------- Pixabay
@@ -502,11 +580,12 @@ def baixar_pexels(db: Session, chave: str, nome: str, opcao: dict, cliente_http:
 
 
 def foto_da_promocao(db: Session, p: Promocao, conf: dict | str = "", buscar: bool = True,
-                     cliente_http: httpx.Client | None = None) -> FotoDestino | None:
+                     cliente_http: httpx.Client | None = None, rodizio: bool = False) -> FotoDestino | None:
     """A foto escolhida do destino; sem foto guardada e com o banco de fotos configurado, busca, guarda e devolve a
-    primeira. Falha no banco de fotos não impede a arte (sai com o fundo da marca): fica só no log."""
+    primeira. Falha no banco de fotos não impede a arte (sai com o fundo da marca): fica só no log.
+    `rodizio` (o automático): com duas ou mais fotos pré-selecionadas, vai a que está há mais tempo sem uso."""
     chave, nome, busca = chave_e_nome(p)
-    foto = escolhida(db, chave)
+    foto = (foto_da_vez(db, chave) if rodizio else None) or escolhida(db, chave)
     nome_servico, _ = servico(conf)
     if foto or not (buscar and chave and nome_servico):
         return foto

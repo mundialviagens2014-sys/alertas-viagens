@@ -108,7 +108,11 @@ def test_comissao_do_mes_sem_vendedor_marcado_vale_quem_emitiu(db):
         assert "Julia Vendas" not in tela.text and "Comissões por vendedor" not in tela.text
         assert tela.text.count('class="codigo"') == 2
         # ele não vê custos (nem o lucro das vendas dele); a comissão dele, que agora é 15% da venda, ele vê
-        assert "490" not in tela.text and "Lucro (sua parte)" not in tela.text
+        # (sem o número de versão dos arquivos da página, "?v=…", que muda a cada publicação e pode conter "490")
+        import re
+
+        sem_versao = re.sub(r"\?v=\w+", "", tela.text)
+        assert "490" not in sem_versao and "Lucro (sua parte)" not in tela.text
         assert "R$ 120,00" in tela.text and "15% sobre a venda" in tela.text
         # planilhas, percentuais e metas são só do Administrador
         assert emissor.get("/comissoes/2026-10.xlsx").status_code == 403

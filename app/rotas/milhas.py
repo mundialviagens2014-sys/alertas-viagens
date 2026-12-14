@@ -40,6 +40,7 @@ from ..mvo.contas import (
     so_digitos,
     transferir,
 )
+from ..mvo import transferencias as transf
 from ..mvo.exclusoes import excluir_colaborador, excluir_conta, excluir_fornecedor
 from ..permissoes import pode
 from ..programas import parece_programa
@@ -47,6 +48,7 @@ from ..servicos import formatar_telefone, normalizar_telefone
 from ..mvo.mil import ler_mil
 from ..web import (
     Inteiro,
+    _dinheiro,
     avisar,
     checar_exportar,
     destino_seguro,
@@ -429,6 +431,7 @@ def ver_conta(conta_id: int, request: Request, todos: Inteiro = 0, db: Session =
     from ..mvo.validade import restos as restos_validade
 
     return render(request, "mvo/conta.html", usuario, conta=conta, lancamentos=lancamentos, total=total,
+                  pares=transf.pares_dos_lancamentos(db, lancamentos),
                   lotes_validade=restos_validade(db, [conta.id]).get(conta.id, []), hoje_validade=date.today(),
                   todos=todos, sit=sit, cfg=cfg, desde=desde, passageiros=passageiros, fornecedores=fornecedores,
                   tipos=tipos_permitidos(usuario), hoje_iso=date.today().isoformat())
@@ -580,7 +583,7 @@ def lista_lancamentos(
     }
     return render(request, "mvo/lancamentos.html", usuario, lancamentos=lancs, mais=mais, limite=limite,
                   programa=programa, tipo=tipo, q=q, de=de, ate=ate, ver=ver, resumo=resumo,
-                  programas=programas_cadastrados(db))
+                  programas=programas_cadastrados(db), pares=transf.pares_dos_lancamentos(db, lancs))
 
 
 @rotas.get("/lancamentos/novo", response_class=HTMLResponse)
@@ -644,6 +647,46 @@ def cancelar(lanc_id: int, request: Request, db: Session = Depends(get_db), usua
 # ---------------------------------------------------------------- transferências
 
 
+@rotas.get("/transferencias", response_class=HTMLResponse)
+def lista_transferencias(
+    request: Request, programa: str = "", q: str = "", de: str = "", ate: str = "", entre: str = "",
+    ver: str = "ativas", limite: Inteiro = 300, formato: str = "", db: Session = Depends(get_db),
+    usuario: Usuario = Depends(pode_ver),
+):
+    """Acompanhamento das transferências: uma linha por transferência (o que saiu, o que chegou e o valor pago)."""
+    entre = entre if entre in ("mesmo", "outros") else ""
+    ver = ver if ver in ("ativas", "canceladas", "todas") else "ativas"
+    filtros = dict(programa=programa, q=q, inicio=ler_data(de), fim=ler_data(ate), entre=entre, ver=ver)
+    if quer_planilha(formato):
+        checar_exportar(usuario)
+        nome = lambda c: f"{c.colaborador.nome} · {c.programa}" if c else None  # noqa: E731
+        colunas = [
+            Coluna("Data", lambda t: t.saida.data_efetivacao, "data"),
+            Coluna("Crédito no destino", lambda t: t.data_credito, "data"),
+            Coluna("Sai de", lambda t: nome(t.origem)), Coluna("Entra em", lambda t: nome(t.destino)),
+            Coluna("Mesmo programa", lambda t: "Sim" if t.mesmo_programa else "Não"),
+            Coluna("Pontos enviados", lambda t: t.enviados, "pontos"),
+            Coluna("Pontos recebidos", lambda t: t.recebidos, "pontos"),
+            Coluna("Bônus (%)", lambda t: t.bonus_pct),
+        ]
+        if pode(usuario, "custos"):
+            colunas += [Coluna("Valor pago para transferir", lambda t: t.taxa or None, "dinheiro"),
+                        Coluna("Custo que foi junto", lambda t: t.custo_levado, "dinheiro"),
+                        Coluna("Custo no destino", lambda t: t.custo_no_destino, "dinheiro"),
+                        Coluna("R$ por milheiro no destino", lambda t: t.milheiro_no_destino, "dinheiro")]
+        colunas += [Coluna("Status", lambda t: "Cancelada" if t.saida.status == "cancelado" else
+                           "Histórico do Manager" if t.saida.status == "historico" else "Válida"),
+                    Coluna("Observação", lambda t: t.saida.observacao), Coluna("Lançado por", lambda t: t.saida.usuario)]
+        return exportar(request, db, usuario, "Transferências", colunas, transf.listar(db, limite=None, **filtros))
+    limite = max(50, min(limite, 3000))
+    lista = transf.listar(db, limite=limite + 1, **filtros)
+    mais = len(lista) > limite
+    lista = lista[:limite]
+    return render(request, "mvo/transferencias.html", usuario, transferencias=lista, mais=mais, limite=limite,
+                  numeros=transf.numeros(lista), programa=programa, q=q, de=de, ate=ate, entre=entre, ver=ver,
+                  programas=programas_cadastrados(db))
+
+
 @rotas.get("/transferencias/nova", response_class=HTMLResponse)
 def nova_transferencia(request: Request, origem: Inteiro = 0, destino: Inteiro = 0, db: Session = Depends(get_db),
                        usuario: Usuario = Depends(pode_operar)):
@@ -655,11 +698,20 @@ def nova_transferencia(request: Request, origem: Inteiro = 0, destino: Inteiro =
 def criar_transferencia(
     request: Request, origem_id: int = Form(...), destino_id: int = Form(...), pontos: str = Form(...),
     bonus: str = Form(""), recebidos: str = Form(""), data_transferencia: str = Form(""),
-    data_credito: str = Form(""), observacao: str = Form(""),
+    data_credito: str = Form(""), observacao: str = Form(""), valor_pago: str = Form(""),
     db: Session = Depends(get_db), usuario: Usuario = Depends(pode_operar),
 ):
     origem, destino = _conta_ou_404(db, origem_id), _conta_ou_404(db, destino_id)
     qtd = ler_mil(pontos) or 0
+    # o valor pago para transferir vira custo dos pontos: só quem vê custos lança (como nas compras)
+    taxa = ler_numero(valor_pago) if pode(usuario, "custos") else None
+    # entre contas do mesmo programa (AA → AA) o valor pago é o único ajuste financeiro: tem de ser informado
+    # (0 quando o programa não cobrou), para a transferência não entrar sem custo por esquecimento
+    if pode(usuario, "custos") and transf.mesmo_programa(origem, destino) and origem.id != destino.id and taxa is None:
+        avisar(request, "Contas do mesmo programa: informe o valor pago pela transferência (0 se não houve cobrança).",
+               "erro")
+        return voltar(f"/transferencias/nova?origem={origem.id}&destino={destino.id}")
+    taxa = taxa or 0.0
     if qtd > origem.saldo:
         avisar(request, f"A conta de origem tem {formatar_pontos(origem.saldo)} pontos.", "erro")
         return voltar(f"/transferencias/nova?origem={origem.id}&destino={destino.id}")
@@ -667,15 +719,17 @@ def criar_transferencia(
         saida, entrada = transferir(db, origem, destino, qtd, bonus_pct=ler_numero(bonus) or 0.0,
                                     pontos_recebidos=ler_mil(recebidos) or None,
                                     data_efetivacao=ler_data(data_transferencia), data_credito=ler_data(data_credito),
-                                    observacao=_texto(observacao), usuario=usuario.nome)
+                                    observacao=_texto(observacao), usuario=usuario.nome, taxa=taxa)
     except ErroMVO as erro:
         avisar(request, str(erro), "erro")
         return voltar(f"/transferencias/nova?origem={origem.id}&destino={destino.id}")
+    pago = f" · pago para transferir: {_dinheiro(taxa)}" if taxa else ""
     registrar(db, usuario, "transferencia", f"conta:{origem.id}",
               f"{formatar_pontos(qtd)} de {_descricao(origem)} → {formatar_pontos(entrada.pontos)} em "
-              f"{_descricao(destino)}", ip_de(request))
+              f"{_descricao(destino)}{pago}", ip_de(request))
     db.commit()
-    avisar(request, f"Transferência registrada: {formatar_pontos(entrada.pontos)} pontos entram em {_descricao(destino)}.")
+    avisar(request, f"Transferência registrada: {formatar_pontos(entrada.pontos)} pontos entram em "
+                    f"{_descricao(destino)}{pago}.")
     return voltar(f"/contas/{destino.id}")
 
 

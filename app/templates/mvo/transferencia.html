@@ -2,12 +2,13 @@
 {% block titulo %}Transferência entre contas{% endblock %}
 {% from "_mil.html" import campo_mil %}
 {% block conteudo %}
+{% set ve_custo = pode(usuario, "custos") %}
 <div class="topo">
   <div>
     <h1>Transferência entre contas</h1>
-    <p class="sub">Ex.: Livelo → Smiles com bônus. Os pontos saem de uma conta e entram na outra levando o custo junto.</p>
+    <p class="sub">Entre programas (Livelo → Smiles com bônus) ou entre contas do mesmo programa (AAdvantage → AAdvantage, Accor → Accor). Os pontos saem de uma conta e entram na outra levando o custo junto.</p>
   </div>
-  <a class="btn" href="/lancamentos">← Lançamentos</a>
+  <div class="acoes"><a class="btn" href="/transferencias">Transferências feitas</a><a class="btn" href="/lancamentos">← Lançamentos</a></div>
 </div>
 
 {% if not grupos %}
@@ -32,6 +33,13 @@
           <div><label for="recebidos">Pontos recebidos</label>{{ campo_mil("recebidos", id="recebidos", exemplo="40", vazio="calculado pelo bônus") }}</div>
         </div>
         <p class="ajuda">Se a paridade não for 1 para 1, digite direto os pontos recebidos (também em mil).</p>
+        <p class="aviso alerta" id="mesmo-programa" hidden style="margin:.8rem 0 0"><b>Contas do mesmo programa.</b> Os pontos só mudam de conta e levam o custo que já tinham. {% if ve_custo %}O único ajuste financeiro é o valor pago ao programa para transferir: preencha abaixo.{% else %}Se o programa cobrou para transferir, avise quem cuida dos custos.{% endif %}</p>
+        {% if ve_custo %}
+        <div class="campos" style="margin-top:1rem">
+          <div><label for="valor_pago">Valor pago pela transferência (R$)<span id="valor_pago_obrig" hidden> *</span></label><input id="valor_pago" name="valor_pago" type="text" inputmode="decimal" placeholder="ex.: 350,00"></div>
+        </div>
+        <p class="ajuda">O que o programa cobrou para transferir (taxa). Entra no custo dos pontos na conta que recebe. Entre programas diferentes, deixe em branco se não houve cobrança; entre contas do mesmo programa, é obrigatório (digite 0 se não cobraram).</p>
+        {% endif %}
       </section>
       <section class="cartao">
         <h2>4. Datas</h2>
@@ -51,6 +59,8 @@
           <li><span>Entram no destino</span><b data-r="entram">—</b></li>
           <li><span>Origem fica com</span><b data-r="origem">—</b></li>
           <li><span>Destino fica com</span><b data-r="destino">—</b></li>
+          {% if ve_custo %}<li><span>Valor pago</span><b data-r="pago">—</b></li>
+          <li><span>Pago por milheiro recebido</span><b data-r="pago_mil">—</b></li>{% endif %}
         </ul>
         <p class="ajuda" data-r="aviso"></p>
       </div>
@@ -74,6 +84,18 @@
     r('origem', so === null ? '—' : pts(so - p));
     r('destino', sd === null ? '—' : pts(sd + (p ? recebidos : 0)));
     r('aviso', so !== null && p > so ? 'A origem não tem pontos suficientes.' : ($('origem').value && $('origem').value === $('destino').value ? 'Escolha contas diferentes.' : ''));
+    // contas do mesmo programa (AA → AA): o aviso aparece e o bônus não faz sentido sozinho
+    const prog = (sel) => { const o = $(sel).selectedOptions[0]; return o && o.value ? (o.dataset.programa || '').trim().toLowerCase() : ''; };
+    const mesmo = prog('origem') && prog('origem') === prog('destino') && $('origem').value !== $('destino').value;
+    $('mesmo-programa').hidden = !mesmo;
+    if ($('valor_pago')) {
+      $('valor_pago').required = !!mesmo;
+      $('valor_pago_obrig').hidden = !mesmo;
+      const pago = num($('valor_pago').value);
+      const reais = (n) => n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+      r('pago', pago ? reais(pago) : '—');
+      r('pago_mil', pago && recebidos ? reais(pago / recebidos * 1000) : '—');
+    }
   }
   $('form-transf').addEventListener('input', atualizar);
   $('form-transf').addEventListener('change', atualizar);

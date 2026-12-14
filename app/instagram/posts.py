@@ -15,7 +15,7 @@ from ..config import settings
 from ..models import TIPOS_PROMOCAO, FotoDestino, PostInstagram, Promocao
 from ..servicos import TIPOS_VIAGEM, formatar_periodo, formatar_preco, formatar_valor, preco_reais, valor_parcela
 from . import artes, fotos
-from .conf import configuracao, modelos, origens, regioes, so_reais, tipos
+from .conf import configuracao, modelos, origens, regioes, so_reais, tipos, viagem
 
 STATUS = {
     "rascunho": ("Em edição", "neutro"), "pronto": ("Pronto para aprovar", "aviso"), "agendado": ("Agendado", "info"),
@@ -157,7 +157,8 @@ def criar_post(db: Session, p: Promocao, modelo: str, formato: str, quem: str, c
     conf = conf or configuracao(db)
     modelo = modelo if modelo in artes.MODELOS else "destaque"
     formato = formato if formato in artes.FORMATOS else "feed"
-    foto = fotos.foto_da_promocao(db, p, conf)
+    # o automático reveza entre as fotos pré-selecionadas do destino (o feed não repete a mesma foto)
+    foto = fotos.foto_da_promocao(db, p, conf, rodizio=automatico)
     d = dados_da_promocao(db, p, conf)
     post = PostInstagram(
         promocao_id=p.id, titulo=titulo_do_post(d), modelo=modelo, formato=formato,
@@ -194,6 +195,12 @@ def filtrar(q, conf: dict):
     destinos = regioes(conf)
     if len(destinos) < len(aeroportos.REGIOES):  # destino fora da tabela (ou sem código) não tem região: fica de fora
         q = q.where(Promocao.destino.in_(aeroportos.codigos_das_regioes(destinos)))
+    # tipo de viagem: só vale para passagem (pacote, hotel e cruzeiro não têm ida e volta)
+    modo = viagem(conf)
+    if modo == "ida_volta":
+        q = q.where(or_(Promocao.tipo != "passagem", Promocao.tipo_viagem == "ida_volta"))
+    elif modo == "sem_so_ida":
+        q = q.where(or_(Promocao.tipo != "passagem", Promocao.tipo_viagem.is_(None), Promocao.tipo_viagem != "ida"))
     return q
 
 
@@ -219,6 +226,39 @@ def cidades_de_saida(db: Session, dias: int = 60, limite: int = 20) -> list[tupl
     return sorted(contagem.items(), key=lambda x: (-x[1], aeroportos.sem_acento(aeroportos.nome_curto(x[0]))))[:limite]
 
 
+def destinos_para_fotos(db: Session, conf: dict, dias: int = 60) -> list[dict]:
+    """Os destinos para a pré-seleção de fotos: os das promoções recentes dentro dos filtros (com quantas promoções
+    e de onde saem) e os que já têm fotos escolhidas. Primeiro os que ainda não têm pré-seleção, dos mais
+    frequentes para os menos."""
+    desde = datetime.now() - timedelta(days=dias)
+    grupos: dict[str, dict] = {}
+    q = filtrar(select(Promocao).where(Promocao.coletada_em >= desde), conf).order_by(Promocao.coletada_em.desc())
+    for p in db.scalars(q.limit(4000)):
+        chave, nome, busca = fotos.chave_e_nome(p)
+        if not chave:
+            continue
+        g = grupos.setdefault(chave, {"chave": chave, "nome": nome, "busca": busca, "promocoes": 0, "saidas": []})
+        g["promocoes"] += 1
+        saida = aeroportos.nome_curto(p.origem) if p.origem else ""
+        if saida and saida not in g["saidas"]:
+            g["saidas"].append(saida)
+    guardadas = db.execute(select(FotoDestino.id, FotoDestino.chave, FotoDestino.nome, FotoDestino.escolhida,
+                                  FotoDestino.pre).where(FotoDestino.chave != "carrossel",
+                                                         or_(FotoDestino.pre.is_(True), FotoDestino.escolhida.is_(True)))
+                           .order_by(FotoDestino.escolhida.desc(), FotoDestino.id)).all()
+    for foto_id, chave, nome, escolhida, pre in guardadas:
+        g = grupos.setdefault(chave, {"chave": chave, "nome": nome or fotos.lugar_da_chave(db, chave)[0], "busca": "",
+                                      "promocoes": 0, "saidas": []})
+        if pre:
+            g.setdefault("pre", []).append(foto_id)
+        if escolhida:
+            g["principal"] = foto_id
+    for g in grupos.values():
+        g.setdefault("pre", [])
+        g.setdefault("principal", None)
+    return sorted(grupos.values(), key=lambda g: (bool(g["pre"]), -g["promocoes"], aeroportos.sem_acento(g["nome"])))
+
+
 def _lista(itens: list[str], conjuncao: str) -> str:
     return itens[0] if len(itens) == 1 else f"{', '.join(itens[:-1])} {conjuncao} {itens[-1]}"
 
@@ -240,6 +280,11 @@ def resumo_filtros(conf: dict) -> list[str]:
         partes.append("só destinos internacionais")
     else:
         partes.append("para " + _lista([aeroportos.REGIOES_CURTAS[r] for r in destinos], "e"))
+    modo = viagem(conf)
+    if modo == "ida_volta":
+        partes.append("só ida e volta")
+    elif modo == "sem_so_ida":
+        partes.append("sem as de somente ida")
     if so_reais(conf):
         partes.append("preço em reais")
     escolhidos = [t for t in PLURAIS if t in tipos(conf)]

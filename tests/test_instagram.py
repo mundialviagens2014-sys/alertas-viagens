@@ -570,3 +570,159 @@ def test_filtros_pela_tela(db, site):
     site.post("/configuracoes/instagram", data={"acao": "salvar_filtros", "tipo": ["passagem"]})
     conf = configuracao(db)
     assert (conf["origens"], conf["regioes"], conf["so_reais"]) == ("", ",".join(aeroportos.REGIOES), "0")
+
+
+# ---------------------------------------------------------------- só ida e volta, só Fortaleza e fotos pré-selecionadas
+
+
+def test_filtro_do_tipo_de_viagem(db):
+    agora = datetime.now()
+    promos = {
+        "ida_volta": _passagem(db, coletada_em=agora - timedelta(hours=1)),
+        "so_ida": _passagem(db, destino="OPO", tipo_viagem="ida", coletada_em=agora - timedelta(hours=2)),
+        "nao_diz": _passagem(db, destino="MAD", tipo_viagem=None, coletada_em=agora - timedelta(hours=3)),
+        "pacote": _passagem(db, tipo="pacote", origem=None, destino="CUN", lugar="Cancún", titulo="Cancún", preco=4999.0,
+                            tipo_viagem=None, coletada_em=agora - timedelta(hours=4)),
+    }
+    nome = {p.id: chave for chave, p in promos.items()}
+
+    def lista(**filtros):
+        conf = configuracao(db)
+        conf.update(filtros)
+        return [nome[p.id] for p in posts.recentes(db, conf)]
+
+    assert lista() == ["ida_volta", "so_ida", "nao_diz", "pacote"]                 # padrão: todas
+    assert lista(viagem="ida_volta") == ["ida_volta", "pacote"]                    # pacote não tem ida e volta: fica
+    assert lista(viagem="sem_so_ida") == ["ida_volta", "nao_diz", "pacote"]
+    salvar(db, {"viagem": "ida_volta", "origens": "FOR"})
+    db.commit()
+    conf = configuracao(db)
+    assert posts.resumo_filtros(conf)[:3] == ["saindo de Fortaleza", "para qualquer destino", "só ida e volta"]
+    assert posts.proxima_para_o_automatico(db, conf).id == promos["ida_volta"].id
+    salvar(db, {"viagem": "qualquer coisa"})
+    assert configuracao(db)["viagem"] == "todas"
+
+
+def test_ajuste_fortaleza_e_ida_e_volta_roda_uma_vez(db):
+    """O pedido de 14/12: num banco em uso, os filtros passam a Fortaleza e só ida e volta; depois vale a tela."""
+    from app.instagram.conf import AJUSTE_1412, ajuste_fortaleza_ida_e_volta
+    from app.models import EstadoColetor
+
+    # o banco novo dos testes só ganha a marca (os filtros ficam no padrão)
+    assert db.get(EstadoColetor, AJUSTE_1412).valor == "banco novo"
+    assert (configuracao(db)["origens"], configuracao(db)["viagem"]) == ("", "todas")
+
+    # um banco que já estava em uso, com os filtros de 08/12 (Fortaleza e Salvador)
+    db.delete(db.get(EstadoColetor, AJUSTE_1412))
+    salvar(db, {"origens": "FOR,SSA"})
+    _passagem(db)
+    assert ajuste_fortaleza_ida_e_volta(db) is True
+    conf = configuracao(db)
+    assert (conf["origens"], conf["viagem"]) == ("FOR", "ida_volta")
+
+    # a equipe muda depois em Configurações: o ajuste não volta a mexer
+    salvar(db, {"origens": "FOR,REC", "viagem": "todas"})
+    assert ajuste_fortaleza_ida_e_volta(db) is False
+    assert configuracao(db)["origens"] == "FOR,REC"
+
+
+def test_tipo_de_viagem_pela_tela(db, site):
+    _passagem(db)
+    _passagem(db, destino="OPO", tipo_viagem="ida")
+    tela = site.get("/configuracoes/instagram").text
+    assert 'name="viagem"' in tela and "Só ida e volta" in tela
+    site.post("/configuracoes/instagram", data={"acao": "salvar_filtros", "origem": ["FOR"], "tipo": ["passagem"],
+                                                "regiao": list(aeroportos.REGIOES), "preco_reais": "1",
+                                                "viagem": "ida_volta"})
+    assert configuracao(db)["viagem"] == "ida_volta"
+    lista = site.get("/instagram").text
+    assert "Saindo de Fortaleza" in lista and "só ida e volta" in lista
+    assert "Fortaleza → Lisboa" in lista and "Fortaleza → Porto" not in lista
+
+
+def test_pre_selecao_de_fotos_e_rodizio(db):
+    p = _passagem(db)
+    chave = fotos.chave_e_nome(p)[0]
+    assert chave == "LIS"
+    automatica = fotos.guardar(db, chave, "Lisboa", _jpeg())                       # a que o sistema buscou sozinho
+    assert automatica.escolhida and not automatica.pre
+    a = fotos.guardar(db, chave, "Lisboa", _jpeg((200, 40, 40)), pre=True)
+    b = fotos.guardar(db, chave, "Lisboa", _jpeg((40, 200, 40)), pre=True)
+    db.commit()
+    # incluir na pré-seleção não troca a principal que já existia
+    assert fotos.escolhida(db, chave).id == automatica.id
+    assert [f.id for f in fotos.pre_selecionadas(db, chave)] == [a.id, b.id]
+
+    fotos.tornar_principal(db, b)
+    assert [f.id for f in fotos.pre_selecionadas(db, chave)] == [b.id, a.id]
+    # na tela, a arte abre com a principal; o automático reveza entre as pré-selecionadas (a automática fica fora)
+    conf = configuracao(db)
+    assert posts.criar_post(db, p, "destaque", "feed", "Ana", conf).foto_id == b.id
+    usadas = [posts.criar_post(db, p, "destaque", "feed", "automático", conf, automatico=True).foto_id for _ in range(4)]
+    assert usadas == [a.id, b.id, a.id, b.id]
+
+    # tirar a principal passa a vez para a outra; com uma só, não há rodízio
+    fotos.tirar_da_pre(db, b)
+    assert fotos.escolhida(db, chave).id == a.id and fotos.foto_da_vez(db, chave) is None
+    assert posts.criar_post(db, p, "destaque", "feed", "automático", conf, automatico=True).foto_id == a.id
+
+    assert fotos.chave_do_lugar("lisboa") == ("LIS", "Lisboa", "Lisboa")
+    assert fotos.chave_do_lugar("Natal") == ("NAT", "Natal", "Natal Brasil")
+    assert fotos.chave_do_lugar("Porto de Galinhas") == ("lugar:porto de galinhas", "Porto de Galinhas", "Porto de Galinhas")
+
+
+def test_telas_das_fotos_dos_destinos(db, site, monkeypatch):
+    _passagem(db)
+    _passagem(db, destino="OPO")
+    _passagem(db, origem="GRU", destino="MIA")
+    salvar(db, {"origens": "FOR"})
+    db.commit()
+    lista = site.get("/instagram/fotos").text
+    assert "Fotos dos destinos" in lista and "<b>Lisboa</b>" in lista and "<b>Porto</b>" in lista
+    assert "<b>Miami</b>" not in lista                                       # fora do filtro "saindo de Fortaleza"
+    assert "escolher fotos" in lista and "2 destinos com promoção ainda sem fotos" in lista
+    assert "Fotos dos destinos" in site.get("/instagram").text
+
+    # enviar duas fotos da agência para Lisboa: entram na pré-seleção e a primeira vira a principal
+    r = site.post("/instagram/fotos/destino", data={"chave": "LIS", "acao": "enviar"}, files=[
+        ("arquivos", ("a.jpg", _jpeg(), "image/jpeg")), ("arquivos", ("b.jpg", _jpeg((9, 9, 9)), "image/jpeg"))])
+    assert "2 foto(s) incluída(s) na pré-seleção de Lisboa" in r.text and "Principal" in r.text
+    pre = fotos.pre_selecionadas(db, "LIS")
+    assert len(pre) == 2 and pre[0].escolhida and not pre[1].escolhida
+
+    r = site.post("/instagram/fotos/destino", data={"chave": "LIS", "acao": "principal", "foto_id": pre[1].id})
+    assert "foto principal de Lisboa" in r.text
+    db.expire_all()
+    assert fotos.escolhida(db, "LIS").id == pre[1].id
+    r = site.post("/instagram/fotos/destino", data={"chave": "LIS", "acao": "tirar", "foto_id": pre[1].id})
+    db.expire_all()
+    assert [f.id for f in fotos.pre_selecionadas(db, "LIS")] == [pre[0].id] and "Outras fotos guardadas" in r.text
+    r = site.post("/instagram/fotos/destino", data={"chave": "LIS", "acao": "incluir", "foto_id": pre[1].id})
+    assert len(fotos.pre_selecionadas(db, "LIS")) == 2
+    assert "2 fotos pré-selecionadas" in site.get("/instagram/fotos").text
+
+    # foto de um destino não mexe na de outro; destino digitado à mão (lugar sem aeroporto) também abre
+    outra = site.post("/instagram/fotos/destino", data={"chave": "OPO", "acao": "principal", "foto_id": pre[0].id})
+    assert outra.status_code == 404
+    assert "Fotos de Porto de Galinhas" in site.get("/instagram/fotos/destino?lugar=Porto de Galinhas").text
+    assert "Fotos de Lisboa" in site.get("/instagram/fotos/destino?lugar=lisboa").text
+    assert site.get("/instagram/fotos?q=").status_code == 200
+
+    # a busca no banco de fotos (simulada) e a inclusão pela foto do banco
+    gravar(db, "pixabay", "chave-de-teste")
+    db.commit()
+    monkeypatch.setattr(fotos, "buscar_fotos", lambda conf, termo, quantidade=12, **k: [
+        {"id": "77", "foto": "https://pixabay.com/get/x.jpg", "miniatura": "https://cdn.pixabay.com/x.jpg",
+         "fotografo": "Fulano", "link": "https://pixabay.com/photos/77/", "servico": "pixabay", "alt": termo}])
+    achadas = site.get("/instagram/fotos/buscar?busca=Lisboa").json()
+    assert achadas["fotos"][0]["id"] == "77"
+    assert site.get("/instagram/fotos/buscar?busca=").status_code == 400
+    monkeypatch.setattr(fotos, "baixar", lambda db_, chave, nome, opcao, servico, pre=False, **k: fotos.guardar(
+        db_, chave, nome, _jpeg((1, 2, 3)), fonte=servico, credito="Foto: Fulano / Pixabay", pre=pre))
+    r = site.post("/instagram/fotos/destino", data={"chave": "OPO", "acao": "banco", "servico": "pixabay",
+                                                    "endereco": "https://pixabay.com/get/x.jpg", "externo_id": "77",
+                                                    "fotografo": "Fulano", "link": "https://pixabay.com/photos/77/"})
+    assert "Foto incluída na pré-seleção de Porto" in r.text and "Foto: Fulano / Pixabay" in r.text
+    r = site.post("/instagram/fotos/destino", data={"chave": "OPO", "acao": "banco", "servico": "pixabay",
+                                                    "endereco": "https://exemplo.com/x.jpg"})
+    assert r.status_code == 400

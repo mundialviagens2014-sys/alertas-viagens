@@ -188,6 +188,120 @@ APELIDOS: dict[str, str] = {
     "pequim": "PEK", "bangkok": "BKK", "singapura": "SIN", "maldivas": "MLE", "sydney": "SYD",
 }
 
+# Lugares que não são uma cidade com aeroporto: países, estados e regiões (sem acento, minúsculos). O alerta de
+# promoção casa pelo aeroporto, por isso o cadastro pede a cidade e sugere as que conhece:
+# chave -> (nome para mostrar, "país" | "estado" | "região", cidades sugeridas).
+LUGARES_AMPLOS: dict[str, tuple[str, str, tuple[str, ...]]] = {
+    # --- países com cidades na tabela ---
+    "brasil": ("Brasil", "país", ("RIO", "SSA", "SAO")),
+    "portugal": ("Portugal", "país", ("LIS", "OPO", "FAO")),
+    "espanha": ("Espanha", "país", ("MAD", "BCN")),
+    "franca": ("França", "país", ("PAR",)),
+    "italia": ("Itália", "país", ("ROM", "MIL", "VCE")),
+    "inglaterra": ("Inglaterra", "país", ("LON",)),
+    "reino unido": ("Reino Unido", "país", ("LON",)),
+    "alemanha": ("Alemanha", "país", ("FRA", "MUC", "BER")),
+    "holanda": ("Holanda", "país", ("AMS",)),
+    "paises baixos": ("Países Baixos", "país", ("AMS",)),
+    "belgica": ("Bélgica", "país", ("BRU",)),
+    "suica": ("Suíça", "país", ("ZRH", "GVA")),
+    "austria": ("Áustria", "país", ("VIE",)),
+    "republica tcheca": ("República Tcheca", "país", ("PRG",)),
+    "tchequia": ("Tchéquia", "país", ("PRG",)),
+    "irlanda": ("Irlanda", "país", ("DUB",)),
+    "grecia": ("Grécia", "país", ("ATH",)),
+    "turquia": ("Turquia", "país", ("IST",)),
+    "estados unidos": ("Estados Unidos", "país", ("MIA", "MCO", "NYC")),
+    "estados unidos da america": ("Estados Unidos", "país", ("MIA", "MCO", "NYC")),
+    "eua": ("EUA", "país", ("MIA", "MCO", "NYC")),
+    "usa": ("EUA", "país", ("MIA", "MCO", "NYC")),
+    "uk": ("Reino Unido", "país", ("LON",)),
+    "emirados": ("Emirados Árabes", "país", ("DXB",)),
+    "canada": ("Canadá", "país", ("YYZ", "YUL")),
+    "mexico": ("México", "país", ("CUN", "MEX")),
+    "argentina": ("Argentina", "país", ("BUE", "BRC", "MDZ")),
+    "chile": ("Chile", "país", ("SCL",)),
+    "uruguai": ("Uruguai", "país", ("MVD", "PDP")),
+    "paraguai": ("Paraguai", "país", ("ASU",)),
+    "peru": ("Peru", "país", ("LIM", "CUZ")),
+    "colombia": ("Colômbia", "país", ("BOG", "CTG", "MDE")),
+    "equador": ("Equador", "país", ("UIO",)),
+    "republica dominicana": ("República Dominicana", "país", ("PUJ",)),
+    "cuba": ("Cuba", "país", ("HAV",)),
+    "emirados arabes": ("Emirados Árabes", "país", ("DXB",)),
+    "emirados arabes unidos": ("Emirados Árabes Unidos", "país", ("DXB",)),
+    "catar": ("Catar", "país", ("DOH",)),
+    "qatar": ("Catar", "país", ("DOH",)),
+    "israel": ("Israel", "país", ("TLV",)),
+    "egito": ("Egito", "país", ("CAI",)),
+    "africa do sul": ("África do Sul", "país", ("JNB", "CPT")),
+    "angola": ("Angola", "país", ("LAD",)),
+    "japao": ("Japão", "país", ("TYO",)),
+    "coreia do sul": ("Coreia do Sul", "país", ("ICN",)),
+    "coreia": ("Coreia", "país", ("ICN",)),
+    "china": ("China", "país", ("PEK",)),
+    "tailandia": ("Tailândia", "país", ("BKK",)),
+    "australia": ("Austrália", "país", ("SYD",)),
+    # --- países sem cidade na tabela (o cadastro só pede a cidade) ---
+    **{chave: (nome, "país", ()) for chave, nome in {
+        "india": "Índia", "russia": "Rússia", "marrocos": "Marrocos", "indonesia": "Indonésia", "vietna": "Vietnã",
+        "nova zelandia": "Nova Zelândia", "noruega": "Noruega", "suecia": "Suécia", "dinamarca": "Dinamarca",
+        "finlandia": "Finlândia", "polonia": "Polônia", "hungria": "Hungria", "croacia": "Croácia",
+        "escocia": "Escócia", "islandia": "Islândia", "bolivia": "Bolívia", "venezuela": "Venezuela",
+        "costa rica": "Costa Rica", "jamaica": "Jamaica", "bahamas": "Bahamas", "filipinas": "Filipinas",
+        "malasia": "Malásia", "nepal": "Nepal", "quenia": "Quênia", "tanzania": "Tanzânia",
+        "mocambique": "Moçambique", "cabo verde": "Cabo Verde", "arabia saudita": "Arábia Saudita",
+        "jordania": "Jordânia", "romenia": "Romênia", "bulgaria": "Bulgária", "malta": "Malta",
+    }.items()},
+    # --- estados do Brasil (São Paulo e Rio de Janeiro são também cidades: valem como cidade) ---
+    "ceara": ("Ceará", "estado", ("FOR", "JJD", "JDO")),
+    "bahia": ("Bahia", "estado", ("SSA", "BPS", "IOS")),
+    "pernambuco": ("Pernambuco", "estado", ("REC", "FEN", "PNZ")),
+    "rio grande do norte": ("Rio Grande do Norte", "estado", ("NAT",)),
+    "paraiba": ("Paraíba", "estado", ("JPA",)),
+    "alagoas": ("Alagoas", "estado", ("MCZ",)),
+    "sergipe": ("Sergipe", "estado", ("AJU",)),
+    "maranhao": ("Maranhão", "estado", ("SLZ", "IMP")),
+    "piaui": ("Piauí", "estado", ("THE",)),
+    "minas gerais": ("Minas Gerais", "estado", ("BHZ", "UDI")),
+    "minas": ("Minas Gerais", "estado", ("BHZ", "UDI")),
+    "espirito santo": ("Espírito Santo", "estado", ("VIX",)),
+    "parana": ("Paraná", "estado", ("CWB", "IGU", "LDB")),
+    "santa catarina": ("Santa Catarina", "estado", ("FLN", "NVT")),
+    "rio grande do sul": ("Rio Grande do Sul", "estado", ("POA",)),
+    "goias": ("Goiás", "estado", ("GYN",)),
+    "mato grosso": ("Mato Grosso", "estado", ("CGB",)),
+    "mato grosso do sul": ("Mato Grosso do Sul", "estado", ("CGR",)),
+    "distrito federal": ("Distrito Federal", "estado", ("BSB",)),
+    "tocantins": ("Tocantins", "estado", ("PMW",)),
+    "amazonas": ("Amazonas", "estado", ("MAO",)),
+    "para": ("Pará", "estado", ("BEL", "STM")),
+    "amapa": ("Amapá", "estado", ("MCP",)),
+    "roraima": ("Roraima", "estado", ("BVB",)),
+    "rondonia": ("Rondônia", "estado", ("PVH",)),
+    "acre": ("Acre", "estado", ("RBR",)),
+    # --- regiões ---
+    "europa": ("Europa", "região", ("LIS", "PAR", "ROM")),
+    "asia": ("Ásia", "região", ("TYO", "BKK", "DXB")),
+    "africa": ("África", "região", ("JNB", "CPT", "CAI")),
+    "caribe": ("Caribe", "região", ("PUJ", "CUN", "AUA")),
+    "oriente medio": ("Oriente Médio", "região", ("DXB", "DOH", "TLV")),
+    "america do sul": ("América do Sul", "região", ("BUE", "SCL", "LIM")),
+    "america do norte": ("América do Norte", "região", ("MIA", "NYC", "YYZ")),
+    "america central": ("América Central", "região", ("PTY", "CUN")),
+    "oceania": ("Oceania", "região", ("SYD",)),
+    "nordeste": ("Nordeste", "região", ("REC", "SSA", "NAT")),
+    "sudeste": ("Sudeste", "região", ("RIO", "SAO", "BHZ")),
+    "sul do brasil": ("Sul do Brasil", "região", ("POA", "FLN", "CWB")),
+    "regiao sul": ("Região Sul", "região", ("POA", "FLN", "CWB")),
+    "centro-oeste": ("Centro-Oeste", "região", ("BSB", "GYN", "CGB")),
+    "centro oeste": ("Centro-Oeste", "região", ("BSB", "GYN", "CGB")),
+    "regiao norte": ("Região Norte", "região", ("MAO", "BEL")),
+    "exterior": ("Exterior", "região", ()),
+    "internacional": ("Internacional", "região", ()),
+    "nacional": ("Nacional", "região", ()),
+}
+
 # Os códigos do Brasil: a primeira parte da tabela, até a América do Sul ("BUE"). A busca de fotos dos destinos
 # acrescenta "Brasil" ao nome (Natal, Salvador e Bonito, sozinhos, trazem outra coisa).
 BRASIL = frozenset(list(AEROPORTOS)[:list(AEROPORTOS).index("BUE")])
@@ -289,3 +403,60 @@ def codigos_das_regioes(regioes) -> list[str]:
 def opcoes() -> list[tuple[str, str]]:
     """Lista (código, nome) para os campos de seleção do site, ordenada por nome."""
     return sorted(((c, f"{n} ({c})") for c, (n, _) in AEROPORTOS.items()), key=lambda x: sem_acento(x[1]))
+
+
+# ---------------------------------------------------------------- conferência do que o cliente digita
+
+
+def _chave_lugar(texto: str | None) -> str:
+    return " ".join(sem_acento(texto or "").replace(".", " ").split())
+
+
+def lugar_amplo(texto: str | None) -> tuple[str, str, list[str]] | None:
+    """País, estado ou região no lugar da cidade: (nome, "país" | "estado" | "região", cidades sugeridas).
+    None quando o texto é uma cidade conhecida (São Paulo e Rio de Janeiro valem como cidade) ou desconhecido."""
+    if resolver(texto):
+        return None
+    achado = LUGARES_AMPLOS.get(_chave_lugar(texto))
+    if not achado:
+        return None
+    nome_lugar, tipo, codigos = achado
+    return nome_lugar, tipo, [nome_curto(c) for c in codigos]
+
+
+def _lista_ou(nomes: list[str]) -> str:
+    return nomes[0] if len(nomes) == 1 else f"{', '.join(nomes[:-1])} ou {nomes[-1]}"
+
+
+def pedir_cidade(texto: str | None) -> str | None:
+    """A mensagem para quem escreveu um país, estado ou região no lugar da cidade (None se não for o caso)."""
+    amplo = lugar_amplo(texto)
+    if not amplo:
+        return None
+    nome_lugar, tipo, cidades = amplo
+    artigo = "uma" if tipo == "região" else "um"
+    exemplo = f", por exemplo: {_lista_ou(cidades)}" if cidades else ""
+    return f"“{nome_lugar}” é {artigo} {tipo}. Escreva a cidade{exemplo}."
+
+
+def cidades_conhecidas() -> dict[str, str]:
+    """{chave sem acento: nome da cidade} de tudo o que `resolver` aceita pelo nome (sem os códigos)."""
+    cidades = {}
+    for codigo, (exibicao, _) in AEROPORTOS.items():
+        cidades[_chave_lugar(exibicao)] = nome_curto(codigo)
+        cidades.setdefault(_chave_lugar(nome_curto(codigo)), nome_curto(codigo))
+    for apelido, codigo in APELIDOS.items():
+        cidades.setdefault(_chave_lugar(apelido), nome_curto(codigo))
+    return cidades
+
+
+def parecidas(texto: str | None, quantas: int = 2) -> list[str]:
+    """Cidades conhecidas com o nome parecido com o digitado (erro de digitação): "Lisbao" → ["Lisboa"]."""
+    import difflib
+
+    cidades = cidades_conhecidas()
+    achadas = []
+    for chave in difflib.get_close_matches(_chave_lugar(texto), list(cidades), n=quantas * 2, cutoff=0.8):
+        if cidades[chave] not in achadas:
+            achadas.append(cidades[chave])
+    return achadas[:quantas]

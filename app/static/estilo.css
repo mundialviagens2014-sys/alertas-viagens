@@ -2637,3 +2637,41 @@ p.aviso-contrato { padding: .55rem .75rem; border-radius: 8px; background: var(-
 .validade-urgente > b { color: var(--erro, #b42318); }
 .neg-conferir td, .neg-conferir th { padding-left: .5rem; padding-right: .5rem; }
 .neg-conferir input[type="datetime-local"] { min-width: 11.5rem; }
+
+/* Instagram → Fotos dos destinos: a pré-seleção de fotos por destino */
+.ig-fotos-novo { display: grid; gap: .4rem; max-width: 560px; margin-bottom: .6rem; }
+.ig-destinos { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 1rem; }
+.ig-destino { display: grid; grid-template-rows: auto 1fr; overflow: hidden; color: inherit; text-decoration: none; background: var(--papel);
+  border: 1px solid var(--linha); border-radius: 14px; box-shadow: var(--sombra-xs); transition: transform .2s var(--rapido), box-shadow .2s var(--rapido); }
+.ig-destino:hover { transform: translateY(-2px); box-shadow: var(--sombra-md); color: inherit; text-decoration: none; }
+.ig-destino-fotos { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 2px; aspect-ratio: 16 / 9; overflow: hidden;
+  background: linear-gradient(160deg, var(--azul), var(--noite)); }
+.ig-destino-fotos img { display: block; width: 100%; height: 100%; min-width: 0; object-fit: cover; }
+.ig-destino-fotos img.automatica { opacity: .55; }
+.ig-destino-vazio { display: grid; place-items: center; color: rgba(255, 255, 255, .8); font-size: .8rem; font-weight: 600; }
+.ig-destino-texto { display: grid; gap: .3rem; align-content: start; justify-items: start; padding: .75rem .9rem .9rem; }
+.ig-destino-texto b { font-family: var(--titulo); font-size: 1rem; }
+.ig-pre-grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 1rem; }
+.ig-pre { position: relative; margin: 0; overflow: hidden; border: 2px solid var(--linha); border-radius: 12px; background: var(--papel); }
+.ig-pre.principal { border-color: var(--laranja); }
+.ig-pre img { display: block; width: 100%; aspect-ratio: 4 / 5; object-fit: cover; }
+.ig-pre-selo { position: absolute; top: .5rem; left: .5rem; }
+.ig-pre figcaption { display: grid; gap: .45rem; padding: .55rem .6rem .65rem; }
+.ig-pre figcaption small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ig-pre-acoes { display: flex; flex-wrap: wrap; gap: .35rem; }
+.ig-pre-acoes form { margin: 0; }
+.ig-opcoes-pagina { margin-top: .75rem; min-height: 0; }
+.ig-guardada.grande { width: 92px; height: 92px; }
+.ig-enviar-dica { display: block; margin-top: .45rem; }
+@media (max-width: 560px) {
+  .ig-pre-grade { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .6rem; }
+  .ig-pre figcaption { padding: .45rem .45rem .55rem; }
+  .ig-destinos { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .6rem; }
+  .ig-destino-texto { padding: .6rem .65rem .75rem; }
+}
+@media (prefers-reduced-motion: reduce) { .ig-destino { transition: none; } }
+
+/* Transferências: uma linha por transferência */
+.transf-conta { min-width: 11rem; }
+.tabela td.transf-custo { min-width: 9.5rem; max-width: 14rem; white-space: normal; }
+.ajuda:empty { display: none; }

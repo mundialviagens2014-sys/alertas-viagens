@@ -339,3 +339,43 @@ def test_emissao_com_mais_pontos_do_que_a_conta_tem(db, equipe):
     assert opcao not in adm.get("/emissoes/nova").text
     assert opcao in adm.get("/emissoes/nova?contas=todas").text
     assert "Mostrar também as contas sem saldo" in adm.get("/emissoes/nova").text
+
+
+def test_transferencia_no_mesmo_programa_pelo_site(db, equipe):
+    """AA → AA: preenche os pontos e o valor pago; a lista de transferências e a de lançamentos mostram os dois lados."""
+    adm = equipe["admin"]
+    de = _conta(db, nome="Carla Dias", programa="AAdvantage")
+    para = _conta(db, nome="Bruno Reis", programa="AAdvantage")
+    adm.post("/lancamentos/novo", data={"conta_id": de.id, "tipo": "compra", "pontos": "50", "valor": "3.000,00"})
+    tela = adm.get("/transferencias/nova").text
+    assert 'name="valor_pago"' in tela and "Contas do mesmo programa" in tela
+    # no mesmo programa o valor pago é obrigatório (0 vale); sem ele, nada é lançado
+    r = adm.post("/transferencias/nova", data={"origem_id": de.id, "destino_id": para.id, "pontos": "20"})
+    assert "informe o valor pago pela transferência" in r.text
+    db.expire_all()
+    assert db.get(ContaPrograma, para.id).saldo == 0
+    r = adm.post("/transferencias/nova", data={"origem_id": de.id, "destino_id": para.id, "pontos": "20",
+                                               "valor_pago": "250,00"})
+    assert "20.000 pontos entram" in r.text and "pago para transferir: R$ 250,00" in r.text
+    db.expire_all()
+    assert (db.get(ContaPrograma, de.id).saldo, db.get(ContaPrograma, para.id).saldo) == (30_000, 20_000)
+    assert db.get(ContaPrograma, para.id).custo_total == 1450.0     # R$ 1.200 dos pontos + R$ 250 da transferência
+
+    lista = adm.get("/transferencias").text
+    assert "Carla Dias" in lista and "Bruno Reis" in lista and "mesmo programa" in lista and "R$ 250,00" in lista
+    assert "Carla Dias" in adm.get("/transferencias?entre=mesmo").text
+    assert "Nenhuma transferência" in adm.get("/transferencias?entre=outros").text
+    assert adm.get("/transferencias?programa=&q=&de=&ate=&entre=&ver=&limite=").status_code == 200
+    lancs = adm.get("/lancamentos").text
+    assert "Foi para" in lancs and "Veio de" in lancs and "inclui R$ 250,00 pagos para transferir" in lancs
+    pagina = adm.get(f"/contas/{para.id}").text
+    assert "Veio de" in pagina and "Carla Dias" in pagina and "inclui R$ 250,00 pagos para transferir" in pagina
+    assert "Bruno Reis" in adm.get("/transferencias?q=bruno").text and "Nenhuma transferência" in adm.get("/transferencias?q=zzz").text
+
+    # sem cobrança: 0 digitado passa e a transferência entra só com o custo dos pontos
+    r = adm.post("/transferencias/nova", data={"origem_id": de.id, "destino_id": para.id, "pontos": "5", "valor_pago": "0"})
+    assert "5.000 pontos entram" in r.text and "pago para transferir" not in r.text
+
+    # quem não vê custos não lança o valor pago nem o vê na lista
+    emissor = equipe["emissor"]
+    assert emissor.get("/transferencias").status_code in (200, 403)

@@ -17,7 +17,7 @@ CIFRADOS = ("token", "pexels", "pixabay", "unsplash")
 CAMPOS = ("token", "api", "usuario_id", "usuario", "token_renovado_em", "pexels", "pixabay", "unsplash", "wikimedia",
           "openverse", "automatico", "aprovar",
           "horarios", "max_por_dia", "formatos", "modelos", "legenda", "hashtags", "chamada", "creditar_foto", "tipos",
-          "proximo_modelo", "origens", "regioes", "so_reais")
+          "proximo_modelo", "origens", "regioes", "so_reais", "viagem")
 LEGENDA_PADRAO = (
     "✈️ {trecho}\n"
     "💰 {valor} {tipo_viagem}\n"
@@ -37,8 +37,12 @@ PADROES = {
     "hashtags": "#promocao #passagensaereas #viagem #ferias #mundialviagens", "creditar_foto": "1",
     "tipos": "passagem,pacote,hotel,cruzeiro",
     # quais promoções: de qualquer cidade, para qualquer destino, com o preço em reais
-    "origens": "", "regioes": ",".join(aeroportos.REGIOES), "so_reais": "1",
+    "origens": "", "regioes": ",".join(aeroportos.REGIOES), "so_reais": "1", "viagem": "todas",
 }
+# Passagens por tipo de viagem: todas; só as que dizem "ida e volta"; ou todas menos as de "somente ida" (entram
+# também as que não dizem o tipo). Pacote, hotel e cruzeiro não têm tipo de viagem: o filtro não mexe neles.
+VIAGENS = {"todas": "Ida e volta e somente ida", "ida_volta": "Só ida e volta",
+           "sem_so_ida": "Ida e volta e as que não dizem o tipo"}
 VARIAVEIS_LEGENDA = {
     "trecho": "Fortaleza → Lisboa, ou o nome da oferta", "destino": "a cidade ou o lugar", "origem": "a cidade de saída",
     "valor": "R$ 2.389, 12x de R$ 389,90 ou 24.000 milhas", "tipo_viagem": "(ida e volta) ou (somente ida)",
@@ -99,6 +103,8 @@ def salvar(db: Session, dados: dict[str, str]) -> None:
             valor = "1" if valor == "1" else "0"
         elif campo == "so_reais":
             valor = "0" if valor == "0" else "1"
+        elif campo == "viagem":
+            valor = valor if valor in VIAGENS else "todas"
         gravar(db, campo, valor)
 
 
@@ -162,6 +168,33 @@ def regioes(conf: dict) -> list[str]:
 def so_reais(conf: dict) -> bool:
     """Só promoções com o preço em reais (as em milhas entram convertidas pela Lista de preços)."""
     return conf.get("so_reais") != "0"
+
+
+def viagem(conf: dict) -> str:
+    """Quais passagens entram pelo tipo de viagem: "todas", "ida_volta" ou "sem_so_ida"."""
+    escolha = conf.get("viagem") or "todas"
+    return escolha if escolha in VIAGENS else "todas"
+
+
+AJUSTE_1412 = PREFIXO + "ajuste_fortaleza_ida_e_volta"
+
+
+def ajuste_fortaleza_ida_e_volta(db: Session) -> bool:
+    """Pedido do dono em 14/12/2026: os trechos do Instagram passam a ser só os que saem de Fortaleza e só ida e
+    volta. Roda uma vez, num banco que já está em uso (com promoções); depois vale o que estiver em Configurações →
+    Instagram → Quais promoções postar. Devolve True quando mudou os filtros."""
+    from sqlalchemy import func
+
+    from ..models import Promocao
+
+    if db.get(EstadoColetor, AJUSTE_1412):
+        return False
+    em_uso = bool(db.scalar(select(func.count(Promocao.id))))
+    if em_uso:
+        gravar(db, "origens", "FOR")
+        gravar(db, "viagem", "ida_volta")
+    gravar_estado(db, AJUSTE_1412, "feito" if em_uso else "banco novo")
+    return em_uso
 
 
 def apagar_segredos(db: Session) -> None:
