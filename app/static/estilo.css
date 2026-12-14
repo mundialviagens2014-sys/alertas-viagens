@@ -2635,3 +2635,5 @@ p.aviso-contrato { padding: .55rem .75rem; border-radius: 8px; background: var(-
 .etiqueta.vence-ja { background: var(--erro-fundo, #fde8e8); color: var(--erro, #b42318); font-weight: 700; }
 .validade-urgente { border: 1px solid var(--erro, #b42318); border-left-width: 4px; background: var(--erro-fundo, #fde8e8); }
 .validade-urgente > b { color: var(--erro, #b42318); }
+.neg-conferir td, .neg-conferir th { padding-left: .5rem; padding-right: .5rem; }
+.neg-conferir input[type="datetime-local"] { min-width: 11.5rem; }

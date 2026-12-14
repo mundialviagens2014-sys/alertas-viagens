@@ -18,14 +18,14 @@
     {% for l in linhas %}{% set repetida = l.numero_op in repetidas %}
       <tr style="{{ 'opacity:.55' if repetida }}">
         <td>{% if repetida %}<span class="muted pequeno">já registrada</span>{% else %}<input type="checkbox" name="usar_{{ loop.index0 }}" value="1" checked aria-label="Trazer a operação {{ l.numero_op }}" style="width:auto">{% endif %}</td>
-        <td><input name="numero_op_{{ loop.index0 }}" value="{{ l.numero_op }}" inputmode="numeric" aria-label="Nº da operação" style="min-width:10rem"><input type="hidden" name="vendedor_{{ loop.index0 }}" value="{{ l.vendedor }}"></td>
+        <td><input name="numero_op_{{ loop.index0 }}" value="{{ l.numero_op }}" inputmode="numeric" aria-label="Nº da operação" style="min-width:8.5rem"><input type="hidden" name="vendedor_{{ loop.index0 }}" value="{{ l.vendedor }}"></td>
         <td><input type="datetime-local" name="data_{{ loop.index0 }}" value="{{ l.data.strftime('%Y-%m-%dT%H:%M') if l.data else '' }}" aria-label="Data"></td>
         <td><select name="programa_{{ loop.index0 }}" aria-label="Programa"><option value="">{{ l.companhia or 'Escolha…' }}</option>
           {% for p in programas %}<option {{ 'selected' if p == l.programa }}>{{ p }}</option>{% endfor %}</select></td>
         <td style="min-width:8rem">{{ campo_mil("pontos_" ~ loop.index0, l.pontos, exemplo="100") }}</td>
-        <td><input name="valor_{{ loop.index0 }}" value="{{ l.valor|campo if l.valor is not none else '' }}" inputmode="decimal" aria-label="Valor ao vendedor" style="min-width:7rem"></td>
-        <td><select name="modalidade_{{ loop.index0 }}" aria-label="Pagamento">
-          {% for chave, nome in modalidades.items() %}<option value="{{ chave }}" {{ 'selected' if chave == l.modalidade }}>{{ nome }}</option>{% endfor %}</select></td>
+        <td><input name="valor_{{ loop.index0 }}" value="{{ l.valor|campo if l.valor is not none else '' }}" inputmode="decimal" aria-label="Valor ao vendedor" style="min-width:6rem"></td>
+        <td><select name="modalidade_{{ loop.index0 }}" aria-label="Pagamento" style="min-width:10.5rem">
+          {% for chave, nome in (("antecipado", "Antecipado"), ("uso_curto", "Após uso: a cada uso"), ("uso_30", "Após uso: 30 dias")) %}<option value="{{ chave }}" {{ 'selected' if chave == l.modalidade }}>{{ nome }}</option>{% endfor %}</select></td>
       </tr>
     {% endfor %}
     </tbody>
