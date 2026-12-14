@@ -546,8 +546,10 @@ def registrar_promocao(
     datas_texto: str | None = None,
     imagem: bytes | None = None,
     mime: str | None = None,
+    aviso: str | None = None,
 ) -> Resultado:
-    """Salva uma promoção (a partir do texto ou de dados já estruturados) e gera os matches."""
+    """Salva uma promoção (a partir do texto ou de dados já estruturados) e gera os matches. Com `aviso`, ela já
+    nasce "para conferir" (fora do envio automático e da página do cliente até alguém marcar "Conferida")."""
     if dados is None:
         dados = extrair(texto or "")
     if not dados.completa and not (fonte == "site" and (dados.titulo or dados.lugar)):  # site: "A definir" também vale
@@ -584,6 +586,8 @@ def registrar_promocao(
         confianca=dados.confianca,
     )
     promo.alerta = _preco_suspeito(db, promo)
+    if aviso:   # antes de gravar: não existe um instante em que a promoção esteja na fila sem o aviso
+        promo.alerta = (f"{aviso} {promo.alerta}" if promo.alerta else aviso)[:160]
     db.add(promo)
     db.flush()
     if imagem:

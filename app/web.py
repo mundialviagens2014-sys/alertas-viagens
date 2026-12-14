@@ -321,7 +321,7 @@ from .busca import PERIODOS  # noqa: E402
 from .exportar import link_planilha  # noqa: E402
 
 FONTES = {"telegram": "Telegram", "whatsapp": "WhatsApp", "google_flights": "Google Flights", "manual": "Manual",
-          "api": "API", "site": "Site da agência"}
+          "api": "API", "site": "Site da agência", "voemilhas": "Voe Milhas"}
 
 
 LINHAS_POR_VEZ = 100  # linhas que uma lista longa desenha de cada vez (o resto vem em "Mostrar mais")

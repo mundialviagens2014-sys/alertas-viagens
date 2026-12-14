@@ -519,7 +519,8 @@ def ordenar_disponibilidade(linhas: list[LinhaDisponibilidade], ordem: str) -> l
 
 def quem_pode_emitir(db: Session, promos, limite: int = 3) -> dict[int, dict]:
     """Para cada promoção em milhas: as contas com pontos e CPF livre para emitir, a de menor custo primeiro."""
-    em_milhas = [p for p in promos if p.milhas and p.programa and not p.preco]
+    # as do Voe Milhas têm as milhas e também o preço de venda em reais: entram do mesmo jeito
+    em_milhas = [p for p in promos if p.milhas and p.programa and (not p.preco or p.fonte == "voemilhas")]
     if not em_milhas:
         return {}
     linhas = disponibilidade(db, programas={p.programa for p in em_milhas}, incluir_zeradas=False)

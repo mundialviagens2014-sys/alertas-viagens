@@ -575,3 +575,187 @@ def test_resposta_fora_do_formato_nao_vira_resultado(db, falso, monkeypatch):
         with pytest.raises(vm.FalhaVoeMilhas, match=trecho):
             vm.buscar_voos(db, origem="FOR", destino="GRU", data=IDA, programas=["Smiles"])
     assert vm.creditos_do_mes(db) == 0 and all(l.erro for l in db.query(BuscaVoeMilhas))
+
+
+# ---------------------------------------------------------------- o mais barato vai para a Fila de envio
+
+
+def _cliente(db, nome, telefone, **interesse):
+    from app.models import Cliente, Interesse
+
+    c = Cliente(nome=nome, telefone=telefone, consentimento=True)
+    c.interesses.append(Interesse(**interesse))
+    db.add(c)
+    db.commit()
+    return c
+
+
+def _do_voemilhas(db):
+    from app.models import Promocao
+
+    db.expire_all()
+    return db.query(Promocao).filter_by(fonte="voemilhas").order_by(Promocao.id).all()
+
+
+def test_mais_barato_da_busca_vai_para_a_fila_para_conferir(db, equipe, falso):
+    from app.models import Cliente
+    from app.servicos import visivel_na_pagina
+
+    db.add(PrecoPrograma(programa="Smiles", tipo_negocio="B2C", preco_venda=20.0, limite_pontos=0))
+    db.commit()
+    _cliente(db, "Ana Lima", "5585981110001", origem="FOR", destino="GRU")                        # qualquer data, sem teto
+    _cliente(db, "Bia Souza", "5585981110002", origem="FOR", destino="GRU", preco_maximo=400.0)   # o preço passa do teto
+    _cliente(db, "Caio Reis", "5585981110003", origem="FOR", destino="GRU",
+             periodo_inicio=IDA + timedelta(days=60), periodo_fim=IDA + timedelta(days=90))       # quer outra época
+    _cliente(db, "Duda Melo", "5585981110004", origem="FOR", destino="LIS")                       # quer outro destino
+    _cliente(db, "Edu Paz", "5585981110005", origem="FOR", destino="GRU", periodo_inicio=IDA, periodo_fim=IDA)
+    emissor, adm = equipe["emissor"], equipe["admin"]
+    so_ida = {"origem": "FOR", "destino": "GRU", "data_ida": IDA.isoformat(), "programa": ["Smiles", "Latam"]}
+
+    # só ida: o voo mais barato (Smiles, 24.500 milhas; pela Lista de preços, R$ 490 + R$ 48,92 de taxa)
+    r = emissor.post("/voos/buscar", data=so_ida)
+    assert ("O mais barato (Smiles, 24.500 milhas, R$ 538,92 por pessoa) entrou na Fila de envio para conferir: "
+            "2 clientes querem esse trecho") in r.text
+    (promo,) = _do_voemilhas(db)
+    busca = db.query(BuscaVoeMilhas).one()
+    assert (promo.origem, promo.destino, promo.milhas, promo.programa, promo.preco) == ("FOR", "GRU", 24500, "Smiles", 538.92)
+    assert (promo.data_inicio, promo.data_fim, promo.tipo_viagem, promo.companhia) == (IDA, IDA, "ida", "GOL")
+    assert (promo.link_fonte, promo.fonte_detalhe, promo.status) == (f"/voos?ida={busca.id}", "busca de Emissor", "ativa")
+    assert "G3 1612" in promo.texto_original and "24.500 milhas + R$ 48,92 de taxa" in promo.texto_original
+    assert "Preço de venda pela Lista de preços (cliente final): R$ 538,92 por pessoa" in promo.texto_original
+    assert {m.cliente.nome for m in promo.matches} == {"Ana Lima", "Edu Paz"}
+    # para conferir: fora da página do cliente e do envio automático (que pula o que precisa de revisão) até o "Conferida"
+    assert promo.precisa_revisao and promo.alerta.startswith("Voo achado no Voe Milhas (o mais barato da busca)")
+    assert not any(visivel_na_pagina(m) for m in promo.matches)
+    fila = adm.get("/?ver=revisar").text
+    assert "Revisar antes de enviar" in fila and "Voo achado no Voe Milhas" in fila
+    assert '<span class="etiqueta voemilhas">Voe Milhas</span> busca de Emissor' in fila
+    assert f'href="/voos?ida={busca.id}"' in fila and "Abrir a busca no Voe Milhas" in fila
+    assert '<option value="voemilhas"' in fila                                # o filtro "Toda fonte" ganhou a opção
+    # a equipe vê as milhas por trás do preço e, com uma conta que tem os pontos, quem pode emitir
+    assert "24.500 milhas Smiles + taxas, pelo preço da Lista de preços" in fila
+    assert "Quem pode emitir" in fila and "Nenhuma conta Smiles com 24.500 pontos" in fila
+    conta = ContaPrograma(colaborador=Colaborador(nome="Marcos Prado", cpf="12345678909"), programa="Smiles")
+    db.add(conta)
+    db.flush()
+    lancar(db, conta, "compra", 300000, preco_milheiro=15.0)
+    db.commit()
+    fila = adm.get("/?ver=revisar").text
+    assert "Marcos Prado" in fila and "Nenhuma conta Smiles" not in fila
+    # a página do cliente não mostra a promoção antes da conferência
+    ana = db.query(Cliente).filter_by(nome="Ana Lima").one()
+    assert "538,92" not in adm.get(f"/para-voce/{ana.token_pagina}").text
+
+    # a mesma busca de novo (resposta guardada): nada em dobro e sem repetir o recado
+    r = emissor.post("/voos/buscar", data=so_ida)
+    assert "sem gastar crédito" in r.text and "Fila de envio para conferir" not in r.text and "já tinha ido" not in r.text
+    assert len(_do_voemilhas(db)) == 1
+    # buscar de novo de verdade (gasta crédito): o mesmo preço na mesma data continua sendo uma promoção só
+    r = emissor.post("/voos/buscar", data={**so_ida, "forcar": "1"})
+    assert "O mais barato (Smiles, 24.500 milhas, R$ 538,92 por pessoa) já tinha ido para a Fila de envio" in r.text
+    assert len(_do_voemilhas(db)) == 1
+
+    # alguém confere: a promoção segue o caminho das outras
+    assert "Promoção marcada como conferida" in adm.post(f"/promocoes/{promo.id}/conferir").text
+    (promo,) = _do_voemilhas(db)
+    assert not promo.precisa_revisao and all(visivel_na_pagina(m) for m in promo.matches)
+    # na página do cliente vai o preço; nada do que é interno (de onde veio, as milhas, a Lista de preços)
+    pagina = adm.get(f"/para-voce/{ana.token_pagina}").text
+    assert "538,92" in pagina and "Lista de preços" not in pagina and "Voe Milhas" not in pagina and "24.500" not in pagina
+    # executiva é cotação sob medida: não vira alerta
+    r = emissor.post("/voos/buscar", data={**so_ida, "cabine": "business", "data_ida": (IDA + timedelta(days=9)).isoformat()})
+    assert "Ida: 2 voos" in r.text and "Fila de envio para conferir" not in r.text and len(_do_voemilhas(db)) == 1
+
+    # trecho que ninguém pediu: nada vai para a fila
+    r = emissor.post("/voos/buscar", data={**so_ida, "destino": "REC"})
+    assert "Nenhum cliente cadastrado quer FOR → REC nessas datas" in r.text and len(_do_voemilhas(db)) == 1
+
+    # programa sem preço na Lista de preços: a promoção vai com as milhas (e o texto de conferência avisa)
+    r = emissor.post("/voos/buscar", data={**so_ida, "data_ida": (IDA + timedelta(days=1)).isoformat(), "programa": ["Latam"]})
+    assert "O mais barato (LATAM Pass, 31.000 milhas) entrou na Fila de envio para conferir" in r.text
+    latam = _do_voemilhas(db)[-1]
+    assert (latam.milhas, latam.programa, latam.preco, latam.companhia) == (31000, "LATAM Pass", None, "LATAM")
+    assert "Sem preço na Lista de preços" in latam.texto_original
+    assert {m.cliente.nome for m in latam.matches} == {"Ana Lima", "Bia Souza"}   # sem valor em reais, o teto não corta
+
+
+def test_ida_e_volta_vira_uma_promocao_so_do_mesmo_programa(db, equipe, falso, monkeypatch):
+    from app import voemilhas_fila
+
+    db.add_all([PrecoPrograma(programa="Smiles", tipo_negocio="B2C", preco_venda=20.0, limite_pontos=0),
+                PrecoPrograma(programa="LATAM Pass", tipo_negocio="B2C", preco_venda=25.0, limite_pontos=0)])
+    db.commit()
+    _cliente(db, "Ana Lima", "5585981110001", origem="FOR", destino="GRU")
+    _cliente(db, "Gil Rocha", "5511981110006", origem="GRU", destino="FOR")       # mora em São Paulo: a volta não é para ele
+    emissor = equipe["emissor"]
+    ida_e_volta = {"origem": "FOR", "destino": "GRU", "data_ida": IDA.isoformat(), "data_volta": VOLTA.isoformat(),
+                   "passageiros": "3", "programa": ["Smiles", "Latam"]}
+
+    r = emissor.post("/voos/buscar", data=ida_e_volta)
+    # o par mais barato do mesmo programa, pelo preço de UMA pessoa (a busca foi para 3): 2 × (R$ 490 + R$ 48,92)
+    assert ("O mais barato (Smiles, 49.000 milhas, R$ 1.077,84 por pessoa) entrou na Fila de envio para conferir: "
+            "1 cliente quer esse trecho") in r.text
+    (promo,) = _do_voemilhas(db)
+    ida, volta = db.query(BuscaVoeMilhas).order_by(BuscaVoeMilhas.id).all()
+    assert (promo.origem, promo.destino, promo.milhas, promo.preco, promo.tipo_viagem) == ("FOR", "GRU", 49000, 1077.84, "ida_volta")
+    assert (promo.data_inicio, promo.data_fim, promo.link_fonte) == (IDA, VOLTA, f"/voos?ida={ida.id}&volta={volta.id}")
+    assert [m.cliente.nome for m in promo.matches] == ["Ana Lima"]
+    assert "Ida: FOR → GRU" in promo.texto_original and "Volta: GRU → FOR" in promo.texto_original
+    assert "49.000 milhas + R$ 97,84 de taxas, por pessoa" in promo.texto_original
+
+    # ida e volta sem programa em comum: não dá para montar uma promoção de um programa só
+    class CadaSentidoUmPrograma(VoeMilhasFalso):
+        def __call__(self, pedido):
+            if pedido.url.path == "/v1/flights/search":
+                self.com_voo = {"Smiles"} if json.loads(pedido.content)["origin"] == "FOR" else {"Latam"}
+            return super().__call__(pedido)
+
+    monkeypatch.setattr(vm, "_novo_cliente", CadaSentidoUmPrograma().cliente)
+    outro_dia = {**ida_e_volta, "data_ida": (IDA + timedelta(days=2)).isoformat(),
+                 "data_volta": (VOLTA + timedelta(days=2)).isoformat()}       # outras datas: nada de resposta guardada
+    r = emissor.post("/voos/buscar", data=outro_dia)
+    assert "A ida e a volta não têm voo do mesmo programa: nada foi para a Fila de envio." in r.text
+    assert len(_do_voemilhas(db)) == 1
+
+    # a volta falhou: a busca ficou pela metade e nada vai para a fila
+    class VoltaFalha(VoeMilhasFalso):
+        def __call__(self, pedido):
+            if pedido.url.path == "/v1/flights/search" and json.loads(pedido.content)["origin"] == "GRU":
+                return httpx.Response(429, json={"success": False})
+            return super().__call__(pedido)
+
+    monkeypatch.setattr(vm, "_novo_cliente", VoltaFalha().cliente)
+    r = emissor.post("/voos/buscar", data={**ida_e_volta, "data_ida": (IDA + timedelta(days=3)).isoformat(),
+                                           "data_volta": (VOLTA + timedelta(days=3)).isoformat()})
+    assert "A ida foi buscada, mas a volta não" in r.text and "Fila de envio para conferir" not in r.text
+    assert len(_do_voemilhas(db)) == 1
+
+    # um defeito na hora de pôr na fila não derruba a busca (os créditos já foram gastos)
+    monkeypatch.setattr(vm, "_novo_cliente", VoeMilhasFalso().cliente)
+    monkeypatch.setattr(voemilhas_fila, "por_na_fila", lambda *a, **k: 1 / 0)
+    r = emissor.post("/voos/buscar", data={"origem": "FOR", "destino": "GRU", "data_ida": (IDA + timedelta(days=5)).isoformat(),
+                                           "programa": ["Smiles"]})
+    assert r.status_code == 200 and "Ida: 1 voo, 1 crédito." in r.text and "G3 1612" in r.text
+    assert len(_do_voemilhas(db)) == 1
+
+
+def test_o_mais_barato_compara_em_reais_quando_a_lista_tem_preco(db, falso):
+    from app import voemilhas_fila
+
+    # Smiles custa mais milhas que a Azul, mas só a Smiles tem preço na lista: ela vem primeiro (não dá para comparar
+    # reais com milhas); entre as que têm preço, vale o menor valor em reais
+    falso.com_voo = {"Smiles", "Azul", "Latam"}
+    db.add(PrecoPrograma(programa="LATAM Pass", tipo_negocio="B2C", preco_venda=10.0, limite_pontos=0))
+    db.commit()
+    busca = vm.buscar_voos(db, origem="FOR", destino="GRU", data=IDA, programas=["Smiles", "Azul", "Latam"])
+    achado = voemilhas_fila.mais_barato(db, busca)
+    assert (achado.ida.programa, achado.milhas, achado.preco) == ("LATAM Pass", 31000, 362.10)   # 31 × R$ 10 + R$ 52,10
+    db.add(PrecoPrograma(programa="Smiles", tipo_negocio="B2C", preco_venda=10.0, limite_pontos=0))
+    db.commit()
+    achado = voemilhas_fila.mais_barato(db, busca)
+    assert (achado.ida.programa, achado.preco) == ("Smiles", 293.92)                             # 24,5 × R$ 10 + R$ 48,92
+    dados = voemilhas_fila.dados_da_promocao(achado)
+    assert (dados.completa, dados.passagem, dados.tipo_viagem, dados.data_inicio, dados.data_fim) == (True, True, "ida", IDA, IDA)
+    assert voemilhas_fila.clientes_que_querem(db, dados) == 0
+    assert voemilhas_fila.por_na_fila(db, busca).situacao == "sem_cliente"
+    assert voemilhas_fila.por_na_fila(db, None).situacao == "sem_voo" and voemilhas_fila.NaFila("sem_voo").recado is None

@@ -6,6 +6,7 @@ recarregar a página ou voltar nela não gasta crédito de novo.
 from __future__ import annotations
 
 import json
+import logging
 from datetime import date, timedelta
 from urllib.parse import urlencode
 
@@ -13,7 +14,7 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from sqlalchemy.orm import Session
 
-from .. import aeroportos
+from .. import aeroportos, voemilhas_fila
 from .. import voemilhas as vm
 from ..database import get_db
 from ..models import Usuario
@@ -22,6 +23,7 @@ from ..mvo.contas import registrar
 from ..permissoes import pode
 from ..web import Inteiro, _dinheiro, avisar, exigir, ip_de, ler_data, render, voltar
 
+log = logging.getLogger(__name__)
 rotas = APIRouter()
 pode_buscar = exigir("milhas_ver", "emitir")
 pode_configurar = exigir("configurar")
@@ -169,6 +171,7 @@ def buscar_voos(request: Request, origem: str = Form(""), destino: str = Form(""
         return voltar(de_volta)
     avisar(request, _recado("Ida", busca_ida))
     destino_final = {"ida": busca_ida.id, "para": para}
+    busca_volta = None
     if volta is not None:
         try:
             busca_volta = vm.buscar_voos(db, origem=cod_destino, destino=cod_origem, data=volta, **comum)
@@ -177,7 +180,26 @@ def buscar_voos(request: Request, origem: str = Form(""), destino: str = Form(""
         except vm.FalhaVoeMilhas as e:
             avisar(request, f"A ida foi buscada, mas a volta não: {e}", "erro")
             destino_final["data_volta"] = volta.isoformat()
+    if volta is None or busca_volta is not None:   # busca completa: o mais barato vai para a Fila de envio, para conferir
+        _mais_barato_para_a_fila(request, db, busca_ida, busca_volta, usuario)
     return voltar("/voos?" + urlencode(destino_final))
+
+
+def _mais_barato_para_a_fila(request: Request, db: Session, ida: BuscaVoeMilhas, volta: BuscaVoeMilhas | None,
+                             usuario: Usuario) -> None:
+    """O mais barato da busca entra na Fila de envio, marcado para conferir, se algum cliente quer o trecho (decisão
+    do dono em 14/12/2026). Uma falha aqui não pode derrubar a busca, que já gastou os créditos."""
+    try:
+        resultado = voemilhas_fila.por_na_fila(db, ida, volta, usuario.nome)
+    except Exception:
+        log.exception("Voe Milhas: não consegui pôr o mais barato na Fila de envio")
+        db.rollback()
+        return
+    repetida = getattr(ida, "do_cache", False) and (volta is None or getattr(volta, "do_cache", False))
+    if resultado.situacao == "ja_estava" and repetida:   # mesma busca de novo: não precisa repetir o recado
+        return
+    if resultado.recado:
+        avisar(request, *resultado.recado)
 
 
 def _recado(nome: str, busca: BuscaVoeMilhas) -> str:

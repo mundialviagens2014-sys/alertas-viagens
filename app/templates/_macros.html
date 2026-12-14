@@ -48,6 +48,8 @@
       <a href="/precos">definir</a></div>
   {% elif p|detalhe_milhas %}
     <div class="pequeno muted">{{ p|detalhe_milhas }}</div>
+  {% elif p.fonte == "voemilhas" and p.milhas %}
+    <div class="pequeno muted">{{ p.milhas|pontos }} milhas{{ " " ~ p.programa if p.programa }} + taxas, pelo preço da Lista de preços</div>
   {% endif %}
   <ul class="detalhes">
     {% if p.passagem %}<li><b>Viagem</b>{{ tipos_viagem.get(p.tipo_viagem or "", "não informado") }}</li>{% endif %}
@@ -58,7 +60,7 @@
     {% if p.link or p.link_fonte %}<li class="largo">
       {% if p.link %}<a href="{{ p.link }}" target="_blank" rel="noopener">Abrir oferta ↗</a>{% endif %}
       {% if p.link and p.link_fonte %} · {% endif %}
-      {% if p.link_fonte %}<a href="{{ p.link_fonte }}" target="_blank" rel="noopener">Ver mensagem original ↗</a>{% endif %}</li>{% endif %}
+      {% if p.link_fonte %}<a href="{{ p.link_fonte }}" target="_blank" rel="noopener">{{ "Abrir a busca no Voe Milhas" if p.fonte == "voemilhas" else "Ver mensagem original" }} ↗</a>{% endif %}</li>{% endif %}
   </ul>
   {% if p.precisa_revisao %}
   <div class="revisao">

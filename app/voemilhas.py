@@ -709,14 +709,16 @@ def _texto(valor) -> str:
     return str(valor).strip() if valor not in (None, "") else ""
 
 
-def voos_da_busca(db: Session, busca: BuscaVoeMilhas | None, tipo_preco: str = "B2C", ver_custo: bool = False) -> list[Voo]:
+def voos_da_busca(db: Session, busca: BuscaVoeMilhas | None, tipo_preco: str = "B2C", ver_custo: bool = False,
+                  passageiros: int | None = None) -> list[Voo]:
     """Os voos de uma busca, com o preço de venda pela Lista de preços (para cliente final, agência ou franquia) e,
-    para quem vê custos, o custo dessas milhas no estoque. Os mais baratos primeiro."""
+    para quem vê custos, o custo dessas milhas no estoque. Os mais baratos primeiro. `passageiros` troca a quantidade
+    da busca (1 = o preço de uma pessoa viajando sozinha, que é o que vai numa promoção)."""
     from .mvo import precos
     from .mvo.contas import resumo_por_programa
 
     dados = resposta_de(busca)
-    passageiros = _inteiro(parametros_de(busca).get("passengers"), 1, 1, 9)
+    passageiros = passageiros or _inteiro(parametros_de(busca).get("passengers"), 1, 1, 9)
     tipo_preco = tipo_preco if tipo_preco in TIPOS_NEGOCIO else "B2C"
     agencia = None if tipo_preco == "B2C" else Agencia(tipo_negocio=tipo_preco)  # só para escolher a coluna da lista
     custos = {r["programa"]: r["custo_medio"] for r in resumo_por_programa(db)} if ver_custo else {}

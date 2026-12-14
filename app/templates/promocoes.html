@@ -75,7 +75,8 @@
       </td>
       <td class="num"><b class="valor-promo">{{ p|valor }}</b>
         {% if p|milhas_sem_valor %}<div class="pequeno" style="color:var(--alerta)">{{ p.programa or "programa?" }} sem valor</div>
-        {% elif p|detalhe_milhas %}<div class="muted pequeno">{{ p|detalhe_milhas }}</div>{% endif %}</td>
+        {% elif p|detalhe_milhas %}<div class="muted pequeno">{{ p|detalhe_milhas }}</div>
+        {% elif p.fonte == "voemilhas" and p.milhas %}<div class="muted pequeno">{{ p.milhas|pontos }} milhas{{ " " ~ p.programa if p.programa }} + taxas</div>{% endif %}</td>
       <td class="pequeno">{{ periodo(p.data_inicio, p.data_fim, p.datas_texto) }}
         {% if p.tipo_viagem %}<div class="muted">{{ tipos_viagem[p.tipo_viagem] }}</div>{% endif %}</td>
       <td><span class="etiqueta {{ p.fonte }}">{{ fontes.get(p.fonte, p.fonte) }}</span>
@@ -133,7 +134,7 @@
 
           <div class="acoes detalhe-acoes">
             {% if p.link %}<a class="btn mini" href="{{ p.link }}" target="_blank" rel="noopener">Abrir a oferta ↗</a>{% endif %}
-            {% if p.link_fonte %}<a class="btn mini" href="{{ p.link_fonte }}" target="_blank" rel="noopener">Ver a mensagem ↗</a>{% endif %}
+            {% if p.link_fonte %}<a class="btn mini" href="{{ p.link_fonte }}" target="_blank" rel="noopener">{{ "Abrir a busca no Voe Milhas" if p.fonte == "voemilhas" else "Ver a mensagem" }} ↗</a>{% endif %}
             {% if p.imagem %}<a class="btn mini" href="/promocoes/{{ p.id }}/imagem" target="_blank" rel="noopener">Imagem ↗</a>{% endif %}
             {% if p.fonte != 'site' and pode(usuario, "configurar") %}<a class="btn mini" href="/site/viagens/nova?promocao={{ p.id }}" title="Abre o cadastro de viagem do site já preenchido com esta promoção">Publicar no site</a>{% endif %}
             {% if p.status == 'ativa' %}
