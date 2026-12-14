@@ -26,7 +26,7 @@ from sqlalchemy import and_, case, false, func, or_, select
 from sqlalchemy.orm import Session, selectinload
 from starlette.middleware.sessions import SessionMiddleware
 
-from . import aeroportos, busca, coleta, formulario, importacao, leitura, voemilhas
+from . import aeroportos, busca, coleta, formulario, importacao, leitura, painel_buscas, voemilhas
 from .desempenho import Medidor
 from . import colunas as col_
 from .exportar import Coluna, exportar, quer_planilha, sim_nao
@@ -501,6 +501,7 @@ def fila(request: Request, revisar: Inteiro = 0, ver: str = "", q: str = "", ori
     from .collectors import google_flights
     nivel_google = google_flights.nivel_preco(db) if settings.serpapi_key and pode(usuario, "configurar") else None
     return render(request, "fila.html", usuario, grupos=lista, resumo=resumo, ver=ver, nivel_google=nivel_google,
+                  buscas=painel_buscas.da_fila(db, usuario),
                   coletas=coleta.ultima_execucao, tem_telegram=bool(settings.telegram_api_id),
                   tem_google=bool(settings.serpapi_key), tem_site=bool(settings.site_firebase_projeto), emitir=emitir, confirmacoes=confirmacoes,
                   q=q, origem=origem, destino=destino, tipo=tipo, fonte=fonte, ordem=ordem, ordens=ORDENS_FILA,

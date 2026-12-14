@@ -14,6 +14,7 @@
     <h2>Situação</h2>
     <p style="margin:.2rem 0 .8rem">
       {% if situacao.configurada %}<span class="etiqueta ok">chave guardada</span>{% else %}<span class="etiqueta off">sem chave</span>{% endif %}
+      {% if situacao.configurada and situacao.recusada %}<span class="etiqueta revisar">falta liberar o IP</span>{% endif %}
       {% if conf.conta %}<span class="muted pequeno">conta: {{ conf.conta }}</span>{% endif %}
     </p>
     <div class="numeros" style="margin-bottom:.8rem">

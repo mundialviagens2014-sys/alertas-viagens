@@ -35,7 +35,7 @@ def _busca(db: Session, busca_id: int, tipo: str) -> BuscaVoeMilhas | None:
 def _situacao(db: Session, conf: dict) -> dict:
     """Os números do topo das telas: saldo conhecido, gasto do mês e teto."""
     saldo, quando = vm.saldo_conhecido(conf)
-    return {"configurada": vm.configurada(conf), "saldo": saldo, "saldo_em": quando,
+    return {"configurada": vm.configurada(conf), "recusada": vm.recusada(conf), "saldo": saldo, "saldo_em": quando,
             "creditos_mes": vm.creditos_do_mes(db), "teto": vm.teto_mes(conf), "cache_min": vm.cache_min(conf)}
 
 
@@ -303,7 +303,6 @@ def salvar_config(request: Request, acao: str = Form("salvar"), prefixo: str = F
                 conta = vm.consultar_saldo(db, conf)
                 avisar(request, f"Conectado ao Voe Milhas: {conta.get('credits_balance', '?')} créditos de saldo.")
             except vm.FalhaVoeMilhas as e:
-                vm.anotar_ips_de_saida(db, e.ips)
                 avisar(request, f"Configuração salva, mas o teste não passou: {e}" if acao == "salvar" else str(e),
                        "erro")
     elif acao == "salvar":

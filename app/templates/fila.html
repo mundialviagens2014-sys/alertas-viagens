@@ -9,11 +9,43 @@
   </div>
   <div class="acoes">
     <a class="btn" href="/promocoes/nova">+ Colar promoção</a>
-    {% if tem_telegram %}<form class="inline" method="post" action="/coletar/telegram"><button class="btn">Ler Telegram agora</button></form>{% endif %}
-    {% if tem_google %}<form class="inline" method="post" action="/coletar/google_flights"><button class="btn">Buscar no Google Flights</button></form>{% endif %}
-    {% if tem_site %}<form class="inline" method="post" action="/coletar/site"><button class="btn">Ler o site agora</button></form>{% endif %}
   </div>
 </div>
+
+{# o painel "Buscar": de onde vêm as promoções de passagem e as pesquisas de hotel (app/painel_buscas.py). As buscas
+   com a seta circular rodam na hora e voltam para a fila; as com a seta para a direita abrem a tela de pesquisa #}
+{% if buscas %}
+<section class="buscas" aria-label="Buscar"><div class="buscas-dentro">
+  {% for g in buscas %}
+  <div class="buscas-grupo" style="--n:{{ g.itens|length }};--colunas:{{ (g.itens|length + 1) // 2 }}">
+    <h2>{{ g.titulo }}</h2>
+    <div class="buscas-grade">
+      {% for b in g.itens %}
+      {% if b.agora %}<form method="post" action="{{ b.acao }}"><button class="busca tom-{{ b.id }}" title="{{ b.dica }}">
+      {% else %}<a class="busca tom-{{ b.id }}" href="{{ b.acao }}" title="{{ b.dica }}">{% endif %}
+        <span class="busca-icone" aria-hidden="true"><svg><use href="#i-{{ b.icone }}"/></svg></span>
+        <span class="busca-texto"><b>{{ b.nome }}</b><small class="busca-faz">{{ b.faz }}</small>{% if b.situacao %}<small class="busca-situacao{{ ' situacao-' ~ b.estado if b.estado }}">{{ b.situacao }}</small>{% endif %}</span>
+        <svg class="busca-ir" aria-hidden="true"><use href="#i-{{ 'refresh-cw' if b.agora else 'arrow-right' }}"/></svg>
+      {% if b.agora %}</button></form>{% else %}</a>{% endif %}
+      {% endfor %}
+    </div>
+    {% if nivel_google and loop.first %}
+    <form method="post" action="/configuracoes/google-flights/nivel" class="buscas-nivel nivel-google"
+          title="Procurar promoções por preço no Google Flights: o nível de preço que a busca traz para a fila">
+      <span id="rotulo-nivel-google"><span class="longo">Google Flights traz preço</span><span class="curto">Google traz preço</span></span>
+      <span class="buscas-niveis" role="radiogroup" aria-labelledby="rotulo-nivel-google">
+      {% for valor, nome in [("baixo", "Baixo"), ("medio", "Médio"), ("alto", "Alto")] %}
+      <label><input type="radio" name="nivel_preco" value="{{ valor }}" {{ 'checked' if nivel_google == valor }}
+        onchange="this.form.requestSubmit()"><span>{{ nome }}</span></label>
+      {% endfor %}
+      </span>
+      <noscript><button class="btn mini">Salvar</button></noscript>
+    </form>
+    {% endif %}
+  </div>
+  {% endfor %}
+</div></section>
+{% endif %}
 
 {# no app (celular): as fontes de promoção em quadradinhos numa bandeja sobre o topo; tocar lê a fonte na hora #}
 <div class="am-stories am-fontes" aria-label="Buscar promoções">
@@ -26,18 +58,6 @@
   {% if tem_site %}<form method="post" action="/coletar/site" data-am-story><button class="am-fonte site" aria-label="Ler o site da agência agora" title="Ler o site da agência agora">
     <img src="/static/app/fonte-site.svg?v={{ versao }}" alt=""><span class="am-fonte-rotulo" aria-hidden="true">Site</span></button></form>{% endif %}
 </div>
-
-{% if nivel_google %}
-<form method="post" action="/configuracoes/google-flights/nivel" class="nivel-google cartao"
-      style="display:flex;flex-wrap:wrap;align-items:center;gap:.6rem 1.2rem;padding:.7rem 1rem;margin-bottom:1rem">
-  <strong>Procurar promoções por preço no Google Flights:</strong>
-  {% for valor, nome in [("baixo", "Baixo"), ("medio", "Médio"), ("alto", "Alto")] %}
-  <label class="opcao" style="margin:0"><input type="radio" name="nivel_preco" value="{{ valor }}" {{ 'checked' if nivel_google == valor }}
-    onchange="this.form.requestSubmit()"><span>{{ nome }}</span></label>
-  {% endfor %}
-  <noscript><button class="btn">Salvar</button></noscript>
-</form>
-{% endif %}
 
 <div class="numeros">
   <div class="numero destaque"><b>{{ resumo.pendentes }}</b><span>envios pendentes</span></div>

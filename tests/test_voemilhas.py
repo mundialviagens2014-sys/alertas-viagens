@@ -458,6 +458,10 @@ def test_configuracoes_pela_tela(db, monkeypatch):
         tela = adm.post("/configuracoes/voemilhas", data={"acao": "testar"}).text
         assert "não liberou o IP deste servidor" in tela and "saindo agora pelo IP 74.220.49.37" in tela
         assert 'data-copiar="74.220.49.37"' in tela and "liberado no Voe Milhas" not in tela
+        # a recusa fica anotada: a tela de configurações e as de busca avisam até a API voltar a responder
+        assert '<span class="etiqueta revisar">falta liberar o IP</span>' in tela
+        for caminho in ("/voos", "/voos/hoteis"):
+            assert "O Voe Milhas recusou o último pedido do MVO" in adm.get(caminho).text
         # "Ver o IP de saída agora" não precisa da chave nem chama o Voe Milhas
         antes = len(servidor.pedidos)
         tela = adm.post("/configuracoes/voemilhas", data={"acao": "ver_ip"}).text
@@ -482,6 +486,7 @@ def test_configuracoes_pela_tela(db, monkeypatch):
         monkeypatch.setattr(vm, "_novo_cliente", ComFaixa().cliente)
         tela = adm.post("/configuracoes/voemilhas", data={"acao": "testar"}).text
         assert "Conectado ao Voe Milhas" in tela and tela.count("liberado no Voe Milhas") == 1
+        assert "falta liberar o IP" not in tela and "recusou o último pedido" not in adm.get("/voos").text
         monkeypatch.setattr(vm, "_novo_cliente", servidor.cliente)
         r = adm.post("/configuracoes/voemilhas", data={"acao": "desconectar"})
         assert "Chave do Voe Milhas apagada" in r.text

@@ -55,7 +55,7 @@ COMPANHIAS = {"G3": "GOL", "LA": "LATAM", "JJ": "LATAM", "AD": "Azul", "AA": "Am
 PREFIXO = "voemilhas:"
 CIFRADOS = ("segredo",)
 CAMPOS = ("prefixo", "segredo", "teto_mes", "cache_min", "programas", "saldo", "saldo_em", "conta", "limite_min", "ips",
-          "ips_saida")
+          "ips_saida", "recusa_em")
 PADROES = {"teto_mes": "0", "cache_min": "20", "programas": ",".join(PROGRAMAS_PADRAO)}
 # Serviços públicos que só devolvem o IP de quem chama (texto puro, grátis, sem chave). Servem para o MVO dizer por
 # qual endereço o servidor está saindo, que é o que precisa estar na lista de IPs liberados do Voe Milhas.
@@ -137,7 +137,7 @@ def salvar(db: Session, dados: dict[str, str]) -> None:
 
 def desconectar(db: Session) -> None:
     """Apaga a chave e o que se sabia da conta (o registro das buscas e os IPs de saída vistos ficam)."""
-    for campo in ("prefixo", "segredo", "saldo", "saldo_em", "conta", "limite_min", "ips"):
+    for campo in ("prefixo", "segredo", "saldo", "saldo_em", "conta", "limite_min", "ips", "recusa_em"):
         gravar_estado(db, PREFIXO + campo, "")
 
 
@@ -268,6 +268,26 @@ def anotar_ips_de_saida(db: Session, ips: list[str], agora: datetime | None = No
     vistos = sorted(vistos, key=lambda x: (str(x.get("ultimo") or ""), str(x.get("primeiro") or "")),
                     reverse=True)[:MAX_IPS_VISTOS]
     gravar_estado(db, PREFIXO + "ips_saida", json.dumps(vistos))
+
+
+def _anotar_recusa(db: Session, erro: FalhaVoeMilhas) -> None:
+    """Recusa por IP: guarda quando foi e os endereços de saída, para as telas avisarem que falta liberar."""
+    if erro.codigo != "ip":
+        return
+    anotar_ips_de_saida(db, erro.ips)
+    gravar_estado(db, PREFIXO + "recusa_em", datetime.now().isoformat(timespec="seconds"))
+
+
+def _anotar_resposta_boa(db: Session, conf: dict) -> None:
+    """A API respondeu: a recusa anotada antes já não vale."""
+    if conf.get("recusa_em"):
+        gravar_estado(db, PREFIXO + "recusa_em", "")
+        conf["recusa_em"] = ""
+
+
+def recusada(conf: dict) -> bool:
+    """A última conversa com o Voe Milhas terminou em recusa por IP (ou chave desativada)?"""
+    return bool(conf.get("recusa_em"))
 
 
 def ip_liberado(ip: str, liberados: list[str]) -> bool:
@@ -409,7 +429,12 @@ def destinos_hoteis(conf: dict, termo: str) -> list[dict]:
 def consultar_saldo(db: Session, conf: dict | None = None) -> dict:
     """Saldo de créditos, limite por minuto e IPs liberados (grátis). Guarda o que veio, para as telas."""
     conf = conf or configuracao(db)
-    conta = _pedir(conf, "GET", "/account/credits").get("account") or {}
+    try:
+        conta = _pedir(conf, "GET", "/account/credits").get("account") or {}
+    except FalhaVoeMilhas as e:
+        _anotar_recusa(db, e)
+        raise
+    _anotar_resposta_boa(db, conf)
     if not isinstance(conta, dict):
         conta = {}
     _guardar_saldo(db, conta.get("credits_balance"))
@@ -509,7 +534,9 @@ def _buscar(db: Session, tipo: str, caminho: str, parametros: dict, maximo: int,
         linha.erro = str(e)[:300]
         db.add(linha)
         db.commit()
+        _anotar_recusa(db, e)
         raise
+    _anotar_resposta_boa(db, conf)
     meta = dados.get("meta") if isinstance(dados.get("meta"), dict) else {}
     resultados = dados.get("results")
     if not isinstance(resultados, list):  # hotéis: o nome da lista não está na documentação
