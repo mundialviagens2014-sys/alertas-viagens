@@ -47,8 +47,6 @@ def _tela(request: Request, db: Session, nome: str, conta: ContaPortal | None = 
     zap = whatsapp_agencia(db)
     contexto = {"conta": conta, "avisos": avisos, "zap": link_whatsapp(zap, "Olá! Sou do Portal das agências.") if zap
                 else "", "status_portal": portal.STATUS, "lugar": _lugar, "cnpj": portal.formatar_cnpj, **ctx}
-    if conta is not None and conta.status == "ativa":
-        contexto.update(limite=portal.limite_da_conta(db, conta), usados=portal.usados_no_mes(db, conta.id))
     resposta = templates.TemplateResponse(request, nome, contexto, status_code=status_code)
     resposta.headers.update(CABECALHOS)
     return resposta
@@ -264,8 +262,7 @@ def buscar(request: Request, origem: str = Form(""), destino: str = Form(""), da
     request.session.pop("portal_busca", None)
     if com_script:   # a página roda as etapas uma a uma e mostra o andamento
         db.commit()
-        return JSONResponse({"id": linha.id, "etapas": portal.etapas_publicas(linha), "restantes": portal.restantes(db, conta),
-                             "companhias": portal.companhias_da_busca(linha), "endereco": f"/portal/voos?b={linha.id}",
+        return JSONResponse({"id": linha.id, "etapas": portal.etapas_publicas(linha), "companhias": portal.companhias_da_busca(linha), "endereco": f"/portal/voos?b={linha.id}",
                              "resultado": f"/portal/voos?b={linha.id}&novo=1",
                              "de": _lugar(cod_origem), "para": _lugar(cod_destino), "ida": ida.strftime("%d/%m/%Y"),
                              "volta": volta.strftime("%d/%m/%Y") if volta else "", "passageiros": pax,
@@ -292,7 +289,7 @@ def etapa(busca_id: int, i: int, request: Request, db: Session = Depends(get_db)
     if resultado["estado"] == "ok":
         html = templates.get_template("portal/_voos_lista.html").render(
             voos=portal.voos_da_etapa(db, conta, linha, i), sentido=resultado["sentido"], **_marcas())
-    return JSONResponse({**resultado, "restantes": portal.restantes(db, conta), "html": html})
+    return JSONResponse({**resultado, "html": html})
 
 
 def _marcas() -> dict:

@@ -1,5 +1,6 @@
 """Portal das agências: outras agências se cadastram, a Mundial aprova e elas buscam voos em milhas pelo Voe Milhas
-(gastando os créditos da Mundial, até o limite do mês de cada uma). Fica fora do MVO: contas próprias, telas
+(gastando os créditos da Mundial; sem limite por agência desde 15/12, a pedido do dono: o que vale é o teto do mês
+de Configurações → Voe Milhas, se houver). Fica fora do MVO: contas próprias, telas
 próprias (em /portal ou no endereço agencias.<domínio>) e nenhum acesso aos dados do MVO.
 
 O que a agência vê de cada voo: programa, voo, horários, paradas, milhas, taxa e o preço da Mundial para agência
@@ -23,8 +24,6 @@ from .servicos import conferir_senha, gerar_hash_senha, gravar_estado, ler_estad
 
 STATUS = {"pendente": "Esperando aprovação", "ativa": "Liberada", "recusada": "Recusada", "bloqueada": "Bloqueada"}
 CHAVE_LIGADO = "portal_ligado"
-CHAVE_LIMITE = "portal_limite_padrao"
-LIMITE_PADRAO = 30            # créditos por mês, para cada agência, quando ninguém mudou
 VALIDADE_LINK_SENHA = timedelta(hours=48)
 EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[A-Za-z]{2,}$")
 SENHA_MINIMA = 8
@@ -41,16 +40,8 @@ def ligado(db: Session) -> bool:
     return (ler_estado(db, CHAVE_LIGADO) or "1") == "1"
 
 
-def limite_padrao(db: Session) -> int:
-    try:
-        return max(int(ler_estado(db, CHAVE_LIMITE) or LIMITE_PADRAO), 0)
-    except ValueError:
-        return LIMITE_PADRAO
-
-
-def salvar_config(db: Session, ligar: bool, limite: int) -> None:
+def salvar_config(db: Session, ligar: bool) -> None:
     gravar_estado(db, CHAVE_LIGADO, "1" if ligar else "0")
-    gravar_estado(db, CHAVE_LIMITE, str(max(min(int(limite), 100000), 0)))
 
 
 # ---------------------------------------------------------------- contas
@@ -164,10 +155,6 @@ def _inicio_do_mes(hoje: date | None = None) -> datetime:
     return datetime(hoje.year, hoje.month, 1)
 
 
-def limite_da_conta(db: Session, conta: ContaPortal) -> int:
-    return conta.limite_mes if conta.limite_mes is not None else limite_padrao(db)
-
-
 def usados_no_mes(db: Session, conta_id: int, hoje: date | None = None) -> int:
     return int(db.scalar(select(func.coalesce(func.sum(BuscaPortal.creditos), 0)).where(
         BuscaPortal.conta_id == conta_id, BuscaPortal.criado_em >= _inicio_do_mes(hoje))) or 0)
@@ -177,10 +164,6 @@ def usados_por_conta(db: Session, hoje: date | None = None) -> dict[int, int]:
     linhas = db.execute(select(BuscaPortal.conta_id, func.sum(BuscaPortal.creditos))
                         .where(BuscaPortal.criado_em >= _inicio_do_mes(hoje)).group_by(BuscaPortal.conta_id)).all()
     return {c: int(s or 0) for c, s in linhas}
-
-
-def restantes(db: Session, conta: ContaPortal) -> int:
-    return max(limite_da_conta(db, conta) - usados_no_mes(db, conta.id), 0)
 
 
 # ---------------------------------------------------------------- busca
@@ -280,12 +263,6 @@ def planejar(db: Session, conta: ContaPortal, *, origem: str, destino: str, ida:
                         "cabine": base["cabin"]},
              "etapas": [{"s": s, "p": p, "estado": "esperando"} for s in (("ida", "volta") if volta else ("ida",))
                         for p in escolhidos]}
-    pode_gastar = sum(_custa(db, _parametros_da_etapa(plano, e), conf) for e in plano["etapas"])
-    sobra = restantes(db, conta)
-    if pode_gastar > sobra:
-        raise FalhaPortal(
-            f"Esta busca pode gastar até {pode_gastar} crédito{'s' if pode_gastar != 1 else ''} e restam {sobra} "
-            "neste mês. Marque menos companhias, busque só a ida ou fale com a Mundial Viagens para aumentar o limite.")
     resumo = f"{base['origin']} → {base['destination']} · {ida:%d/%m/%Y}" + (f" a {volta:%d/%m/%Y}" if volta else "")
     linha = BuscaPortal(conta_id=conta.id, creditos=0, resumo=resumo[:160], etapas=json.dumps(plano))
     db.add(linha)
@@ -337,8 +314,6 @@ def rodar_etapa(db: Session, conta: ContaPortal, linha: BuscaPortal, i: int) -> 
     creditos = 0
     if conta.status != "ativa" or not _disponivel(db, conf):
         mudancas = {"estado": "erro", "recado": "Busca indisponível agora."}
-    elif _custa(db, parametros, conf) > restantes(db, conta):
-        mudancas = {"estado": "erro", "recado": "Acabaram os créditos do mês."}
     else:
         try:
             busca = vm.buscar_voos(db, origem=parametros["origin"], destino=parametros["destination"],

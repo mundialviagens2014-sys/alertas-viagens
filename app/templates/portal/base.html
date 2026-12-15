@@ -20,8 +20,6 @@
     <a href="/portal/pedidos" {{ 'aria-current=page' if pagina_portal == "pedidos" }}>Meus pedidos</a>
   </nav>
   <div class="pt-conta">
-    <span class="pt-creditos" title="Créditos de busca deste mês. Um crédito por programa que devolver voo.">
-      <b>{{ [limite - usados, 0]|max }}</b> de {{ limite }} créditos no mês</span>
     <span class="pt-quem">{{ conta.nome_agencia }}</span>
     <a class="btn mini" href="/portal/sair">Sair</a>
   </div>

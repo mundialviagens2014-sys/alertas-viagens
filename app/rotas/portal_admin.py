@@ -1,4 +1,4 @@
-"""No MVO: aprovar as agências do Portal das agências, definir o limite de créditos de cada uma e ligar ao cadastro de
+"""No MVO: aprovar as agências do Portal das agências, ver quantos créditos cada uma usou e ligar ao cadastro de
 Agências (para usar o preço próprio dela e pôr os pedidos no nome dela)."""
 from __future__ import annotations
 
@@ -28,16 +28,6 @@ def _conta(db: Session, conta_id: int) -> ContaPortal:
     return conta
 
 
-def _limite(texto: str) -> int | None:
-    texto = (texto or "").strip()
-    if not texto:
-        return None
-    try:
-        return max(min(int(texto), 100000), 0)
-    except ValueError:
-        return None
-
-
 @rotas.get("/agencias-portal", response_class=HTMLResponse)
 def tela(request: Request, ver: str = "", db: Session = Depends(get_db), usuario: Usuario = Depends(pode_configurar)):
     contas = db.scalars(select(ContaPortal).order_by(ContaPortal.criado_em.desc())).all()
@@ -51,7 +41,7 @@ def tela(request: Request, ver: str = "", db: Session = Depends(get_db), usuario
                                              f"{site}/portal com o seu e-mail ({c.email}) e a senha que você criou.")
     filtro = ver if ver in portal.STATUS else ""
     return render(request, "agencias_portal.html", usuario, contas=[c for c in contas if not filtro or c.status == filtro],
-                  todas=contas, filtro=filtro, usados=usados, limite_padrao=portal.limite_padrao(db),
+                  todas=contas, filtro=filtro, usados=usados,
                   ligado=portal.ligado(db), endereco=f"{site}/portal", status=portal.STATUS, avisos_zap=avisos_zap,
                   agencias=db.scalars(select(Agencia).where(Agencia.ativo.is_(True)).order_by(Agencia.nome)).all(),
                   link_senha=request.session.pop("portal_link_senha", None), cnpj=portal.formatar_cnpj,
@@ -60,12 +50,10 @@ def tela(request: Request, ver: str = "", db: Session = Depends(get_db), usuario
 
 
 @rotas.post("/agencias-portal/config")
-def salvar_config(request: Request, ligado: str = Form(""), limite: str = Form(""), db: Session = Depends(get_db),
+def salvar_config(request: Request, ligado: str = Form(""), db: Session = Depends(get_db),
                   usuario: Usuario = Depends(pode_configurar)):
-    novo = _limite(limite)
-    portal.salvar_config(db, bool(ligado), portal.limite_padrao(db) if novo is None else novo)
-    registrar(db, usuario, "portal_ajuste", "portal", f"portal {'ligado' if ligado else 'desligado'}, limite padrão "
-              f"{portal.limite_padrao(db)}", ip_de(request))
+    portal.salvar_config(db, bool(ligado))
+    registrar(db, usuario, "portal_ajuste", "portal", f"portal {'ligado' if ligado else 'desligado'}", ip_de(request))
     db.commit()
     avisar(request, "Configuração do portal guardada.")
     return voltar(VOLTA)
@@ -73,7 +61,7 @@ def salvar_config(request: Request, ligado: str = Form(""), limite: str = Form("
 
 @rotas.post("/agencias-portal/{conta_id}/decidir")
 def decidir(conta_id: int, request: Request, status: str = Form(...), motivo: str = Form(""), ligar: str = Form(""),
-            limite: str = Form(""), db: Session = Depends(get_db), usuario: Usuario = Depends(pode_configurar)):
+            db: Session = Depends(get_db), usuario: Usuario = Depends(pode_configurar)):
     conta = _conta(db, conta_id)
     try:
         portal.decidir(db, conta, status, usuario.nome, motivo)
@@ -85,8 +73,6 @@ def decidir(conta_id: int, request: Request, status: str = Form(...), motivo: st
             portal.ligar_agencia(db, conta, None, criar=True)
         elif ligar.isdigit():
             portal.ligar_agencia(db, conta, int(ligar))
-        if limite.strip():
-            conta.limite_mes = _limite(limite)
     registrar(db, usuario, "portal_decisao", f"portal:{conta.id}", f"{conta.nome_agencia}: {portal.STATUS[status]}"[:250],
               ip_de(request))
     db.commit()
@@ -97,17 +83,15 @@ def decidir(conta_id: int, request: Request, status: str = Form(...), motivo: st
 
 
 @rotas.post("/agencias-portal/{conta_id}/ajustar")
-def ajustar(conta_id: int, request: Request, limite: str = Form(""), agencia: str = Form(""),
+def ajustar(conta_id: int, request: Request, agencia: str = Form(""),
             db: Session = Depends(get_db), usuario: Usuario = Depends(pode_configurar)):
     conta = _conta(db, conta_id)
-    conta.limite_mes = _limite(limite)
     if agencia == "criar":
         portal.ligar_agencia(db, conta, None, criar=True)
     else:
         portal.ligar_agencia(db, conta, int(agencia) if agencia.isdigit() else None)
     registrar(db, usuario, "portal_ajuste", f"portal:{conta.id}",
-              f"{conta.nome_agencia}: limite {conta.limite_mes if conta.limite_mes is not None else 'padrão'}, "
-              f"agência {conta.agencia_id or '—'}"[:250], ip_de(request))
+              f"{conta.nome_agencia}: agência {conta.agencia_id or '—'}"[:250], ip_de(request))
     db.commit()
     avisar(request, f"{conta.nome_agencia}: guardado.")
     return voltar(VOLTA + f"#conta-{conta.id}")

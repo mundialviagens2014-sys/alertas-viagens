@@ -1,4 +1,4 @@
-"""Portal das agências: cadastro com aprovação, entrada própria, busca de voos com limite de créditos por agência,
+"""Portal das agências: cadastro com aprovação, entrada própria, busca de voos sem limite de créditos por agência,
 preço para agência (sem custo), pedido de emissão e o endereço próprio separado do MVO."""
 from datetime import date, timedelta
 
@@ -87,14 +87,14 @@ def test_cadastro_espera_aprovacao_e_o_mvo_aprova(db):
     tela = admin.get("/agencias-portal").text
     assert "Portal das agências" in tela and "Agência Boa Viagem" in tela and "Aprovar" in tela
     assert 'href="/agencias-portal"' in admin.get("/manager").text
-    conta, r = _aprovar(db, admin, ligar="criar", limite="12")
-    assert conta.status == "ativa" and conta.decidido_por == "Administrador" and conta.limite_mes == 12
+    conta, r = _aprovar(db, admin, ligar="criar")
+    assert conta.status == "ativa" and conta.decidido_por == "Administrador"
     agencia = db.get(Agencia, conta.agencia_id)
     assert (agencia.nome, agencia.documento, agencia.tipo_negocio) == ("Agência Boa Viagem", "11222333000181", "B2B")
     assert "Avisar que foi liberada" in r.text and "api.whatsapp.com/send?phone=5581998765432" in r.text
 
     tela = site.get("/portal").text   # já liberada: abre a busca
-    assert "Buscar voos em milhas" in tela and "12</b> de 12 créditos no mês" in tela
+    assert "Buscar voos em milhas" in tela and "créditos" not in tela   # a agência não vê créditos nem limite
     # recusar e bloquear: a agência vê o motivo e não busca
     outra = _navegador()
     _cadastrar(outra, email="beto@outra.com", cnpj=CNPJ2, nome="Outra Agência")
@@ -126,7 +126,7 @@ def test_login_do_portal_nao_e_login_do_mvo(db):
 def test_busca_com_preco_de_agencia_limite_e_pedido(db, falso):
     site, admin = _navegador(), _admin()
     _cadastrar(site)
-    conta, _ = _aprovar(db, admin, limite="5")
+    conta, _ = _aprovar(db, admin)
     r = site.post("/portal/voos/buscar", data={"origem": "Fortaleza", "destino": "GRU", "data_ida": IDA.isoformat(),
                                                "passageiros": "1", "cabine": "economy", "programa": ["Smiles", "Latam"]})
     linha = db.query(BuscaPortal).one()
@@ -137,17 +137,18 @@ def test_busca_com_preco_de_agencia_limite_e_pedido(db, falso):
     # preço para agência (24,5 mil × R$ 18 + taxa), nunca o custo nem o lucro
     assert "R$ 489,92" in r.text and "Preço Mundial" in r.text and "sob consulta" in r.text   # Latam sem preço na lista
     assert "lucro" not in r.text.lower() and "custo" not in r.text.lower() and "R$ 661,42" not in r.text and "269,50" not in r.text
-    assert "3</b> de 5 créditos" in r.text
     # a mesma busca logo depois usa a resposta guardada: não conta no limite
     site.post("/portal/voos/buscar", data={"origem": "FOR", "destino": "GRU", "data_ida": IDA.isoformat(),
                                            "programa": ["Smiles", "Latam"]})
     assert [b.creditos for b in db.query(BuscaPortal).order_by(BuscaPortal.id)] == [2, 0]
-    # ida e volta com 2 programas pode gastar 4: passa do que sobra (3) e nem chega ao Voe Milhas
-    pedidos_antes = len(falso.pedidos)
-    r = site.post("/portal/voos/buscar", data={"origem": "FOR", "destino": "REC", "data_ida": IDA.isoformat(),
+    # sem limite por agência: busca quantas quiser (o dono tirou o limite em 15/12)
+    for i in range(3):
+        site.post("/portal/voos/buscar", data={"origem": "FOR", "destino": "REC", "data_ida": (IDA + timedelta(days=i)).isoformat(),
                                                "data_volta": VOLTA.isoformat(), "programa": ["Smiles", "Latam"]})
-    assert "pode gastar até 4 créditos e restam 3" in r.text and len(falso.pedidos) == pedidos_antes
-    assert 'value="REC"' in r.text   # o formulário volta preenchido
+    assert db.query(BuscaPortal).count() == 5 and sum(b.creditos for b in db.query(BuscaPortal)) == 2 + 3 * 2 + 2   # a volta igual nas 3 usa a resposta guardada
+    r = site.post("/portal/voos/buscar", data={"origem": "FOR", "destino": "XYZW", "data_ida": IDA.isoformat(),
+                                               "programa": ["Smiles"]})
+    assert "Não achei o aeroporto" in r.text and 'value="XYZW"' in r.text   # o formulário volta preenchido
 
     # pedido de emissão: cai em Pedidos de emissão no MVO, no nome da agência ligada
     tela = site.get(f"/portal/pedir?b={linha.id}&voo={SMILES}").text
@@ -171,12 +172,12 @@ def test_busca_com_preco_de_agencia_limite_e_pedido(db, falso):
     outra.post("/portal/pedir", data={"b": linha.id, "voo": SMILES})
     assert db.query(PedidoEmissao).count() == 1 and "Nenhum pedido ainda" in outra.get("/portal/pedidos").text
 
-    # no MVO: o uso do mês e o limite por agência
+    # no MVO: quantos créditos cada agência usou no mês (sem limite)
     tela = admin.get("/agencias-portal").text
-    assert "<b>2</b> de 5" in tela
-    admin.post(f"/agencias-portal/{conta.id}/ajustar", data={"limite": "", "agencia": str(conta.agencia_id)})
+    assert "<b>10</b><span class=\"pequeno muted\">créditos usados no mês" in tela and "Créditos por mês" not in tela
+    admin.post(f"/agencias-portal/{conta.id}/ajustar", data={"agencia": str(conta.agencia_id)})
     db.expire_all()
-    assert db.get(ContaPortal, conta.id).limite_mes is None and portal.limite_da_conta(db, conta) == 30
+    assert db.get(ContaPortal, conta.id).agencia_id == conta.agencia_id
 
 
 def test_erro_do_voe_milhas_nao_mostra_detalhe_interno(db, falso):
@@ -192,7 +193,7 @@ def test_erro_do_voe_milhas_nao_mostra_detalhe_interno(db, falso):
     # depois da recusa por IP, a tela já avisa e o botão fica desligado (não tenta gastar)
     assert "disabled" in site.get("/portal/voos").text.split('id="botao-buscar"')[1][:20]
     # portal desligado: sem cadastro novo e sem busca
-    admin.post("/agencias-portal/config", data={"limite": "30"})
+    admin.post("/agencias-portal/config", data={})
     assert not portal.ligado(db)
     assert str(_navegador().get("/portal/cadastro").url).endswith("/portal/entrar")
 
@@ -235,7 +236,7 @@ def test_busca_companhia_por_companhia_pela_pagina(db, falso):
     """Com script, a página pede o plano e roda uma companhia de cada vez, mostrando o andamento."""
     site, admin = _navegador(), _admin()
     _cadastrar(site)
-    conta, _ = _aprovar(db, admin, limite="10")
+    conta, _ = _aprovar(db, admin)
     tela = site.get("/portal/voos").text
     for texto in ("Passagens", "Desmarcar todas", "Ida e volta", "Somente ida", "Cidade, estado ou aeroporto",
                   "Classe de voo", 'data-cor="gol"', "American Airlines", "pi-trocar", "data-andamento"):
@@ -248,13 +249,12 @@ def test_busca_companhia_por_companhia_pela_pagina(db, falso):
     assert [(e["sentido"], e["companhia"], e["estado"]) for e in plano["etapas"]] == [
         ("ida", "LATAM", "esperando"), ("ida", "GOL", "esperando"), ("ida", "American Airlines", "esperando"),
         ("volta", "LATAM", "esperando"), ("volta", "GOL", "esperando"), ("volta", "American Airlines", "esperando")]
-    assert plano["resultado"] == f"/portal/voos?b={plano['id']}&novo=1" and plano["restantes"] == 10
+    assert plano["resultado"] == f"/portal/voos?b={plano['id']}&novo=1"
     assert falso.pedidos == []   # planejar não gasta nada
 
     respostas = [site.post(f"/portal/voos/{plano['id']}/etapa/{i}", headers=fetch).json() for i in range(6)]
     assert [r["estado"] for r in respostas] == ["ok", "ok", "vazio", "ok", "ok", "vazio"]
     assert respostas[1]["voos"] == 1 and respostas[1]["menor"] == 489.92 and respostas[1]["companhia"] == "GOL"
-    assert [r["restantes"] for r in respostas] == [9, 8, 8, 7, 6, 6]
     # cada etapa roda uma vez só: pedir de novo não consulta nem gasta
     antes = len(falso.pedidos)
     assert site.post(f"/portal/voos/{plano['id']}/etapa/1", headers=fetch).json()["estado"] == "ok"
@@ -284,7 +284,6 @@ def test_busca_companhia_por_companhia_pela_pagina(db, falso):
     r = site.post("/portal/voos/buscar", data={**dados, "destino": "XX"}, headers=fetch)
     assert r.status_code == 400 and "Não achei o aeroporto" in r.json()["erro"]
     r = site.post("/portal/voos/buscar", data={**dados, "destino": "REC"}, headers=fetch)
-    assert "pode gastar até 6 créditos e restam 6" not in r.text   # 6 cabe nos 6 que sobram
     assert r.status_code == 200
 
 
