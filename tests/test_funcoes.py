@@ -320,7 +320,7 @@ def test_agente_quem_pediu_na_agencia(db):
         form = adm.get("/emissoes/nova").text
         assert '<label for="agencia_id">Agência</label>' in form and 'data-escolha-dica="Agências"' in form
         assert '<option value="">Sem agência (cliente final)</option>' in form
-        assert '<div id="campo-cliente"><label for="cliente_nome">Cliente</label>' in form and 'list="lista-clientes"' in form
+        assert '<div id="campo-cliente"><label for="cliente_nome">Cliente</label>' in form and 'data-escolha-fonte="/escolha/clientes"' in form
         assert form.count('name="cliente_nome"') == 1 and '<input type="hidden" id="agente" name="agente"' in form
         assert form.index('for="agencia_id">Agência') < form.index('for="cliente_nome">Cliente') < form.index('id="quem-vendeu"')
         tela = adm.get(f"/emissoes/{com.id}").text

@@ -28,9 +28,9 @@
 
     {% if tipo == "colaborador" %}
     <div style="grid-column:1/-1"><label for="colaborador">Colaborador *</label>
-      <select id="colaborador" name="colaborador_id" data-escolha required>
+      <select id="colaborador" name="colaborador_id" data-escolha data-escolha-fonte="/escolha/colaboradores?todos=1" required>
         <option value="">Escolha…</option>
-        {% for c in colaboradores %}<option value="{{ c.id }}" {{ 'selected' if c.id == colaborador_id }}>{{ c.nome }}</option>{% endfor %}
+        {% if colab_sel %}<option value="{{ colab_sel.id }}" data-nome="{{ colab_sel.nome }}" data-detalhe="{{ colab_sel.cpf|cpf if colab_sel.cpf else '' }}" selected>{{ colab_sel.nome }}{% if colab_sel.cpf %} · {{ colab_sel.cpf|cpf }}{% endif %}</option>{% endif %}
       </select></div>
     {% if contratos %}
     <div style="grid-column:1/-1"><label for="contrato">Vigência (programa, datas e valor de resgate)</label>

@@ -11,7 +11,7 @@
   <div class="acoes"><a class="btn" href="/transferencias">Transferências feitas</a><a class="btn" href="/lancamentos">← Lançamentos</a></div>
 </div>
 
-{% if not grupos %}
+{% if not tem_contas %}
 <div class="vazio"><b>Nenhuma conta cadastrada</b><a href="/colaboradores">Cadastre um colaborador e as contas dele</a></div>
 {% else %}
 <form method="post" action="/transferencias/nova" id="form-transf">
@@ -19,11 +19,11 @@
     <div>
       <section class="cartao">
         <h2>1. Sai de</h2>
-        {% with nome_campo="origem_id", escolhida=origem, id_campo="origem" %}{% include "mvo/_escolher_conta.html" %}{% endwith %}
+        {% with nome_campo="origem_id", conta_sel=conta_origem, id_campo="origem" %}{% include "mvo/_escolher_conta.html" %}{% endwith %}
       </section>
       <section class="cartao">
         <h2>2. Entra em</h2>
-        {% with nome_campo="destino_id", escolhida=destino, id_campo="destino" %}{% include "mvo/_escolher_conta.html" %}{% endwith %}
+        {% with nome_campo="destino_id", conta_sel=conta_destino, id_campo="destino" %}{% include "mvo/_escolher_conta.html" %}{% endwith %}
       </section>
       <section class="cartao">
         <h2>3. Pontos</h2>

@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from "_macros.html" import rota_curta, miniatura, arco %}
+{% from "_mais.html" import mostrar_mais, id_linha with context %}
 {% block titulo %}Promoções{% endblock %}
 {% block conteudo %}
 <div class="topo">
@@ -56,14 +57,14 @@
 </div>
 
 {% if promocoes %}
-<p class="contagem-lista">{{ promocoes|length }}{{ '+' if promocoes|length >= 300 }} promoç{{ 'ões' if promocoes|length != 1 else 'ão' }} · clique numa linha para ver os detalhes</p>
+<p class="contagem-lista">{{ total }} promoç{{ 'ões' if total != 1 else 'ão' }} · clique numa linha para ver os detalhes</p>
 <div class="rolagem">
 <table class="tabela tabela-promos">
   <thead><tr><th>Trecho</th><th class="num">Valor</th><th>Datas</th><th>Fonte</th><th class="num">Clientes</th><th>Lida em</th><th></th></tr></thead>
   {% for p in promocoes %}
     {% set enviados = p.matches|selectattr("status", "equalto", "enviada")|list|length %}
     {% set expirada = p.coletada_em < limite and p.status == 'ativa' %}
-  <tbody class="promo{{ ' expirada' if expirada }}" data-promo>
+  <tbody class="promo{{ ' expirada' if expirada }}" data-promo{{ id_linha(loop) }}>
     <tr class="promo-linha" tabindex="0" aria-expanded="false" aria-controls="detalhe-{{ p.id }}">
       <td><div class="com-miniatura">{{ miniatura(p, 44) }}<div>
         {% if p.passagem %}{{ arco(p.origem, p.destino) }}
@@ -152,6 +153,7 @@
   {% endfor %}
 </table>
 </div>
+{{ mostrar_mais(total, lim_lista, "promoções") }}
 <script>
 (() => {
   // clicar na linha (fora de links e botões) abre e fecha os detalhes da promoção

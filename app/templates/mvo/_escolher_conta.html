@@ -1,27 +1,13 @@
-{# Campo para escolher uma conta (com busca). Variáveis: nome_campo, escolhida, grupos, id_campo #}
-<input type="search" placeholder="Filtrar por nome ou programa…" data-filtro-contas="{{ id_campo }}" style="margin-bottom:.4rem">
-<select id="{{ id_campo }}" name="{{ nome_campo }}" required size="1">
+{# Campo para escolher uma conta (com busca no servidor: /escolha/contas). Variáveis: nome_campo, id_campo e
+   conta_sel (a conta já escolhida, ou nada). A lista não vem mais inteira na página: eram milhares de opções. #}
+<select id="{{ id_campo }}" name="{{ nome_campo }}" required data-escolha data-escolha-fonte="/escolha/contas"
+        data-escolha-dica="Digite o nome, o CPF ou o programa">
   <option value="">Escolha a conta…</option>
-  {% for programa, contas in grupos %}
-  <optgroup label="{{ programa }}">
-    {% for c in contas %}
-    <option value="{{ c.id }}" data-saldo="{{ c.saldo }}" data-programa="{{ c.programa }}" {{ 'selected' if c.id == escolhida }}>
-      {{ c.colaborador.nome }} · {{ c.programa }} · {{ c.saldo|pontos }} pts</option>
-    {% endfor %}
-  </optgroup>
-  {% endfor %}
+  {% if conta_sel %}
+  <option value="{{ conta_sel.id }}" data-saldo="{{ conta_sel.saldo or 0 }}" data-programa="{{ conta_sel.programa }}"
+          data-nome="{{ conta_sel.colaborador.nome }}" data-grupo="{{ conta_sel.programa }}"
+          data-detalhe="{{ (conta_sel.saldo or 0)|pontos }} pts" selected>
+    {{ conta_sel.colaborador.nome }} · {{ conta_sel.programa }} · {{ (conta_sel.saldo or 0)|pontos }} pts</option>
+  {% endif %}
 </select>
-<script>
-  (function () {
-    const busca = document.querySelector('[data-filtro-contas="{{ id_campo }}"]');
-    const sel = document.getElementById('{{ id_campo }}');
-    const sem = (t) => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
-    busca.addEventListener('input', () => {
-      const t = sem(busca.value.trim());
-      sel.querySelectorAll('option[value]').forEach(o => { if (o.value) o.hidden = t && !sem(o.textContent).includes(t); });
-      sel.querySelectorAll('optgroup').forEach(g => g.hidden = ![...g.children].some(o => !o.hidden));
-      const visiveis = [...sel.querySelectorAll('option')].filter(o => o.value && !o.hidden);
-      if (visiveis.length === 1) sel.value = visiveis[0].value;
-    });
-  })();
-</script>
+<script src="/static/escolha.js?v={{ versao }}"></script>

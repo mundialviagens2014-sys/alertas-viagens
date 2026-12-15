@@ -50,7 +50,7 @@ from ..web import (
     render,
     voltar,
 )
-from .milhas import criar_conta_do_formulario, opcoes_contas, tipos_de_contrato
+from .milhas import criar_conta_do_formulario, tipos_de_contrato
 
 rotas = APIRouter()
 pode_ver = exigir("milhas_ver")
@@ -330,10 +330,9 @@ def lista_contratos(request: Request, status: str = "ativo", programa: str = "",
         "ativos": len(ativos), "vencidos": sum(1 for k in ativos if k.vencido),
         "vencem": sum(1 for k in ativos if k.vence_logo), "resgate": round(sum(k.valor_resgate or 0 for k in ativos), 2),
     }
-    colaboradores = db.scalars(select(Colaborador).where(Colaborador.ativo.is_(True)).order_by(Colaborador.nome)).all()
     programas = sorted(set(db.scalars(select(Contrato.programa).where(Contrato.programa.is_not(None)).distinct())))
     return render(request, "mvo/contratos.html", usuario, contratos=contratos, resumo=resumo, status=status,
-                  programa=programa, q=q, vencimento=vencimento, colaboradores=colaboradores, programas=programas,
+                  programa=programa, q=q, vencimento=vencimento, programas=programas,
                   status_contrato=STATUS_CONTRATO, tipos_contrato=tipos_de_contrato(db))
 
 
@@ -505,13 +504,21 @@ def lista_compras(request: Request, status: str = "", programa: str = "", forma:
                   status_compra=STATUS_COMPRA, hoje_=date.today())
 
 
+def _conta_escolhida(db: Session, conta_id) -> ContaPrograma | None:
+    """A conta já escolhida (as outras vêm do servidor enquanto a pessoa digita: /escolha/contas)."""
+    try:
+        return db.get(ContaPrograma, int(conta_id)) if conta_id else None
+    except (TypeError, ValueError):
+        return None
+
+
 def _tela_compra(request: Request, db: Session, usuario: Usuario, compra: CompraExterna | None, d: dict,
                  status_code: int = 200):
     fornecedores = db.scalars(select(Fornecedor).where(Fornecedor.ativo.is_(True)).order_by(Fornecedor.nome)).all()
     programas = sorted(db.scalars(select(ProgramaMilhas.nome).where(ProgramaMilhas.ativo.is_not(False))), key=str.lower)
     lanc = db.get(Lancamento, compra.lancamento_id) if compra and compra.lancamento_id else None
     resposta = render(request, "mvo/compra_externa_form.html", usuario, compra=compra, d=d, fornecedores=fornecedores,
-                      programas=programas, grupos=opcoes_contas(db), status_compra=STATUS_COMPRA,
+                      programas=programas, conta_sel=_conta_escolhida(db, d.get("conta_id") if isinstance(d, dict) else getattr(d, "conta_id", None)), status_compra=STATUS_COMPRA,
                       formas=METODOS_PAGAMENTO, hoje_iso=date.today().isoformat(),
                       credito_iso=(lanc.data_efetivacao if lanc else date.today()).isoformat())
     resposta.status_code = status_code
@@ -705,10 +712,10 @@ def _valor(conta: ContaPrograma, pontos: int | None) -> float:
 @rotas.get("/contas/nova", response_class=HTMLResponse)
 def nova_conta(request: Request, colaborador: Inteiro = 0, db: Session = Depends(get_db),
                usuario: Usuario = Depends(pode_operar)):
-    colaboradores = db.scalars(select(Colaborador).where(Colaborador.ativo.is_(True)).order_by(Colaborador.nome)).all()
+    # a lista de colaboradores vem do servidor enquanto a pessoa digita (/escolha/colaboradores)
     cfgs = db.scalars(select(ProgramaMilhas).where(ProgramaMilhas.ativo.is_not(False)).order_by(ProgramaMilhas.nome)).all()
-    return render(request, "mvo/conta_form.html", usuario, colaboradores=colaboradores, colaborador_id=colaborador,
-                  programas=cfgs)
+    return render(request, "mvo/conta_form.html", usuario, colab_sel=db.get(Colaborador, colaborador) if colaborador else None,
+                  colaborador_id=colaborador, programas=cfgs)
 
 
 @rotas.post("/contas/nova")

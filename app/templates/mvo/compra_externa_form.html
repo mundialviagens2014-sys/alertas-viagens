@@ -23,10 +23,12 @@
       <select id="prog" name="programa" required><option value="">Escolha…</option>
         {% for p in programas %}<option {{ 'selected' if d.programa == p }}>{{ p }}</option>{% endfor %}</select></div>
     <div><label for="conta">Conta que recebe os pontos</label>
-      <select id="conta" name="conta_id"><option value="">Definir depois</option>
-        {% for programa, contas in grupos %}<optgroup label="{{ programa }}" data-programa="{{ programa }}">
-          {% for c in contas %}<option value="{{ c.id }}" data-programa="{{ programa }}" {{ 'selected' if d.conta_id == c.id }}>{{ c.colaborador.nome }} · {{ c.saldo|pontos }}</option>{% endfor %}
-        </optgroup>{% endfor %}</select></div>
+      {# a lista vem do servidor enquanto a pessoa digita, só com as contas do programa escolhido #}
+      <select id="conta" name="conta_id" data-escolha data-escolha-fonte="/escolha/contas" data-escolha-param="programa=#prog"
+              data-escolha-dica="Definir depois (digite o nome)"><option value="">Definir depois</option>
+        {% if conta_sel %}<option value="{{ conta_sel.id }}" data-programa="{{ conta_sel.programa }}" data-nome="{{ conta_sel.colaborador.nome }}"
+          data-grupo="{{ conta_sel.programa }}" data-detalhe="{{ (conta_sel.saldo or 0)|pontos }} pts" selected>{{ conta_sel.colaborador.nome }} · {{ (conta_sel.saldo or 0)|pontos }}</option>{% endif %}
+      </select></div>
     <div><label for="pontos">Pontos comprados *</label>{{ campo_mil("pontos", d.pontos or none, id="pontos", exemplo="100", extra="required") }}</div>
     <div><label for="valor">Valor total pago (R$)</label><input id="valor" name="valor" type="text" inputmode="decimal" value="{{ d.valor|campo if d.valor is not none and d.valor != '' else '' }}" placeholder="ex.: 1.750,00"></div>
     <div><label for="milheiro">ou R$ por milheiro</label><input id="milheiro" name="preco_milheiro" type="text" inputmode="decimal" placeholder="ex.: 17,50"></div>
@@ -50,11 +52,7 @@
 <script>
   // só mostra as contas do programa escolhido; data de crédito só quando "Pontos recebidos"
   const prog = document.getElementById('prog'), conta = document.getElementById('conta'), status = document.getElementById('status');
-  function filtrarContas() {
-    conta.querySelectorAll('optgroup').forEach(g => {
-      const mostra = !prog.value || g.dataset.programa === prog.value;
-      g.hidden = !mostra; g.disabled = !mostra;
-    });
+  function filtrarContas() {   // a lista de contas já busca só as do programa escolhido (data-escolha-param)
     const escolhida = conta.selectedOptions[0];
     if (escolhida && escolhida.dataset.programa && prog.value && escolhida.dataset.programa !== prog.value) conta.value = '';
   }
@@ -64,4 +62,5 @@
   const ajustar = () => credito.style.display = status.value === 'recebida' ? '' : 'none';
   status.addEventListener('change', ajustar); ajustar();
 </script>
+<script src="/static/escolha.js?v={{ versao }}"></script>
 {% endblock %}

@@ -8,7 +8,6 @@ from urllib.parse import urlencode
 import httpx
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .. import aeroportos, hoteis
@@ -97,12 +96,11 @@ def tela(request: Request, db: Session = Depends(get_db), usuario: Usuario = Dep
     links_ordem = {o: "/hoteis?" + urlencode(base + [("ordem", o)]) for o in hoteis.ORDENS}
     link_nova = "/hoteis?" + urlencode(base + [("ordem", ordem), ("nova", "1")])
     volta = "/hoteis?" + urlencode([(k, v) for k, v in q.multi_items() if k != "nova"]) if q else "/hoteis"
-    clientes = db.execute(select(Cliente.id, Cliente.nome).where(Cliente.ativo.is_(True)).order_by(Cliente.nome)).all()
     return render(
         request, "hoteis.html", usuario,
         cidade=cidade, entrada=entrada, saida=saida, noites=(saida - entrada).days, adultos=adultos, criancas=criancas,
         filtros=filtros, ordem=ordem, cliente=cliente, gostos=gostos, tem_gostos=hoteis.tem_gostos(gostos),
-        resultado=resultado, lista=lista, resumo=hoteis.resumo(lista), erro=erro, clientes=clientes,
+        resultado=resultado, lista=lista, resumo=hoteis.resumo(lista), erro=erro,
         comodidades=hoteis.COMODIDADES, tipos=hoteis.TIPOS, ordens=hoteis.ORDENS, notas=sorted(hoteis.NOTAS),
         uso=hoteis.uso(db, hoje), configurado=bool(settings.serpapi_key), hoje=hoje,
         links_ordem=links_ordem, link_nova=link_nova, volta=volta,

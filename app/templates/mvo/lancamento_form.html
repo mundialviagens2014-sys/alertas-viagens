@@ -11,7 +11,7 @@
   <a class="btn" href="/lancamentos">← Lançamentos</a>
 </div>
 
-{% if not grupos %}
+{% if not tem_contas %}
 <div class="vazio"><b>Nenhuma conta cadastrada</b><a href="/colaboradores">Cadastre um colaborador e as contas dele</a></div>
 {% else %}
 <form method="post" action="/lancamentos/novo" id="form-lanc">
@@ -19,7 +19,7 @@
     <div>
       <section class="cartao">
         <h2>1. Conta</h2>
-        {% with nome_campo="conta_id", escolhida=conta_id, id_campo="conta" %}{% include "mvo/_escolher_conta.html" %}{% endwith %}
+        {% with nome_campo="conta_id", conta_sel=conta_sel, id_campo="conta" %}{% include "mvo/_escolher_conta.html" %}{% endwith %}
       </section>
       <section class="cartao">
         <h2>2. Movimento</h2>

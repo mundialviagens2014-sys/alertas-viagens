@@ -67,7 +67,7 @@ from ..mvo.precos import sugerir_preco
 from ..permissoes import pode
 from ..servicos import preco_reais
 from ..mvo.mil import em_mil, ler_mil
-from ..web import (Inteiro, SemPermissao, avisar, checar_exportar, exigir, ip_de, ler_data, ler_inteiro, ler_numero,
+from ..web import (Inteiro, SemPermissao, templates, avisar, checar_exportar, exigir, ip_de, ler_data, ler_inteiro, ler_numero,
                    render, voltar)
 from .pedidos import marcar_emitido, valores_do_pedido
 
@@ -419,23 +419,50 @@ def _contas_para_emitir(db: Session, todas: bool = False) -> "OrderedDict[str, l
     return grupos
 
 
+def _conta_na_lista(db: Session, grupos: "OrderedDict[str, list]", conta_escolhida: ContaPrograma | None) -> None:
+    """A conta escolhida entra na lista mesmo sem saldo (ex.: emissão forçada), para não perder a escolha."""
+    if not conta_escolhida or any(l.conta.id == conta_escolhida.id for ls in grupos.values() for l in ls):
+        return
+    from ..mvo.contas import LinhaDisponibilidade, situacao
+
+    cfg = db.scalar(select(ProgramaMilhas).where(ProgramaMilhas.nome == conta_escolhida.programa))
+    grupos.setdefault(conta_escolhida.programa, []).append(
+        LinhaDisponibilidade(conta_escolhida, situacao(db, conta_escolhida, cfg), cfg.preco_b2c if cfg else None))
+
+
+def _id_conta(valor) -> int | None:
+    try:
+        return int(valor) if valor else None
+    except (TypeError, ValueError):
+        return None
+
+
+@rotas.get("/emissoes/nova/contas", response_class=HTMLResponse)
+def contas_para_emitir(request: Request, todas: str = "", conta: str = "", db: Session = Depends(get_db),
+                       usuario: Usuario = Depends(pode_emitir)):
+    """As opções do campo "Conta usada" (só as <optgroup>/<option>). A página da nova emissão pede isto depois de
+    aparecer: calcular saldo, CPFs livres e custo de todas as contas deixava a tela lenta (15/12)."""
+    grupos = _contas_para_emitir(db, todas=todas == "1")
+    conta_id = _id_conta(conta)
+    _conta_na_lista(db, grupos, db.get(ContaPrograma, conta_id) if conta_id else None)
+    sem_controle = {p.nome for p in db.scalars(select(ProgramaMilhas)) if p.controla_saldo is False}
+    return templates.TemplateResponse(request, "mvo/_contas_emissao.html", {
+        "usuario": usuario, "grupos": grupos, "v": {"conta_id": conta_id}, "sem_controle": sem_controle,
+        "validades": _validades(db), "pagar_ao_usar": _pagar_ao_usar(db)}, headers={"Cache-Control": "no-store"})
+
+
 def _tela_emissao(request: Request, db: Session, usuario: Usuario, v: dict, passageiros: list[tuple[str, str]],
                   status_code: int = 200):
-    conta_escolhida = db.get(ContaPrograma, v.get("conta_id")) if v.get("conta_id") else None
+    conta_id = _id_conta(v.get("conta_id"))
+    conta_escolhida = db.get(ContaPrograma, conta_id) if conta_id else None
     todas_as_contas = request.query_params.get("contas") == "todas"
-    grupos = _contas_para_emitir(db, todas=todas_as_contas)
-    if conta_escolhida and not any(l.conta.id == conta_escolhida.id for ls in grupos.values() for l in ls):
-        # conta sem saldo (ex.: emissão forçada): continua na lista para não perder a escolha
-        from ..mvo.contas import LinhaDisponibilidade, situacao
-
-        cfg = db.scalar(select(ProgramaMilhas).where(ProgramaMilhas.nome == conta_escolhida.programa))
-        grupos.setdefault(conta_escolhida.programa, []).append(
-            LinhaDisponibilidade(conta_escolhida, situacao(db, conta_escolhida, cfg), cfg.preco_b2c if cfg else None))
+    # na página vai só a conta já escolhida; as outras chegam depois (contas_para_emitir)
+    grupos: OrderedDict[str, list] = OrderedDict()
+    _conta_na_lista(db, grupos, conta_escolhida)
     fornecedores = db.scalars(select(Fornecedor).where(Fornecedor.ativo.is_(True)).order_by(Fornecedor.nome)).all()
     compras = db.scalars(select(CompraExterna).options(selectinload(CompraExterna.fornecedor))
                          .where(CompraExterna.status != "cancelada", CompraExterna.valor > 0)
                          .order_by(CompraExterna.data_compra.desc(), CompraExterna.id.desc()).limit(200)).all()
-    clientes = db.scalars(select(Cliente.nome).where(Cliente.ativo.is_(True)).order_by(Cliente.nome)).all()
     programas = sorted(db.scalars(select(ProgramaMilhas.nome)))
     todos_programas = db.scalars(select(ProgramaMilhas)).all()
     precos = {p.nome: p.preco_b2c for p in todos_programas if p.preco_b2c}
@@ -444,11 +471,11 @@ def _tela_emissao(request: Request, db: Session, usuario: Usuario, v: dict, pass
     agencias = db.scalars(select(Agencia).where(Agencia.ativo.is_not(False)).order_by(Agencia.nome)).all()
     pedido = db.get(PedidoEmissao, ler_inteiro(str(v.get("pedido_id") or "")) or 0) if v.get("pedido_id") else None
     resposta = render(request, "mvo/emissao_form.html", usuario, v=v, passageiros=passageiros or [("", "")],
-                      grupos=grupos, fornecedores=fornecedores, compras=compras, clientes=clientes, programas=programas,
+                      grupos=grupos, fornecedores=fornecedores, compras=compras, programas=programas,
                       precos=precos, formas=FORMAS_EMISSAO, equipe=equipe, metodos=METODOS_PAGAMENTO,
                       agencias=agencias, pedido=pedido, companhias=opcoes_companhias(db),
                       contas_recebedoras=opcoes_contas_recebedoras(db), todas_as_contas=todas_as_contas,
-                      sem_controle=sem_controle, pagar_ao_usar=_pagar_ao_usar(db), validades=_validades(db))
+                      sem_controle=sem_controle, pagar_ao_usar={}, validades={})
     resposta.status_code = status_code
     return resposta
 
@@ -748,7 +775,6 @@ def ver_emissao(emissao_id: int, request: Request, db: Session = Depends(get_db)
     return render(request, "mvo/emissao.html", usuario, e=e, equipe=equipe, metodos=METODOS_PAGAMENTO,
                   agencias=agencias, pedido=pedido, link_bilhete=link_da_emissao(e),
                   cobranca=cobranca_da_emissao(db, e.id),
-                  clientes=db.scalars(select(Cliente.nome).where(Cliente.ativo.is_(True)).order_by(Cliente.nome)).all(),
                   pode_alterar=pode(usuario, "emitir"), pode_excluir=pode(usuario, "milhas_operar"),
                   companhias=opcoes_companhias(db), contas_recebedoras=opcoes_contas_recebedoras(db))
 

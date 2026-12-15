@@ -185,7 +185,6 @@ def novo(request: Request, tipo: str = "cliente", modelo_id: str = "", colaborad
     tipo = tipo if tipo in TIPOS_DOCUMENTO_CONTRATO else "cliente"
     modelos = db.scalars(select(ModeloContrato).where(ModeloContrato.ativo.is_(True))
                          .order_by(ModeloContrato.tipo, ModeloContrato.nome)).all()
-    colaboradores = db.execute(select(Colaborador.id, Colaborador.nome).order_by(Colaborador.nome)).all()
     agencias = db.execute(select(Agencia.id, Agencia.nome).order_by(Agencia.nome)).all()
     emissao = db.get(Emissao, _id(emissao_id)) if _id(emissao_id) else None
     contratos = []
@@ -194,7 +193,8 @@ def novo(request: Request, tipo: str = "cliente", modelo_id: str = "", colaborad
                                .order_by(Contrato.data_inicio.desc())).all()
     return render(request, "mvo/contrato_documento_novo.html", usuario, pagina="contratos_documentos", tipo=tipo,
                   tipos=TIPOS_DOCUMENTO_CONTRATO, modelos=modelos, modelo_id=_id(modelo_id),
-                  colaboradores=colaboradores, agencias=agencias, contratos=contratos,
+                  colab_sel=db.get(Colaborador, _id(colaborador_id)) if _id(colaborador_id) else None,
+                  agencias=agencias, contratos=contratos,
                   colaborador_id=_id(colaborador_id), contrato_id=_id(contrato_id), agencia_id=_id(agencia_id),
                   emissao=emissao, cliente_id=_id(cliente_id))
 

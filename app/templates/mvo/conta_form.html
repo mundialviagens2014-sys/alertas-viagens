@@ -14,8 +14,8 @@
 <form class="cartao" method="post" action="/contas/nova" style="max-width:900px" data-nova-conta>
   <div class="campos">
     <div style="grid-column:span 2"><label for="col">Colaborador *</label>
-      <select id="col" name="colaborador_id" required data-escolha data-escolha-dica="Digite o nome ou o CPF"><option value="">Escolha…</option>
-        {% for c in colaboradores %}<option value="{{ c.id }}" data-nome="{{ c.nome }}" data-detalhe="{{ c.cpf|cpf if c.cpf else '' }}" {{ 'selected' if colaborador_id == c.id }}>{{ c.nome }}{% if c.cpf %} · {{ c.cpf|cpf }}{% endif %}</option>{% endfor %}</select>
+      <select id="col" name="colaborador_id" required data-escolha data-escolha-fonte="/escolha/colaboradores" data-escolha-dica="Digite o nome ou o CPF"><option value="">Escolha…</option>
+        {% if colab_sel %}<option value="{{ colab_sel.id }}" data-nome="{{ colab_sel.nome }}" data-detalhe="{{ colab_sel.cpf|cpf if colab_sel.cpf else '' }}" selected>{{ colab_sel.nome }}{% if colab_sel.cpf %} · {{ colab_sel.cpf|cpf }}{% endif %}</option>{% endif %}</select>
       <div class="ajuda">Não está na lista? <a href="/colaboradores/novo">Cadastre o colaborador</a>.</div></div>
     <div><label for="programa">Programa *</label>
       <select id="programa" name="programa" required data-escolha data-escolha-dica="Digite…"><option value="">Escolha…</option>

@@ -261,7 +261,7 @@ def test_emissao_listas_suspensas_horario_e_valor_calculado(db, equipe):
                 PrecoPrograma(programa="LATAM Pass", tipo_negocio="B2C", preco_venda=30.0, limite_pontos=0)])
     db.commit()
 
-    tela = adm.get("/emissoes/nova").text
+    tela = adm.get("/emissoes/nova").text + adm.get("/emissoes/nova/contas").text   # as contas chegam depois
     assert 'name="conta_id" data-escolha' in tela and 'data-nome="Pedro del Monaco"' in tela  # o nome dá para copiar
     assert 'list="lista-companhias" data-escolha' in tela and 'list="lista-contas-recebedoras" data-escolha' in tela
     assert '<option value="GOL" data-detalhe="G3"' in tela and "/static/escolha.js" in tela
@@ -303,7 +303,7 @@ def test_emissao_com_mais_pontos_do_que_a_conta_tem(db, equipe):
     dados = {"forma": "programa_proprio", "conta_id": conta.id, "localizador": "NEG001", "origem": "FOR", "destino": "GRU",
              "pontos": "10.000", "preco_venda": "500", "passageiro_nome": ["Maria Lima"], "passageiro_cpf": [""]}
     # o formulário já avisa (os números vão no campo da conta) e não pede mais "registrar mesmo assim"
-    form = emissor.get("/emissoes/nova").text
+    form = emissor.get("/emissoes/nova").text + emissor.get("/emissoes/nova/contas").text
     assert f'data-saldo="9000"' in form and 'id="alerta-saldo"' in form and "a conta fica negativa" in form
 
     r = emissor.post("/emissoes/nova", data=dados)
@@ -318,7 +318,7 @@ def test_emissao_com_mais_pontos_do_que_a_conta_tem(db, equipe):
     assert aviso.alvo == f"conta:{conta.id}" and "negativa em 1.000" in aviso.detalhe
 
     # a conta negativa continua na lista do formulário (a agência segue emitindo por ela) e aparece em vermelho
-    form = emissor.get("/emissoes/nova").text
+    form = emissor.get("/emissoes/nova/contas").text   # a lista de contas chega depois da página
     assert 'data-saldo="-1000"' in form and "negativa -1.000" in form
     r = emissor.post("/emissoes/nova", data={**dados, "localizador": "NEG002", "pontos": "2.000"})
     assert "ficou negativa em 3.000 pontos: já estava em -1.000 e a emissão usou 2.000" in r.text
@@ -336,9 +336,14 @@ def test_emissao_com_mais_pontos_do_que_a_conta_tem(db, equipe):
     # conta zerada: não aparece na lista de sempre, mas "Mostrar também as contas sem saldo" traz
     zerada = _conta(db, nome="Bia Lima", programa="Smiles")
     opcao = f'<option value="{zerada.id}" data-programa="Smiles"'
-    assert opcao not in adm.get("/emissoes/nova").text
-    assert opcao in adm.get("/emissoes/nova?contas=todas").text
+    assert opcao not in adm.get("/emissoes/nova/contas").text
+    assert opcao in adm.get("/emissoes/nova/contas?todas=1").text
     assert "Mostrar também as contas sem saldo" in adm.get("/emissoes/nova").text
+    assert 'data-contas-url="/emissoes/nova/contas?todas=1&amp;conta="' in adm.get("/emissoes/nova?contas=todas").text
+    # a conta já escolhida vem na própria página (e na lista, mesmo zerada)
+    pagina = adm.get(f"/emissoes/nova?conta={zerada.id}").text
+    assert opcao in pagina and f'/emissoes/nova/contas?conta={zerada.id}' in pagina
+    assert opcao in adm.get(f"/emissoes/nova/contas?conta={zerada.id}").text
 
 
 def test_transferencia_no_mesmo_programa_pelo_site(db, equipe):

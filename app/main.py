@@ -49,6 +49,7 @@ from .mvo.contas import quem_pode_emitir, recalcular_vencidos, registrar
 from .rotas import cadastros as rotas_cadastros
 from .rotas import contratos_doc as rotas_contratos_doc
 from .rotas import negociacoes as rotas_negociacoes
+from .rotas import escolha as rotas_escolha
 from .rotas import pagamentos_milhas as rotas_pagamentos_milhas
 from .rotas import validade as rotas_validade
 from .rotas import canva as rotas_canva
@@ -285,6 +286,7 @@ app.include_router(rotas_validade.rotas)
 app.include_router(rotas_voemilhas.rotas)
 app.include_router(rotas_pagamentos_milhas.rotas)
 app.include_router(rotas_negociacoes.rotas)
+app.include_router(rotas_escolha.rotas)
 app.include_router(rotas_contratos_doc.rotas)  # antes de cadastros: /contratos/documentos e /contratos/modelos
 app.include_router(rotas_cadastros.rotas)  # antes de milhas: /contas/nova antes de /contas/{conta_id}
 app.include_router(rotas_milhas.rotas)
@@ -1516,14 +1518,19 @@ def lista_promocoes(request: Request, fonte: str = "", status: str = "ativa", q:
             Coluna("Resumo", lambda p: p.resumo), Coluna("Texto original", lambda p: p.texto_original),
         ]
         return exportar(request, db, usuario, "Promoções", colunas, db.scalars(consulta.limit(20_000)).all())
-    consulta = consulta.limit(300)
+    # desenha 100 por vez ("Mostrar mais"): 300 promoções com os detalhes e os interessados davam 1,2 MB (15/12)
+    from .web import limite_lista
+
+    lim_lista = limite_lista(request)
+    total = db.scalar(select(func.count()).select_from(consulta.order_by(None).subquery())) or 0
+    consulta = consulta.limit(lim_lista)
     limite = datetime.now() - timedelta(days=settings.promo_validade_dias)
     for aviso in avisos:
         avisar(request, aviso, "erro")
     filtrando = bool(q.strip() or origem.strip() or destino.strip() or tipo or categoria or lidas or interessados
                      or revisar)
-    return render(request, "promocoes.html", usuario, promocoes=db.scalars(consulta).all(),
-                  fonte=fonte, status=status, limite=limite, q=q, origem=origem, destino=destino, tipo=tipo,
+    return render(request, "promocoes.html", usuario, promocoes=db.scalars(consulta).all(), total=total,
+                  lim_lista=lim_lista, fonte=fonte, status=status, limite=limite, q=q, origem=origem, destino=destino, tipo=tipo,
                   categoria=categoria, lidas=lidas, interessados=interessados, revisar=revisar, filtrando=filtrando)
 
 

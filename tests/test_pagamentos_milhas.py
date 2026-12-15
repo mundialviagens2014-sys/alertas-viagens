@@ -204,7 +204,7 @@ def test_emissao_em_conta_antecipada_nao_paga_avisa_pagamento_imediato(db):
     db.commit()
     with TestClient(app) as admin:
         admin.post("/login", data={"login": "admin", "senha": "admin123"})
-        form = admin.get("/emissoes/nova").text
+        form = admin.get("/emissoes/nova").text + admin.get("/emissoes/nova/contas").text
         assert 'data-pagar="R$ 1.340,00 a Ana Souza"' in form and 'id="alerta-pagar"' in form
         r = admin.post("/emissoes/nova", data={"forma": "programa_proprio", "conta_id": n.conta_id, "pontos": "30",
                                                "localizador": "ABC123", "passageiro_nome": "Carlos Lima"})
@@ -383,7 +383,7 @@ def test_numeros_da_tela_e_alerta_de_validade(db):
         assert "Vencem em" in admin.get("/manager").text
         disp = admin.get("/disponibilidade").text
         assert "Milhas vencendo em até 30 dias" in disp and "4.000 vencem" in disp
-        form = admin.get("/emissoes/nova").text
+        form = admin.get("/emissoes/nova").text + admin.get("/emissoes/nova/contas").text
         assert "data-lotes='[[4000," in form and 'id="alerta-validade"' in form
         conta_pagina = admin.get(f"/contas/{pago.conta_id}").text
         assert "Validade das milhas" in conta_pagina and "restam 4.000" in conta_pagina

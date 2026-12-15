@@ -27,9 +27,8 @@
   </div>
   <div class="campos" style="margin-top:.8rem">
     <div><label for="cliente">Para o cliente (opcional)</label>
-      <input id="cliente" name="cliente" list="lista-clientes" autocomplete="off" placeholder="Digite o nome"
-             value="{{ (cliente.nome ~ ' (#' ~ cliente.id ~ ')') if cliente else '' }}">
-      <datalist id="lista-clientes">{% for c in clientes %}<option value="{{ c.nome }} (#{{ c.id }})">{% endfor %}</datalist></div>
+      <input id="cliente" name="cliente" data-escolha data-escolha-fonte="/escolha/clientes?com_id=1" autocomplete="off" placeholder="Digite o nome"
+             value="{{ (cliente.nome ~ ' (#' ~ cliente.id ~ ')') if cliente else '' }}"></div>
     <div><label for="estrelas">Estrelas</label>
       <select id="estrelas" name="estrelas"><option value="">Qualquer</option>
         {% for n in [3, 4, 5] %}<option value="{{ n }}" {{ 'selected' if filtros.estrelas_min == n }}>{{ n }} ou mais</option>{% endfor %}</select></div>
@@ -174,4 +173,5 @@
 {% elif not erro %}
 <div class="vazio"><b>Pesquise uma cidade</b>{% if cliente %}Escolha a cidade e as datas da viagem de {{ cliente.nome.split()[0] }}.{% else %}Escolha também o cliente para ver primeiro o que combina com o gosto do cliente.{% endif %}</div>
 {% endif %}
+<script src="/static/escolha.js?v={{ versao }}"></script>
 {% endblock %}

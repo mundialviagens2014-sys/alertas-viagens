@@ -112,13 +112,13 @@ def test_conta_que_pede_facial_avisa_quem_emite(db, admin):
     conta = db.query(ContaPrograma).one()
     assert conta.pede_facial is True
     assert "pede facial" in admin.get("/disponibilidade").text
-    form = admin.get("/emissoes/nova").text
+    form = admin.get("/emissoes/nova").text + admin.get("/emissoes/nova/contas").text   # as contas chegam depois
     assert 'data-facial="1"' in form and "PEDE FACIAL" in form and 'id="alerta-facial"' in form
     assert "pede facial" in admin.get(f"/contas/{conta.id}").text
     # o titular resolveu a facial: desmarca na conta
     admin.post(f"/contas/{conta.id}/editar", data={"ativa": "true"})
     db.refresh(conta)
-    assert conta.pede_facial is False and 'data-facial="1"' not in admin.get("/emissoes/nova").text
+    assert conta.pede_facial is False and 'data-facial="1"' not in admin.get("/emissoes/nova/contas").text
 
 
 def test_print_preenche_a_ficha(db, admin, monkeypatch):

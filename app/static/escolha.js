@@ -9,6 +9,11 @@
 // do campo) e data-grupo; <optgroup> vira o título do grupo. Ao escolher uma opção da lista, o campo dispara o evento
 // "mvo-escolha" com os dados dela (detail.dados = os data-* da opção). Quem muda o valor por código (select.value = …, como a
 // leitura do print pela IA) é acompanhado sozinho. Teclado: setas, Enter, Esc; Tab confirma a opção destacada.
+//
+// Lista grande (contas, colaboradores, clientes): data-escolha-fonte="/escolha/contas" faz a lista buscar no servidor
+// enquanto a pessoa digita, em vez de vir inteira dentro da página (15/12: as telas levavam até 6 s). A página traz só
+// a opção já escolhida; ao escolher outra, a <option> é criada com os data-* que vieram (o resumo da tela continua
+// lendo selectedOptions[0].dataset). data-escolha-param="programa=#prog" manda junto o valor de outro campo.
 (() => {
   const normal = (t) => (t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
   const seta = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>';
@@ -34,11 +39,15 @@
   function montar(campo) {
     if (!campo || campo.dataset.escolhaPronto) return;
     const fechada = campo.tagName === 'SELECT';
-    const origem = fechada ? campo : document.getElementById(campo.dataset.escolha || campo.getAttribute('list'));
+    const fonte = campo.dataset.escolhaFonte || '';
+    const origem = fechada ? campo : (document.getElementById(campo.dataset.escolha || campo.getAttribute('list'))
+      || (fonte ? document.createElement('datalist') : null));
     if (!origem) return;
     campo.dataset.escolhaPronto = '1';
     const id = 'escolha-' + (++contador);
     let itens = itensDe(origem), visiveis = [], ativo = -1, calado = false, avisoAte = 0, acabouDeFocar = false;
+    // busca no servidor (data-escolha-fonte): o que veio da última busca e quantas outras opções ficaram de fora
+    let remotos = [], restantes = 0, carregando = false, ultimaUrl = null, pedidoAtual = 0, espera = null, escolherSeUma = false;
 
     const caixa = document.createElement('div');
     caixa.className = 'escolha ' + (fechada ? 'fechada' : 'livre');
@@ -116,7 +125,52 @@
     }
     function avisar(texto) { avisoAte = Date.now() + 5000; mostrarInfo(texto, true); setTimeout(() => { if (Date.now() >= avisoAte) sincronizar(); }, 5100); }
 
+    function urlDaBusca(consulta) {
+      const u = new URL(fonte, location.href);
+      u.searchParams.set('q', (consulta || '').trim());
+      (campo.dataset.escolhaParam || '').split(',').forEach((par) => {
+        const [nome, seletor] = par.split('=').map((t) => (t || '').trim());
+        const outro = nome && seletor ? document.querySelector(seletor) : null;
+        if (outro && outro.value) u.searchParams.set(nome, outro.value);
+      });
+      return u.pathname + u.search;
+    }
+    function paraItem(r) {
+      return { valor: String(r.valor), nome: r.nome || '', detalhe: r.detalhe || '', grupo: r.grupo || '', texto: r.texto || r.nome || '',
+               dados: r.dados || {}, vazio: false, busca: normal([r.valor, r.nome, r.detalhe, r.grupo].join(' ')) };
+    }
+    function buscarNoServidor(consulta) {
+      const url = urlDaBusca(consulta);
+      if (url === ultimaUrl) return;
+      ultimaUrl = url; carregando = true;
+      const meu = ++pedidoAtual;
+      clearTimeout(espera);
+      espera = setTimeout(() => {
+        fetch(url, { credentials: 'same-origin', headers: { Accept: 'application/json' } })
+          .then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
+          .then((dados) => {
+            if (meu !== pedidoAtual) return;   // a pessoa já digitou outra coisa
+            remotos = (dados.itens || []).map(paraItem);
+            restantes = Math.max(0, (dados.total || 0) - remotos.length);
+            carregando = false;
+            if (escolherSeUma) {   // colou um nome: se só uma opção serve, já escolhe
+              escolherSeUma = false;
+              const so = exato(entrada.value) || (remotos.length === 1 ? remotos[0] : null);
+              if (so) { escolher(so); return; }
+            }
+            if (!lista.hidden) abrir(entrada.value, undefined, true);
+          })
+          .catch(() => { if (meu === pedidoAtual) { carregando = false; ultimaUrl = null; if (!lista.hidden) abrir(entrada.value, undefined, true); } });
+      }, consulta ? 160 : 0);
+    }
+
     function filtrar(consulta) {
+      if (fonte) {   // o servidor já filtrou; daqui entram a opção vazia e a já escolhida (se bater com o que foi digitado)
+        const q = normal(consulta), palavras = q.split(' ').filter(Boolean);
+        const daPagina = itens.filter((i) => (i.vazio ? !q : (!q || palavras.every((p) => i.busca.includes(p)))
+          && !remotos.some((r) => r.valor === i.valor)));
+        return daPagina.concat(remotos);
+      }
       const palavras = normal(consulta).split(' ').filter(Boolean);
       let achados = itens.filter((i) => palavras.every((p) => i.busca.includes(p)));
       if (palavras.length && !itens.some((i) => i.grupo)) {   // sem grupos: quem começa com o que foi digitado vem antes
@@ -145,14 +199,19 @@
         if (it.detalhe) { const d = document.createElement('span'); d.className = 'escolha-detalhe'; d.textContent = it.detalhe; li.append(d); }
         lista.append(li);
       });
-      if (!visiveis.length) {
+      const deFora = achados.length - visiveis.length + (fonte ? restantes : 0);
+      if (fonte && carregando && !visiveis.some((i) => !i.vazio)) {
+        const li = document.createElement('li'); li.className = 'escolha-vazio'; li.setAttribute('role', 'presentation');
+        li.textContent = 'Buscando…';
+        lista.append(li);
+      } else if (!visiveis.length) {
         const li = document.createElement('li'); li.className = 'escolha-vazio'; li.setAttribute('role', 'presentation');
         li.textContent = consulta ? `Nada com “${consulta}” na lista` + (fechada ? '.' : ': o que você digitou fica valendo.')
           : (campo.dataset.escolhaVazia || 'Nenhuma opção ainda.');
         lista.append(li);
-      } else if (achados.length > visiveis.length) {
+      } else if (deFora > 0) {
         const li = document.createElement('li'); li.className = 'escolha-vazio'; li.setAttribute('role', 'presentation');
-        li.textContent = `Mais ${achados.length - visiveis.length}: digite para achar.`;
+        li.textContent = `Mais ${deFora}: digite para achar.`;
         lista.append(li);
       }
     }
@@ -164,8 +223,9 @@
       li.classList.add('ativa'); entrada.setAttribute('aria-activedescendant', li.id);
       li.scrollIntoView({ block: 'nearest' });
     }
-    function abrir(consulta, achados) {
+    function abrir(consulta, achados, chegou) {
       if (campo.disabled || entrada.readOnly) return;
+      if (fonte && !chegou) buscarNoServidor(consulta);
       desenhar(achados || filtrar(consulta), consulta);
       lista.hidden = false; caixa.classList.add('aberta'); entrada.setAttribute('aria-expanded', 'true');
       // perto do pé da tela (ou da barra de baixo do celular), a lista abre para cima
@@ -186,7 +246,19 @@
       campo.dispatchEvent(new Event('change', { bubbles: true }));
       calado = false;
     }
+    function garantirOpcao(it) {   // a opção que veio do servidor passa a existir no <select>, com os data-* dela
+      if (!fechada || !fonte || !it.valor || [...campo.options].some((o) => o.value === it.valor)) return;
+      const o = document.createElement('option');
+      o.value = it.valor; o.textContent = it.texto || it.nome;
+      o.dataset.nome = it.nome;
+      if (it.detalhe) o.dataset.detalhe = it.detalhe;
+      if (it.grupo) o.dataset.grupo = it.grupo;
+      Object.entries(it.dados || {}).forEach(([k, v]) => { if (v !== null && v !== undefined) o.dataset[k] = String(v); });
+      campo.append(o);
+      itens = itensDe(origem);
+    }
     function escolher(it) {
+      garantirOpcao(it);
       const novo = it.valor, mudou = campo.value !== novo;
       calado = true; campo.value = novo; calado = false;
       avisoAte = 0;
@@ -205,6 +277,7 @@
         const achados = filtrar(texto).filter((i) => !i.vazio);
         if (achados.length === 1) { escolher(achados[0]); return; }
         sincronizar();
+        if (fonte && carregando) return;   // a busca no servidor ainda não respondeu: sem aviso de 'nada'
         avisar(achados.length ? `“${texto}” bate com ${achados.length} opções: escolha uma na lista.` : `Nada com “${texto}” na lista.`);
       } else {
         const it = exato(texto);
@@ -217,8 +290,9 @@
       avisoAte = 0;
       const texto = entrada.value, achados = filtrar(texto);
       if (e.inputType === 'insertFromPaste' || e.inputType === 'insertFromDrop') {   // colou: se só uma opção serve, já escolhe
-        const so = exato(texto) || (fechada && achados.filter((i) => !i.vazio).length === 1 ? achados.find((i) => !i.vazio) : null);
+        const so = fonte ? null : exato(texto) || (fechada && achados.filter((i) => !i.vazio).length === 1 ? achados.find((i) => !i.vazio) : null);
         if (so) { escolher(so); return; }
+        if (fonte && fechada) escolherSeUma = true;   // espera a resposta do servidor
       }
       if (!texto.trim() && !fechada) { fechar(); sincronizar(); return; }
       abrir(texto, achados);

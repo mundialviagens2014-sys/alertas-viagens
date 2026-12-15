@@ -91,6 +91,12 @@ def opcoes_contas(db: Session, so_ativas: bool = True) -> list[tuple[str, list[C
     return sorted(grupos.items())
 
 
+def tem_contas(db: Session) -> bool:
+    """Há alguma conta ativa para escolher? (a lista em si vem do servidor enquanto a pessoa digita: /escolha/contas)"""
+    return db.scalar(select(ContaPrograma.id).join(Colaborador).where(
+        ContaPrograma.ativa.is_(True), Colaborador.ativo.is_(True)).limit(1)) is not None
+
+
 def tipos_permitidos(usuario: Usuario) -> list[str]:
     """Quem não vê custos não lança entradas com custo (compra, clube, saldo inicial)."""
     if pode(usuario, "custos"):
@@ -591,7 +597,8 @@ def novo_lancamento(request: Request, conta: Inteiro = 0, tipo: str = "compra", 
                     usuario: Usuario = Depends(pode_operar)):
     fornecedores = db.scalars(select(Fornecedor).where(Fornecedor.ativo.is_(True)).order_by(Fornecedor.nome)).all()
     tipos = tipos_permitidos(usuario)
-    return render(request, "mvo/lancamento_form.html", usuario, grupos=opcoes_contas(db), conta_id=conta,
+    return render(request, "mvo/lancamento_form.html", usuario, tem_contas=tem_contas(db),
+                  conta_sel=db.get(ContaPrograma, conta) if conta else None,
                   tipos=tipos, tipo=tipo if tipo in tipos else tipos[0], fornecedores=fornecedores,
                   hoje_iso=date.today().isoformat(), tipos_com_custo=TIPOS_COM_CUSTO)
 
@@ -690,8 +697,9 @@ def lista_transferencias(
 @rotas.get("/transferencias/nova", response_class=HTMLResponse)
 def nova_transferencia(request: Request, origem: Inteiro = 0, destino: Inteiro = 0, db: Session = Depends(get_db),
                        usuario: Usuario = Depends(pode_operar)):
-    return render(request, "mvo/transferencia.html", usuario, grupos=opcoes_contas(db), origem=origem,
-                  destino=destino, hoje_iso=date.today().isoformat())
+    return render(request, "mvo/transferencia.html", usuario, tem_contas=tem_contas(db),
+                  conta_origem=db.get(ContaPrograma, origem) if origem else None,
+                  conta_destino=db.get(ContaPrograma, destino) if destino else None, hoje_iso=date.today().isoformat())
 
 
 @rotas.post("/transferencias/nova")

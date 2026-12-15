@@ -4,7 +4,6 @@
 {% block conteudo %}
 {% include "_aeroportos.html" %}
 {% set ve_custo = pode(usuario, "custos") %}
-<datalist id="lista-clientes">{% for n in clientes %}<option value="{{ n }}">{% endfor %}</datalist>
 <datalist id="lista-programas">{% for n in programas %}<option value="{{ n }}">{% endfor %}</datalist>
 {% include "mvo/_listas_emissao.html" %}
 
@@ -57,7 +56,7 @@
             <div class="ajuda">Agência (B2B) ou franquia (B2F): só existe quem emitiu. Sem agência é venda para cliente final: marque também quem vendeu. Também define o preço sugerido.</div></div>
           {# ao lado da agência, o cliente (pedido do dono em 11/12: no lugar do "Agente", com a lista de clientes) #}
           <div id="campo-cliente"><label for="cliente_nome">Cliente</label>
-            <input id="cliente_nome" name="cliente_nome" list="lista-clientes" data-escolha autocomplete="off" value="{{ v.cliente_nome or '' }}" placeholder="quem comprou">
+            <input id="cliente_nome" name="cliente_nome" data-escolha data-escolha-fonte="/escolha/clientes" autocomplete="off" value="{{ v.cliente_nome or '' }}" placeholder="quem comprou">
             {# quem pediu na agência (do pedido de emissão ou do print) continua guardado com a emissão #}
             <input type="hidden" id="agente" name="agente" value="{{ v.agente or '' }}">
             <div class="ajuda">Escolha na lista ou escreva um nome novo.</div></div>
@@ -87,27 +86,9 @@
         </div>
         <div data-forma="programa_proprio">
           <label for="conta">Conta usada *</label>
-          <select id="conta" name="conta_id" data-escolha>
+          <select id="conta" name="conta_id" data-escolha data-contas-url="/emissoes/nova/contas?{{ 'todas=1&' if todas_as_contas }}conta={{ v.conta_id or '' }}">
             <option value="">Escolha a conta…</option>
-            {% for programa, linhas in grupos.items() %}
-            <optgroup label="{{ programa }}">
-              {% for l in linhas %}
-              {% set saldo_txt = ("negativa " ~ (l.conta.saldo|pontos)) if l.conta.negativa else ((l.conta.disponivel|pontos) ~ " disp.") %}
-              <option value="{{ l.conta.id }}" data-programa="{{ programa }}" data-disponivel="{{ l.conta.disponivel }}"
-                      data-saldo="{{ l.conta.saldo or 0 }}" data-reservado="{{ l.conta.saldo_reservado or 0 }}"
-                      {% if programa in sem_controle %}data-sem-controle="1"{% endif %}
-                      data-nome="{{ l.conta.colaborador.nome }}" {% if l.conta.pede_facial %}data-facial="1"{% endif %}
-                      {% if validades and validades.get(l.conta.id) and validades[l.conta.id].lotes %}data-lotes='{{ validades[l.conta.id].lotes|tojson }}'{% endif %}
-                      {% if pagar_ao_usar and pagar_ao_usar.get(l.conta.id) %}data-pagar="{{ pagar_ao_usar[l.conta.id].valor|dinheiro }} a {{ pagar_ao_usar[l.conta.id].vendedor }}"{% endif %}
-                      data-detalhe="{{ saldo_txt }}{% if l.situacao.cpfs_livres is not none %} · {{ l.situacao.cpfs_livres }} CPF(s){% endif %}{% if ve_custo and l.custo_medio %} · {{ l.custo_medio|milheiro }}/mil{% endif %}{% if l.conta.pede_facial %} · PEDE FACIAL{% endif %}{% if validades and validades.get(l.conta.id) and validades[l.conta.id].data %} · {{ validades[l.conta.id].pontos|pontos }} vencem {{ validades[l.conta.id].data|data }}{% endif %}"
-                      data-cpfs="{{ '' if l.situacao.cpfs_livres is none else l.situacao.cpfs_livres }}"
-                      {% if ve_custo %}data-custo="{{ l.custo_medio or '' }}"{% endif %}
-                      {{ 'selected' if v.conta_id|string == l.conta.id|string }}>
-                {{ l.conta.colaborador.nome }} · {{ saldo_txt }}{% if l.situacao.cpfs_livres is not none %} · {{ l.situacao.cpfs_livres }} CPF(s) livre(s){% endif %}{% if ve_custo and l.custo_medio %} · {{ l.custo_medio|milheiro }}/mil{% endif %}{% if l.conta.pede_facial %} · PEDE FACIAL{% endif %}{% if validades and validades.get(l.conta.id) and validades[l.conta.id].data %} · {{ validades[l.conta.id].pontos|pontos }} vencem {{ validades[l.conta.id].data|data }}{% endif %}
-              </option>
-              {% endfor %}
-            </optgroup>
-            {% endfor %}
+            {% include "mvo/_contas_emissao.html" %}
           </select>
           <p class="ajuda">Digite ou cole o nome para achar a conta. Em cada programa, as contas de menor custo aparecem primeiro. <a href="/disponibilidade">Ver disponibilidade</a>
             {% if not todas_as_contas %}· Não achou? <a href="?contas=todas{% if v.conta_id %}&conta={{ v.conta_id }}{% endif %}{% if v.pedido_id %}&pedido={{ v.pedido_id }}{% endif %}{% if v.agencia_id %}&agencia={{ v.agencia_id }}{% endif %}">Mostrar também as contas sem saldo</a>.{% else %}· Mostrando também as contas sem saldo.{% endif %}
@@ -222,6 +203,27 @@
 </template>
 
 <script src="/static/escolha.js?v={{ versao }}"></script>
+<script>
+  // a lista inteira de contas chega depois da página (ver _contas_emissao.html); a conta já escolhida continua escolhida
+  (function () {
+    const sel = document.getElementById('conta');
+    if (!sel || !sel.dataset.contasUrl) return;
+    window.mvoContasEmissao = fetch(sel.dataset.contasUrl, { credentials: 'same-origin' })
+      .then((r) => (r.ok ? r.text() : Promise.reject(r.status)))
+      .then((html) => {
+        const atual = sel.value;
+        sel.innerHTML = '<option value="">Escolha a conta…</option>' + html;
+        if (atual && [...sel.options].some((o) => o.value === atual)) sel.value = atual;
+        else if (atual) sel.value = atual;
+        if (sel.form) sel.form.dispatchEvent(new Event('change'));   // o resumo refaz as contas com os dados completos
+      })
+      .catch(() => {
+        const aviso = document.createElement('p'); aviso.className = 'ajuda alerta';
+        aviso.textContent = 'Não consegui carregar a lista de contas. Recarregue a página.';
+        sel.closest('div').append(aviso);
+      });
+  })();
+</script>
 <script>
   const $ = (id) => document.getElementById(id);
   const form = $('form-emissao');
@@ -367,6 +369,7 @@
       let avisos = [];
       if (pontos) {
         const prop = form.querySelector('[name=forma][value=programa_proprio]'); if (prop) prop.checked = true;
+        if (window.mvoContasEmissao) await window.mvoContasEmissao.catch(() => {});   // a lista de contas já chegou
         const conta = escolherConta(c.programa, pontos);
         const escolhida = $('conta').selectedOptions[0];
         const qual = escolhida && escolhida.value ? `${escolhida.dataset.nome} · ${escolhida.dataset.programa}` : '';

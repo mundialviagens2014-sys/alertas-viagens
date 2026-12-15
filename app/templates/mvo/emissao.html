@@ -117,8 +117,7 @@
           {% for a in agencias %}<option value="{{ a.id }}" data-tipo="{{ a.tipo_negocio or 'B2B' }}" {{ 'selected' if e.agencia_id == a.id }}>{{ a.nome }} · {{ a.tipo_negocio or "B2B" }}{% if a.ativo == false %} (inativa){% endif %}</option>{% endfor %}
         </select></div>
       <div id="campo-cliente"><label for="cliente-da-emissao">Cliente</label>
-        <input id="cliente-da-emissao" name="cliente_nome" type="text" list="lista-clientes" data-escolha autocomplete="off" value="{{ e.cliente_nome or '' }}" placeholder="quem comprou" {{ bloqueado }}>
-        <datalist id="lista-clientes">{% for n in clientes %}<option value="{{ n }}">{% endfor %}</datalist></div>
+        <input id="cliente-da-emissao" name="cliente_nome" type="text" data-escolha data-escolha-fonte="/escolha/clientes" autocomplete="off" value="{{ e.cliente_nome or '' }}" placeholder="quem comprou" {{ bloqueado }}></div>
       <div><label>Quem emitiu</label>
         <select name="emissor_id" data-escolha {{ travado }}>
           {% if not e.emissor_id %}<option value="">{{ e.emissor_nome or "—" }}</option>{% endif %}
