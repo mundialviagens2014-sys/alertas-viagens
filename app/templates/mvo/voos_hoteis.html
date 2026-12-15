@@ -20,7 +20,7 @@
   <div><small>Noites</small><b data-r="noites">{% if tem_busca %}{{ ctx.noites }} noite{{ 's' if ctx.noites != 1 }}{% endif %}</b></div>
   <div><small>Hóspedes</small><b data-r="hospedes">{% if tem_busca %}{{ ctx.adultos }} adulto{{ 's' if ctx.adultos != 1 }}{% if ctx.criancas %}, {{ ctx.criancas }} criança{{ 's' if ctx.criancas != 1 }}{% endif %}{% endif %}</b></div>
   <div class="pv-resumo-acoes">
-    <button type="button" class="btn" data-de-novo title="Consulta os provedores de novo, sem usar a resposta guardada (gasta créditos)">Buscar de novo</button>
+    <button type="button" class="btn" data-de-novo title="Consulta os provedores de novo, sem usar a resposta guardada">Buscar de novo</button>
     <button type="button" class="pt-botao pv-alterar" data-alterar aria-expanded="false"><span>Alterar busca</span></button>
   </div>
 </section>
@@ -85,7 +85,7 @@
   <summary>Conferir a resposta do Voe Milhas</summary>
   <p class="ajuda">A documentação do Voe Milhas não mostra o formato da resposta dos hotéis: os cartões acima usam os campos com os nomes mais prováveis. Se algum dado estiver faltando ou errado, confira aqui os campos como vieram ou baixe a resposta completa e mande para ajustar.</p>
   <p class="pequeno">{% for b in buscas %}<a class="btn mini" href="/voos/resposta/{{ b.id }}.json">Baixar a resposta completa{% if buscas|length > 1 and b.programas_ok %} ({{ b.programas_ok }}){% endif %}</a> {% endfor %}
-    <span class="muted">· buscado em {{ buscas[0].criado_em|datahora }}{% if buscas[0].usuario %} por {{ buscas[0].usuario }}{% endif %} · {{ buscas|sum(attribute="creditos") }} crédito{{ 's' if buscas|sum(attribute="creditos") != 1 }}</span></p>
+    <span class="muted">· buscado em {{ buscas[0].criado_em|datahora }}{% if buscas[0].usuario %} por {{ buscas[0].usuario }}{% endif %}</span></p>
   {% if linhas %}
   <div class="rolagem">
   <table class="tabela" data-sem-filtro>

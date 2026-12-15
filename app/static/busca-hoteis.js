@@ -256,7 +256,6 @@
   });
   var deNovo = $('[data-de-novo]');
   if (deNovo) deNovo.addEventListener('click', function () {
-    if (!window.confirm('Buscar de novo consulta os provedores outra vez e gasta créditos. Continuar?')) return;
     form.hotelBuscar(true);
   });
 

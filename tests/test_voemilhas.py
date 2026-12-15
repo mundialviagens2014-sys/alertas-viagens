@@ -502,7 +502,7 @@ def test_busca_de_voos_pela_tela(db, equipe, falso):
     emissor, adm = equipe["emissor"], equipe["admin"]
     tela = emissor.get("/voos").text
     assert 'name="programa" value="Smiles" checked' in tela and 'name="programa" value="TAP"' in tela
-    assert 'name="programa" value="TAP" checked' not in tela and "Pode gastar até" in tela
+    assert 'name="programa" value="TAP" checked' not in tela and "Pode gastar até" not in tela and "rédito" not in tela
 
     # ida e volta: duas consultas (FOR → GRU e GRU → FOR), créditos nos dois sentidos
     r = emissor.post("/voos/buscar", data={"origem": "Fortaleza", "destino": "gru", "data_ida": IDA.isoformat(),
@@ -510,7 +510,7 @@ def test_busca_de_voos_pela_tela(db, equipe, falso):
                                            "programa": ["Smiles", "Latam", "Azul"]})
     assert r.status_code == 200 and len(falso.pedidos) == 2
     assert sorted(json.loads(p.content)["origin"] for p in falso.pedidos) == ["FOR", "GRU"]   # ida e volta juntas
-    assert "Ida: 2 voos, 2 créditos." in r.text and "Volta: 2 voos, 2 créditos." in r.text
+    assert "Ida: 2 voos." in r.text and "Volta: 2 voos." in r.text and "rédito" not in r.text
     # o desenho novo (15/12): resumo da busca, abas Ida/Volta, cartões de companhia e de voo
     assert 'data-r="de">Fortaleza (FOR)' in r.text and 'data-r="para">São Paulo (GRU)' in r.text
     assert 'data-aba-rotulo="ida">FOR → GRU' in r.text and 'data-aba-rotulo="volta">GRU → FOR' in r.text
@@ -527,7 +527,7 @@ def test_busca_de_voos_pela_tela(db, equipe, falso):
     emissor.get(str(r.url).replace("http://testserver", ""))
     r2 = emissor.post("/voos/buscar", data={"origem": "FOR", "destino": "GRU", "data_ida": IDA.isoformat(),
                                             "programa": ["Smiles", "Latam", "Azul"]})
-    assert len(falso.pedidos) == 2 and "sem gastar crédito" in r2.text
+    assert len(falso.pedidos) == 2 and "resposta guardada das" in r2.text
     assert db.query(BuscaVoeMilhas).count() == 2 and vm.creditos_do_mes(db) == 4
 
     # aeroporto que o MVO não conhece: mostra o que o autocomplete (grátis) do Voe Milhas acha
@@ -560,7 +560,7 @@ def test_hoteis_pela_tela(db, equipe, falso):
     r = emissor.post("/voos/hoteis/buscar", data={"destino_id": "2042", "destino_nome": "Maceió", "destino_tipo": "M",
                                                   "entrada": IDA.isoformat(), "saida": VOLTA.isoformat(),
                                                   "adultos": "2", "criancas": "0", "provedor": ["azul", "smiles"]})
-    assert "1 hotel, 1 crédito." in r.text and "Hotel Praia Azul" in r.text and "45.000" in r.text
+    assert "1 hotel." in r.text and "rédito" not in r.text and "Hotel Praia Azul" in r.text and "45.000" in r.text
     assert "hotelName" in r.text and "Baixar a resposta completa" in r.text
     # sem escolher o destino na lista, não consulta
     antes = len(falso.pedidos)
@@ -651,7 +651,7 @@ def test_mais_barato_da_busca_vai_para_a_fila_para_conferir(db, equipe, falso):
 
     # a mesma busca de novo (resposta guardada): nada em dobro e sem repetir o recado
     r = emissor.post("/voos/buscar", data=so_ida)
-    assert "sem gastar crédito" in r.text and "Fila de envio para conferir" not in r.text and "já tinha ido" not in r.text
+    assert "resposta guardada das" in r.text and "Fila de envio para conferir" not in r.text and "já tinha ido" not in r.text
     assert len(_do_voemilhas(db)) == 1
     # buscar de novo de verdade (gasta crédito): o mesmo preço na mesma data continua sendo uma promoção só
     r = emissor.post("/voos/buscar", data={**so_ida, "forcar": "1"})
@@ -739,7 +739,7 @@ def test_ida_e_volta_vira_uma_promocao_so_do_mesmo_programa(db, equipe, falso, m
     monkeypatch.setattr(voemilhas_fila, "por_na_fila", lambda *a, **k: 1 / 0)
     r = emissor.post("/voos/buscar", data={"origem": "FOR", "destino": "GRU", "data_ida": (IDA + timedelta(days=5)).isoformat(),
                                            "programa": ["Smiles"]})
-    assert r.status_code == 200 and "Ida: 1 voo, 1 crédito." in r.text and "G3 1612" in r.text
+    assert r.status_code == 200 and "Ida: 1 voo." in r.text and "G3 1612" in r.text
     assert len(_do_voemilhas(db)) == 1
 
 

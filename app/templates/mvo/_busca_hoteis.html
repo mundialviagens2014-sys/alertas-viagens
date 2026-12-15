@@ -81,7 +81,7 @@
   {% if hb.auto_milhas %}<input type="hidden" name="auto" value="1" data-so="milhas" {{ 'disabled' if modo != 'milhas' }}>{% endif %}
   <p class="ht-erro" data-ht-erro role="alert" hidden></p>
   <div class="pt-enviar">
-    <span class="pt-gasto" data-so="milhas" {{ 'hidden' if modo != 'milhas' }}>{% if hb.disponivel %}Pode gastar até <b data-ht-max>—</b>. Só é cobrado o provedor que devolver hotel.{% else %}O Voe Milhas não está respondendo: confira em Configurações → Voe Milhas.{% endif %}</span>
+    <span class="pt-gasto" data-so="milhas" {{ 'hidden' if modo != 'milhas' }}>{% if not hb.disponivel %}O Voe Milhas não está respondendo: confira em Configurações → Voe Milhas.{% endif %}</span>
     <span class="pt-gasto" data-so="reais" {{ 'hidden' if modo != 'reais' }}>Gasta 1 busca da SerpApi. Repetir a mesma em até 6 horas não gasta.</span>
     <button class="pt-botao" data-ht-botao><span>Buscar hotéis</span></button>
   </div>

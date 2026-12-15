@@ -449,7 +449,6 @@
   /* MVO: buscar de novo (sem a resposta guardada) e a busca que já chega pedida (cartão da Fila de envio) */
   var deNovo = $('[data-de-novo]');
   if (deNovo) deNovo.addEventListener('click', function () {
-    if (!window.confirm('Buscar de novo consulta as companhias outra vez e gasta créditos. Continuar?')) return;
     var forcar = form.querySelector('input[name="forcar"]'); if (forcar) forcar.value = '1';
     if (form.requestSubmit) form.requestSubmit(); else form.submit();
   });

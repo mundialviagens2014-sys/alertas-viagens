@@ -172,9 +172,9 @@ def test_busca_com_preco_de_agencia_limite_e_pedido(db, falso):
     outra.post("/portal/pedir", data={"b": linha.id, "voo": SMILES})
     assert db.query(PedidoEmissao).count() == 1 and "Nenhum pedido ainda" in outra.get("/portal/pedidos").text
 
-    # no MVO: quantos créditos cada agência usou no mês (sem limite)
+    # no MVO: a tela das agências não fala em créditos (pedido do dono, 15/12)
     tela = admin.get("/agencias-portal").text
-    assert "<b>10</b><span class=\"pequeno muted\">créditos usados no mês" in tela and "Créditos por mês" not in tela
+    assert "rédito" not in tela
     admin.post(f"/agencias-portal/{conta.id}/ajustar", data={"agencia": str(conta.agencia_id)})
     db.expire_all()
     assert db.get(ContaPortal, conta.id).agencia_id == conta.agencia_id

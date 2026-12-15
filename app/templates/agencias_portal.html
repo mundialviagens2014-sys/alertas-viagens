@@ -24,7 +24,6 @@
   {% if not vm_pronto %}<div class="aviso erro">O Voe Milhas ainda não está ligado: as agências veem “busca indisponível”. <a href="/configuracoes/voemilhas">Configurar</a></div>{% endif %}
   <label class="chip-check"><input type="checkbox" name="ligado" value="1" {{ 'checked' if ligado }}><span>Portal ligado (cadastro e busca)</span></label>
   <p class="pequeno muted">Endereço para mandar às agências: <b>{{ endereco }}</b> <button type="button" class="btn mini" data-copiar="{{ endereco }}">Copiar</button></p>
-  <p class="pequeno muted">Créditos do Voe Milhas usados pelas agências neste mês: <b>{{ creditos_portal }}</b>. As agências buscam sem limite; o teto do mês de Configurações → Voe Milhas, se houver, vale para todos.</p>
   <button class="btn primario">Guardar</button>
 </form>
 {% endset %}
@@ -51,7 +50,6 @@
           <div class="pequeno">{{ c.responsavel }} · {{ c.email }} · {{ c.whatsapp|telefone if c.whatsapp }}</div>
           {% if c.decidido_por %}<div class="pequeno muted">{{ status[c.status] }} por {{ c.decidido_por }} em {{ c.decidido_em|datahora }}{% if c.motivo %} · “{{ c.motivo }}”{% endif %}</div>{% endif %}
         </div>
-        {% if c.status == "ativa" %}<div class="portal-uso"><b>{{ usados.get(c.id, 0) }}</b><span class="pequeno muted">créditos usados no mês</span></div>{% endif %}
       </div>
 
       {% if c.status == "pendente" %}

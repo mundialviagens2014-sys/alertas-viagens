@@ -127,7 +127,7 @@ def test_situacao_de_cada_botao(db, fontes):
     db.commit()
     assert _botoes(db, "admin")["voemilhas"].situacao == ""
     vm.consultar_saldo(db)
-    assert _botoes(db, "admin")["voemilhas"].situacao == "1.500 créditos"
+    assert _botoes(db, "admin")["voemilhas"].situacao == ""   # os créditos não aparecem nos botões (pedido do dono, 15/12)
     # recusa por IP: os dois botões avisam; quem configura vai para Configurações, o Emissor continua na busca
     fontes.recusar = True
     with pytest.raises(vm.FalhaVoeMilhas):
@@ -142,7 +142,7 @@ def test_situacao_de_cada_botao(db, fontes):
     # voltou a responder: o aviso sai
     fontes.recusar = False
     vm.consultar_saldo(db)
-    assert (_botoes(db, "admin")["voemilhas"].situacao, _botoes(db, "admin")["voemilhas"].acao) == ("1.500 créditos", "/voos")
+    assert (_botoes(db, "admin")["voemilhas"].situacao, _botoes(db, "admin")["voemilhas"].acao) == ("", "/voos")
     # apagar a chave não deixa o aviso antigo para trás
     fontes.recusar = True
     with pytest.raises(vm.FalhaVoeMilhas):
@@ -179,7 +179,7 @@ def test_painel_na_tela_da_fila(db, fontes):
         cartao = tela[inicio:tela.index("</section>", inicio)]
         # o mesmo formulário da tela Buscar voos (logos das companhias), que abre /voos já buscando
         assert 'method="get" action="/voos" id="form-voos"' in cartao and 'name="auto" value="1"' in cartao
-        assert "Créditos: <b>1.500</b>" in cartao and 'src="/static/companhias/gol.png' in cartao
+        assert "rédito" not in cartao and 'src="/static/companhias/gol.png' in cartao
         for campo in ("origem", "destino", "passageiros", "data_ida", "data_volta", "cabine", "para", "tipo"):
             assert f'name="{campo}"' in cartao
         assert 'value="Smiles" checked' in cartao and 'value="TAP" checked' not in cartao

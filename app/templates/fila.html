@@ -53,7 +53,6 @@
   <div class="vm-cartao-topo">
     <span class="atalho-icone tom-voemilhas" aria-hidden="true"><svg><use href="#i-plane"/></svg></span>
     <div class="vm-cartao-nome"><b id="titulo-vm-fila">Passagens em milhas</b><small>Voe Milhas · abre em Buscar voos</small></div>
-    <span class="vm-cartao-saldo">{% if vm.saldo is not none %}Créditos: <b>{{ vm.saldo|pontos }}</b>{% endif %}</span>
   </div>
   {% if not vm.configurada %}
   <p class="aviso alerta" style="margin:.2rem 0 0">O Voe Milhas ainda não está ligado. <a href="/configuracoes/voemilhas">Colar a chave em Configurações → Voe Milhas</a>.</p>

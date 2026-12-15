@@ -59,10 +59,9 @@ def _voemilhas(db: Session, usuario: Usuario) -> tuple[Busca, Busca] | None:
     conf = voemilhas.configuracao(db)
     configura = pode(usuario, "configurar")
     voos = Busca("voemilhas", "Voe Milhas", "voos em milhas", "plane", "/voos",
-                 dica="Buscar voos em milhas no Voe Milhas, trecho por trecho (cada busca gasta créditos e a tela avisa "
-                      "antes quanto)")
+                 dica="Buscar voos em milhas no Voe Milhas, trecho por trecho")
     hoteis = Busca("hoteis_milhas", "Em milhas", "Voe Milhas", "bed-double", "/voos/hoteis",
-                   dica="Buscar diárias de hotel em milhas no Voe Milhas (Azul e Smiles; cada busca gasta créditos)")
+                   dica="Buscar diárias de hotel em milhas no Voe Milhas (Azul Viagens e Smiles Viagens)")
     falta = ""
     if not voemilhas.configurada(conf):
         if not configura:      # sem chave e sem poder colar: o botão só levaria a um aviso
@@ -78,9 +77,6 @@ def _voemilhas(db: Session, usuario: Usuario) -> tuple[Busca, Busca] | None:
             if configura:      # quem pode resolver vai direto para onde se resolve
                 b.acao = "/configuracoes/voemilhas"
         return voos, hoteis
-    saldo, _ = voemilhas.saldo_conhecido(conf)
-    if saldo is not None:
-        voos.situacao = f"{saldo:,} crédito{'' if saldo == 1 else 's'}".replace(",", ".")
     return voos, hoteis
 
 

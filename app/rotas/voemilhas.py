@@ -383,8 +383,8 @@ def _mais_barato_para_a_fila(request: Request, db: Session, ida: BuscaVoeMilhas,
 def _recado(nome: str, busca: BuscaVoeMilhas) -> str:
     achados = f"{busca.resultados} voo{'s' if busca.resultados != 1 else ''}"
     if getattr(busca, "do_cache", False):
-        return f"{nome}: {achados} (resposta guardada das {busca.criado_em:%H:%M}, sem gastar crédito)."
-    return f"{nome}: {achados}, {busca.creditos} crédito{'s' if busca.creditos != 1 else ''}."
+        return f"{nome}: {achados} (resposta guardada das {busca.criado_em:%H:%M})."
+    return f"{nome}: {achados}."
 
 
 # ---------------------------------------------------------------- hotéis
@@ -551,9 +551,9 @@ def buscar_hoteis(request: Request, destino_id: str = Form(""), destino_nome: st
         return voltar("/voos/hoteis")
     achados = f"{feita.resultados} hote{'l' if feita.resultados == 1 else 'is'}"
     if getattr(feita, "do_cache", False):
-        avisar(request, f"{achados} (resposta guardada das {feita.criado_em:%H:%M}, sem gastar crédito).")
+        avisar(request, f"{achados} (resposta guardada das {feita.criado_em:%H:%M}).")
     else:
-        avisar(request, f"{achados}, {feita.creditos} crédito{'s' if feita.creditos != 1 else ''}.")
+        avisar(request, f"{achados}.")
     return voltar(f"/voos/hoteis?busca={feita.id}&para={para}")
 
 
