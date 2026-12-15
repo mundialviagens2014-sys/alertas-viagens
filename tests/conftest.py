@@ -31,3 +31,12 @@ def db():
     preparar_banco(sessao)
     yield sessao
     sessao.close()
+
+
+@pytest.fixture(autouse=True)
+def _sem_consulta_de_cnpj(monkeypatch):
+    """Nenhum teste sai para a internet atrás de CNPJ (app/mvo/cnpj.py); quem testa a consulta põe a sua no lugar."""
+    from app.mvo import cnpj
+
+    cnpj._guardado.clear()
+    monkeypatch.setattr(cnpj, "consultar", lambda numero, transporte=None: None)

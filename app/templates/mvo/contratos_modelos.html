@@ -60,7 +60,7 @@
 
 <form class="cartao" id="agencia" method="post" action="/contratos/modelos/agencia">
   <h2>Dados da agência</h2>
-  <p class="muted pequeno">Entram em todos os contratos (campos que começam com {agencia_…}).</p>
+  <p class="muted pequeno">Entram em todos os contratos (campos que começam com {agencia_…}). <b>Basta o CNPJ:</b> ao salvar, o que estiver em branco (razão social, endereço, cidade, UF, telefone e e-mail) é preenchido com os dados públicos da empresa. Quem assina e o CPF você digita.</p>
   <div class="campos">
     {% for chave, rotulo in campos_agencia.items() %}
     <div {% if chave == 'agencia_endereco' %}style="grid-column:1/-1"{% endif %}>

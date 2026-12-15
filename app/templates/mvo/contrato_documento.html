@@ -64,7 +64,7 @@
     {% endif %}
     {% if campos %}
     <h3 style="margin-top:1.1rem">Campos do texto</h3>
-    <p class="muted pequeno">O que ficar em branco sai como uma linha ({{ branco }}) para preencher à mão.</p>
+    <p class="muted pequeno">O que ficar em branco sai como uma linha ({{ branco }}) para preencher à mão. Empresa: digite o CNPJ e salve, que razão social, endereço, telefone e e-mail em branco entram sozinhos.</p>
     <div class="campos">
       {% for chave, rotulo, valor in campos %}
       {% if chave.startswith("agencia_") and (loop.first or not loop.previtem[0].startswith("agencia_")) %}

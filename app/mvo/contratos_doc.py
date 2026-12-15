@@ -329,6 +329,75 @@ def modelo_pronto(nome: str) -> str:
     return (Path(__file__).parent / "modelos_prontos" / f"{nome}.txt").read_text(encoding="utf-8").strip()
 
 
+# ---------------------------------------------------------------- dados da empresa pelo CNPJ
+
+# Pedido do dono (15/12/2026): "sempre que houver os dados da empresa, tipo contratada e contratante, e tiver o CNPJ,
+# os outros dados serem preenchidos automaticamente com os dados da empresa". Vale para a agência (contratada) e para
+# a outra parte quando ela é empresa. Só entra no que está em branco; nada digitado é trocado.
+ROTULOS_EMPRESA = {"razao_social": "razão social", "nome": "nome", "endereco": "endereço", "cep": "CEP", "cidade": "cidade",
+                   "estado": "UF", "telefone": "telefone", "email": "e-mail"}
+
+
+def _da_empresa(db: Session, cnpj: str, consultar) -> dict[str, str] | None:
+    """A empresa pelo CNPJ: primeiro o cadastro de agências parceiras do MVO, depois a consulta pública."""
+    from sqlalchemy import select
+
+    from ..models_mvo import Agencia
+    from . import cnpj as cnpj_publico
+
+    d = cnpj_publico.digitos(cnpj)
+    if not cnpj_publico.valido(d):
+        return None
+    a = db.scalar(select(Agencia).where(Agencia.documento == d))
+    publico = None
+    if a is None or not (a.endereco and a.cidade):
+        publico = (consultar or cnpj_publico.consultar)(d)
+    if a is None:
+        return publico and {**publico, "nome": publico.get("nome_fantasia") or publico["razao_social"]}
+    publico = publico or {}
+    return {"razao_social": a.razao_social or publico.get("razao_social") or a.nome or "", "nome": a.nome or "",
+            "endereco": _endereco(a) if a.endereco else publico.get("endereco", ""), "cep": a.cep or publico.get("cep", ""),
+            "cidade": a.cidade or publico.get("cidade", ""), "estado": a.estado or publico.get("estado", ""),
+            "telefone": _telefone(a.telefone) or publico.get("telefone", ""),
+            "email": a.email_comercial or a.email_financeiro or publico.get("email", "")}
+
+
+def completar_pelo_cnpj(db: Session, dados: dict[str, str], usados, consultar=None) -> list[str]:
+    """Preenche em `dados` o que está em branco, pelo CNPJ da contratada ({agencia_cnpj}) e da outra parte ({cnpj}, ou
+    {cpf} quando o número é um CNPJ). `usados` são os campos que o texto tem. Devolve o que preencheu, para o recado."""
+    usados = set(usados)
+    preenchidos: list[str] = []
+
+    def vazio(campo: str) -> bool:
+        return campo in usados and not str(dados.get(campo) or "").strip()
+
+    for chave_cnpj, prefixo in (("agencia_cnpj", "agencia_"), ("cnpj", ""), ("cpf", "")):
+        campos = [c for c in ROTULOS_EMPRESA if vazio(prefixo + c)]
+        if prefixo:
+            campos = [c for c in campos if c != "nome"]   # o nome da agência nos contratos é o que o dono escolheu
+        if not campos or not str(dados.get(chave_cnpj) or "").strip():
+            continue
+        empresa = _da_empresa(db, dados[chave_cnpj], consultar)
+        if not empresa:
+            continue
+        for c in campos:
+            valor = empresa.get(c) or (empresa.get("razao_social") if c == "nome" else "")
+            if valor:
+                dados[prefixo + c] = str(valor)[:500]
+                preenchidos.append(("da agência: " if prefixo else "") + ROTULOS_EMPRESA[c])
+    return list(dict.fromkeys(preenchidos))
+
+
+def completar_dados_agencia(db: Session, consultar=None) -> list[str]:
+    """Em Modelos → Dados da agência: com o CNPJ salvo, o que ficou em branco vem dos dados públicos da empresa."""
+    dados = dados_agencia(db)
+    usados = {k for k in CAMPOS_AGENCIA if k != "agencia_nome"} | {"agencia_cnpj"}
+    feitos = completar_pelo_cnpj(db, dados, usados, consultar)
+    if feitos:
+        gravar_estado(db, CHAVE_AGENCIA, json.dumps({k: dados.get(k, "") for k in CAMPOS_AGENCIA}, ensure_ascii=False))
+    return [f.replace("da agência: ", "") for f in feitos]
+
+
 def campos_do_texto(texto: str) -> list[str]:
     """Os campos que o texto usa, na ordem em que aparecem (sem repetir)."""
     return list(dict.fromkeys(m.group(1).lower() for m in CAMPO.finditer(texto or "")))

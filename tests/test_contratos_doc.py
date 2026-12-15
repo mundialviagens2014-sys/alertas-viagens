@@ -272,3 +272,84 @@ def test_modelo_pronto_de_passagens_com_hotel_e_seguro(db, admin):
     pdf = _texto_pdf(admin.get(f"{pagina}/pdf").content)
     assert "DO SEGURO-VIAGEM" in pdf and "DA HOSPEDAGEM" not in pdf and "Affenpinscher" in pdf
     assert "DO SEGURO-VIAGEM" in TestClient(app).get(f"/contrato/{doc.token}").text
+
+
+CNPJ = "11222333000181"
+RESPOSTA_BRASILAPI = {"cnpj": CNPJ, "razao_social": "VIAGENS EXEMPLO LTDA", "nome_fantasia": "Viagens Exemplo",
+                      "descricao_tipo_de_logradouro": "AVENIDA", "logradouro": "DA PRAIA", "numero": "100", "complemento": "SALA 2",
+                      "bairro": "CENTRO", "municipio": "FORTALEZA", "uf": "CE", "cep": "60000000",
+                      "ddd_telefone_1": "8533334444", "email": "CONTATO@EXEMPLO.COM"}
+
+
+def test_consulta_de_cnpj_le_as_duas_fontes():
+    import httpx
+
+    from app.mvo import cnpj
+    real = cnpj.CONSULTA_REAL   # a de verdade (nos testes, cnpj.consultar devolve None)
+    assert cnpj.valido("11.222.333/0001-81") and not cnpj.valido("11222333000180") and not cnpj.valido("52998224725")
+    pedidos = []
+
+    def brasilapi(pedido):
+        pedidos.append(str(pedido.url))
+        return httpx.Response(200, json=RESPOSTA_BRASILAPI)
+    e = real(CNPJ, httpx.MockTransport(brasilapi))
+    assert e == {"razao_social": "VIAGENS EXEMPLO LTDA", "nome_fantasia": "Viagens Exemplo",
+                 "endereco": "Avenida da Praia, 100, Sala 2, Centro, Fortaleza/CE, CEP 60000-000", "cep": "60000-000",
+                 "cidade": "Fortaleza", "estado": "CE", "telefone": "(85) 3333-4444", "email": "contato@exemplo.com"}
+    assert real(CNPJ, httpx.MockTransport(brasilapi)) == e and len(pedidos) == 1   # guardada: não consulta de novo
+    assert real("123", httpx.MockTransport(brasilapi)) is None and len(pedidos) == 1   # inválido nem sai
+    cnpj._guardado.clear()
+
+    def so_a_segunda(pedido):
+        if "brasilapi" in str(pedido.url):
+            return httpx.Response(500)
+        return httpx.Response(200, json={"razao_social": "VIAGENS EXEMPLO LTDA", "estabelecimento": {
+            "nome_fantasia": None, "tipo_logradouro": "RUA", "logradouro": "A", "numero": "1", "bairro": "CENTRO", "cep": "60000000",
+            "ddd1": "85", "telefone1": "988887777", "email": None, "cidade": {"nome": "FORTALEZA"}, "estado": {"sigla": "CE"}}})
+    e = real(CNPJ, httpx.MockTransport(so_a_segunda))
+    assert e["endereco"] == "Rua A, 1, Centro, Fortaleza/CE, CEP 60000-000" and e["telefone"] == "(85) 98888-7777"
+    cnpj._guardado.clear()
+    assert real(CNPJ, httpx.MockTransport(lambda p: httpx.Response(503))) is None and CNPJ not in cnpj._guardado
+
+
+def test_cnpj_preenche_os_dados_da_empresa(db, admin, monkeypatch):
+    """Com o CNPJ, o que está em branco entra sozinho: nos Dados da agência (contratada) e no contrato (a outra
+    parte quando é empresa); o que já foi digitado não muda."""
+    from app.mvo import cnpj
+
+    empresa = {"razao_social": "VIAGENS EXEMPLO LTDA", "nome_fantasia": "Viagens Exemplo",
+               "endereco": "Avenida da Praia, 100, Centro, Fortaleza/CE, CEP 60000-000", "cep": "60000-000",
+               "cidade": "Fortaleza", "estado": "CE", "telefone": "(85) 3333-4444", "email": "contato@exemplo.com"}
+    consultas = []
+    monkeypatch.setattr(cnpj, "consultar", lambda numero, transporte=None: consultas.append(numero) or dict(empresa))
+    # Dados da agência: só o CNPJ e a cidade digitada
+    r = admin.post("/contratos/modelos/agencia", data={"agencia_cnpj": "11.222.333/0001-81", "agencia_cidade": "Crateús"})
+    assert "Preenchi pelo CNPJ: razão social, endereço, UF, telefone, e-mail" in r.text
+    ag = cd.dados_agencia(db)
+    assert ag["agencia_razao_social"] == "VIAGENS EXEMPLO LTDA" and ag["agencia_cidade"] == "Crateús"
+    assert ag["agencia_endereco"].startswith("Avenida da Praia") and ag["agencia_responsavel"] == ""
+    # contrato com cliente que é empresa: o CNPJ no campo "CPF ou CNPJ"
+    admin.post("/contratos/modelos/pronto", data={"modelo": "passagens_cliente"})
+    modelo = db.query(ModeloContrato).one()
+    admin.post("/contratos/documentos/novo", data={"modelo_id": modelo.id, "parte_nome": "Empresa Cliente"})
+    doc = db.query(DocumentoContrato).one()
+    consultas.clear()
+    r = admin.post(f"/contratos/documentos/{doc.id}", data={"campo_cpf": "11.222.333/0001-81", "campo_telefone": "(85) 90000-0000", "acao": "salvar"})
+    assert "Preenchi pelo CNPJ: endereço, e-mail" in r.text and consultas == [CNPJ]
+    db.expire_all()
+    dados = json.loads(doc.dados)
+    assert dados["endereco"].startswith("Avenida da Praia") and dados["email"] == "contato@exemplo.com"
+    assert dados["telefone"] == "(85) 90000-0000" and dados["nome"] == "Empresa Cliente"
+    assert dados["agencia_razao_social"] == "VIAGENS EXEMPLO LTDA"   # a contratada veio dos Dados da agência
+    # CPF de pessoa não consulta nada; nada mais em branco também não
+    consultas.clear()
+    admin.post(f"/contratos/documentos/{doc.id}", data={"campo_cpf": "529.982.247-25", "campo_endereco": "", "acao": "salvar"})
+    admin.post(f"/contratos/documentos/{doc.id}", data={"campo_cpf": "11.222.333/0001-81", "campo_endereco": "Rua B", "acao": "salvar"})
+    assert consultas == []
+    # agência parceira já cadastrada: vale o cadastro, sem consulta
+    db.add(Agencia(nome="Parceira Sol", razao_social="Sol Turismo LTDA", documento="11444777000161", endereco="Rua do Sol",
+                   numero="9", cidade="Sobral", estado="CE", telefone="88999990000"))
+    db.commit()
+    dados = {"cnpj": "11.444.777/0001-61"}
+    assert cd.completar_pelo_cnpj(db, dados, {"cnpj", "razao_social", "endereco", "telefone"}) == ["razão social", "endereço", "telefone"]
+    assert dados["razao_social"] == "Sol Turismo LTDA" and dados["endereco"] == "Rua do Sol, 9, Sobral/CE" and consultas == []

@@ -233,6 +233,7 @@ async def criar(request: Request, db: Session = Depends(get_db), usuario: Usuari
     telefone = (colaborador.telefone if colaborador else agencia.telefone if agencia else
                 (cliente.telefone if cliente else emissao.cliente.telefone if emissao and emissao.cliente else None))
     usados = set(cd.campos_do_texto(modelo.texto))
+    cd.completar_pelo_cnpj(db, valores, usados)   # empresa com CNPJ: o que falta vem do cadastro ou dos dados públicos
     doc = DocumentoContrato(
         tipo=tipo, modelo_id=modelo.id, titulo=modelo.nome.replace(" (exemplo)", ""), parte_nome=parte[:160],
         parte_telefone=telefone, texto=modelo.texto,
@@ -290,6 +291,7 @@ async def salvar(doc_id: int, request: Request, db: Session = Depends(get_db), u
     for campo in cd.campos_do_texto(doc.texto):
         if f"campo_{campo}" in form:
             dados[campo] = " ".join(str(form.get(f"campo_{campo}") or "").split())[:500]
+    pelo_cnpj = cd.completar_pelo_cnpj(db, dados, cd.campos_do_texto(cd.aplicar_opcionais(doc.texto, cd.opcoes_ligadas(dados))))
     doc.dados = json.dumps({k: v for k, v in dados.items() if v}, ensure_ascii=False)
     doc.atualizado_em = datetime.now()
     acao = form.get("acao")
@@ -303,7 +305,7 @@ async def salvar(doc_id: int, request: Request, db: Session = Depends(get_db), u
                   ip_de(request))
         avisar(request, "Pronto: o texto ficou fixo. Mande o link para a pessoa ler e aceitar.")
     else:
-        avisar(request, "Contrato salvo.")
+        avisar(request, "Contrato salvo." + (f" Preenchi pelo CNPJ: {', '.join(pelo_cnpj)}. Confira." if pelo_cnpj else ""))
     db.commit()
     return voltar(f"/contratos/documentos/{doc.id}")
 
@@ -367,8 +369,10 @@ def modelos(request: Request, db: Session = Depends(get_db), usuario: Usuario = 
 async def salvar_agencia(request: Request, db: Session = Depends(get_db), usuario: Usuario = Depends(pode_fazer)):
     cd.salvar_dados_agencia(db, await request.form())
     registrar(db, usuario, "contrato_doc", "contratos:agencia", "Alterou os dados da agência nos contratos", ip_de(request))
+    pelo_cnpj = cd.completar_dados_agencia(db)
     db.commit()
-    avisar(request, "Dados da agência salvos: entram nos contratos novos.")
+    avisar(request, "Dados da agência salvos: entram nos contratos novos."
+           + (f" Preenchi pelo CNPJ: {', '.join(pelo_cnpj)}. Confira." if pelo_cnpj else ""))
     return voltar("/contratos/modelos#agencia")
 
 
