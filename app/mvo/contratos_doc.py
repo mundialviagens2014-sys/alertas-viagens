@@ -82,6 +82,16 @@ LARGOS = ("endereco", "passageiros", "trecho", "valor_extenso", "agencia_enderec
           "hotel_nome", "hotel_acomodacao", "hotel_valor", "seguro_operadora", "seguro_passageiros", "seguro_valor")
 
 
+# A contratada já vem preenchida (pedido do dono, 15/12/2026, com o print do contrato saindo em branco): são os dados
+# públicos da empresa, como estão no contrato que ele mandou. O que for salvo em Modelos → Dados da agência vale no
+# lugar. O CPF de quem assina não fica no código: é digitado lá uma vez.
+PADRAO_AGENCIA = {
+    "agencia_razao_social": "Mundial Turismo LTDA", "agencia_cnpj": "55.461.307/0001-81",
+    "agencia_endereco": "Avenida Sargento Hermínio, nº 1646, Bairro São Vicente, Crateús – CE, CEP 63700-310",
+    "agencia_cidade": "Crateús", "agencia_estado": "CE", "agencia_responsavel": "Francisco de Assis Vale Júnior",
+}
+
+
 def campos_conhecidos(tipo: str) -> dict[str, str]:
     return {**CAMPOS.get(tipo, {}), **CAMPOS_COMUNS, **CAMPOS_AGENCIA}
 
@@ -205,6 +215,9 @@ def dados_agencia(db: Session) -> dict[str, str]:
     except ValueError:
         guardado = {}
     dados = {k: str(guardado.get(k) or "") for k in CAMPOS_AGENCIA}
+    # sem CNPJ salvo (ou com o mesmo), o que está em branco é o da empresa; com outro CNPJ, nada se mistura
+    if re.sub(r"\D", "", dados["agencia_cnpj"]) in ("", re.sub(r"\D", "", PADRAO_AGENCIA["agencia_cnpj"])):
+        dados.update({k: v for k, v in PADRAO_AGENCIA.items() if not dados[k]})
     if not dados["agencia_nome"] and settings.agencia_nome != "Agência de Viagens":
         dados["agencia_nome"] = settings.agencia_nome
     return dados
@@ -396,6 +409,19 @@ def completar_dados_agencia(db: Session, consultar=None) -> list[str]:
     if feitos:
         gravar_estado(db, CHAVE_AGENCIA, json.dumps({k: dados.get(k, "") for k in CAMPOS_AGENCIA}, ensure_ascii=False))
     return [f.replace("da agência: ", "") for f in feitos]
+
+
+def completar_agencia(db: Session, doc: DocumentoContrato) -> bool:
+    """Rascunho com dado da agência em branco (feito antes de os Dados da agência existirem): entra o de agora."""
+    if doc.status != "rascunho":
+        return False
+    dados, agencia = ler_dados(doc), dados_agencia(db)
+    faltam = [c for c in campos_do_texto(doc.texto) if c in CAMPOS_AGENCIA and not dados.get(c) and agencia.get(c)]
+    for c in faltam:
+        dados[c] = agencia[c]
+    if faltam:
+        doc.dados = json.dumps({k: v for k, v in dados.items() if v}, ensure_ascii=False)
+    return bool(faltam)
 
 
 def campos_do_texto(texto: str) -> list[str]:

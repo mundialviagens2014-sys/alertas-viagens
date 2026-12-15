@@ -252,6 +252,8 @@ async def criar(request: Request, db: Session = Depends(get_db), usuario: Usuari
 @rotas.get("/contratos/documentos/{doc_id}", response_class=HTMLResponse)
 def ver(doc_id: int, request: Request, db: Session = Depends(get_db), usuario: Usuario = Depends(pode_fazer)):
     doc = _documento(db, doc_id)
+    if cd.completar_agencia(db, doc):   # a contratada nunca fica em branco num rascunho
+        db.commit()
     dados = cd.ler_dados(doc)
     conhecidos = cd.campos_conhecidos(doc.tipo)
     campos = [(c, conhecidos.get(c, c.replace("_", " ")), dados.get(c, ""))

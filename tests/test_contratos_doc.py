@@ -353,3 +353,27 @@ def test_cnpj_preenche_os_dados_da_empresa(db, admin, monkeypatch):
     dados = {"cnpj": "11.444.777/0001-61"}
     assert cd.completar_pelo_cnpj(db, dados, {"cnpj", "razao_social", "endereco", "telefone"}) == ["razão social", "endereço", "telefone"]
     assert dados["razao_social"] == "Sol Turismo LTDA" and dados["endereco"] == "Rua do Sol, 9, Sobral/CE" and consultas == []
+
+
+def test_contratada_ja_vem_preenchida(db, admin):
+    """Sem nada salvo em Dados da agência, a contratada sai com os dados da empresa (15/12), inclusive em rascunho
+    antigo que tinha ficado em branco; o que for salvo lá vale no lugar."""
+    admin.post("/contratos/modelos/exemplos")
+    modelo = db.query(ModeloContrato).filter_by(tipo="cliente").one()
+    admin.post("/contratos/documentos/novo", data={"modelo_id": modelo.id, "parte_nome": "Carlos Lima"})
+    doc = db.query(DocumentoContrato).one()
+    assert "CONTRATADA: Mundial Turismo LTDA, CNPJ 55.461.307/0001-81, Avenida Sargento Hermínio" in cd.texto_atual(doc)
+    assert 'value="55.461.307/0001-81"' in admin.get("/contratos/modelos").text
+    # rascunho que ficou em branco: abrir a página já preenche
+    doc.dados = json.dumps({"nome": "Carlos Lima"})
+    db.commit()
+    assert "CONTRATADA: ____" in cd.texto_atual(doc)
+    tela = admin.get(f"/contratos/documentos/{doc.id}").text
+    db.expire_all()
+    assert "CONTRATADA: Mundial Turismo LTDA, CNPJ 55.461.307/0001-81" in tela and "ainda não foram preenchidos" not in tela
+    assert json.loads(doc.dados)["agencia_cnpj"] == "55.461.307/0001-81"
+    # o que o dono salvar vale; com outro CNPJ, os dados da empresa não se misturam
+    admin.post("/contratos/modelos/agencia", data={"agencia_endereco": "Rua Nova, 10"})
+    assert cd.dados_agencia(db)["agencia_endereco"] == "Rua Nova, 10" and cd.dados_agencia(db)["agencia_razao_social"] == "Mundial Turismo LTDA"
+    admin.post("/contratos/modelos/agencia", data={"agencia_cnpj": "11.222.333/0001-81"})
+    assert cd.dados_agencia(db)["agencia_razao_social"] == ""
