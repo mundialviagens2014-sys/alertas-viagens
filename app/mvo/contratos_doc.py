@@ -526,6 +526,102 @@ def texto_de_arquivo(dados: bytes, nome: str) -> str:
     return texto
 
 
+# ---------------------------------------------------------------- reconhecer os campos de um arquivo importado
+
+PRONTOS = ("passagens_cliente",)
+_LACUNA = re.compile(r"\[([^\[\]{}\n]{2,80})\]|_{4,}")
+
+
+def _so_letras(texto: str) -> str:
+    return re.sub(r"[^a-z0-9à-ú]+", " ", (texto or "").lower()).strip()
+
+
+def reconhecer_pronto(texto: str) -> str | None:
+    """O arquivo é um contrato já feito a partir de um modelo pronto do MVO (o Word ou o PDF de um contrato
+    preenchido)? Então o modelo é o próprio, com os campos e as cláusulas opcionais: devolve a chave dele. Vale
+    quando todos os trechos fixos do modelo (com qualquer combinação das cláusulas opcionais) estão no arquivo, na
+    ordem."""
+    from itertools import combinations
+
+    alvo = _so_letras(texto)
+    for chave in PRONTOS:
+        modelo = modelo_pronto(chave)
+        nomes = opcionais_do_texto(modelo)
+        for n in range(len(nomes), -1, -1):
+            for ligadas in combinations(nomes, n):
+                # sem renumerar e sem os números: "Cláusula 10" e "12.1." mudam conforme as opcionais ligadas
+                partes = [_so_letras(re.sub(r"\d+", " ", p)) for p in CAMPO.split(OPCIONAL.sub(
+                    lambda m: m.group(3) if (m.group(2).lower() in ligadas) != bool(m.group(1)) else "", modelo))[::2]]
+                partes = [p for p in partes if len(p) >= 30]
+                sem_numeros, pos = _so_letras(re.sub(r"\d+", " ", texto)), 0
+                for p in partes:
+                    pos = sem_numeros.find(p, pos)
+                    if pos < 0:
+                        break
+                    pos += len(p)
+                else:
+                    if partes and alvo:
+                        return chave
+    return None
+
+
+def marcar_lacunas(texto: str, tipo: str) -> tuple[str, int]:
+    """No texto importado, [nome do cliente] e ______ viram campos: o que está entre colchetes dá o nome do campo
+    (um campo conhecido, quando bate); a linha para preencher vira {preencher_1}, {preencher_2}… Devolve o texto e
+    quantos campos marcou."""
+    from ..busca import sem_acento
+
+    conhecidos = campos_conhecidos(tipo)
+    apelidos = {"nome completo": "nome", "nome do cliente": "nome", "nome": "nome", "cpf": "cpf", "cnpj": "cnpj", "rg": "rg",
+                "endereco": "endereco", "endereco completo": "endereco", "telefone": "telefone", "email": "email",
+                "e mail": "email", "valor": "valor", "valor total": "valor", "valor por extenso": "valor_extenso",
+                "data": "data_hoje_curta", "local e data": "local_data", "local data": "local_data", "trecho": "trecho",
+                "passageiros": "passageiros", "companhia": "companhia", "companhia aerea": "companhia"}
+    feitos, linhas = 0, 0
+
+    def troca(m: re.Match) -> str:
+        nonlocal feitos, linhas
+        feitos += 1
+        if m.group(1) is None:
+            linhas += 1
+            return "{preencher_%d}" % linhas
+        chave = re.sub(r"[^a-z0-9]+", " ", sem_acento(m.group(1)).lower()).strip()
+        nome = apelidos.get(chave) or chave.replace(" ", "_")
+        nome = nome if nome in conhecidos or re.fullmatch(r"[a-z_][a-z0-9_]*", nome) else "preencher"
+        return "{" + nome[:40].strip("_") + "}"
+    return _LACUNA.sub(troca, texto or ""), feitos
+
+
+# ---------------------------------------------------------------- a prévia em que se escreve
+
+
+def previa_editavel(doc: DocumentoContrato, rotulos: dict[str, str]) -> list[tuple[str, str]]:
+    """Os blocos do rascunho com cada campo virando um trecho em que se clica e escreve (pedido do dono, 15/12: "clicar
+    na visualização para poder escrever"). O conteúdo dos parágrafos já vem em HTML seguro."""
+    from markupsafe import Markup
+
+    dados = ler_dados(doc)
+    saida = []
+    for tipo, conteudo in blocos(texto_do_contrato(doc)):
+        if tipo == "titulo":
+            saida.append((tipo, preencher(conteudo, {**dados, "numero_contrato": doc.numero})))
+            continue
+        html, pos = [], 0
+        for m in CAMPO.finditer(conteudo):
+            html.append(escape(conteudo[pos:m.start()]))
+            campo, pos = m.group(1).lower(), m.end()
+            if campo == "numero_contrato":
+                html.append(escape(doc.numero or ""))
+                continue
+            rotulo = rotulos.get(campo) or campo.replace("_", " ")
+            html.append('<span class="campo-vivo" contenteditable="plaintext-only" spellcheck="false" role="textbox" '
+                        f'data-campo="{escape(campo)}" data-rotulo="{escape(rotulo, {chr(34): "&quot;"})}" '
+                        f'aria-label="{escape(rotulo, {chr(34): "&quot;"})}">{escape(str(dados.get(campo) or "").strip())}</span>')
+        html.append(escape(conteudo[pos:]))
+        saida.append((tipo, Markup("".join(html).replace("\n", "<br>"))))
+    return saida
+
+
 # ---------------------------------------------------------------- PDF
 
 

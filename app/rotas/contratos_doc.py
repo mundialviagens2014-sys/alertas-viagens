@@ -269,7 +269,8 @@ def ver(doc_id: int, request: Request, db: Session = Depends(get_db), usuario: U
                   campos=campos, texto=cd.texto_atual(doc), blocos=cd.blocos(cd.texto_atual(doc)), faltando=cd.faltando(doc), link=link,
                   whatsapp=link_whatsapp(doc.parte_telefone, mensagem) if mensagem and doc.parte_telefone else "",
                   mensagem=mensagem, tipos=TIPOS_DOCUMENTO_CONTRATO, status_doc=STATUS_DOCUMENTO_CONTRATO,
-                  agencia=cd.dados_agencia(db), branco=cd.BRANCO, opcionais=opcionais, largos=cd.LARGOS)
+                  agencia=cd.dados_agencia(db), branco=cd.BRANCO, opcionais=opcionais, largos=cd.LARGOS,
+                  previa=cd.previa_editavel(doc, conhecidos) if doc.status == "rascunho" else None)
 
 
 @rotas.post("/contratos/documentos/{doc_id}")
@@ -436,10 +437,21 @@ async def importar(request: Request, arquivo: UploadFile = File(...), db: Sessio
         avisar(request, "Não consegui ler esse arquivo. Abra no Word e salve como .docx, ou cole o texto.", "erro")
         return voltar("/contratos/modelos")
     nome = re.sub(r"\.(docx|pdf|txt)$", "", arquivo.filename or "Contrato", flags=re.I)
+    pronto = cd.reconhecer_pronto(texto)
+    if pronto:   # é um contrato já preenchido de um modelo do MVO: entra o modelo, com os campos e as opcionais
+        texto, tipo = cd.modelo_pronto(pronto), MODELOS_PRONTOS[pronto][1]
+        recado = ("Reconheci o contrato de passagens da agência: os dados de exemplo do arquivo viraram os campos do MVO "
+                  f"({len(cd.campos_do_texto(texto))} campos) e as cláusulas de hospedagem e seguro-viagem ligam e desligam em cada contrato.")
+    else:
+        texto, marcados = cd.marcar_lacunas(texto, tipo)
+        recado = (f"Texto importado, com {marcados} campo(s) reconhecido(s) nos colchetes e nas linhas para preencher. "
+                  "Confira e troque os outros dados da pessoa pelos campos (botões ao lado do texto)." if marcados else
+                  "Texto importado. Não achei campos marcados (colchetes ou linhas para preencher): troque os dados da "
+                  "pessoa pelos campos, com os botões ao lado do texto.")
     m = ModeloContrato(nome=_texto(nome, 120) or "Contrato", tipo=tipo, texto=texto, criado_por=usuario.nome)
     db.add(m)
     db.commit()
-    avisar(request, "Texto importado. Agora troque os dados da pessoa pelos campos (botões ao lado do texto).")
+    avisar(request, recado)
     return voltar(f"/contratos/modelos/{m.id}")
 
 

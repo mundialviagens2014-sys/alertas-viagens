@@ -92,7 +92,7 @@ def test_contrato_com_colaborador_do_comeco_ao_aceite(db, admin):
     assert dados["valor_extenso"] == "mil e quinhentos reais" and dados["agencia_cnpj"] == "11.222.333/0001-81"
 
     pagina = admin.get(f"/contratos/documentos/{doc.id}").text
-    assert "Mundial Viagens LTDA" in pagina and "<mark>" in pagina   # RG e endereço em branco aparecem marcados
+    assert "Mundial Viagens LTDA" in pagina and 'data-campo="rg" data-rotulo="RG" aria-label="RG"></span>' in pagina   # em branco: trecho vazio, destacado
 
     # enviar com campo em branco pede confirmação; com "mesmo assim" o texto fica fixo
     admin.post(f"/contratos/documentos/{doc.id}", data={"acao": "enviar", "campo_rg": "2000"})
@@ -135,6 +135,13 @@ def test_contrato_com_colaborador_do_comeco_ao_aceite(db, admin):
     db.refresh(doc)
     assert doc.status == "aceito"
     assert "Aceito eletronicamente" in _texto_pdf(cd.pdf(doc, cd.dados_agencia(db)))
+
+
+def _liso(html: str) -> str:
+    """A página do rascunho sem as marcas dos trechos em que se escreve (para conferir o texto corrido)."""
+    import re
+
+    return re.sub(r'<span class="campo-vivo"[^>]*>(.*?)</span>', r"\1", html)
 
 
 def _texto_pdf(conteudo: bytes) -> str:
@@ -243,7 +250,7 @@ def test_modelo_pronto_de_passagens_com_hotel_e_seguro(db, admin):
 
     def ver():   # os campos do formulário e a prévia (sem a caixa "Mudar o texto só deste contrato")
         html = admin.get(pagina).text
-        return html[:html.index("<details class=\"contrato-texto-editar\"")] + html[html.index("contrato-previa"):]
+        return html[:html.index("<details class=\"contrato-texto-editar\"")] + _liso(html[html.index("contrato-previa"):])
     # nasce sem os opcionais: 11 cláusulas, sem os campos do hotel e do seguro
     tela = ver()
     assert 'name="opcional_hospedagem" value="1"  data-opcional' in tela and 'name="opcional_seguro"' in tela
@@ -368,7 +375,7 @@ def test_contratada_ja_vem_preenchida(db, admin):
     doc.dados = json.dumps({"nome": "Carlos Lima"})
     db.commit()
     assert "CONTRATADA: ____" in cd.texto_atual(doc)
-    tela = admin.get(f"/contratos/documentos/{doc.id}").text
+    tela = _liso(admin.get(f"/contratos/documentos/{doc.id}").text)
     db.expire_all()
     assert "CONTRATADA: Mundial Turismo LTDA, CNPJ 55.461.307/0001-81" in tela and "ainda não foram preenchidos" not in tela
     assert json.loads(doc.dados)["agencia_cnpj"] == "55.461.307/0001-81"
@@ -377,3 +384,42 @@ def test_contratada_ja_vem_preenchida(db, admin):
     assert cd.dados_agencia(db)["agencia_endereco"] == "Rua Nova, 10" and cd.dados_agencia(db)["agencia_razao_social"] == "Mundial Turismo LTDA"
     admin.post("/contratos/modelos/agencia", data={"agencia_cnpj": "11.222.333/0001-81"})
     assert cd.dados_agencia(db)["agencia_razao_social"] == ""
+
+
+def test_importar_reconhece_campos_e_previa_em_que_se_escreve(db, admin):
+    """Importar (15/12): o Word de um contrato já preenchido do modelo da agência vira o modelo com os campos; em
+    outro texto, [colchetes] e linhas viram campos. No rascunho, cada campo da prévia é um trecho para escrever."""
+    from docx import Document
+
+    admin.post("/contratos/modelos/pronto", data={"modelo": "passagens_cliente"})
+    modelo = db.query(ModeloContrato).one()
+    admin.post("/contratos/documentos/novo", data={"modelo_id": modelo.id, "parte_nome": "Mariana Lima"})
+    doc = db.query(DocumentoContrato).one()
+    admin.post(f"/contratos/documentos/{doc.id}", data={"opcionais_enviados": "1", "opcional_seguro": "1", "campo_trecho": "BH – Natal",
+                                                        "campo_cpf": "529.982.247-25", "acao": "salvar"})
+    db.expire_all()
+    # o contrato preenchido, em Word, importado de volta
+    word = Document()
+    for _, conteudo in cd.blocos(cd.texto_atual(doc)):
+        for linha in conteudo.split("\n"):
+            word.add_paragraph(linha)
+    arquivo = io.BytesIO()
+    word.save(arquivo)
+    r = admin.post("/contratos/modelos/importar", data={"tipo": "colaborador"},
+                   files={"arquivo": ("CONTRATO CLIENTE.docx", arquivo.getvalue(), "application/octet-stream")})
+    assert "Reconheci o contrato de passagens da agência" in r.text
+    importado = db.query(ModeloContrato).filter_by(nome="CONTRATO CLIENTE").one()
+    assert importado.tipo == "cliente" and importado.texto == modelo.texto and "Mariana" not in importado.texto
+    # outro contrato qualquer: colchetes e linhas viram campos
+    r = admin.post("/contratos/modelos/importar", data={"tipo": "cliente"}, files={"arquivo": (
+        "outro.txt", "TERMO\n\nEu, [Nome completo], CPF [CPF], moro em __________ e pago [valor da parcela].".encode(), "text/plain")})
+    outro = db.query(ModeloContrato).filter_by(nome="outro").one()
+    assert outro.texto.endswith("Eu, {nome}, CPF {cpf}, moro em {preencher_1} e pago {valor_da_parcela}.") and "4 campo(s)" in r.text
+    # a prévia do rascunho: campo preenchido e campo em branco viram trechos para escrever; as caixas crescem
+    tela = admin.get(f"/contratos/documentos/{doc.id}").text
+    assert '<span class="campo-vivo" contenteditable="plaintext-only"' in tela and 'data-campo="trecho"' in tela
+    assert 'aria-label="trecho (Fortaleza – Lisboa)">BH – Natal</span>' in tela and 'data-campo="seguro_operadora"' in tela
+    assert '<textarea id="c-trecho" name="campo_trecho"' in tela and "clique no trecho destacado" in tela
+    # enviado: texto fixo, sem trechos para escrever
+    admin.post(f"/contratos/documentos/{doc.id}", data={"acao": "enviar", "mesmo_assim": "1"})
+    assert "campo-vivo" not in admin.get(f"/contratos/documentos/{doc.id}").text.split("</style>")[-1].split("<script")[0]

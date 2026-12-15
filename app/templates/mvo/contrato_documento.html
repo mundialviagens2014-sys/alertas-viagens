@@ -64,7 +64,7 @@
     {% endif %}
     {% if campos %}
     <h3 style="margin-top:1.1rem">Campos do texto</h3>
-    <p class="muted pequeno">O que ficar em branco sai como uma linha ({{ branco }}) para preencher à mão. Empresa: digite o CNPJ e salve, que razão social, endereço, telefone e e-mail em branco entram sozinhos.</p>
+    <p class="muted pequeno">Escreva aqui ou <b>clique no trecho destacado do contrato ao lado</b> e escreva direto nele. O que ficar em branco sai como uma linha ({{ branco }}) para preencher à mão. Empresa: digite o CNPJ e salve, que razão social, endereço, telefone e e-mail em branco entram sozinhos.</p>
     <div class="campos">
       {% for chave, rotulo, valor in campos %}
       {% if chave.startswith("agencia_") and (loop.first or not loop.previtem[0].startswith("agencia_")) %}
@@ -72,7 +72,7 @@
       {% endif %}
       <div class="{{ 'faltando' if not valor }}" {% if chave in largos %}style="grid-column:1/-1"{% endif %}>
         <label for="c-{{ chave }}">{{ rotulo[:1]|upper ~ rotulo[1:] }} <span class="muted pequeno">{{ "{" ~ chave ~ "}" }}</span></label>
-        <input id="c-{{ chave }}" name="campo_{{ chave }}" value="{{ valor }}" maxlength="500" autocomplete="off">
+        <textarea id="c-{{ chave }}" name="campo_{{ chave }}" rows="1" maxlength="500" autocomplete="off" class="campo-contrato" data-campo-contrato="{{ chave }}">{{ valor }}</textarea>
       </div>
       {% endfor %}
     </div>
@@ -95,7 +95,12 @@
 
   <section class="cartao contrato-previa" aria-label="Como o contrato fica">
     {% if not (blocos and blocos[0][0] == "titulo") %}<h2>{{ doc.titulo }}</h2>{% endif %}
-    {% for tipo_bloco, conteudo in blocos %}
+    {% if previa %}<p class="previa-dica pequeno muted">Clique num trecho destacado para escrever. Vale ao salvar.</p>{% endif %}
+    {% for tipo_bloco, conteudo in (previa or []) %}
+    {% if tipo_bloco == "titulo" %}<{{ 'h2' if loop.first else 'h3' }}>{{ conteudo }}</{{ 'h2' if loop.first else 'h3' }}>
+    {% else %}<p>{{ conteudo }}</p>{% endif %}
+    {% endfor %}
+    {% for tipo_bloco, conteudo in (blocos if not previa else []) %}
     {% if tipo_bloco == "titulo" %}<{{ 'h2' if loop.first else 'h3' }}>{{ conteudo }}</{{ 'h2' if loop.first else 'h3' }}>
     {% else %}<p>{{ conteudo|e|replace(branco, ('<mark>' ~ branco ~ '</mark>')|safe)|replace("\n", "<br>"|safe) }}</p>{% endif %}
     {% endfor %}
@@ -112,6 +117,48 @@
     <button class="btn mini perigo">Excluir</button></form>
   {% endif %}
 </div>
+{% if rascunho %}
+<script>
+/* escrever no próprio contrato: cada trecho destacado é um campo; ele e a caixa ao lado andam juntos */
+(function () {
+  var form = document.getElementById('form-contrato');
+  if (!form) return;
+  function caixa(campo) { return form.querySelector('[data-campo-contrato="' + campo + '"]'); }
+  function crescer(t) { t.style.height = 'auto'; t.style.height = (t.scrollHeight + 2) + 'px'; }
+  function marcar(c) { if (c && c.parentElement) c.parentElement.classList.toggle('faltando', !c.value.trim()); }
+  var vivos = Array.prototype.slice.call(document.querySelectorAll('.campo-vivo'));
+  function espelhar(campo, valor, menos) {
+    vivos.forEach(function (v) { if (v !== menos && v.dataset.campo === campo && v.textContent !== valor) v.textContent = valor; });
+  }
+  form.querySelectorAll('[data-campo-contrato]').forEach(function (c) {
+    crescer(c);
+    c.addEventListener('input', function () { crescer(c); marcar(c); espelhar(c.dataset.campoContrato, c.value.replace(/\s+/g, ' ')); });
+    c.addEventListener('keydown', function (e) { if (e.key === 'Enter') e.preventDefault(); });
+    c.addEventListener('focus', function () {
+      vivos.forEach(function (v) { v.classList.toggle('aceso', v.dataset.campo === c.dataset.campoContrato); });
+    });
+    c.addEventListener('blur', function () { vivos.forEach(function (v) { v.classList.remove('aceso'); }); });
+  });
+  vivos.forEach(function (v) {
+    if (v.contentEditable !== 'plaintext-only') v.contentEditable = 'true';   /* navegador antigo */
+    v.addEventListener('input', function () {
+      var texto = v.textContent.replace(/\s+/g, ' ');
+      if (!texto.trim()) v.textContent = '';   /* volta o lembrete do campo */
+      var c = caixa(v.dataset.campo);
+      if (c) { c.value = texto.trim() ? texto : ''; crescer(c); marcar(c); }
+      espelhar(v.dataset.campo, texto.trim() ? texto : '', v);
+    });
+    v.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); v.blur(); } });
+    v.addEventListener('paste', function (e) {
+      e.preventDefault();
+      var t = ((e.clipboardData || window.clipboardData).getData('text') || '').replace(/\s+/g, ' ');
+      document.execCommand('insertText', false, t);
+    });
+    v.addEventListener('drop', function (e) { e.preventDefault(); });
+  });
+})();
+</script>
+{% endif %}
 {% if rascunho and opcionais %}
 <script>
 /* ligar ou desligar uma cláusula opcional salva na hora: os campos e o texto ao lado já voltam certos */
