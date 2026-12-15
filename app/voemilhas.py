@@ -667,6 +667,7 @@ class Voo:
     valor_milhas: float | None = None  # as milhas de todos os passageiros pela Lista de preços, com o markup
     acima_do_limite: bool = False
     custo: float | None = None       # o que essas milhas custam no estoque da agência (custo médio do programa)
+    busca_id: int | None = None      # a busca de onde veio (a tela junta uma busca por companhia)
 
     @property
     def milhas_total(self) -> int:
@@ -742,7 +743,7 @@ def voos_da_busca(db: Session, busca: BuscaVoeMilhas | None, tipo_preco: str = "
                   destino=_texto(r.get("destination")).upper(), saida=_texto(r.get("departureTime")),
                   chegada=_texto(r.get("arrivalTime")), minutos=_numero(r.get("durationMinutes")),
                   paradas=_numero(r.get("stops")), milhas=int(milhas), taxa=float(_numero(r.get("tax"), 0) or 0),
-                  cabine=_texto(r.get("cabin")), passageiros=passageiros)
+                  cabine=_texto(r.get("cabin")), passageiros=passageiros, busca_id=busca.id if busca is not None else None)
         if (programa, voo.companhia) not in sugestoes:  # o markup pode ser do programa ou da companhia
             sugestoes[programa, voo.companhia] = precos.sugerir_preco(db, programa, 1000, agencia, voo.companhia or None)
         s = sugestoes[programa, voo.companhia]
@@ -754,6 +755,36 @@ def voos_da_busca(db: Session, busca: BuscaVoeMilhas | None, tipo_preco: str = "
             voo.custo = round(voo.milhas_total / 1000 * custos[programa], 2)
         voos.append(voo)
     return sorted(voos, key=lambda v: (v.venda is None, v.venda if v.venda is not None else v.milhas, v.milhas, v.saida))
+
+
+def ids_da_lista(texto) -> list[int]:
+    """ "12,13,14" (as buscas de um sentido, uma por companhia) → [12, 13, 14]."""
+    saida = []
+    for parte in str(texto or "").replace(" ", "").split(","):
+        if parte.isdigit() and int(parte) not in saida:
+            saida.append(int(parte))
+    return saida[:12]
+
+
+def buscas_da_lista(db: Session, texto, tipo: str = "voos") -> list[BuscaVoeMilhas]:
+    buscas = [db.get(BuscaVoeMilhas, i) for i in ids_da_lista(texto)]
+    return [b for b in buscas if b is not None and b.tipo == tipo]
+
+
+def ordenar_voos(voos: list[Voo]) -> list[Voo]:
+    return sorted(voos, key=lambda v: (v.venda is None, v.venda if v.venda is not None else v.milhas, v.milhas, v.saida))
+
+
+def voos_das_buscas(db: Session, buscas, tipo_preco: str = "B2C", ver_custo: bool = False,
+                    passageiros: int | None = None, agencia: Agencia | None = None) -> list[Voo]:
+    """Os voos de várias buscas do mesmo sentido (uma por companhia) numa lista só, os mais baratos primeiro. Aceita
+    também uma busca só (ou None)."""
+    if buscas is None or isinstance(buscas, BuscaVoeMilhas):
+        buscas = [buscas] if buscas is not None else []
+    voos = []
+    for b in buscas:
+        voos += voos_da_busca(db, b, tipo_preco, ver_custo, passageiros, agencia)
+    return ordenar_voos(voos)
 
 
 def mais_barato(voos: list[Voo]) -> Voo | None:

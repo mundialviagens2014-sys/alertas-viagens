@@ -1,0 +1,36 @@
+{# cartões de voo do MVO (Buscar voos): os do portal mais o que só a equipe tem — preço para o tipo escolhido,
+   custo e lucro (quem vê custos), Contas, Copiar e Mandar para clientes. Usado na tela e na resposta de cada companhia. #}
+{% for v in voos %}
+{% set h, m = (v.saida or "0:0").split(":")[0]|int, (v.saida or "0:0").split(":")[-1]|int %}
+{% set chave = v.programa ~ "|" ~ v.numero ~ "|" ~ v.saida %}
+<article class="pv-voo pv-voo-mvo" data-sentido="{{ sentido }}" data-programa="{{ v.programa_api }}" data-chave="{{ chave }}" data-busca="{{ v.busca_id or '' }}"
+         data-preco="{{ v.venda_por_passageiro if v.venda is not none else '' }}" data-total="{{ v.venda if v.venda is not none else '' }}"
+         data-milhas="{{ v.milhas }}" data-paradas="{{ v.paradas if v.paradas is not none else 0 }}" data-saida="{{ h * 60 + m }}"
+         data-minutos="{{ v.minutos or 0 }}" data-resumo="{{ nomes_cia.get(v.programa_api, v.programa) }} {{ v.saida }} → {{ v.chegada }}"
+         data-cotacao="{{ s.cotacoes.get(chave, '') if s else '' }}">
+  <div class="pv-cia"><img class="pv-voo-logo" src="/static/companhias/{{ cores.get(v.programa_api, '') }}.png" alt="{{ nomes_cia.get(v.programa_api, v.programa) }}" data-cor="{{ cores.get(v.programa_api, '') }}" loading="lazy" draggable="false"><span>{{ v.numero }} · {{ v.programa }}</span></div>
+  <div class="pv-trecho">
+    <div class="pv-ponta"><small>{{ v.origem }}</small><b>{{ v.saida }}</b></div>
+    <div class="pv-meio"><small>{{ v.duracao or "—" }}</small><span class="pv-seta" aria-hidden="true"></span><small>{{ v.paradas_texto or "—" }}</small></div>
+    <div class="pv-ponta"><small>{{ v.destino }}</small><b>{{ v.chegada }}</b></div>
+  </div>
+  <div class="pv-milhas"><b>{{ v.milhas|pontos }} milhas</b><small>+ {{ v.taxa|dinheiro }} de taxa{{ ' por pessoa' if v.passageiros > 1 }}</small></div>
+  <div class="pv-preco">
+    {% if v.venda is not none %}<small>Venda{{ ' por pessoa' if v.passageiros > 1 }}</small><b>{{ v.venda_por_passageiro|dinheiro }}</b>{% if v.passageiros > 1 %}<small>{{ v.venda|dinheiro }} no total</small>{% endif %}
+    {% else %}<small>Venda</small><b class="pv-consulta">sem preço na lista</b>{% endif %}
+  </div>
+  <label class="pv-escolher"><input type="radio" name="escolha-{{ sentido }}" value="{{ chave }}"><span class="pv-e1">Escolher</span><span class="pv-e2"><svg aria-hidden="true"><use href="#pi-check"/></svg>Escolhido</span></label>
+  <div class="pv-extras">
+    {% if ver_custo %}<span class="pequeno muted">{% if v.custo is not none %}custo no estoque {{ v.custo|dinheiro }}{% if v.lucro is not none %} · <b class="{{ 'mais' if v.lucro >= 0 else 'menos' }}">lucro {{ v.lucro|dinheiro }}</b>{% endif %}{% else %}sem custo no estoque deste programa{% endif %}</span>{% endif %}
+    {% if v.acima_do_limite %}<span class="etiqueta revisar" title="Passa do limite de pontos da Lista de preços">acima do limite</span>{% endif %}
+    <span class="pv-extras-acoes">
+      <a class="btn mini" href="/disponibilidade?programa={{ v.programa|urlencode }}&pontos={{ v.milhas_total|mil|urlencode }}&passageiros={{ v.passageiros }}" title="Contas da agência com saldo para esta emissão">Contas</a>
+      <button type="button" class="btn mini fantasma" data-copiar="{{ s.cotacoes.get(chave, '') if s else '' }}">Copiar</button>
+      {% if pode_alertas %}<form class="mandar-voo" method="post" action="/voos/promocao">
+        <input type="hidden" name="{{ 'volta' if sentido == 'volta' else 'ida' }}" value="{{ v.busca_id or '' }}">
+        <input type="hidden" name="voo" value="{{ chave }}">
+        <button class="btn mini" title="Vira uma promoção (preço de uma pessoa pela Lista de preços) e você escolhe quem recebe">Mandar para clientes</button></form>{% endif %}
+    </span>
+  </div>
+</article>
+{% endfor %}

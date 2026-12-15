@@ -22,7 +22,7 @@ from ..models import Usuario
 from ..models_mvo import TIPOS_NEGOCIO, BuscaVoeMilhas
 from ..mvo.contas import registrar
 from ..permissoes import pode
-from ..web import Inteiro, _dinheiro, avisar, exigir, ip_de, ler_data, render, voltar
+from ..web import Inteiro, _dinheiro, avisar, exigir, ip_de, ler_data, render, templates, voltar
 
 log = logging.getLogger(__name__)
 rotas = APIRouter()
@@ -120,33 +120,43 @@ def _buscar_volta(parametros: dict) -> tuple[int | None, str]:
 
 
 @rotas.get("/voos", response_class=HTMLResponse)
-def tela_voos(request: Request, ida: Inteiro = 0, volta: Inteiro = 0, origem: str = "", destino: str = "",
+def tela_voos(request: Request, ida: str = "", volta: str = "", origem: str = "", destino: str = "",
               data_ida: str = "", data_volta: str = "", passageiros: Inteiro = 1, cabine: str = "economy",
-              programa: list[str] = Query([]), para: str = "B2C", db: Session = Depends(get_db),
+              programa: list[str] = Query([]), para: str = "B2C", auto: str = "", db: Session = Depends(get_db),
               usuario: Usuario = Depends(pode_buscar)):
+    from .. import aeroportos as aero
+    from .. import portal
+
     conf = vm.configuracao(db)
-    busca_ida, busca_volta = _busca(db, ida, "voos"), _busca(db, volta, "voos")
+    buscas_ida = [b for b in vm.buscas_da_lista(db, ida) if b.erro is None]
+    buscas_volta = [b for b in vm.buscas_da_lista(db, volta) if b.erro is None]
     para = para if para in TIPOS_NEGOCIO else "B2C"
     ver_custo = pode(usuario, "custos")
-    feita = vm.parametros_de(busca_ida) if busca_ida else {}
-    feita_volta = vm.parametros_de(busca_volta) if busca_volta else {}
+    feita = vm.parametros_de(buscas_ida[0]) if buscas_ida else {}
+    feita_volta = vm.parametros_de(buscas_volta[0]) if buscas_volta else {}
+    programas_feitos = []
+    for b in buscas_ida:
+        programas_feitos += [p for p in vm.parametros_de(b).get("programs") or [] if p not in programas_feitos]
     formulario = {
-        "origem": feita.get("origin") or origem, "destino": feita.get("destination") or destino,
+        "origem": feita.get("origin") or (_aeroporto(origem) or origem), "destino": feita.get("destination") or (_aeroporto(destino) or destino),
         "data_ida": feita.get("departureDate") or data_ida, "data_volta": feita_volta.get("departureDate") or data_volta,
         "passageiros": feita.get("passengers") or max(1, min(9, passageiros)),
         "cabine": feita.get("cabin") or (cabine if cabine in vm.CABINES else "economy"),
-        "programas": feita.get("programs") or vm.programas_validos(programa) or vm.programas_padrao(conf),
+        "programas": programas_feitos or vm.programas_validos(programa) or vm.programas_padrao(conf),
     }
-    ida_s = _sentido("Ida", busca_ida, vm.voos_da_busca(db, busca_ida, para, ver_custo))
-    volta_s = _sentido("Volta", busca_volta, vm.voos_da_busca(db, busca_volta, para, ver_custo))
-    soma = None   # o par mais barato, quando a busca foi de ida e volta e a Lista de preços cobre os dois
-    if ida_s and volta_s and ida_s["melhor"] and volta_s["melhor"] \
-            and ida_s["melhor"].venda is not None and volta_s["melhor"].venda is not None:
-        soma = round(ida_s["melhor"].venda + volta_s["melhor"].venda, 2)
+    ida_s = _sentido_de("Ida", buscas_ida, vm.voos_das_buscas(db, buscas_ida, para, ver_custo))
+    volta_s = _sentido_de("Volta", buscas_volta, vm.voos_das_buscas(db, buscas_volta, para, ver_custo))
+    sentidos = [s for s in (ida_s, volta_s) if s]
     return render(request, "mvo/voos.html", usuario, conf=conf, situacao=_situacao(db, conf), f=formulario,
-                  sentidos=[s for s in (ida_s, volta_s) if s], soma=soma, para=para, tipos_negocio=TIPOS_NEGOCIO,
-                  programas=vm.PROGRAMAS, cabines=vm.CABINES, ver_custo=ver_custo, hoje=date.today(), lugar=_lugar,
-                  pode_configurar=pode(usuario, "configurar"))
+                  sentidos=sentidos, para=para, tipos_negocio=TIPOS_NEGOCIO, programas=vm.PROGRAMAS,
+                  cabines=vm.CABINES, ver_custo=ver_custo, hoje=date.today(), lugar=_lugar,
+                  pode_configurar=pode(usuario, "configurar"), aba="voos",
+                  companhias=[(p, *portal.COMPANHIAS[p]) for p in portal.ORDEM], **_marcas(),
+                  cias_busca=_companhias_da_tela(sentidos), nacionais=sorted(aero.BRASIL),
+                  so_internacional=list(portal.SO_INTERNACIONAL),
+                  lista_aeroportos=[[c, n] for c, n in aero.opcoes()], auto=auto == "1" and not sentidos,
+                  ids={"ida": [b.id for b in buscas_ida], "volta": [b.id for b in buscas_volta]},
+                  disponivel=vm.configurada(conf) and not vm.recusada(conf))
 
 
 @rotas.post("/voos/buscar")
@@ -157,36 +167,41 @@ def buscar_voos(request: Request, origem: str = Form(""), destino: str = Form(""
     conf = vm.configuracao(db)
     programas = vm.programas_validos(programa)
     para = para if para in TIPOS_NEGOCIO else "B2C"
+    com_script = request.headers.get("x-requested-with") == "fetch"
     de_volta = "/voos?" + urlencode(
         [("origem", origem), ("destino", destino), ("data_ida", data_ida), ("data_volta", data_volta),
          ("passageiros", passageiros), ("cabine", cabine), ("para", para)] + [("programa", p) for p in programas])
     if not vm.configurada(conf):
-        avisar(request, "Falta a chave do Voe Milhas. O Administrador cola em Configurações → Voe Milhas.", "erro")
-        return voltar(de_volta)
+        return _recusar(request, com_script, "Falta a chave do Voe Milhas. O Administrador cola em Configurações → Voe Milhas.", de_volta)
     if not programas:
-        avisar(request, "Marque pelo menos um programa.", "erro")
-        return voltar(de_volta)
+        return _recusar(request, com_script, "Marque pelo menos um programa.", de_volta)
     cod_origem, cod_destino = _aeroporto(origem), _aeroporto(destino)
     for texto, codigo in ((origem, cod_origem), (destino, cod_destino)):
         if not codigo:
-            avisar(request, _sugestoes(conf, texto) if texto.strip() else "Escolha a origem e o destino.", "erro")
-            return voltar(de_volta)
+            return _recusar(request, com_script, _sugestoes(conf, texto) if texto.strip() else "Escolha a origem e o destino.", de_volta)
     ida, volta = ler_data(data_ida), ler_data(data_volta)
     if ida is None:
-        avisar(request, "Escolha a data da ida.", "erro")
-        return voltar(de_volta)
+        return _recusar(request, com_script, "Escolha a data da ida.", de_volta)
     if volta is not None and volta < ida:
-        avisar(request, "A volta não pode ser antes da ida.", "erro")
-        return voltar(de_volta)
+        return _recusar(request, com_script, "A volta não pode ser antes da ida.", de_volta)
 
     from ..portal import SO_INTERNACIONAL, nacional
 
+    aviso_tap = ""
     if nacional(cod_origem, cod_destino) and any(p in SO_INTERNACIONAL for p in programas):
         programas = [p for p in programas if p not in SO_INTERNACIONAL]   # a TAP não faz voo dentro do Brasil
         if not programas:
-            avisar(request, "A TAP não faz voos dentro do Brasil. Marque outro programa.", "erro")
-            return voltar(de_volta)
-        avisar(request, "Voo dentro do Brasil: a TAP ficou de fora da busca (não faz voos nacionais).")
+            return _recusar(request, com_script, "A TAP não faz voos dentro do Brasil. Marque outro programa.", de_volta)
+        aviso_tap = "Voo dentro do Brasil: a TAP ficou de fora da busca (não faz voos nacionais)."
+        if not com_script:
+            avisar(request, aviso_tap)
+    if com_script:   # a página roda uma companhia de cada vez (todas juntas) e mostra os voos chegando
+        try:
+            vm._conferir_teto(db, conf, len(programas) * (2 if volta else 1))
+        except vm.FalhaVoeMilhas as e:
+            return _recusar(request, True, str(e), de_volta)
+        return JSONResponse(_plano(cod_origem, cod_destino, ida, volta, passageiros, cabine, programas, para,
+                                   bool(forcar), aviso_tap))
     comum = dict(passageiros=passageiros, cabine=cabine, programas=programas, usuario=usuario.nome,
                  forcar=bool(forcar), conf=conf)
     # ida e volta ao mesmo tempo: a volta roda noutra linha de execução, com a própria ligação ao banco
@@ -216,6 +231,135 @@ def buscar_voos(request: Request, origem: str = Form(""), destino: str = Form(""
     if volta is None or busca_volta is not None:   # busca completa: o mais barato vai para a Fila de envio, para conferir
         _mais_barato_para_a_fila(request, db, busca_ida, busca_volta, usuario)
     return voltar("/voos?" + urlencode(destino_final))
+
+
+def _recusar(request: Request, com_script: bool, texto: str, de_volta: str):
+    if com_script:
+        return JSONResponse({"erro": texto}, status_code=400)
+    avisar(request, texto, "erro")
+    return voltar(de_volta)
+
+
+def _plano(origem: str, destino: str, ida: date, volta: date | None, passageiros, cabine: str, programas: list[str],
+           para: str, forcar: bool, aviso: str = "") -> dict:
+    """O plano da busca para a página: uma etapa por companhia e sentido, cada uma uma chamada a /voos/etapa."""
+    from .. import portal
+
+    try:
+        pax = max(1, min(9, int(passageiros or 1)))
+    except ValueError:
+        pax = 1
+    escolhidos = [p for p in portal.ORDEM if p in programas] + [p for p in programas if p not in portal.ORDEM]
+    etapas = []
+    for sentido, de, ate, dia in (("ida", origem, destino, ida), ("volta", destino, origem, volta)):
+        if dia is None:
+            continue
+        for prog in escolhidos:
+            etapas.append({"i": len(etapas), "sentido": sentido, "programa": prog, "companhia": portal.companhia(prog),
+                           "cor": portal.COMPANHIAS.get(prog, ("", ""))[1], "estado": "esperando", "url": "/voos/etapa",
+                           "dados": {"sentido": sentido, "origem": de, "destino": ate, "data": dia.isoformat(),
+                                     "passageiros": pax, "cabine": cabine, "programa": prog, "para": para,
+                                     "forcar": "1" if forcar else ""}})
+    companhias = [{"programa": p, "companhia": portal.companhia(p), "cor": portal.COMPANHIAS.get(p, ("", ""))[1],
+                   "logo": portal.logo(p), "estado": "esperando", "voos": 0, "menor": None} for p in escolhidos]
+    return {"id": 0, "etapas": etapas, "companhias": companhias, "endereco": "", "endereco_base": "/voos?" + urlencode({"para": para}),
+            "fila_url": "/voos/fila", "aviso": aviso, "de": _lugar(origem), "para": _lugar(destino),
+            "ida": ida.strftime("%d/%m/%Y"), "volta": volta.strftime("%d/%m/%Y") if volta else "", "passageiros": pax,
+            "origem": origem, "destino": destino}
+
+
+def _sentido_de(nome: str, buscas: list[BuscaVoeMilhas], voos: list, origem: str = "", destino: str = "",
+                dia: date | None = None, passageiros: int = 1, cabine: str = "economy") -> dict | None:
+    """Um sentido da tela (ida ou volta), juntando as buscas de cada companhia."""
+    if not buscas:
+        return None
+    p = vm.parametros_de(buscas[0])
+    sentido = {"nome": nome, "buscas": buscas, "ids": ",".join(str(b.id) for b in buscas), "voos": voos,
+               "origem": p.get("origin") or origem, "destino": p.get("destination") or destino,
+               "data": ler_data(p.get("departureDate")) or dia, "passageiros": p.get("passengers") or passageiros,
+               "cabine": p.get("cabin") or cabine}
+    sentido["cotacoes"] = {f"{v.programa}|{v.numero}|{v.saida}": _cotacao(v, sentido) for v in voos}
+    return sentido
+
+
+def _companhias_da_tela(sentidos: list[dict]) -> list[dict]:
+    """Os cartões das companhias numa busca já feita: quantos voos e o menor preço de cada uma."""
+    from .. import portal
+
+    pedidos: list[str] = []
+    for s in sentidos:
+        for b in s["buscas"]:
+            for prog in vm.parametros_de(b).get("programs") or []:
+                if prog not in pedidos:
+                    pedidos.append(prog)
+    ordem = [p for p in portal.ORDEM if p in pedidos] + [p for p in pedidos if p not in portal.ORDEM]
+    saida = []
+    for prog in ordem:
+        voos = [v for s in sentidos for v in s["voos"] if v.programa_api == prog]
+        precos = [v.venda_por_passageiro for v in voos if v.venda_por_passageiro is not None]
+        saida.append({"programa": prog, "companhia": portal.companhia(prog), "cor": portal.COMPANHIAS.get(prog, ("", ""))[1],
+                      "logo": portal.logo(prog), "estado": "ok" if voos else "vazio", "voos": len(voos),
+                      "menor": min(precos) if precos else None, "recado": None})
+    return saida
+
+
+@rotas.post("/voos/etapa")
+def etapa(request: Request, sentido: str = Form("ida"), origem: str = Form(""), destino: str = Form(""),
+          data: str = Form(""), passageiros: str = Form("1"), cabine: str = Form("economy"), programa: str = Form(""),
+          para: str = Form("B2C"), forcar: str = Form(""), db: Session = Depends(get_db),
+          usuario: Usuario = Depends(pode_buscar)):
+    """Uma companhia num sentido: busca no Voe Milhas e devolve os cartões dos voos (a tela mostra enquanto as outras
+    companhias ainda buscam)."""
+    from .. import portal
+
+    conf = vm.configuracao(db)
+    para = para if para in TIPOS_NEGOCIO else "B2C"
+    sentido = "volta" if sentido == "volta" else "ida"
+    dia = ler_data(data)
+    publico = {"sentido": sentido, "programa": programa, "companhia": portal.companhia(programa), "html": "",
+               "voos": 0, "menor": None, "busca_id": None}
+    if programa not in vm.PROGRAMAS or dia is None:
+        return JSONResponse({**publico, "estado": "erro", "recado": "Busca inválida."}, status_code=400)
+    try:
+        busca = vm.buscar_voos(db, origem=origem, destino=destino, data=dia, passageiros=passageiros, cabine=cabine,
+                               programas=[programa], usuario=usuario.nome, forcar=bool(forcar), conf=conf)
+    except vm.FalhaVoeMilhas as e:
+        return JSONResponse({**publico, "estado": "erro", "recado": str(e)})
+    ver_custo = pode(usuario, "custos")
+    voos = vm.voos_da_busca(db, busca, para, ver_custo)
+    s = _sentido_de("Volta" if sentido == "volta" else "Ida", [busca], voos)
+    precos = [v.venda_por_passageiro for v in voos if v.venda_por_passageiro is not None]
+    html = templates.get_template("mvo/_voos_cards.html").render(
+        voos=voos, sentido=sentido, s=s, ver_custo=ver_custo, pode_alertas=pode(usuario, "alertas"),
+        **_marcas()) if voos else ""
+    return JSONResponse({**publico, "estado": "ok" if voos else "vazio", "voos": len(voos),
+                         "menor": min(precos) if precos else None, "busca_id": busca.id, "html": html,
+                         "cache": bool(getattr(busca, "do_cache", False)), "creditos": busca.creditos})
+
+
+@rotas.post("/voos/fila")
+def fila_depois_da_busca(request: Request, ida: str = Form(""), volta: str = Form(""), db: Session = Depends(get_db),
+                         usuario: Usuario = Depends(pode_buscar)):
+    """Busca terminada na página: o mais barato vai para a Fila de envio, para conferir (decisão do dono, 14/12)."""
+    buscas_ida, buscas_volta = vm.buscas_da_lista(db, ida), vm.buscas_da_lista(db, volta)
+    if not buscas_ida:
+        return JSONResponse({"recado": None})
+    try:
+        resultado = voemilhas_fila.por_na_fila(db, buscas_ida, buscas_volta or None, usuario.nome)
+        db.commit()
+    except Exception:
+        log.exception("Voe Milhas: não consegui pôr o mais barato na Fila de envio")
+        db.rollback()
+        return JSONResponse({"recado": None})
+    texto, tipo = resultado.recado or (None, None)
+    return JSONResponse({"recado": texto, "tipo": tipo})
+
+
+def _marcas() -> dict:
+    from .. import portal
+
+    return {"nomes_cia": {p: c[0] for p, c in portal.COMPANHIAS.items()},
+            "cores": {p: c[1] for p, c in portal.COMPANHIAS.items()}}
 
 
 def _mais_barato_para_a_fila(request: Request, db: Session, ida: BuscaVoeMilhas, volta: BuscaVoeMilhas | None,

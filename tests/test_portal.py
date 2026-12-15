@@ -303,8 +303,8 @@ def test_tap_fica_de_fora_em_voo_nacional(db, falso):
                       data={**dados, "origem": "FOR", "destino": "LIS", "programa": ["Smiles", "TAP"]}).json()
     assert [e["programa"] for e in plano["etapas"]] == ["Smiles", "TAP"]   # internacional: com a TAP
     tela = site.get("/portal/voos").text
-    assert "a TAP fica de fora" in tela and '"FOR"' in tela.split("NACIONAIS =")[1][:900]
-    assert "showPicker" in tela   # o calendário abre sozinho ao tocar na data
+    assert "a TAP fica de fora" in tela and '"FOR"' in tela.split("nacionais:")[1][:900]
+    assert "/static/busca-voos.js" in tela and "showPicker" in site.get("/static/busca-voos.js").text   # o calendário abre sozinho
     for cor in ("azul", "latam", "gol", "tap", "aa"):   # as logos que o dono mandou
         assert site.get(f"/static/companhias/{cor}.png").headers["content-type"] == "image/png"
         assert f'src="/static/companhias/{cor}.png' in tela

@@ -176,7 +176,7 @@ def test_painel_na_tela_da_fila(db, fontes):
         vm.consultar_saldo(db)
         tela = adm.get("/").text
         cartao = tela[tela.index('<form class="cartao vm-cartao"'):tela.index("</form>", tela.index('<form class="cartao vm-cartao"'))]
-        assert 'action="/voos/buscar"' in cartao and "Créditos: <b>1.500</b>" in cartao
+        assert 'action="/voos"' in cartao and 'name="auto" value="1"' in cartao and "Créditos: <b>1.500</b>" in cartao
         for campo in ("origem", "destino", "passageiros", "data_ida", "data_volta", "cabine", "para"):
             assert f'name="{campo}"' in cartao
         assert 'value="Smiles" checked' in cartao and 'value="TAP" checked' not in cartao

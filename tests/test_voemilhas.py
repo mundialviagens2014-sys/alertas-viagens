@@ -511,14 +511,17 @@ def test_busca_de_voos_pela_tela(db, equipe, falso):
     assert r.status_code == 200 and len(falso.pedidos) == 2
     assert sorted(json.loads(p.content)["origin"] for p in falso.pedidos) == ["FOR", "GRU"]   # ida e volta juntas
     assert "Ida: 2 voos, 2 créditos." in r.text and "Volta: 2 voos, 2 créditos." in r.text
-    assert "Ida · Fortaleza (FOR) → São Paulo (GRU)" in r.text and "Volta · São Paulo (GRU) → Fortaleza (FOR)" in r.text
+    # o desenho novo (15/12): resumo da busca, abas Ida/Volta, cartões de companhia e de voo
+    assert 'data-r="de">Fortaleza (FOR)' in r.text and 'data-r="para">São Paulo (GRU)' in r.text
+    assert 'data-aba-rotulo="ida">FOR → GRU' in r.text and 'data-aba-rotulo="volta">GRU → FOR' in r.text
+    assert "Alterar busca" in r.text and "Buscar de novo" in r.text and "/static/busca-voos.js" in r.text
     assert "G3 1612" in r.text and "24.500" in r.text and "R$ 538,92" in r.text     # 24,5 milheiros × R$ 20 + R$ 48,92
-    assert "sem preço na lista" in r.text and "Azul Fidelidade: sem voo" in r.text
-    assert "Mais barato na ida e na volta" in r.text and "R$ 1.077,84" in r.text
+    assert "sem preço na lista" in r.text and 'data-programa="Azul" data-estado="vazio"' in r.text and "Sem voo nesta data" in r.text
+    assert 'data-total="538.92"' in r.text and 'data-total="538.92"' in r.text.split('data-lista="volta"')[1]   # o par de R$ 1.077,84
     assert "/disponibilidade?programa=Smiles&pontos=24%2C5&passageiros=1" in r.text
     assert "por pessoa, com a taxa de embarque" in r.text                           # o texto do botão Copiar
-    assert "Custo no estoque" not in r.text                                         # o Emissor não vê custos
-    assert "Custo no estoque" in adm.get(str(r.url).replace("http://testserver", "")).text
+    assert "no estoque" not in r.text                                               # o Emissor não vê custos
+    assert "no estoque" in adm.get(str(r.url).replace("http://testserver", "")).text
 
     # recarregar a página dos resultados não consulta de novo; repetir a busca usa a resposta guardada
     emissor.get(str(r.url).replace("http://testserver", ""))
@@ -851,3 +854,51 @@ def test_mvo_tira_a_tap_de_voo_nacional(db, equipe, falso):
     emissor.post("/voos/buscar", data={"origem": "FOR", "destino": "LIS", "data_ida": IDA.isoformat(),
                                        "programa": ["Smiles", "TAP"]})
     assert json.loads(falso.pedidos[-1].content)["programs"] == ["Smiles", "TAP"]
+
+
+def test_mvo_busca_companhia_por_companhia(db, equipe, falso):
+    """O MVO no desenho do portal (15/12): plano, uma consulta por companhia, os cartões chegando, o mais barato na
+    Fila de envio no fim e a tela reaberta com as buscas de cada sentido."""
+    from app.models import Promocao
+
+    db.add(PrecoPrograma(programa="Smiles", tipo_negocio="B2C", preco_venda=20.0, limite_pontos=0))
+    db.commit()
+    _cliente(db, "Ana Lima", "5585981110001", origem="FOR", destino="GRU")
+    adm, fetch = equipe["admin"], {"x-requested-with": "fetch"}
+    dados = {"origem": "Fortaleza", "destino": "GRU", "data_ida": IDA.isoformat(), "data_volta": VOLTA.isoformat(),
+             "passageiros": "1", "cabine": "economy", "para": "B2C", "programa": ["Smiles", "Latam", "TAP"]}
+    plano = adm.post("/voos/buscar", data=dados, headers=fetch).json()
+    assert [(e["sentido"], e["programa"]) for e in plano["etapas"]] == [
+        ("ida", "Latam"), ("ida", "Smiles"), ("volta", "Latam"), ("volta", "Smiles")]   # nacional: sem a TAP
+    assert "a TAP ficou de fora" in plano["aviso"] and plano["fila_url"] == "/voos/fila" and falso.pedidos == []
+    respostas = [adm.post(e["url"], data=e["dados"], headers=fetch).json() for e in plano["etapas"]]
+    assert [r["estado"] for r in respostas] == ["ok", "ok", "ok", "ok"] and len(falso.pedidos) == 4
+    assert all(r["busca_id"] for r in respostas) and 'data-chave="Smiles|G3 1612|08:15"' in respostas[1]["html"]
+    assert "Mandar para clientes" in respostas[1]["html"] and "Contas" in respostas[1]["html"]
+    assert "R$ 538,92" in respostas[1]["html"] and "por pessoa, com a taxa de embarque" in respostas[1]["html"]
+    ida = ",".join(str(r["busca_id"]) for r in respostas[:2])
+    volta = ",".join(str(r["busca_id"]) for r in respostas[2:])
+    # fim da busca: o par mais barato do mesmo programa vai para a Fila de envio, para conferir
+    fila = adm.post("/voos/fila", data={"ida": ida, "volta": volta}, headers=fetch).json()
+    assert "entrou na Fila de envio para conferir" in fila["recado"]
+    promo = db.query(Promocao).filter_by(fonte="voemilhas").one()
+    assert promo.link_fonte == f"/voos?ida={ida}&volta={volta}" and promo.precisa_revisao
+    # a tela reaberta com as buscas de cada sentido junta as companhias
+    tela = adm.get(f"/voos?ida={ida}&volta={volta}&para=B2C").text
+    assert tela.count('name="escolha-ida"') == 2 and tela.count('name="escolha-volta"') == 2
+    assert 'data-programa="Smiles" data-estado="ok"' in tela and "LA 3308" in tela
+    # Mandar para clientes com o par escolhido (cada sentido com as buscas dele)
+    r = adm.post("/voos/promocao", data={"ida": ida, "voo": "Smiles|G3 1612|08:15", "volta": volta,
+                                         "voo_volta": "Smiles|G3 1612|08:15"})
+    assert str(r.url).endswith("/mandar")
+    # a mesma companhia de novo logo depois: resposta guardada, sem gastar
+    de_novo = adm.post(plano["etapas"][1]["url"], data=plano["etapas"][1]["dados"], headers=fetch).json()
+    assert de_novo["cache"] is True and len(falso.pedidos) == 4
+    # com "Buscar de novo", consulta outra vez
+    forcado = adm.post(plano["etapas"][1]["url"], data={**plano["etapas"][1]["dados"], "forcar": "1"}, headers=fetch).json()
+    assert forcado["cache"] is False and len(falso.pedidos) == 5
+    # recusas do plano vêm como recado; o cartão da Fila abre a tela já buscando
+    r = adm.post("/voos/buscar", data={**dados, "destino": ""}, headers=fetch)
+    assert r.status_code == 400 and "Escolha a origem e o destino" in r.json()["erro"]
+    tela = adm.get("/voos?origem=FOR&destino=GRU&data_ida=" + IDA.isoformat() + "&programa=Smiles&auto=1").text
+    assert "auto: true" in tela and 'name="destino" value="GRU"' in tela

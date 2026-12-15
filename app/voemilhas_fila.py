@@ -81,7 +81,15 @@ class NaFila:
                 "para os clientes depois de alguém marcar “Conferida”.", "ok")
 
 
-def _data(busca: BuscaVoeMilhas | None) -> date | None:
+def _lista(buscas) -> list[BuscaVoeMilhas]:
+    """Uma busca, várias (uma por companhia) ou nenhuma: sempre uma lista."""
+    if buscas is None:
+        return []
+    return [b for b in (buscas if isinstance(buscas, (list, tuple)) else [buscas]) if b is not None]
+
+
+def _data(busca) -> date | None:
+    busca = (_lista(busca) or [None])[0]
     try:
         return date.fromisoformat(str(vm.parametros_de(busca).get("departureDate") or ""))
     except ValueError:
@@ -98,13 +106,13 @@ def mais_barato(db: Session, ida: BuscaVoeMilhas | None, volta: BuscaVoeMilhas |
     mais barato dentro do mesmo programa (a promoção tem um programa só). Devolve None se não há voo e "sem_par" se
     a ida e a volta não têm programa em comum."""
     data_ida = _data(ida)
-    voos_ida = vm.voos_da_busca(db, ida, "B2C", passageiros=1)
+    voos_ida = vm.voos_das_buscas(db, _lista(ida), "B2C", passageiros=1)
     if not voos_ida or data_ida is None:
         return None
-    if volta is None:
+    if not _lista(volta):
         return Achado(voos_ida[0], None, data_ida, None)
     data_volta = _data(volta)
-    voos_volta = vm.voos_da_busca(db, volta, "B2C", passageiros=1)
+    voos_volta = vm.voos_das_buscas(db, _lista(volta), "B2C", passageiros=1)
     if not voos_volta or data_volta is None:
         return None
     # as listas já vêm do mais barato para o mais caro: o primeiro de cada programa é o melhor dele
@@ -161,7 +169,8 @@ def clientes_que_querem(db: Session, dados: PromocaoExtraida) -> int:
 
 def por_na_fila(db: Session, ida: BuscaVoeMilhas | None, volta: BuscaVoeMilhas | None = None, quem: str = "") -> NaFila:
     """Depois de uma busca de voos: põe o mais barato na Fila de envio, para conferir, se algum cliente quer o trecho."""
-    if vm.parametros_de(ida).get("cabin") not in (None, "economy"):
+    ida, volta = _lista(ida), _lista(volta)
+    if not ida or vm.parametros_de(ida[0]).get("cabin") not in (None, "economy"):
         return NaFila("sem_voo")       # executiva é cotação sob medida, não alerta de preço bom
     achado = mais_barato(db, ida, volta)
     if achado is None:
@@ -172,7 +181,7 @@ def por_na_fila(db: Session, ida: BuscaVoeMilhas | None, volta: BuscaVoeMilhas |
     interessados = clientes_que_querem(db, dados)
     if not interessados:
         return NaFila("sem_cliente", achado)
-    ids = [("ida", ida.id)] + ([("volta", volta.id)] if volta is not None else [])
+    ids = [("ida", ",".join(str(b.id) for b in ida))] + ([("volta", ",".join(str(b.id) for b in volta))] if volta else [])
     # para conferir: o aviso segura a promoção fora do envio automático e da página do cliente até o "Conferida"
     r = registrar_promocao(db, texto=texto_para_conferir(achado, quem), dados=dados, fonte=FONTE,
                            fonte_detalhe=("busca de " + quem)[:160] if quem else None,

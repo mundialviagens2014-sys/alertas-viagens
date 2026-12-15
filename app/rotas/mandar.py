@@ -76,27 +76,26 @@ async def voo_para_promocao(request: Request, db: Session = Depends(get_db), usu
     preços, e abre "Mandar para clientes". A pessoa escolheu o voo: não precisa da conferência das automáticas.
     Só a volta (sem ida): vira uma promoção só de ida no sentido da volta."""
     form = await request.form()
-    try:
-        ida_id, volta_id = int(form.get("ida") or 0), int(form.get("volta") or 0)
-    except ValueError:
-        raise HTTPException(400)
-    busca_ida = db.get(vm.BuscaVoeMilhas, ida_id) if ida_id else None
-    busca_volta = db.get(vm.BuscaVoeMilhas, volta_id) if volta_id else None
-    if busca_ida is None and busca_volta is not None:   # o botão de um voo da lista da volta
-        busca_ida, busca_volta = busca_volta, None
-    voo = _achar(vm.voos_da_busca(db, busca_ida, "B2C", passageiros=1), str(form.get("voo") or ""))
-    volta = _achar(vm.voos_da_busca(db, busca_volta, "B2C", passageiros=1), str(form.get("voo_volta") or "")) \
-        if busca_volta is not None else None
-    if voo is None or (busca_volta is not None and volta is None):
+    # cada sentido pode ter várias buscas (uma por companhia): "12,13,14"
+    buscas_ida = vm.buscas_da_lista(db, form.get("ida"))
+    buscas_volta = vm.buscas_da_lista(db, form.get("volta"))
+    if not buscas_ida and buscas_volta:   # o botão de um voo da lista da volta
+        buscas_ida, buscas_volta = buscas_volta, []
+    voo = _achar(vm.voos_das_buscas(db, buscas_ida, "B2C", passageiros=1), str(form.get("voo") or ""))
+    volta = _achar(vm.voos_das_buscas(db, buscas_volta, "B2C", passageiros=1), str(form.get("voo_volta") or "")) \
+        if buscas_volta else None
+    if voo is None or (buscas_volta and volta is None):
         avisar(request, "Esse voo não está mais na busca. Busque de novo.", "erro")
         return voltar("/voos")
+    ids_ida = ",".join(str(b.id) for b in buscas_ida)
+    ids_volta = ",".join(str(b.id) for b in buscas_volta)
     if volta is not None and volta.programa != voo.programa:
         avisar(request, "A ida e a volta precisam ser do mesmo programa para virar uma promoção só.", "erro")
-        return voltar(f"/voos?ida={busca_ida.id}&volta={busca_volta.id}")
-    achado = vmf.Achado(voo, volta, vmf._data(busca_ida) or date.today(), vmf._data(busca_volta) if volta else None)
+        return voltar(f"/voos?ida={ids_ida}&volta={ids_volta}")
+    achado = vmf.Achado(voo, volta, vmf._data(buscas_ida) or date.today(), vmf._data(buscas_volta) if volta else None)
     r = registrar_promocao(db, texto=vmf.texto_para_conferir(achado, usuario.nome), dados=vmf.dados_da_promocao(achado),
                            fonte=vmf.FONTE, fonte_detalhe=f"escolhido por {usuario.nome}"[:160],
-                           link_fonte=f"/voos?ida={busca_ida.id}" + (f"&volta={busca_volta.id}" if volta else ""))
+                           link_fonte=f"/voos?ida={ids_ida}" + (f"&volta={ids_volta}" if volta else ""))
     if r.promocao is not None and r.promocao.precisa_revisao and r.promocao.fonte == vmf.FONTE:
         # o mesmo voo já tinha entrado sozinho na fila "para conferir": quem o escolheu na tabela viu o preço e as datas
         r.promocao.confianca, r.promocao.alerta = 1.0, None

@@ -47,7 +47,7 @@
 {% set bloco_voemilhas %}
 {# o Voe Milhas com a busca de voos ali mesmo; o resultado abre na tela Buscar voos (/voos) #}
 {% if cartao_vm %}{% set vm = cartao_vm %}
-<form class="cartao vm-cartao" method="post" action="/voos/buscar" data-vm-fila>
+<form class="cartao vm-cartao" method="get" action="/voos" data-vm-fila><input type="hidden" name="auto" value="1">
   <div class="vm-cartao-topo">
     <span class="atalho-icone tom-voemilhas" aria-hidden="true"><svg><use href="#i-plane"/></svg></span>
     <div class="vm-cartao-nome"><b>Voe Milhas</b><small>voos em milhas · <a href="/voos/hoteis">hotéis em milhas</a></small></div>
