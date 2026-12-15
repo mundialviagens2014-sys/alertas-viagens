@@ -11,9 +11,10 @@
   <link rel="icon" href="/static/app/logo-mvo-negativo.png?v={{ versao }}">
 </head>
 <body class="pt">
+{% include "portal/_icones.html" %}
 {% if conta and conta.status == "ativa" %}
 <header class="pt-topo">
-  <a class="pt-marca" href="/portal/voos"><span class="pt-selo" aria-hidden="true">✈</span><span><b>{{ agencia }}</b><small>Portal das agências</small></span></a>
+  <a class="pt-marca" href="/portal/voos"><span class="pt-selo" aria-hidden="true"><svg><use href="#pi-aviao"/></svg></span><span><b>{{ agencia }}</b><small>Portal das agências</small></span></a>
   <nav class="pt-nav" aria-label="Portal">
     <a href="/portal/voos" {{ 'aria-current=page' if pagina_portal == "voos" }}>Buscar voos</a>
     <a href="/portal/pedidos" {{ 'aria-current=page' if pagina_portal == "pedidos" }}>Meus pedidos</a>
@@ -32,7 +33,7 @@
 <footer class="pt-rodape">{{ agencia }} · Portal das agências{% if zap %} · <a href="{{ zap }}" target="_blank" rel="noopener">Falar com a Mundial no WhatsApp</a>{% endif %}</footer>
 {% else %}
 <main class="pt-entrada">
-  <div class="pt-entrada-marca"><span class="pt-selo" aria-hidden="true">✈</span><span><b>{{ agencia }}</b><small>Portal das agências</small></span></div>
+  <div class="pt-entrada-marca"><span class="pt-selo" aria-hidden="true"><svg><use href="#pi-aviao"/></svg></span><span><b>{{ agencia }}</b><small>Portal das agências</small></span></div>
   {% for a in avisos %}<div class="aviso {{ a.tipo }}">{{ a.texto }}</div>{% endfor %}
   {% block publico %}{% endblock %}
   {% if zap %}<p class="pt-ajuda-rodape"><a href="{{ zap }}" target="_blank" rel="noopener">Falar com a Mundial no WhatsApp</a></p>{% endif %}

@@ -1,0 +1,21 @@
+{# cartões de voo de um sentido; usado na página e na resposta de cada companhia (busca acontecendo) #}
+{% for v in voos %}
+{% set h, m = (v.saida or "0:0").split(":")[0]|int, (v.saida or "0:0").split(":")[-1]|int %}
+<article class="pv-voo" data-sentido="{{ sentido }}" data-programa="{{ v.programa_api }}" data-chave="{{ v.programa }}|{{ v.numero }}|{{ v.saida }}"
+         data-preco="{{ v.venda_por_passageiro if v.venda is not none else '' }}" data-total="{{ v.venda if v.venda is not none else '' }}"
+         data-milhas="{{ v.milhas }}" data-paradas="{{ v.paradas if v.paradas is not none else 0 }}" data-saida="{{ h * 60 + m }}"
+         data-minutos="{{ v.minutos or 0 }}" data-resumo="{{ nomes_cia.get(v.programa_api, v.programa) }} {{ v.saida }} → {{ v.chegada }}">
+  <div class="pv-cia" data-cor="{{ cores.get(v.programa_api, '') }}"><b>{{ nomes_cia.get(v.programa_api, v.programa) }}</b><span>{{ v.numero }} · {{ v.programa }}</span></div>
+  <div class="pv-trecho">
+    <div class="pv-ponta"><small>{{ v.origem }}</small><b>{{ v.saida }}</b></div>
+    <div class="pv-meio"><small>{{ v.duracao or "—" }}</small><span class="pv-seta" aria-hidden="true"></span><small>{{ v.paradas_texto or "—" }}</small></div>
+    <div class="pv-ponta"><small>{{ v.destino }}</small><b>{{ v.chegada }}</b></div>
+  </div>
+  <div class="pv-milhas"><b>{{ v.milhas|pontos }} milhas</b><small>+ {{ v.taxa|dinheiro }} de taxa{{ ' por pessoa' if v.passageiros > 1 }}</small></div>
+  <div class="pv-preco">
+    {% if v.venda is not none %}<small>Preço Mundial{{ ' por pessoa' if v.passageiros > 1 }}</small><b>{{ v.venda_por_passageiro|dinheiro }}</b>{% if v.passageiros > 1 %}<small>{{ v.venda|dinheiro }} no total</small>{% endif %}
+    {% else %}<small>Preço Mundial</small><b class="pv-consulta">sob consulta</b>{% endif %}
+  </div>
+  <label class="pv-escolher"><input type="radio" name="escolha-{{ sentido }}" value="{{ v.programa }}|{{ v.numero }}|{{ v.saida }}"><span class="pv-e1">Escolher</span><span class="pv-e2"><svg aria-hidden="true"><use href="#pi-check"/></svg>Escolhido</span></label>
+</article>
+{% endfor %}

@@ -7,6 +7,7 @@ O que a agência vê de cada voo: programa, voo, horários, paradas, milhas, tax
 """
 from __future__ import annotations
 
+import json
 import re
 import secrets
 from dataclasses import dataclass
@@ -202,48 +203,157 @@ def _custa(db: Session, parametros: dict, conf: dict) -> int:
     return 0 if guardada is not None else len(parametros["programs"])
 
 
-def buscar(db: Session, conta: ContaPortal, *, origem: str, destino: str, ida: date, volta: date | None = None,
-           passageiros: int = 1, cabine: str = "economy", programas=None) -> BuscaPortal:
-    """Busca de voos da agência (ida e, se pedir, volta). Confere o limite do mês dela antes de gastar."""
+# ---------------------------------------------------------------- busca por etapas (uma companhia de cada vez)
+# A tela mostra a busca acontecendo: "Buscando GOL…", "GOL concluída", "Buscando LATAM…". Cada etapa é uma consulta
+# ao Voe Milhas com um programa só (o Voe Milhas cobra por programa que devolve voo, então custa o mesmo que uma
+# consulta com todos). O plano fica na própria BuscaPortal; cada etapa roda uma vez só.
+
+COMPANHIAS = {   # programa do Voe Milhas → (companhia que a agência reconhece, classe da cor)
+    "Azul": ("Azul", "azul"), "Latam": ("LATAM", "latam"), "Smiles": ("GOL", "gol"), "TAP": ("TAP", "tap"),
+    "AA": ("American Airlines", "aa"),
+}
+ORDEM = ("Azul", "Latam", "Smiles", "TAP", "AA")
+
+
+def companhia(programa: str) -> str:
+    return COMPANHIAS.get(programa, (programa, ""))[0]
+
+
+def _plano(linha: BuscaPortal) -> dict | None:
+    try:
+        plano = json.loads(linha.etapas) if linha.etapas else None
+    except ValueError:
+        return None
+    return plano if isinstance(plano, dict) and isinstance(plano.get("etapas"), list) else None
+
+
+def _parametros_da_etapa(plano: dict, etapa: dict) -> dict:
+    p = plano["pedido"]
+    volta = etapa["s"] == "volta"
+    return vm.parametros_de_voo(p["destino"] if volta else p["origem"], p["origem"] if volta else p["destino"],
+                                date.fromisoformat(p["volta"] if volta else p["ida"]), p["passageiros"], p["cabine"],
+                                [etapa["p"]])
+
+
+def _disponivel(db: Session, conf: dict) -> bool:
+    return ligado(db) and vm.configurada(conf) and not vm.recusada(conf)
+
+
+def planejar(db: Session, conta: ContaPortal, *, origem: str, destino: str, ida: date, volta: date | None = None,
+             passageiros: int = 1, cabine: str = "economy", programas=None) -> BuscaPortal:
+    """Confere tudo (dados, situação da conta, limite do mês) e monta as etapas, sem gastar nada ainda."""
     if conta.status != "ativa":
         raise FalhaPortal("Sua conta ainda não está liberada para buscar.")
     conf = vm.configuracao(db)
-    if not ligado(db) or not vm.configurada(conf) or vm.recusada(conf):
+    if not _disponivel(db, conf):
         raise FalhaPortal("A busca está indisponível agora. Tente mais tarde ou fale com a Mundial Viagens.")
     if volta is not None and volta < ida:
         raise FalhaPortal("A volta não pode ser antes da ida.")
     try:
-        p_ida = vm.parametros_de_voo(origem, destino, ida, passageiros, cabine, programas)
-        p_volta = vm.parametros_de_voo(destino, origem, volta, passageiros, cabine, programas) if volta else None
+        base = vm.parametros_de_voo(origem, destino, ida, passageiros, cabine, programas)
+        if volta is not None:
+            vm.parametros_de_voo(destino, origem, volta, passageiros, cabine, programas)
     except vm.FalhaVoeMilhas as e:
         raise FalhaPortal(str(e)) from e
-    pode_gastar = _custa(db, p_ida, conf) + (_custa(db, p_volta, conf) if p_volta else 0)
+    escolhidos = [p for p in ORDEM if p in base["programs"]] + [p for p in base["programs"] if p not in ORDEM]
+    plano = {"pedido": {"origem": base["origin"], "destino": base["destination"], "ida": ida.isoformat(),
+                        "volta": volta.isoformat() if volta else None, "passageiros": base["passengers"],
+                        "cabine": base["cabin"]},
+             "etapas": [{"s": s, "p": p, "estado": "esperando"} for s in (("ida", "volta") if volta else ("ida",))
+                        for p in escolhidos]}
+    pode_gastar = sum(_custa(db, _parametros_da_etapa(plano, e), conf) for e in plano["etapas"])
     sobra = restantes(db, conta)
     if pode_gastar > sobra:
         raise FalhaPortal(
             f"Esta busca pode gastar até {pode_gastar} crédito{'s' if pode_gastar != 1 else ''} e restam {sobra} "
-            "neste mês. Marque menos programas, busque só a ida ou fale com a Mundial Viagens para aumentar o limite.")
-    quem = f"Portal: {conta.nome_agencia}"[:120]
-    comum = dict(passageiros=passageiros, cabine=cabine, programas=p_ida["programs"], usuario=quem, conf=conf)
-    try:
-        b_ida = vm.buscar_voos(db, origem=p_ida["origin"], destino=p_ida["destination"], data=ida, **comum)
-    except vm.FalhaVoeMilhas as e:
-        raise FalhaPortal(_recado_para_agencia(e)) from e
-    creditos = 0 if b_ida.do_cache else b_ida.creditos
-    b_volta = None
-    if p_volta:
-        try:
-            b_volta = vm.buscar_voos(db, origem=p_volta["origin"], destino=p_volta["destination"], data=volta, **comum)
-            creditos += 0 if b_volta.do_cache else b_volta.creditos
-        except vm.FalhaVoeMilhas:
-            b_volta = None   # a ida vale; a tela avisa que a volta não veio
-    resumo = f"{p_ida['origin']} → {p_ida['destination']} · {ida:%d/%m/%Y}" + (f" a {volta:%d/%m/%Y}" if volta else "")
-    linha = BuscaPortal(conta_id=conta.id, busca_id=b_ida.id, volta_id=b_volta.id if b_volta else None,
-                        creditos=creditos, resumo=resumo[:160])
+            "neste mês. Marque menos companhias, busque só a ida ou fale com a Mundial Viagens para aumentar o limite.")
+    resumo = f"{base['origin']} → {base['destination']} · {ida:%d/%m/%Y}" + (f" a {volta:%d/%m/%Y}" if volta else "")
+    linha = BuscaPortal(conta_id=conta.id, creditos=0, resumo=resumo[:160], etapas=json.dumps(plano))
     db.add(linha)
     db.flush()
-    linha.volta_faltou = bool(p_volta and b_volta is None)
     return linha
+
+
+def etapas_publicas(linha: BuscaPortal) -> list[dict]:
+    """As etapas como a tela mostra (sem ids internos)."""
+    plano = _plano(linha) or {"etapas": []}
+    return [{"i": i, "sentido": e["s"], "programa": e["p"], "companhia": companhia(e["p"]),
+             "cor": COMPANHIAS.get(e["p"], ("", ""))[1], "estado": e["estado"], "voos": e.get("voos", 0),
+             "menor": e.get("menor"), "recado": e.get("recado")} for i, e in enumerate(plano["etapas"])]
+
+
+def rodar_etapa(db: Session, conta: ContaPortal, linha: BuscaPortal, i: int) -> dict:
+    """Roda a etapa i (uma companhia num sentido), se ainda não rodou. Erro numa companhia não para as outras."""
+    plano = _plano(linha)
+    if plano is None or not 0 <= i < len(plano["etapas"]):
+        raise FalhaPortal("Etapa inválida.")
+    e = plano["etapas"][i]
+    if e["estado"] == "esperando":
+        conf = vm.configuracao(db)
+        parametros = _parametros_da_etapa(plano, e)
+        if conta.status != "ativa" or not _disponivel(db, conf):
+            e.update(estado="erro", recado="Busca indisponível agora.")
+        elif _custa(db, parametros, conf) > restantes(db, conta):
+            e.update(estado="erro", recado="Acabaram os créditos do mês.")
+        else:
+            try:
+                busca = vm.buscar_voos(db, origem=parametros["origin"], destino=parametros["destination"],
+                                       data=date.fromisoformat(parametros["departureDate"]),
+                                       passageiros=parametros["passengers"], cabine=parametros["cabin"],
+                                       programas=parametros["programs"], usuario=f"Portal: {conta.nome_agencia}"[:120],
+                                       conf=conf)
+            except vm.FalhaVoeMilhas as falha:
+                e.update(estado="erro", recado=_recado_para_agencia(falha))
+            else:
+                creditos = 0 if busca.do_cache else busca.creditos
+                linha.creditos = (linha.creditos or 0) + creditos
+                lista = voos(db, conta, busca)
+                precos = [v.venda_por_passageiro for v in lista if v.venda_por_passageiro is not None]
+                e.update(estado="ok" if lista else "vazio", busca=busca.id, voos=len(lista), creditos=creditos,
+                         menor=min(precos) if precos else None)
+        linha.etapas = json.dumps(plano)
+        db.flush()
+    return etapas_publicas(linha)[i]
+
+
+def voos_da_etapa(db: Session, conta: ContaPortal, linha: BuscaPortal, i: int) -> list[vm.Voo]:
+    plano = _plano(linha)
+    if plano is None or not 0 <= i < len(plano["etapas"]) or not plano["etapas"][i].get("busca"):
+        return []
+    busca = db.get(BuscaVoeMilhas, plano["etapas"][i]["busca"])
+    return voos(db, conta, busca) if busca is not None else []
+
+
+def companhias_da_busca(linha: BuscaPortal | None, programas=()) -> list[dict]:
+    """Um cartão por companhia, juntando ida e volta: buscando, quantos voos e o menor preço por pessoa."""
+    publicas = etapas_publicas(linha) if linha is not None else []
+    nomes = list(dict.fromkeys([e["programa"] for e in publicas])) or [p for p in ORDEM if p in programas]
+    saida = []
+    for prog in nomes:
+        dela = [e for e in publicas if e["programa"] == prog]
+        estados = {e["estado"] for e in dela}
+        precos = [e["menor"] for e in dela if e.get("menor") is not None]
+        if not dela:
+            estado = "pronta"
+        elif estados & {"esperando", "buscando"}:
+            estado = "esperando"
+        elif "ok" in estados:
+            estado = "ok"
+        elif estados == {"erro"}:
+            estado = "erro"
+        else:
+            estado = "vazio"
+        saida.append({"programa": prog, "companhia": companhia(prog), "cor": COMPANHIAS.get(prog, ("", ""))[1],
+                      "estado": estado, "voos": sum(e.get("voos") or 0 for e in dela),
+                      "menor": min(precos) if precos else None,
+                      "recado": next((e.get("recado") for e in dela if e.get("recado")), None)})
+    return saida
+
+
+def rodar_todas(db: Session, conta: ContaPortal, linha: BuscaPortal) -> None:
+    """Sem script na página: roda as etapas em seguida, no mesmo pedido."""
+    for i in range(len((_plano(linha) or {"etapas": []})["etapas"])):
+        rodar_etapa(db, conta, linha, i)
 
 
 def busca_da_conta(db: Session, conta: ContaPortal, busca_portal_id: int) -> BuscaPortal | None:
@@ -280,6 +390,30 @@ class Sentido:
     data: date | None
     passageiros: int
     cabine: str
+    etapas: list | None = None   # busca por etapas: como foi cada companhia neste sentido
+
+
+def sentidos(db: Session, conta: ContaPortal, linha: BuscaPortal) -> list[Sentido]:
+    """Ida e volta de uma busca da agência, juntando as companhias (busca por etapas) ou a busca antiga inteira."""
+    plano = _plano(linha)
+    if plano is None:
+        return [s for s in (sentido(db, conta, "Ida", linha.busca), sentido(db, conta, "Volta", linha.volta)) if s]
+    publicas = etapas_publicas(linha)
+    p = plano["pedido"]
+    saida = []
+    for chave, nome in (("ida", "Ida"), ("volta", "Volta")):
+        if chave == "volta" and not p.get("volta"):
+            continue
+        dessas = [(e, publicas[i]) for i, e in enumerate(plano["etapas"]) if e["s"] == chave]
+        buscas = [db.get(BuscaVoeMilhas, e["busca"]) for e, _ in dessas if e.get("busca")]
+        lista = [v for b in buscas if b is not None for v in voos(db, conta, b)]
+        lista.sort(key=lambda v: (v.venda is None, v.venda if v.venda is not None else v.milhas, v.milhas, v.saida))
+        volta = chave == "volta"
+        saida.append(Sentido(nome=nome, busca=next((b for b in buscas if b is not None), None), voos=lista,
+                             origem=p["destino"] if volta else p["origem"], destino=p["origem"] if volta else p["destino"],
+                             data=date.fromisoformat(p["volta"] if volta else p["ida"]), passageiros=p["passageiros"],
+                             cabine=p["cabine"], etapas=[pub for _, pub in dessas]))
+    return saida
 
 
 def sentido(db: Session, conta: ContaPortal, nome: str, busca: BuscaVoeMilhas | None) -> Sentido | None:

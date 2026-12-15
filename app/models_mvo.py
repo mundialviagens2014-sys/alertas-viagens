@@ -1317,6 +1317,7 @@ class BuscaPortal(Base):
     volta_id: Mapped[int | None] = mapped_column(ForeignKey("buscas_voemilhas.id", ondelete="SET NULL"))
     creditos: Mapped[int] = mapped_column(Integer, default=0)
     resumo: Mapped[str | None] = mapped_column(String(160))
+    etapas: Mapped[str | None] = mapped_column(Text)   # JSON: o pedido e uma etapa por companhia e sentido
     criado_em: Mapped[datetime] = mapped_column(DateTime, default=agora, index=True)
 
     conta: Mapped[ContaPortal] = relationship()

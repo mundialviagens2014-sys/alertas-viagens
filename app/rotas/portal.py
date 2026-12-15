@@ -6,7 +6,7 @@ from datetime import date, datetime
 from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, Form, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from sqlalchemy.orm import Session
 
 from .. import aeroportos, portal
@@ -196,21 +196,27 @@ def tela_voos(request: Request, b: Inteiro = 0, db: Session = Depends(get_db)):
     if desvio:
         return desvio
     linha = portal.busca_da_conta(db, conta, b) if b else None
-    ida = portal.sentido(db, conta, "Ida", linha.busca) if linha else None
-    volta = portal.sentido(db, conta, "Volta", linha.volta) if linha else None
+    lista = portal.sentidos(db, conta, linha) if linha else []
+    ida = lista[0] if lista else None
+    volta = lista[1] if len(lista) > 1 else None
     f = request.session.pop("portal_busca", None) or {}
     if ida and not f:
+        programas = ([e["programa"] for e in ida.etapas] if ida.etapas is not None
+                     else list(vm.parametros_de(ida.busca).get("programs") or []))
         f = {"origem": ida.origem, "destino": ida.destino, "data_ida": ida.data.isoformat() if ida.data else "",
              "data_volta": volta.data.isoformat() if volta and volta.data else "", "passageiros": ida.passageiros,
-             "cabine": ida.cabine, "programas": list(vm.parametros_de(ida.busca).get("programs") or [])}
+             "cabine": ida.cabine, "programas": programas}
     conf = vm.configuracao(db)
     f.setdefault("programas", vm.programas_padrao(conf))
     soma = None
     if ida and volta and ida.voos and volta.voos and ida.voos[0].venda is not None and volta.voos[0].venda is not None:
         soma = round(ida.voos[0].venda + volta.voos[0].venda, 2)
     disponivel = portal.ligado(db) and vm.configurada(conf) and not vm.recusada(conf)
-    return _tela(request, db, "portal/voos.html", conta, linha=linha, sentidos=[s for s in (ida, volta) if s],
+    return _tela(request, db, "portal/voos.html", conta, linha=linha, sentidos=lista, novo=request.query_params.get("novo") == "1",
                  f=f, soma=soma, programas=vm.PROGRAMAS, cabines=vm.CABINES, hoje=date.today(),
+                 companhias=[(p, *portal.COMPANHIAS[p]) for p in portal.ORDEM], **_marcas(),
+                 cias_busca=portal.companhias_da_busca(linha) if linha else [],
+                 lista_aeroportos=[[c, n] for c, n in aeroportos.opcoes()],
                  ultimas=portal.ultimas_buscas(db, conta), disponivel=disponivel, pagina_portal="voos")
 
 
@@ -225,38 +231,72 @@ def buscar(request: Request, origem: str = Form(""), destino: str = Form(""), da
     request.session["portal_busca"] = {"origem": origem[:60], "destino": destino[:60], "data_ida": data_ida[:10],
                                        "data_volta": data_volta[:10], "passageiros": passageiros[:2],
                                        "cabine": cabine[:10], "programas": programas}
+    com_script = request.headers.get("x-requested-with") == "fetch"
+
+    def recusar(texto: str):
+        if com_script:
+            return JSONResponse({"erro": texto}, status_code=400)
+        _avisar(request, texto, "erro")
+        return voltar("/portal/voos")
+
     if not buscas_conta.tentar(f"conta:{conta.id}"):
-        _avisar(request, "Muitas buscas seguidas. Espere um minuto.", "erro")
-        return voltar("/portal/voos")
+        return recusar("Muitas buscas seguidas. Espere um minuto.")
     if not programas:
-        _avisar(request, "Marque pelo menos um programa.", "erro")
-        return voltar("/portal/voos")
+        return recusar("Marque pelo menos uma companhia.")
     cod_origem, cod_destino = _aeroporto(origem), _aeroporto(destino)
     for texto, codigo in ((origem, cod_origem), (destino, cod_destino)):
         if not codigo:
-            _avisar(request, f"Não achei o aeroporto “{texto.strip()[:60]}”. Escreva o código de 3 letras (como FOR "
-                             "ou GRU)." if texto.strip() else "Escolha a origem e o destino.", "erro")
-            return voltar("/portal/voos")
+            return recusar(f"Não achei o aeroporto “{texto.strip()[:60]}”. Escolha na lista ou escreva o código de 3 "
+                           "letras (como FOR ou GRU)." if texto.strip() else "Escolha a origem e o destino.")
     ida, volta = ler_data(data_ida), ler_data(data_volta)
     if ida is None:
-        _avisar(request, "Escolha a data da ida.", "erro")
-        return voltar("/portal/voos")
+        return recusar("Escolha a data da ida.")
     try:
         pax = int(passageiros or 1)
     except ValueError:
         pax = 1
     try:
-        linha = portal.buscar(db, conta, origem=cod_origem, destino=cod_destino, ida=ida, volta=volta, passageiros=pax,
-                              cabine=cabine, programas=programas)
+        linha = portal.planejar(db, conta, origem=cod_origem, destino=cod_destino, ida=ida, volta=volta,
+                                passageiros=pax, cabine=cabine, programas=programas)
     except portal.FalhaPortal as e:
-        db.commit()   # tentativa recusada pelo Voe Milhas fica registrada no MVO
-        _avisar(request, str(e), "erro")
-        return voltar("/portal/voos")
-    db.commit()
+        return recusar(str(e))
     request.session.pop("portal_busca", None)
-    if linha.volta_faltou:
-        _avisar(request, "A ida veio, mas a volta não respondeu agora. Busque a volta de novo daqui a pouco.", "erro")
+    if com_script:   # a página roda as etapas uma a uma e mostra o andamento
+        db.commit()
+        return JSONResponse({"id": linha.id, "etapas": portal.etapas_publicas(linha), "restantes": portal.restantes(db, conta),
+                             "companhias": portal.companhias_da_busca(linha), "endereco": f"/portal/voos?b={linha.id}",
+                             "resultado": f"/portal/voos?b={linha.id}&novo=1",
+                             "de": _lugar(cod_origem), "para": _lugar(cod_destino), "ida": ida.strftime("%d/%m/%Y"),
+                             "volta": volta.strftime("%d/%m/%Y") if volta else "", "passageiros": pax,
+                             "origem": cod_origem, "destino": cod_destino})
+    portal.rodar_todas(db, conta, linha)
+    db.commit()
     return voltar(f"/portal/voos?b={linha.id}")
+
+
+@rotas.post("/portal/voos/{busca_id}/etapa/{i}")
+def etapa(busca_id: int, i: int, request: Request, db: Session = Depends(get_db)):
+    conta = _conta(request, db)
+    if conta is None:
+        return JSONResponse({"erro": "Entre de novo."}, status_code=401)
+    linha = portal.busca_da_conta(db, conta, busca_id)
+    if linha is None:
+        return JSONResponse({"erro": "Busca não encontrada."}, status_code=404)
+    try:
+        resultado = portal.rodar_etapa(db, conta, linha, i)
+    except portal.FalhaPortal as e:
+        return JSONResponse({"erro": str(e)}, status_code=400)
+    db.commit()
+    html = ""
+    if resultado["estado"] == "ok":
+        html = templates.get_template("portal/_voos_lista.html").render(
+            voos=portal.voos_da_etapa(db, conta, linha, i), sentido=resultado["sentido"], **_marcas())
+    return JSONResponse({**resultado, "restantes": portal.restantes(db, conta), "html": html})
+
+
+def _marcas() -> dict:
+    return {"nomes_cia": {p: c[0] for p, c in portal.COMPANHIAS.items()},
+            "cores": {p: c[1] for p, c in portal.COMPANHIAS.items()}}
 
 
 # ---------------------------------------------------------------- pedido de emissão
@@ -266,8 +306,9 @@ def _escolha(db: Session, conta: ContaPortal, b: int, voo: str, voo_volta: str):
     linha = portal.busca_da_conta(db, conta, b)
     if linha is None:
         return None
-    ida = portal.sentido(db, conta, "Ida", linha.busca)
-    volta = portal.sentido(db, conta, "Volta", linha.volta)
+    lista = portal.sentidos(db, conta, linha)
+    ida = lista[0] if lista else None
+    volta = lista[1] if len(lista) > 1 else None
     v_ida = portal.achar_voo(ida.voos, voo) if ida else None
     v_volta = portal.achar_voo(volta.voos, voo_volta) if volta and voo_volta else None
     if v_ida is None and v_volta is not None:   # só a volta escolhida: vira um pedido só de volta

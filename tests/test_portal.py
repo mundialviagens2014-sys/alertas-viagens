@@ -131,7 +131,9 @@ def test_busca_com_preco_de_agencia_limite_e_pedido(db, falso):
                                                "passageiros": "1", "cabine": "economy", "programa": ["Smiles", "Latam"]})
     linha = db.query(BuscaPortal).one()
     assert str(r.url).endswith(f"/portal/voos?b={linha.id}") and linha.creditos == 2
-    assert db.get(BuscaVoeMilhas, linha.busca_id).usuario == "Portal: Agência Boa Viagem"
+    feitas = db.query(BuscaVoeMilhas).order_by(BuscaVoeMilhas.id).all()   # uma consulta por companhia
+    assert [vm.parametros_de(x)["programs"] for x in feitas] == [["Latam"], ["Smiles"]]
+    assert {x.usuario for x in feitas} == {"Portal: Agência Boa Viagem"}
     # preço para agência (24,5 mil × R$ 18 + taxa), nunca o custo nem o lucro
     assert "R$ 489,92" in r.text and "Preço Mundial" in r.text and "sob consulta" in r.text   # Latam sem preço na lista
     assert "lucro" not in r.text.lower() and "custo" not in r.text.lower() and "R$ 661,42" not in r.text and "269,50" not in r.text
@@ -186,7 +188,7 @@ def test_erro_do_voe_milhas_nao_mostra_detalhe_interno(db, falso):
                                                "programa": ["Smiles"]})
     assert "A busca está indisponível agora" in r.text
     assert "IP" not in r.text.split("<main")[1] and "Configurações" not in r.text and "74.220" not in r.text
-    assert db.query(BuscaPortal).count() == 0
+    assert [b.creditos for b in db.query(BuscaPortal)] == [0]
     # depois da recusa por IP, a tela já avisa e o botão fica desligado (não tenta gastar)
     assert "disabled" in site.get("/portal/voos").text.split('id="botao-buscar"')[1][:20]
     # portal desligado: sem cadastro novo e sem busca
@@ -227,3 +229,60 @@ def test_endereco_proprio_so_abre_o_portal(db):
     # no endereço do MVO, as duas coisas abrem
     mvo = TestClient(app, base_url="https://mvo.mundialviagens.com")
     assert mvo.get("/login").status_code == 200 and mvo.get("/portal/entrar").status_code == 200
+
+
+def test_busca_companhia_por_companhia_pela_pagina(db, falso):
+    """Com script, a página pede o plano e roda uma companhia de cada vez, mostrando o andamento."""
+    site, admin = _navegador(), _admin()
+    _cadastrar(site)
+    conta, _ = _aprovar(db, admin, limite="10")
+    tela = site.get("/portal/voos").text
+    for texto in ("Passagens", "Desmarcar todas", "Ida e volta", "Somente ida", "Cidade, estado ou aeroporto",
+                  "Classe de voo", 'data-cor="gol"', "American Airlines", "pi-trocar", "data-andamento"):
+        assert texto in tela, texto
+    assert "✈" not in tela
+    fetch = {"x-requested-with": "fetch"}
+    dados = {"origem": "FOR", "destino": "GRU", "data_ida": IDA.isoformat(), "data_volta": VOLTA.isoformat(),
+             "tipo": "ida_volta", "passageiros": "1", "cabine": "economy", "programa": ["Smiles", "Latam", "AA"]}
+    plano = site.post("/portal/voos/buscar", data=dados, headers=fetch).json()
+    assert [(e["sentido"], e["companhia"], e["estado"]) for e in plano["etapas"]] == [
+        ("ida", "LATAM", "esperando"), ("ida", "GOL", "esperando"), ("ida", "American Airlines", "esperando"),
+        ("volta", "LATAM", "esperando"), ("volta", "GOL", "esperando"), ("volta", "American Airlines", "esperando")]
+    assert plano["resultado"] == f"/portal/voos?b={plano['id']}&novo=1" and plano["restantes"] == 10
+    assert falso.pedidos == []   # planejar não gasta nada
+
+    respostas = [site.post(f"/portal/voos/{plano['id']}/etapa/{i}", headers=fetch).json() for i in range(6)]
+    assert [r["estado"] for r in respostas] == ["ok", "ok", "vazio", "ok", "ok", "vazio"]
+    assert respostas[1]["voos"] == 1 and respostas[1]["menor"] == 489.92 and respostas[1]["companhia"] == "GOL"
+    assert [r["restantes"] for r in respostas] == [9, 8, 8, 7, 6, 6]
+    # cada etapa roda uma vez só: pedir de novo não consulta nem gasta
+    antes = len(falso.pedidos)
+    assert site.post(f"/portal/voos/{plano['id']}/etapa/1", headers=fetch).json()["estado"] == "ok"
+    assert len(falso.pedidos) == antes and db.query(BuscaPortal).one().creditos == 4
+    assert site.post(f"/portal/voos/{plano['id']}/etapa/9", headers=fetch).status_code == 400
+
+    # cada companhia devolve os cartões dos voos dela, para a página mostrar enquanto as outras buscam
+    assert 'data-chave="Smiles|G3 1612|08:15"' in respostas[1]["html"] and "R$ 489,92" in respostas[1]["html"]
+    assert respostas[2]["html"] == "" and 'data-sentido="volta"' in respostas[4]["html"]
+    assert 'data-preco=""' in respostas[0]["html"] and "sob consulta" in respostas[0]["html"]   # LATAM sem preço na lista
+    assert "custo" not in respostas[1]["html"].lower() and "lucro" not in respostas[1]["html"].lower()
+
+    tela = site.get(plano["endereco"]).text   # recarregar a página mostra tudo de novo
+    assert "Alterar busca" in tela and "data-busca hidden" in tela   # a busca fica recolhida embaixo do resumo
+    assert "Fortaleza (FOR)" in tela and "São Paulo (GRU)" in tela and VOLTA.strftime("%d/%m/%Y") in tela
+    assert "desde <b>R$ 489,92</b>" in tela and ">American Airlines<" in tela and "Sem voo nesta data" in tela
+    assert tela.count('name="escolha-ida"') == 2 and tela.count('name="escolha-volta"') == 2
+    assert "Preço por pessoa" in tela and "Conexões" in tela and "Horário de saída" in tela and "Valor total" in tela
+
+    # outra agência não roda as etapas nem vê a busca; sem login, nada
+    outra = _navegador()
+    _cadastrar(outra, email="beto@outra.com", cnpj=CNPJ2, nome="Outra Agência")
+    _aprovar(db, admin, email="beto@outra.com")
+    assert outra.post(f"/portal/voos/{plano['id']}/etapa/0", headers=fetch).status_code == 404
+    assert _navegador().post(f"/portal/voos/{plano['id']}/etapa/0", headers=fetch).status_code == 401
+    # recusa no plano vem como recado para a tela
+    r = site.post("/portal/voos/buscar", data={**dados, "destino": "XX"}, headers=fetch)
+    assert r.status_code == 400 and "Não achei o aeroporto" in r.json()["erro"]
+    r = site.post("/portal/voos/buscar", data={**dados, "destino": "REC"}, headers=fetch)
+    assert "pode gastar até 6 créditos e restam 6" not in r.text   # 6 cabe nos 6 que sobram
+    assert r.status_code == 200
