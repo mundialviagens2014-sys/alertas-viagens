@@ -270,7 +270,7 @@ def test_busca_companhia_por_companhia_pela_pagina(db, falso):
     tela = site.get(plano["endereco"]).text   # recarregar a página mostra tudo de novo
     assert "Alterar busca" in tela and "data-busca hidden" in tela   # a busca fica recolhida embaixo do resumo
     assert "Fortaleza (FOR)" in tela and "São Paulo (GRU)" in tela and VOLTA.strftime("%d/%m/%Y") in tela
-    assert "desde <b>R$ 489,92</b>" in tela and ">American Airlines<" in tela and "Sem voo nesta data" in tela
+    assert "desde <b>R$ 489,92</b>" in tela and 'alt="American Airlines"' in tela and "/static/companhias/aa.png" in tela and "Sem voo nesta data" in tela
     assert tela.count('name="escolha-ida"') == 2 and tela.count('name="escolha-volta"') == 2
     assert "Preço por pessoa" in tela and "Conexões" in tela and "Horário de saída" in tela and "Valor total" in tela
 
@@ -306,6 +306,9 @@ def test_tap_fica_de_fora_em_voo_nacional(db, falso):
     tela = site.get("/portal/voos").text
     assert "a TAP fica de fora" in tela and '"FOR"' in tela.split("NACIONAIS =")[1][:900]
     assert "showPicker" in tela   # o calendário abre sozinho ao tocar na data
+    for cor in ("azul", "latam", "gol", "tap", "aa"):   # as logos que o dono mandou
+        assert site.get(f"/static/companhias/{cor}.png").headers["content-type"] == "image/png"
+        assert f'src="/static/companhias/{cor}.png' in tela
 
 
 def test_etapa_nao_roda_duas_vezes(db, falso):

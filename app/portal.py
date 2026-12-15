@@ -224,6 +224,12 @@ def nacional(origem: str, destino: str) -> bool:
     return (origem or "").upper() in aeroportos.BRASIL and (destino or "").upper() in aeroportos.BRASIL
 
 
+def logo(programa: str) -> str:
+    """A logo da companhia (arquivos que o dono mandou, em static/companhias)."""
+    cor = COMPANHIAS.get(programa, ("", ""))[1]
+    return f"/static/companhias/{cor}.png" if cor else ""
+
+
 def companhia(programa: str) -> str:
     return COMPANHIAS.get(programa, (programa, ""))[0]
 
@@ -380,6 +386,7 @@ def companhias_da_busca(linha: BuscaPortal | None, programas=()) -> list[dict]:
         else:
             estado = "vazio"
         saida.append({"programa": prog, "companhia": companhia(prog), "cor": COMPANHIAS.get(prog, ("", ""))[1],
+                      "logo": logo(prog),
                       "estado": estado, "voos": sum(e.get("voos") or 0 for e in dela),
                       "menor": min(precos) if precos else None,
                       "recado": next((e.get("recado") for e in dela if e.get("recado")), None)})

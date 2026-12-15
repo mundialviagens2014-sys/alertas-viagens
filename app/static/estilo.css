@@ -3390,3 +3390,15 @@ body.com-total .pt-pagina { padding-bottom: 7rem; }
 .pt-nota { margin: .7rem 0 0; font-size: .84rem; color: var(--tinta-2, #5a6782); }
 .pt-nota[hidden] { display: none; }
 .pt-datas, .pt-datas input[type=date] { cursor: pointer; }
+
+/* logos das companhias (arquivos do dono, static/companhias) */
+.pt-cia-logo, .pv-cia-logo, .pv-voo-logo { display: block; width: auto; max-width: 100%; object-fit: contain; user-select: none; -webkit-user-drag: none; }
+.pt-cia-logo { height: 24px; opacity: .45; filter: grayscale(1); transition: opacity 160ms ease, filter 160ms ease; pointer-events: none; }
+.pt-cia:has(input:checked) .pt-cia-logo { opacity: 1; filter: none; }
+.pt-cia-logo[data-cor="tap"] { height: 30px; } .pt-cia-logo[data-cor="aa"] { height: 28px; } .pt-cia-logo[data-cor="azul"] { height: 21px; }
+.pt-cia.fora .pt-cia-logo { opacity: .35; filter: grayscale(1); }
+.pv-cia-logo { height: 26px; }
+.pv-cia-logo[data-cor="tap"] { height: 32px; } .pv-cia-logo[data-cor="aa"] { height: 30px; } .pv-cia-logo[data-cor="azul"] { height: 22px; }
+.pv-cia-cartao[aria-pressed="false"] .pv-cia-logo { filter: grayscale(1); }
+.pv-voo-logo { height: 24px; margin-bottom: .15rem; }
+.pv-voo-logo[data-cor="tap"] { height: 30px; } .pv-voo-logo[data-cor="aa"] { height: 28px; } .pv-voo-logo[data-cor="azul"] { height: 20px; }

@@ -24,7 +24,7 @@
       {% for prog, nome, cor in companhias %}
       <label class="pt-cia" data-cor="{{ cor }}">
         <input type="checkbox" name="programa" value="{{ prog }}" {{ 'checked' if prog in f.programas }}>
-        <span class="pt-cia-nome">{{ nome }}</span>
+        <img class="pt-cia-logo" src="/static/companhias/{{ cor }}.png?v={{ versao }}" alt="{{ nome }}" data-cor="{{ cor }}" draggable="false">
         <span class="pt-cia-marca" aria-hidden="true"><svg><use href="#pi-check"/></svg></span>
         <span class="sr-only"> ({{ programas[prog] }})</span>
       </label>
@@ -91,7 +91,7 @@
 <div class="pv-cias" data-cias role="group" aria-label="Companhias (toque para mostrar ou esconder)">
   {% for c in cias_busca %}
   <button type="button" class="pv-cia-cartao" data-programa="{{ c.programa }}" data-estado="{{ c.estado }}" aria-pressed="true">
-    <span class="pv-cia-nome" data-cor="{{ c.cor }}">{{ c.companhia }}</span>
+    <img class="pv-cia-logo" src="{{ c.logo }}?v={{ versao }}" alt="{{ c.companhia }}" data-cor="{{ c.cor }}" draggable="false">
     <span class="pv-cia-status"><span class="pt-giro" aria-hidden="true"></span><span data-status>{% if c.estado == "ok" %}{{ c.voos }} voo{{ 's' if c.voos != 1 }}{% if c.menor is not none %} · desde <b>{{ c.menor|dinheiro }}</b>{% endif %}{% elif c.estado == "vazio" %}Sem voo nesta data{% elif c.estado == "erro" %}{{ c.recado or "Não respondeu" }}{% else %}Não concluída{% endif %}</span></span>
   </button>
   {% endfor %}
@@ -424,9 +424,9 @@
       var b = document.createElement('button');
       b.type = 'button'; b.className = 'pv-cia-cartao'; b.dataset.programa = c.programa; b.dataset.estado = 'esperando';
       b.setAttribute('aria-pressed', 'true'); b.style.setProperty('--i', i);
-      b.innerHTML = '<span class="pv-cia-nome"></span><span class="pv-cia-status"><span class="pt-giro" aria-hidden="true"></span><span data-status>Na fila</span></span>';
-      b.querySelector('.pv-cia-nome').textContent = c.companhia;
-      b.querySelector('.pv-cia-nome').dataset.cor = c.cor;
+      b.innerHTML = '<img class="pv-cia-logo" alt="" draggable="false"><span class="pv-cia-status"><span class="pt-giro" aria-hidden="true"></span><span data-status>Na fila</span></span>';
+      var img = b.querySelector('.pv-cia-logo');
+      img.src = c.logo; img.alt = c.companhia; img.dataset.cor = c.cor;
       cartoesCia.appendChild(b);
     });
   }

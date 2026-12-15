@@ -5,7 +5,7 @@
          data-preco="{{ v.venda_por_passageiro if v.venda is not none else '' }}" data-total="{{ v.venda if v.venda is not none else '' }}"
          data-milhas="{{ v.milhas }}" data-paradas="{{ v.paradas if v.paradas is not none else 0 }}" data-saida="{{ h * 60 + m }}"
          data-minutos="{{ v.minutos or 0 }}" data-resumo="{{ nomes_cia.get(v.programa_api, v.programa) }} {{ v.saida }} → {{ v.chegada }}">
-  <div class="pv-cia" data-cor="{{ cores.get(v.programa_api, '') }}"><b>{{ nomes_cia.get(v.programa_api, v.programa) }}</b><span>{{ v.numero }} · {{ v.programa }}</span></div>
+  <div class="pv-cia"><img class="pv-voo-logo" src="/static/companhias/{{ cores.get(v.programa_api, '') }}.png" alt="{{ nomes_cia.get(v.programa_api, v.programa) }}" data-cor="{{ cores.get(v.programa_api, '') }}" loading="lazy" draggable="false"><span>{{ v.numero }} · {{ v.programa }}</span></div>
   <div class="pv-trecho">
     <div class="pv-ponta"><small>{{ v.origem }}</small><b>{{ v.saida }}</b></div>
     <div class="pv-meio"><small>{{ v.duracao or "—" }}</small><span class="pv-seta" aria-hidden="true"></span><small>{{ v.paradas_texto or "—" }}</small></div>
