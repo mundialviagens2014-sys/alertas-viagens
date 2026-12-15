@@ -473,7 +473,7 @@
     andar(0, plano.etapas.length);
     resumoBusca.scrollIntoView({ block: 'start', behavior: 'smooth' });
     var total = plano.etapas.length, voos = 0, porCia = {}, prontas = 0, proximaEtapa = 0, rodando = 0;
-    var AO_MESMO_TEMPO = 6;   /* as companhias buscam juntas: o tempo total é o da mais lenta, não a soma */
+    var AO_MESMO_TEMPO = total;   /* todas as companhias começam juntas: a lenta não segura as outras, e cada voo entra na lista assim que a companhia dele responde */
     plano.companhias.forEach(function (c) { porCia[c.programa] = { programa: c.programa, voos: 0, menor: null, feitas: 0, ok: 0, erros: 0, rodando: 0, recado: null }; });
     var quantas = function (p) { return plano.etapas.filter(function (e) { return e.programa === p; }).length; };
     function tituloAgora() {

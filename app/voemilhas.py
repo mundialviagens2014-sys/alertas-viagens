@@ -38,7 +38,9 @@ log = logging.getLogger(__name__)
 
 BASE = "https://api.voemilhas.app/v1"
 CANONICO = "/api/v1"  # o caminho que entra na assinatura (a documentação assina "/api/v1/..." e chama ".../v1/...")
-TIMEOUT = 45          # a busca consulta as companhias na hora: pode levar dezenas de segundos
+# a busca consulta as companhias na hora: a companhia lenta não fica de fora por demora (o dono pediu); só desiste
+# se o Voe Milhas não responder em 5 minutos ou nem atender a ligação
+TIMEOUT = httpx.Timeout(300, connect=20)
 GUARDAR_DIAS = 7      # as respostas saem do banco depois disso (o registro da busca fica)
 MAX_IPS_VISTOS = 24     # endereços de saída que a tela de configurações lembra
 
