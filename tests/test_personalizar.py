@@ -36,7 +36,7 @@ def test_fila_de_envio_em_blocos_com_largura(db, monkeypatch):
     adm = _entrar()
     try:
         tela = adm.get("/").text
-        assert _blocos_da_fila(tela) == ["buscas", "voemilhas metade", "numeros metade", "lista"]
+        assert _blocos_da_fila(tela) == ["buscas", "voemilhas metade", "hoteis metade", "numeros", "lista"]
         assert 'data-organizar-blocos="fila"' in tela and "blocos-rodape" not in tela   # o botão fica no topo
         # lista primeiro, Buscar e Números lado a lado (metade), sem a última leitura escondida
         r = adm.post("/blocos", data={"pagina": "fila", "ordem": ["lista", "buscas", "numeros", "voemilhas"],
@@ -47,10 +47,10 @@ def test_fila_de_envio_em_blocos_com_largura(db, monkeypatch):
         assert 'class="numeros"' in tela and "Fila de envio" in tela
         # esconder a lista e o Buscar também vale; esconder tudo, não
         assert adm.post("/blocos", data={"pagina": "fila", "ordem": ["lista", "buscas", "numeros", "voemilhas"],
-                                         "oculto": ["lista", "buscas", "numeros", "voemilhas"]}).status_code == 400
+                                         "oculto": ["lista", "buscas", "numeros", "voemilhas", "hoteis"]}).status_code == 400
         assert "voemilhas" in _blocos_da_fila(adm.get("/").text)          # a escolha da conta vale (inteira)
         adm.post("/blocos/padrao", data={"pagina": "fila"})
-        assert _blocos_da_fila(adm.get("/").text) == ["buscas", "voemilhas metade", "numeros metade", "lista"]
+        assert _blocos_da_fila(adm.get("/").text) == ["buscas", "voemilhas metade", "hoteis metade", "numeros", "lista"]
     finally:
         adm.__exit__(None, None, None)
 
@@ -62,7 +62,7 @@ def test_fila_de_envio_em_blocos_com_largura(db, monkeypatch):
     db.commit()
     at = _entrar("atendente", "senha123")
     try:
-        assert _blocos_da_fila(at.get("/").text) == ["numeros metade", "lista"]
+        assert _blocos_da_fila(at.get("/").text) == ["numeros", "lista"]
     finally:
         at.__exit__(None, None, None)
 

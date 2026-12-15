@@ -1,0 +1,67 @@
+{# O formulário da busca de voos em milhas (desenho do dono, 15/12): companhias com logo, Ida e volta / Somente ida,
+   De ⇄ Para, datas, passageiros, Preço para e classe. Usado em Buscar voos (/voos) e no cartão do Voe Milhas da Fila
+   de envio (bv.fila: vai por GET para /voos, que abre já buscando). Variáveis: bv, f, tipo, companhias, programas,
+   tipos_negocio, para, cabines, hoje, disponivel, lugar. Precisa de portal/_icones.html e static/busca-voos.js. #}
+  <form method="{{ bv.metodo }}" action="{{ bv.acao }}" id="form-voos" data-tipo="{{ tipo }}"{{ " class=pt-form-fila" if bv.fila }}>
+    {% if bv.fila %}<input type="hidden" name="auto" value="1">{% endif %}
+    <fieldset class="pt-cias">
+      <legend class="sr-only">Companhias</legend>
+      {% for prog, nome, cor in companhias %}
+      <label class="pt-cia" data-cor="{{ cor }}">
+        <input type="checkbox" name="programa" value="{{ prog }}" {{ 'checked' if prog in f.programas }}>
+        <img class="pt-cia-logo" src="/static/companhias/{{ cor }}.png?v={{ versao }}" alt="{{ nome }}" data-cor="{{ cor }}" draggable="false">
+        <span class="pt-cia-marca" aria-hidden="true"><svg><use href="#pi-check"/></svg></span>
+        <span class="sr-only"> ({{ programas[prog] }})</span>
+      </label>
+      {% endfor %}
+    </fieldset>
+    <p class="pt-nota" data-so-internacional hidden>Voo dentro do Brasil: a TAP fica de fora, porque não faz voos nacionais.</p>
+    <button type="button" class="pt-link" data-todas>Desmarcar todas</button>
+
+    <div class="pt-modo" role="radiogroup" aria-label="Tipo de viagem">
+      <label><input type="radio" name="tipo" value="ida_volta" {{ 'checked' if tipo == "ida_volta" }}><span>Ida e volta</span></label>
+      <label><input type="radio" name="tipo" value="ida" {{ 'checked' if tipo == "ida" }}><span>Somente ida</span></label>
+      <span class="pt-modo-marca" aria-hidden="true"></span>
+    </div>
+
+    <div class="pt-trecho">
+      {% for chave, rotulo, icone in (("origem", "De", "pi-decolar"), ("destino", "Para", "pi-pousar")) %}
+      <div class="pt-caixa pt-lugar" data-lugar>
+        <label for="{{ chave }}-texto"><svg class="pt-ico"><use href="#{{ icone }}"/></svg>{{ rotulo }}</label>
+        <input id="{{ chave }}-texto" type="text" value="{{ lugar(f[chave]) if f[chave] }}" placeholder="Cidade, estado ou aeroporto"
+               autocomplete="off" spellcheck="false" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="lista-{{ chave }}" required>
+        <input type="hidden" name="{{ chave }}" value="{{ f[chave] or '' }}">
+        <ul class="pt-sugestoes" id="lista-{{ chave }}" role="listbox" hidden></ul>
+      </div>
+      {% if loop.first %}<button type="button" class="pt-trocar" data-trocar aria-label="Trocar origem e destino"><svg><use href="#pi-trocar"/></svg></button>{% endif %}
+      {% endfor %}
+    </div>
+
+    <div class="pt-linha">
+      <div class="pt-caixa pt-datas">
+        <span class="pt-rotulo"><svg class="pt-ico"><use href="#pi-calendario"/></svg><span data-rotulo-datas>{{ "Ida e volta" if tipo == "ida_volta" else "Ida" }}</span></span>
+        <div class="pt-datas-campos">
+          <label><span>Ida</span><input id="data_ida" name="data_ida" type="date" value="{{ f.data_ida }}" min="{{ hoje.isoformat() }}" required></label>
+          <label data-volta {{ 'hidden' if tipo == "ida" }}><span>Volta</span><input id="data_volta" name="data_volta" type="date" value="{{ f.data_volta }}" min="{{ hoje.isoformat() }}" {{ 'required' if tipo == "ida_volta" }}></label>
+        </div>
+      </div>
+      <div class="pt-caixa">
+        <label for="passageiros"><svg class="pt-ico"><use href="#pi-pessoas"/></svg>Passageiros</label>
+        <select id="passageiros" name="passageiros">{% for n in range(1, 10) %}<option value="{{ n }}" {{ 'selected' if n|string == (f.passageiros or 1)|string }}>{{ n }}</option>{% endfor %}</select>
+      </div>
+      <div class="pt-caixa">
+        <label for="para"><svg class="pt-ico"><use href="#pi-pessoas"/></svg>Preço para</label>
+        <select id="para" name="para">{% for chave, nome in tipos_negocio.items() %}<option value="{{ chave }}" {{ 'selected' if chave == para }}>{{ nome }}</option>{% endfor %}</select>
+      </div>
+      <div class="pt-caixa">
+        <label for="cabine"><svg class="pt-ico"><use href="#pi-aviao"/></svg>Classe de voo</label>
+        <select id="cabine" name="cabine">{% for chave, nome in cabines.items() %}<option value="{{ chave }}" {{ 'selected' if chave == f.cabine }}>{{ nome }}</option>{% endfor %}</select>
+      </div>
+    </div>
+
+    {% if not bv.fila %}<input type="hidden" name="forcar" value="">{% endif %}
+    <div class="pt-enviar">
+      <span class="pt-gasto">Pode gastar até <b data-max>—</b>. Só é cobrada a companhia que devolver voo.</span>
+      <button class="pt-botao" id="botao-buscar" {{ 'disabled' if not disponivel }}><span>Buscar voos</span></button>
+    </div>
+  </form>

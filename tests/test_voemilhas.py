@@ -99,7 +99,7 @@ class VoeMilhasFalso:
             return httpx.Response(200, json={"success": True, "meta": {
                 "providers_succeeded": ok, "credits_charged": len(ok), "remaining_credits": self.saldo},
                 "results": [{"hotelName": "Hotel Praia Azul", "provider": "azul", "points": 45000, "taxes": 120.5,
-                             "stars": 4, "image": "https://exemplo.com/foto.jpg", "rooms": [{"name": "Duplo"}]}]})
+                             "stars": 4, "image": "https://exemplo.com/foto.jpg", "rooms": [{"name": "Duplo"}]}] if ok else []})
         return httpx.Response(404, json={"success": False})
 
 
@@ -902,3 +902,80 @@ def test_mvo_busca_companhia_por_companhia(db, equipe, falso):
     assert r.status_code == 400 and "Escolha a origem e o destino" in r.json()["erro"]
     tela = adm.get("/voos?origem=FOR&destino=GRU&data_ida=" + IDA.isoformat() + "&programa=Smiles&auto=1").text
     assert "auto: true" in tela and 'name="destino" value="GRU"' in tela
+
+
+def test_hoteis_em_milhas_provedor_por_provedor(db, equipe, falso):
+    """Hotéis em milhas no desenho da busca de voos (15/12): plano, um provedor de cada vez, os cartões com pontos,
+    taxas e o preço pela Lista de preços, e a tela reaberta juntando as buscas."""
+    db.add(PrecoPrograma(programa="Azul Fidelidade", tipo_negocio="B2C", preco_venda=20.0, limite_pontos=0))
+    db.commit()
+    adm, fetch = equipe["admin"], {"x-requested-with": "fetch"}
+    dados = {"destino_id": "2042", "destino_nome": "Maceió", "destino_tipo": "M", "entrada": IDA.isoformat(),
+             "saida": VOLTA.isoformat(), "adultos": "2", "criancas": "1", "provedor": ["smiles", "azul"], "para": "B2C"}
+    plano = adm.post("/voos/hoteis/buscar", data=dados, headers=fetch).json()
+    assert [e["programa"] for e in plano["etapas"]] == ["azul", "smiles"] and falso.pedidos == []
+    assert plano["hospedes"] == "2 adultos, 1 criança" and plano["destino"] == "Maceió" and plano["noites"] == 7
+    assert [c["logo"] for c in plano["companhias"]] == ["/static/companhias/azul.png", "/static/companhias/gol.png"]
+    respostas = [adm.post(e["url"], data=e["dados"], headers=fetch).json() for e in plano["etapas"]]
+    assert [r["estado"] for r in respostas] == ["ok", "vazio"] and len(falso.pedidos) == 2
+    html = respostas[0]["html"]
+    assert "Hotel Praia Azul" in html and "45.000 pontos" in html and "+ R$ 120,50 de taxas" in html
+    assert "R$ 1.020,50" in html and "7 noites" in html and 'src="https://exemplo.com/foto.jpg"' in html
+    assert "Duplo" in html and 'action="/hoteis/promocao"' in html and 'name="preco_total" value="1020.5"' in html
+    assert respostas[0]["menor"] == 45000 and respostas[1]["html"] == ""
+    ids = ",".join(str(r["busca_id"]) for r in respostas)
+    tela = adm.get(f"/voos/hoteis?busca={ids}&para=B2C").text
+    assert 'data-programa="azul" data-estado="ok"' in tela and 'data-programa="smiles" data-estado="vazio"' in tela
+    assert tela.count('class="ht-hotel"') == 1 and "Conferir a resposta do Voe Milhas" in tela and "hotelName" in tela
+    assert 'value="2042"' in tela and "ids: [" in tela
+    # o mesmo destino tem um código em cada provedor: cada etapa leva o seu
+    outro = adm.post("/voos/hoteis/buscar", headers=fetch,
+                     data={**dados, "destino_ids": '{"azul": "2042", "smiles": "9911", "x": "1"}'}).json()
+    assert [e["dados"]["destino_id"] for e in outro["etapas"]] == ["2042", "9911"]
+    assert 'name="destino_ids" value="{&#34;azul&#34;: &#34;2042&#34;, &#34;smiles&#34;: &#34;2042&#34;}"' in tela
+    # recusas do plano vêm como recado, sem consultar
+    r = adm.post("/voos/hoteis/buscar", data={**dados, "destino_id": ""}, headers=fetch)
+    assert r.status_code == 400 and "Escolha o destino" in r.json()["erro"]
+    r = adm.post("/voos/hoteis/buscar", data={**dados, "provedor": []}, headers=fetch)
+    assert r.status_code == 400 and "Marque pelo menos um" in r.json()["erro"]
+    assert len(falso.pedidos) == 2
+    # o cartão da Fila e a tela em reais abrem esta tela já buscando
+    tela = adm.get("/voos/hoteis?destino_id=2042&destino_nome=Maceió&cidade=Maceió&entrada=" + IDA.isoformat()
+                   + "&saida=" + VOLTA.isoformat() + "&provedor=azul&auto=1").text
+    assert "auto: true" in tela and 'value="azul" checked' in tela and 'value="smiles" checked' not in tela
+
+
+def test_cartoes_de_hotel_leem_formatos_diferentes(db):
+    """A documentação não mostra a resposta dos hotéis: os cartões acham os campos pelos nomes prováveis."""
+    from app.models_mvo import BuscaVoeMilhas
+
+    resposta = {"success": True, "hotels": [
+        {"hotel": {"name": "Pousada Maré", "address": {"city": "Maragogi", "street": "Rua A"}},
+         "price": {"points": "38.500", "taxes": "R$ 89,90"}, "starRating": 3, "images": [{"url": "https://x.com/a.jpg"}],
+         "provider": "smiles"},
+        {"name": "Resort Sol", "rooms": [{"roomName": "Luxo", "points": 90000, "tax": 300},
+                                         {"roomName": "Standard", "points": 70000, "tax": 210.5}], "stars": "5"},
+        {"name": "Sem preço", "stars": 9},
+        "lixo"]}
+    busca = BuscaVoeMilhas(tipo="hoteis", chave="x", parametros=json.dumps({"providers": ["azul"]}),
+                           resposta=json.dumps(resposta))
+    db.add(busca)
+    db.commit()
+    hoteis = vm.hoteis_cartoes(db, busca)
+    assert [(h.nome, h.milhas, h.taxa, h.estrelas, h.provedor) for h in hoteis] == [
+        ("Pousada Maré", 38500, 89.9, 3, "smiles"), ("Resort Sol", 70000, 210.5, 5, "azul"),
+        ("Sem preço", None, 0.0, None, "azul")]
+    assert hoteis[0].foto == "https://x.com/a.jpg" and "Maragogi" in hoteis[0].lugar and hoteis[1].quarto == "Standard"
+    assert hoteis[0].venda is None   # sem preço na lista
+
+
+def test_hoteis_em_reais_com_a_chave_para_milhas(db, equipe, monkeypatch):
+    """A tela Hotéis (em reais) no desenho novo: a chave Em reais ⇄ Em milhas para quem pode buscar no Voe Milhas,
+    e os filtros e o cliente em "Filtros e cliente"."""
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "serpapi_key", "x")
+    tela = equipe["admin"].get("/hoteis").text
+    assert 'name="moeda" value="reais" checked' in tela and 'name="moeda" value="milhas"' in tela
+    assert 'method="get" action="/hoteis"' in tela and "Filtros e cliente" in tela and 'name="comodidade"' in tela
+    assert 'name="cidade"' in tela and 'data-acao-milhas="/voos/hoteis"' in tela and "/static/busca-hoteis.js" in tela

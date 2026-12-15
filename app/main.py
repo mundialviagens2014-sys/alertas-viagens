@@ -532,7 +532,7 @@ def fila(request: Request, revisar: Inteiro = 0, ver: str = "", q: str = "", ori
     from .collectors import google_flights
     nivel_google = google_flights.nivel_preco(db) if settings.serpapi_key and pode(usuario, "configurar") else None
     return render(request, "fila.html", usuario, grupos=lista, resumo=resumo, ver=ver, nivel_google=nivel_google,
-                  atalhos=painel_buscas.atalhos(db, usuario), cartao_vm=painel_buscas.cartao_voemilhas(db, usuario),
+                  atalhos=painel_buscas.atalhos(db, usuario), cartao_vm=painel_buscas.cartao_voemilhas(db, usuario), cartao_ht=painel_buscas.cartao_hoteis(db, usuario),
                   coletas=coleta.ultima_execucao, tem_telegram=bool(settings.telegram_api_id),
                   tem_google=bool(settings.serpapi_key), tem_site=bool(settings.site_firebase_projeto), emitir=emitir, confirmacoes=confirmacoes,
                   q=q, origem=origem, destino=destino, tipo=tipo, fonte=fonte, ordem=ordem, ordens=ORDENS_FILA,

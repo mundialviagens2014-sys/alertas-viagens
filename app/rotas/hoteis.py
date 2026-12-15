@@ -104,7 +104,27 @@ def tela(request: Request, db: Session = Depends(get_db), usuario: Usuario = Dep
         comodidades=hoteis.COMODIDADES, tipos=hoteis.TIPOS, ordens=hoteis.ORDENS, notas=sorted(hoteis.NOTAS),
         uso=hoteis.uso(db, hoje), configurado=bool(settings.serpapi_key), hoje=hoje,
         links_ordem=links_ordem, link_nova=link_nova, volta=volta,
+        hb=_formulario(usuario, cidade, entrada, saida, adultos, criancas, hoje, configurado=bool(settings.serpapi_key), db=db),
     )
+
+
+def _formulario(usuario: Usuario, cidade: str, entrada: date, saida: date, adultos: int, criancas: int, hoje: date,
+                configurado: bool, db: Session) -> dict:
+    """A busca no desenho da busca de voos, com a chave Em reais ⇄ Em milhas (quem pode buscar no Voe Milhas)."""
+    from .. import painel_buscas, voemilhas
+
+    modos = painel_buscas.modos_de_hotel(usuario)
+    if "reais" not in modos:   # sem a SerpApi: a tela ainda abre, com o aviso no alto
+        modos.insert(0, "reais")
+    disponivel = False
+    if "milhas" in modos:
+        conf = voemilhas.configuracao(db)
+        disponivel = voemilhas.configurada(conf) and not voemilhas.recusada(conf)
+    return {"id": "form-hoteis", "modos": modos, "modo": "reais", "acao_milhas": "/voos/hoteis", "plano": False,
+            "auto_milhas": True, "compacto": False, "provedores": painel_buscas.provedores_de_hotel(),
+            "tipos_negocio": None, "hoje": hoje, "disponivel": disponivel,
+            "f": {"cidade": cidade, "entrada": entrada.isoformat(), "saida": saida.isoformat(), "adultos": min(adultos, 9),
+                  "criancas": criancas, "provedores": list(voemilhas.PROVEDORES), "para": "B2C"}}
 
 
 @rotas.post("/hoteis/gostos/{cliente_id}")

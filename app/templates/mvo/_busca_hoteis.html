@@ -1,0 +1,89 @@
+{# Busca de hotéis no desenho da busca de voos (pedido do dono, 15/12): a chave "Em reais" (Google Hotels) ⇄ "Em milhas"
+   (Voe Milhas, com as logos da Azul Viagens e da Smiles Viagens), destino, entrada e saída com o calendário abrindo
+   sozinho, hóspedes e o botão. Usada na Fila de envio, em Hotéis em milhas e em Hotéis (em reais).
+   hb: id, modos ("reais", "milhas"), modo, acao_milhas, plano (a página busca um provedor de cada vez),
+       auto_milhas (em milhas, abre Hotéis em milhas já buscando),
+       f (valores), provedores, tipos_negocio (None: sem "Preço para"), hoje, disponivel, compacto.
+   Na tela Hotéis (em reais), os filtros a mais vêm pelo {% call %}. Precisa de portal/_icones.html na página. #}
+{% macro busca_hoteis(hb) -%}
+{% set f = hb.f %}{% set modo = hb.modo if hb.modo in hb.modos else hb.modos[0] %}
+<form class="ht-form{{ ' ht-compacto' if hb.compacto }}" id="{{ hb.id }}" data-busca-hoteis data-modo="{{ modo }}"
+      method="{{ 'get' if modo == 'reais' or not hb.plano else 'post' }}" action="{{ '/hoteis' if modo == 'reais' else hb.acao_milhas }}"
+      data-acao-milhas="{{ hb.acao_milhas }}" data-metodo-milhas="{{ 'post' if hb.plano else 'get' }}" {{ 'data-plano' if hb.plano }}>
+  {% if hb.modos|length > 1 %}
+  <div class="pt-modo ht-moeda" role="radiogroup" aria-label="Pagar a hospedagem">
+    <label><input type="radio" name="moeda" value="reais" {{ 'checked' if modo == 'reais' }}><span><b class="ht-moeda-sinal" aria-hidden="true">R$</b> Em reais</span></label>
+    <label><input type="radio" name="moeda" value="milhas" {{ 'checked' if modo == 'milhas' }}><span><svg class="ht-moeda-ico" aria-hidden="true"><use href="#pi-moedas"/></svg> Em milhas</span></label>
+    <span class="pt-modo-marca" aria-hidden="true"></span>
+  </div>
+  {% endif %}
+
+  {% if "milhas" in hb.modos %}
+  <fieldset class="pt-cias ht-fontes" data-so="milhas" {{ 'hidden disabled' if modo != 'milhas' }}>
+    <legend class="sr-only">Onde buscar em milhas</legend>
+    {% for prov in hb.provedores %}
+    <label class="pt-cia ht-fonte" data-cor="{{ prov.cor }}">
+      <input type="checkbox" name="provedor" value="{{ prov.provedor }}" {{ 'checked' if prov.provedor in f.provedores }}>
+      <img class="pt-cia-logo" src="{{ prov.logo }}?v={{ versao }}" alt="" data-cor="{{ prov.cor }}" draggable="false">
+      <span class="ht-fonte-nome">{{ prov.nome }}</span>
+      <span class="pt-cia-marca" aria-hidden="true"><svg><use href="#pi-check"/></svg></span>
+    </label>
+    {% endfor %}
+  </fieldset>
+  {% endif %}
+  {% if "reais" in hb.modos %}
+  <div class="pt-cias ht-fontes" data-so="reais" {{ 'hidden' if modo != 'reais' }}>
+    <span class="pt-cia ht-fonte ht-fonte-fixa"><svg class="ht-fonte-ico" aria-hidden="true"><use href="#pi-cama"/></svg><span class="ht-fonte-nome"><b>Google Hotels</b> preços em reais</span></span>
+  </div>
+  {% endif %}
+
+  <div class="ht-grade">
+    <div class="pt-caixa pt-lugar ht-destino" data-destino>
+      <label for="{{ hb.id }}-destino"><svg class="pt-ico"><use href="#pi-pin"/></svg>Destino</label>
+      <input id="{{ hb.id }}-destino" name="cidade" type="text" value="{{ f.cidade or '' }}" placeholder="Cidade, região ou hotel"
+             autocomplete="off" spellcheck="false" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="{{ hb.id }}-lista" required>
+      {% if "milhas" in hb.modos %}
+      <input type="hidden" name="destino_id" value="{{ f.destino_id or '' }}" data-so="milhas" {{ 'disabled' if modo != 'milhas' }}>
+      <input type="hidden" name="destino_nome" value="{{ f.destino_nome or '' }}" data-so="milhas" {{ 'disabled' if modo != 'milhas' }}>
+      <input type="hidden" name="destino_tipo" value="{{ f.destino_tipo or '' }}" data-so="milhas" {{ 'disabled' if modo != 'milhas' }}>
+      <input type="hidden" name="destino_ids" value="{{ f.destino_ids or '' }}" data-so="milhas" {{ 'disabled' if modo != 'milhas' }}>
+      {% endif %}
+      <ul class="pt-sugestoes ht-sugestoes" id="{{ hb.id }}-lista" role="listbox" hidden></ul>
+    </div>
+
+    <div class="pt-caixa pt-datas ht-datas">
+      <span class="pt-rotulo"><svg class="pt-ico"><use href="#pi-calendario"/></svg>Hospedagem <small class="ht-noites" data-noites></small></span>
+      <div class="pt-datas-campos">
+        <label><span>Entrada</span><input name="entrada" type="date" value="{{ f.entrada }}" min="{{ hb.hoje.isoformat() }}" required data-entrada></label>
+        <label><span>Saída</span><input name="saida" type="date" value="{{ f.saida }}" min="{{ hb.hoje.isoformat() }}" required data-saida></label>
+      </div>
+    </div>
+
+    <div class="pt-caixa ht-hospedes">
+      <span class="pt-rotulo"><svg class="pt-ico"><use href="#pi-pessoas"/></svg>Hóspedes</span>
+      <div class="ht-hospedes-campos">
+        <label><span>Adultos</span><select name="adultos">{% for n in range(1, 10) %}<option value="{{ n }}" {{ 'selected' if n|string == (f.adultos or 2)|string }}>{{ n }}</option>{% endfor %}</select></label>
+        <label><span>Crianças</span><select name="criancas">{% for n in range(0, 7) %}<option value="{{ n }}" {{ 'selected' if n|string == (f.criancas or 0)|string }}>{{ n }}</option>{% endfor %}</select></label>
+      </div>
+    </div>
+
+    {% if hb.tipos_negocio and "milhas" in hb.modos %}
+    <div class="pt-caixa ht-para" data-so="milhas" {{ 'hidden' if modo != 'milhas' }}>
+      <label for="{{ hb.id }}-para"><svg class="pt-ico"><use href="#pi-pessoas"/></svg>Preço para</label>
+      <select id="{{ hb.id }}-para" name="para" {{ 'disabled' if modo != 'milhas' }}>{% for chave, nome in hb.tipos_negocio.items() %}<option value="{{ chave }}" {{ 'selected' if chave == f.para }}>{{ nome }}</option>{% endfor %}</select>
+    </div>
+    {% endif %}
+  </div>
+
+  {% if caller is defined %}<div data-so="reais" {{ 'hidden' if modo != 'reais' }}>{{ caller() }}</div>{% endif %}
+
+  {% if hb.plano %}<input type="hidden" name="forcar" value="" data-so="milhas" {{ 'disabled' if modo != 'milhas' }}>{% endif %}
+  {% if hb.auto_milhas %}<input type="hidden" name="auto" value="1" data-so="milhas" {{ 'disabled' if modo != 'milhas' }}>{% endif %}
+  <p class="ht-erro" data-ht-erro role="alert" hidden></p>
+  <div class="pt-enviar">
+    <span class="pt-gasto" data-so="milhas" {{ 'hidden' if modo != 'milhas' }}>{% if hb.disponivel %}Pode gastar até <b data-ht-max>—</b>. Só é cobrado o provedor que devolver hotel.{% else %}O Voe Milhas não está respondendo: confira em Configurações → Voe Milhas.{% endif %}</span>
+    <span class="pt-gasto" data-so="reais" {{ 'hidden' if modo != 'reais' }}>Gasta 1 busca da SerpApi. Repetir a mesma em até 6 horas não gasta.</span>
+    <button class="pt-botao" data-ht-botao><span>Buscar hotéis</span></button>
+  </div>
+</form>
+{%- endmacro %}

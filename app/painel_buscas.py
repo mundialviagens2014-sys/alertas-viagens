@@ -119,10 +119,19 @@ def cartao_voemilhas(db: Session, usuario: Usuario) -> dict | None:
     configurada = voemilhas.configurada(conf)
     if not configurada and not configura:
         return None
+    from . import aeroportos, portal
+
     saldo, _ = voemilhas.saldo_conhecido(conf)
-    return {"configurada": configurada, "recusada": configurada and voemilhas.recusada(conf), "configura": configura,
+    recusada = configurada and voemilhas.recusada(conf)
+    return {"configurada": configurada, "recusada": recusada, "configura": configura,
             "saldo": saldo, "programas": voemilhas.PROGRAMAS, "marcados": voemilhas.programas_padrao(conf),
-            "cabines": voemilhas.CABINES, "tipos": TIPOS_NEGOCIO, "hoje": date.today()}
+            "cabines": voemilhas.CABINES, "tipos": TIPOS_NEGOCIO, "hoje": date.today(),
+            # o mesmo formulário da tela Buscar voos (mvo/_busca_voos_form.html)
+            "companhias": [(p, *portal.COMPANHIAS[p]) for p in portal.ORDEM], "disponivel": configurada and not recusada,
+            "f": {"origem": "", "destino": "", "data_ida": "", "data_volta": "", "passageiros": 1, "cabine": "economy",
+                  "programas": voemilhas.programas_padrao(conf)},
+            "aeroportos": [[c, n] for c, n in aeroportos.opcoes()], "nacionais": sorted(aeroportos.BRASIL),
+            "so_internacional": list(portal.SO_INTERNACIONAL)}
 
 
 def da_fila(db: Session, usuario: Usuario) -> list[Grupo]:
@@ -151,3 +160,46 @@ def da_fila(db: Session, usuario: Usuario) -> list[Grupo]:
         hoteis.append(em_milhas[1])
     grupos = [Grupo("Buscar promoções de passagens", passagens), Grupo("Buscar hotéis", hoteis)]
     return [g for g in grupos if g.itens]
+
+
+# ---------------------------------------------------------------- hotéis (em reais e em milhas)
+
+
+def modos_de_hotel(usuario: Usuario) -> list[str]:
+    """Em reais (Google Hotels, quem cuida dos alertas) e em milhas (Voe Milhas, quem busca): o que a pessoa pode usar."""
+    modos = []
+    if settings.serpapi_key and pode(usuario, "alertas"):
+        modos.append("reais")
+    if pode(usuario, "milhas_ver") and pode(usuario, "emitir"):
+        modos.append("milhas")
+    return modos
+
+
+def provedores_de_hotel() -> list[dict]:
+    """Azul Viagens e Smiles Viagens, com a logo (a da Azul e a da GOL, dona da Smiles)."""
+    return [{"provedor": p, "nome": nome, "cor": voemilhas.PROVEDOR_COR.get(p, ""),
+             "logo": f"/static/companhias/{voemilhas.PROVEDOR_COR.get(p, '')}.png"} for p, nome in voemilhas.PROVEDORES.items()]
+
+
+def cartao_hoteis(db: Session, usuario: Usuario) -> dict | None:
+    """O cartão "Buscar hotéis" da Fila de envio: a busca ali mesmo, em reais ou em milhas. None para quem não pode
+    nenhuma das duas."""
+    from datetime import timedelta
+
+    modos = modos_de_hotel(usuario)
+    disponivel = False
+    if "milhas" in modos:
+        conf = voemilhas.configuracao(db)
+        disponivel = voemilhas.configurada(conf) and not voemilhas.recusada(conf)
+        if not voemilhas.configurada(conf) and not pode(usuario, "configurar"):
+            modos.remove("milhas")
+    if not modos:
+        return None
+    hoje = date.today()
+    return {"id": "fila-hoteis", "modos": modos, "modo": modos[0], "acao_milhas": "/voos/hoteis", "plano": False,
+            "auto_milhas": True, "compacto": True, "provedores": provedores_de_hotel(), "tipos_negocio": None,
+            "hoje": hoje, "disponivel": disponivel,
+            "f": {"cidade": "", "entrada": (hoje + timedelta(days=30)).isoformat(),
+                  "saida": (hoje + timedelta(days=33)).isoformat(), "adultos": 2, "criancas": 0,
+                  "provedores": list(voemilhas.PROVEDORES), "para": "B2C"}}
+

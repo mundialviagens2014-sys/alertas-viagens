@@ -128,6 +128,25 @@
     atualizar();
   });
 
+  /* ---------- Fila de envio: só o formulário; a busca abre na tela Buscar voos, já buscando ---------- */
+  if (CFG.soFormulario) {
+    form.addEventListener('submit', function (ev) {
+      caixas.forEach(function (c) {   /* digitou e não escolheu na lista: vai o texto, o servidor tenta achar */
+        var cod = c.querySelector('input[type="hidden"]');
+        if (!cod.value) cod.value = c.querySelector('input[type="text"]').value.trim();
+      });
+      if (!cias.some(function (c) { return c.checked; })) {
+        ev.preventDefault();
+        if (erro) { erro.textContent = 'Marque pelo menos uma companhia.'; erro.hidden = false; }
+        return;
+      }
+      setTimeout(function () { botao.disabled = true; botao.classList.add('carregando'); botao.querySelector('span').textContent = 'Abrindo…'; }, 0);
+    });
+    window.addEventListener('pageshow', function () { botao.disabled = false; botao.classList.remove('carregando'); botao.querySelector('span').textContent = 'Buscar voos'; });
+    atualizar();
+    return;
+  }
+
   /* ---------- resultados: lista, filtros, ordem e escolha ---------- */
   var BUSCA = CFG.busca || 0;   /* portal: o nº da busca; MVO: não usa */
   var IDS = CFG.ids || { ida: [], volta: [] };   /* MVO: as buscas do Voe Milhas de cada sentido */

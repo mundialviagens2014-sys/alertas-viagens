@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block titulo %}Hotéis{% endblock %}
 {% block conteudo %}
+{% from "mvo/_busca_hoteis.html" import busca_hoteis with context %}
 {% macro dinheiro(v) %}R$ {{ "{:,.0f}".format(v).replace(",", ".") }}{% endmacro %}
 <div class="topo">
   <div>
@@ -16,31 +17,27 @@
 <p class="aviso erro">Falta a chave da SerpApi (<code>SERPAPI_KEY</code>), a mesma do Google Flights. Sem ela não dá para pesquisar hotéis.</p>
 {% endif %}
 
-<form method="get" action="/hoteis" class="cartao hotel-busca">
-  <div class="campos">
-    <div class="hotel-cidade"><label for="cidade">Cidade ou região</label>
-      <input id="cidade" name="cidade" value="{{ cidade }}" placeholder="Ex.: Porto de Galinhas, Gramado, Lisboa" required></div>
-    <div><label for="entrada">Entrada</label><input id="entrada" name="entrada" type="date" value="{{ entrada.isoformat() }}" min="{{ hoje.isoformat() }}"></div>
-    <div><label for="saida">Saída</label><input id="saida" name="saida" type="date" value="{{ saida.isoformat() }}" min="{{ hoje.isoformat() }}"></div>
-    <div><label for="adultos">Adultos</label><input id="adultos" name="adultos" type="number" min="1" max="10" value="{{ adultos }}"></div>
-    <div><label for="criancas">Crianças</label><input id="criancas" name="criancas" type="number" min="0" max="6" value="{{ criancas }}"></div>
-  </div>
-  <div class="campos" style="margin-top:.8rem">
-    <div><label for="cliente">Para o cliente (opcional)</label>
-      <input id="cliente" name="cliente" data-escolha data-escolha-fonte="/escolha/clientes?com_id=1" autocomplete="off" placeholder="Digite o nome"
-             value="{{ (cliente.nome ~ ' (#' ~ cliente.id ~ ')') if cliente else '' }}"></div>
-    <div><label for="estrelas">Estrelas</label>
-      <select id="estrelas" name="estrelas"><option value="">Qualquer</option>
-        {% for n in [3, 4, 5] %}<option value="{{ n }}" {{ 'selected' if filtros.estrelas_min == n }}>{{ n }} ou mais</option>{% endfor %}</select></div>
-    <div><label for="nota">Nota dos hóspedes</label>
-      <select id="nota" name="nota"><option value="">Qualquer</option>
-        {% for n in notas %}<option value="{{ n }}" {{ 'selected' if filtros.nota_min == n }}>{{ ("%.1f"|format(n)).replace(".", ",") }} ou mais</option>{% endfor %}</select></div>
-    <div><label for="preco_max">Até R$ por noite</label><input id="preco_max" name="preco_max" inputmode="numeric" value="{{ '%.0f'|format(filtros.preco_max) if filtros.preco_max else '' }}" placeholder="Sem limite"></div>
-    <div><label for="tipo">Tipo</label>
-      <select id="tipo" name="tipo">{% for k, nome in tipos.items() %}<option value="{{ k }}" {{ 'selected' if filtros.tipo == k }}>{{ nome }}</option>{% endfor %}</select></div>
-  </div>
-  <details class="hotel-mais" {{ 'open' if filtros.comodidades or filtros.so_promocoes or filtros.cancelamento }}>
-    <summary>Comodidades e promoções</summary>
+{% include "portal/_icones.html" %}
+<div class="pt pt-mvo ht-pagina">
+<section class="pt-busca" aria-labelledby="aba-hoteis-reais">
+  <div class="pt-abas"><span class="pt-aba" id="aba-hoteis-reais">Hotéis</span></div>
+  {% call busca_hoteis(hb) %}
+  <details class="ht-mais" {{ 'open' if cliente or filtros.estrelas_min or filtros.nota_min or filtros.preco_max or filtros.tipo or filtros.comodidades or filtros.so_promocoes or filtros.cancelamento }}>
+    <summary>Filtros e cliente</summary>
+    <div class="ht-mais-grade">
+      <div class="pt-caixa ht-cliente"><label for="cliente"><svg class="pt-ico"><use href="#pi-pessoas"/></svg>Para o cliente (opcional)</label>
+        <input id="cliente" name="cliente" data-escolha data-escolha-fonte="/escolha/clientes?com_id=1" autocomplete="off" placeholder="Digite o nome"
+               value="{{ (cliente.nome ~ ' (#' ~ cliente.id ~ ')') if cliente else '' }}"></div>
+      <div class="pt-caixa"><label for="estrelas"><svg class="pt-ico"><use href="#pi-estrela"/></svg>Estrelas</label>
+        <select id="estrelas" name="estrelas"><option value="">Qualquer</option>
+          {% for n in [3, 4, 5] %}<option value="{{ n }}" {{ 'selected' if filtros.estrelas_min == n }}>{{ n }} ou mais</option>{% endfor %}</select></div>
+      <div class="pt-caixa"><label for="nota">Nota dos hóspedes</label>
+        <select id="nota" name="nota"><option value="">Qualquer</option>
+          {% for n in notas %}<option value="{{ n }}" {{ 'selected' if filtros.nota_min == n }}>{{ ("%.1f"|format(n)).replace(".", ",") }} ou mais</option>{% endfor %}</select></div>
+      <div class="pt-caixa"><label for="preco_max">Até R$ por noite</label><input id="preco_max" name="preco_max" inputmode="numeric" value="{{ '%.0f'|format(filtros.preco_max) if filtros.preco_max else '' }}" placeholder="Sem limite"></div>
+      <div class="pt-caixa"><label for="tipo">Tipo</label>
+        <select id="tipo" name="tipo">{% for k, nome in tipos.items() %}<option value="{{ k }}" {{ 'selected' if filtros.tipo == k }}>{{ nome }}</option>{% endfor %}</select></div>
+    </div>
     <div class="hotel-opcoes">
       <label class="campo-check"><input type="checkbox" name="promocoes" value="1" {{ 'checked' if filtros.so_promocoes }}><span><b>Só promoções</b></span></label>
       <label class="campo-check"><input type="checkbox" name="cancelamento" value="1" {{ 'checked' if filtros.cancelamento }}><span>Cancelamento grátis</span></label>
@@ -50,12 +47,9 @@
     </div>
   </details>
   <input type="hidden" name="ordem" value="{{ ordem }}">
-  <div class="acoes" style="margin-top:.9rem">
-    <button class="btn primario" {{ 'disabled' if not configurado }}>Pesquisar hotéis</button>
-    <span class="ajuda pequeno muted">Cada pesquisa nova gasta 1 busca da SerpApi. Repetir a mesma em até 6 horas, trocar a
-      ordem ou o cliente não gasta.</span>
-  </div>
-</form>
+  {% endcall %}
+</section>
+</div>
 
 {% if cliente %}
 <details class="cartao hotel-gostos" {{ 'open' if not tem_gostos }}>
@@ -174,4 +168,5 @@
 <div class="vazio"><b>Pesquise uma cidade</b>{% if cliente %}Escolha a cidade e as datas da viagem de {{ cliente.nome.split()[0] }}.{% else %}Escolha também o cliente para ver primeiro o que combina com o gosto do cliente.{% endif %}</div>
 {% endif %}
 <script src="/static/escolha.js?v={{ versao }}"></script>
+<script src="/static/busca-hoteis.js?v={{ versao }}"></script>
 {% endblock %}

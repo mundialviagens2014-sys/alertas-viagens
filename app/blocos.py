@@ -18,7 +18,8 @@ CHAVE_AUTO = re.compile(r"^[#a-z0-9][\w.:~#-]{0,79}$")
 PAGINAS: dict[str, tuple[tuple[str, str], ...]] = {
     "fila": (
         ("buscas", "Buscar promoções e hotéis"),
-        ("voemilhas", "Voe Milhas (buscar voos em milhas)"),
+        ("voemilhas", "Passagens em milhas (Voe Milhas)"),
+        ("hoteis", "Hotéis (em reais e em milhas)"),
         ("numeros", "Números e última leitura"),
         ("lista", "Promoções para enviar"),
     ),
@@ -33,7 +34,7 @@ PAGINAS: dict[str, tuple[tuple[str, str], ...]] = {
 }
 
 # os blocos que nascem com meia largura (enquanto a conta não escolher outra coisa)
-PADRAO_METADE: dict[str, tuple[str, ...]] = {"fila": ("voemilhas", "numeros")}
+PADRAO_METADE: dict[str, tuple[str, ...]] = {"fila": ("voemilhas", "hoteis")}
 
 
 def _escolhas(usuario) -> dict:

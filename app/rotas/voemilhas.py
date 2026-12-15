@@ -21,6 +21,7 @@ from ..database import get_db
 from ..models import Usuario
 from ..models_mvo import TIPOS_NEGOCIO, BuscaVoeMilhas
 from ..mvo.contas import registrar
+from ..painel_buscas import modos_de_hotel, provedores_de_hotel
 from ..permissoes import pode
 from ..web import Inteiro, _dinheiro, avisar, exigir, ip_de, ler_data, render, templates, voltar
 
@@ -389,22 +390,103 @@ def _recado(nome: str, busca: BuscaVoeMilhas) -> str:
 # ---------------------------------------------------------------- hotéis
 
 
+def _ids_de_destino(texto: str, padrao: str) -> str:
+    """{"azul": "2042", "smiles": "9911"}: o código do mesmo destino em cada provedor (o autocomplete devolve um por
+    provedor). Só provedores conhecidos e códigos curtos; "" se não veio nada que preste."""
+    try:
+        dados = json.loads(texto or "{}")
+    except ValueError:
+        return padrao
+    if not isinstance(dados, dict):
+        return padrao
+    limpo = {k: str(v)[:40] for k, v in dados.items() if k in vm.PROVEDORES and isinstance(v, (str, int)) and str(v).strip()}
+    return json.dumps(limpo) if limpo else padrao
+
+
+def _noites(entrada: date | None, saida: date | None) -> int:
+    return (saida - entrada).days if entrada and saida and saida > entrada else 0
+
+
+def _cotacao_hotel(h: vm.Hotel, destino: str, entrada: date | None, saida: date | None, adultos, criancas) -> str:
+    """O texto pronto para o cliente (botão Copiar)."""
+    noites = _noites(entrada, saida)
+    linhas = [f"🏨 {h.nome}" + (f" {'★' * h.estrelas}" if h.estrelas else "")]
+    if destino or h.lugar:
+        linhas.append("📍 " + (h.lugar or destino))
+    quando = [f"{entrada:%d/%m} a {saida:%d/%m/%Y}" if entrada and saida else "",
+              f"{noites} noite{'s' if noites != 1 else ''}" if noites else "",
+              f"{adultos} adulto{'s' if str(adultos) != '1' else ''}",
+              f"{criancas} criança{'s' if str(criancas) != '1' else ''}" if str(criancas) not in ("", "0") else "",
+              h.quarto]
+    linhas.append("📅 " + " · ".join(x for x in quando if x))
+    if h.venda is not None:
+        linhas.append(f"💰 {_dinheiro(h.venda)} a hospedagem, com as taxas")
+    linhas.append("⚠️ Valor sujeito a alteração e à disponibilidade.")
+    return "\n".join(linhas)
+
+
+def _contexto_hotel(p: dict) -> dict:
+    entrada, saida = ler_data(p.get("startDate")), ler_data(p.get("endDate"))
+    return {"destino": p.get("destinationName") or p.get("destinationID") or "", "entrada": entrada, "saida": saida,
+            "adultos": p.get("adults") or 2, "criancas": p.get("children") or 0, "noites": _noites(entrada, saida)}
+
+
+def _cartoes_hoteis(usuario: Usuario, hoteis: list, ctx: dict) -> str:
+    return templates.get_template("mvo/_hoteis_cards.html").render(
+        hoteis=hoteis, ctx=ctx, ver_custo=pode(usuario, "custos"), pode_alertas=pode(usuario, "alertas"),
+        cotacoes={h.chave: _cotacao_hotel(h, ctx["destino"], ctx["entrada"], ctx["saida"], ctx["adultos"], ctx["criancas"])
+                  for h in hoteis}) if hoteis else ""
+
+
 @rotas.get("/voos/hoteis", response_class=HTMLResponse)
-def tela_hoteis(request: Request, busca: Inteiro = 0, db: Session = Depends(get_db),
-                usuario: Usuario = Depends(pode_buscar)):
+def tela_hoteis(request: Request, busca: str = "", auto: str = "", destino_id: str = "", destino_nome: str = "",
+                destino_tipo: str = "", destino_ids: str = "", cidade: str = "", entrada: str = "", saida: str = "", adultos: Inteiro = 2,
+                criancas: Inteiro = 0, provedor: list[str] = Query([]), para: str = "B2C",
+                db: Session = Depends(get_db), usuario: Usuario = Depends(pode_buscar)):
     conf = vm.configuracao(db)
-    feita = _busca(db, busca, "hoteis")
-    p = vm.parametros_de(feita) if feita else {}
-    colunas, linhas = vm.hoteis_da_busca(feita)
+    para = para if para in TIPOS_NEGOCIO else "B2C"
+    buscas = [b for b in vm.buscas_da_lista(db, busca, "hoteis") if b.erro is None]
+    p = vm.parametros_de(buscas[0]) if buscas else {}
     hoje = date.today()
-    inicio, fim = ler_data(p.get("startDate")), ler_data(p.get("endDate"))
-    periodo = f"{inicio:%d/%m/%Y} a {fim:%d/%m/%Y}" if inicio and fim else ""
-    return render(request, "mvo/voos_hoteis.html", usuario, conf=conf, situacao=_situacao(db, conf), busca=feita, p=p,
-                  periodo=periodo,
-                  colunas=colunas, linhas=linhas, provedores=vm.PROVEDORES, hoje=hoje,
-                  entrada=p.get("startDate") or (hoje + timedelta(days=30)).isoformat(),
-                  saida=p.get("endDate") or (hoje + timedelta(days=33)).isoformat(),
-                  provedores_ok=[x.strip() for x in (feita.programas_ok or "").split(",") if x.strip()] if feita else [])
+    ver_custo = pode(usuario, "custos")
+    hoteis = vm.hoteis_das_buscas(db, buscas, para, ver_custo)
+    ctx = _contexto_hotel(p) if buscas else {}
+    # o que cada provedor devolveu (cartões do alto da lista)
+    pedidos: list[str] = []
+    for b in buscas:
+        pedidos += [x for x in vm.parametros_de(b).get("providers") or [] if x not in pedidos]
+    estados = []
+    for prov in provedores_de_hotel():
+        if prov["provedor"] not in pedidos:
+            continue
+        dele = [h for h in hoteis if h.provedor == prov["provedor"]]
+        pontos = [h.milhas for h in dele if h.milhas]
+        estados.append({**prov, "estado": "ok" if dele else "vazio", "hoteis": len(dele), "menor": min(pontos) if pontos else None})
+    # a tabela "como veio", para conferir campos que a tela não reconheceu
+    colunas, linhas = [], []
+    for b in buscas:
+        c, l = vm.hoteis_da_busca(b)
+        colunas += [x for x in c if x not in colunas]
+        linhas += l
+    f_entrada = p.get("startDate") or (ler_data(entrada).isoformat() if ler_data(entrada) else (hoje + timedelta(days=30)).isoformat())
+    f_saida = p.get("endDate") or (ler_data(saida).isoformat() if ler_data(saida) else (hoje + timedelta(days=33)).isoformat())
+    formulario = {
+        "destino_id": p.get("destinationID") or destino_id, "destino_nome": p.get("destinationName") or destino_nome,
+        "destino_tipo": p.get("destinType") or destino_tipo, "cidade": p.get("destinationName") or destino_nome or cidade,
+        "destino_ids": json.dumps({x: vm.parametros_de(b).get("destinationID") for b in buscas
+                                   for x in vm.parametros_de(b).get("providers") or []}) if buscas else _ids_de_destino(destino_ids, ""),
+        "entrada": f_entrada, "saida": f_saida, "adultos": p.get("adults") or max(1, min(9, adultos)),
+        "criancas": p.get("children") if p else max(0, min(6, criancas)),
+        "provedores": pedidos or [x for x in provedor if x in vm.PROVEDORES] or list(vm.PROVEDORES), "para": para,
+    }
+    disponivel = vm.configurada(conf) and not vm.recusada(conf)
+    return render(request, "mvo/voos_hoteis.html", usuario, conf=conf, situacao=_situacao(db, conf), buscas=buscas, p=p,
+                  ctx=ctx, hoteis=hoteis, cartoes=_cartoes_hoteis(usuario, hoteis, ctx) if buscas else "",
+                  estados=estados, colunas=colunas[:12], linhas=linhas, hoje=hoje, f=formulario,
+                  tipos_negocio=TIPOS_NEGOCIO, provedores=provedores_de_hotel(), modos=modos_de_hotel(usuario),
+                  pode_configurar=pode(usuario, "configurar"), aba="hoteis", disponivel=disponivel,
+                  auto=auto == "1" and not buscas and bool(formulario["destino_id"]) and disponivel,
+                  ids=[b.id for b in buscas])
 
 
 @rotas.get("/voos/hoteis/destinos")
@@ -418,9 +500,48 @@ def destinos_de_hotel(q: str = "", db: Session = Depends(get_db), usuario: Usuar
 
 @rotas.post("/voos/hoteis/buscar")
 def buscar_hoteis(request: Request, destino_id: str = Form(""), destino_nome: str = Form(""),
-                  destino_tipo: str = Form(""), entrada: str = Form(""), saida: str = Form(""),
+                  destino_tipo: str = Form(""), destino_ids: str = Form(""), entrada: str = Form(""), saida: str = Form(""),
                   adultos: str = Form("2"), criancas: str = Form("0"), provedor: list[str] = Form([]),
-                  forcar: str = Form(""), db: Session = Depends(get_db), usuario: Usuario = Depends(pode_buscar)):
+                  para: str = Form("B2C"), forcar: str = Form(""), db: Session = Depends(get_db),
+                  usuario: Usuario = Depends(pode_buscar)):
+    com_script = request.headers.get("x-requested-with") == "fetch"
+    para = para if para in TIPOS_NEGOCIO else "B2C"
+    if com_script:   # a página busca um provedor de cada vez (os dois juntos) e mostra os hotéis chegando
+        conf = vm.configuracao(db)
+        inicio, fim = ler_data(entrada), ler_data(saida)
+        provedores = [x for x in vm.PROVEDORES if x in {str(v).strip().lower() for v in provedor}]
+        if not vm.configurada(conf):
+            return _recusar(request, True, "Falta a chave do Voe Milhas. O Administrador cola em Configurações → Voe Milhas.", "")
+        if not destino_id.strip():
+            return _recusar(request, True, "Escolha o destino numa das opções da lista (digite a cidade ou o hotel).", "")
+        if inicio is None or fim is None or inicio < date.today() or fim <= inicio:
+            return _recusar(request, True, "Confira as datas: a entrada é de hoje em diante e a saída vem depois dela.", "")
+        if not provedores:
+            return _recusar(request, True, "Marque pelo menos um: Azul Viagens ou Smiles Viagens.", "")
+        try:
+            vm._conferir_teto(db, conf, len(provedores))
+        except vm.FalhaVoeMilhas as e:
+            return _recusar(request, True, str(e), "")
+        dados = {"destino_id": destino_id, "destino_nome": destino_nome, "destino_tipo": destino_tipo,
+                 "entrada": inicio.isoformat(), "saida": fim.isoformat(), "adultos": adultos, "criancas": criancas,
+                 "para": para, "forcar": "1" if forcar else ""}
+        por_provedor = json.loads(_ids_de_destino(destino_ids, "") or "{}")
+        etapas = [{"i": i, "programa": prov["provedor"], "companhia": prov["nome"], "url": "/voos/hoteis/etapa",
+                   "dados": {**dados, "provedor": prov["provedor"],
+                             "destino_id": por_provedor.get(prov["provedor"]) or destino_id}}
+                  for i, prov in enumerate(x for x in provedores_de_hotel() if x["provedor"] in provedores)]
+        try:
+            n_adultos, n_criancas = max(1, min(9, int(adultos))), max(0, min(6, int(criancas)))
+        except ValueError:
+            n_adultos, n_criancas = 2, 0
+        hospedes = f"{n_adultos} adulto{'s' if n_adultos != 1 else ''}" + (
+            f", {n_criancas} criança{'s' if n_criancas != 1 else ''}" if n_criancas else "")
+        return JSONResponse({"etapas": etapas, "companhias": [{**x, "programa": x["provedor"], "companhia": x["nome"]}
+                                                              for x in provedores_de_hotel() if x["provedor"] in provedores],
+                             "destino": destino_nome or destino_id, "entrada": inicio.strftime("%d/%m/%Y"),
+                             "saida": fim.strftime("%d/%m/%Y"), "entrada_curta": inicio.strftime("%d/%m"),
+                             "saida_curta": fim.strftime("%d/%m"), "hospedes": hospedes, "noites": _noites(inicio, fim),
+                             "endereco_base": "/voos/hoteis?" + urlencode({"para": para})})
     try:
         feita = vm.buscar_hoteis(db, destino_id=destino_id, inicio=ler_data(entrada), fim=ler_data(saida),
                                  adultos=adultos, criancas=criancas, provedores=provedor, destino_nome=destino_nome,
@@ -433,7 +554,33 @@ def buscar_hoteis(request: Request, destino_id: str = Form(""), destino_nome: st
         avisar(request, f"{achados} (resposta guardada das {feita.criado_em:%H:%M}, sem gastar crédito).")
     else:
         avisar(request, f"{achados}, {feita.creditos} crédito{'s' if feita.creditos != 1 else ''}.")
-    return voltar(f"/voos/hoteis?busca={feita.id}")
+    return voltar(f"/voos/hoteis?busca={feita.id}&para={para}")
+
+
+@rotas.post("/voos/hoteis/etapa")
+def etapa_hotel(request: Request, provedor: str = Form(""), destino_id: str = Form(""), destino_nome: str = Form(""),
+                destino_tipo: str = Form(""), entrada: str = Form(""), saida: str = Form(""), adultos: str = Form("2"),
+                criancas: str = Form("0"), para: str = Form("B2C"), forcar: str = Form(""),
+                db: Session = Depends(get_db), usuario: Usuario = Depends(pode_buscar)):
+    """Um provedor (Azul Viagens ou Smiles Viagens): busca no Voe Milhas e devolve os cartões dos hotéis."""
+    provedor = provedor.strip().lower()
+    publico = {"programa": provedor, "companhia": vm.PROVEDORES.get(provedor, provedor), "html": "", "voos": 0,
+               "menor": None, "busca_id": None}
+    if provedor not in vm.PROVEDORES:
+        return JSONResponse({**publico, "estado": "erro", "recado": "Busca inválida."}, status_code=400)
+    para = para if para in TIPOS_NEGOCIO else "B2C"
+    try:
+        feita = vm.buscar_hoteis(db, destino_id=destino_id, inicio=ler_data(entrada), fim=ler_data(saida),
+                                 adultos=adultos, criancas=criancas, provedores=[provedor], destino_nome=destino_nome,
+                                 destino_tipo=destino_tipo, usuario=usuario.nome, forcar=bool(forcar))
+    except vm.FalhaVoeMilhas as e:
+        return JSONResponse({**publico, "estado": "erro", "recado": str(e)})
+    hoteis = vm.hoteis_cartoes(db, feita, para, pode(usuario, "custos"))
+    pontos = [h.milhas for h in hoteis if h.milhas]
+    return JSONResponse({**publico, "estado": "ok" if hoteis else "vazio", "voos": len(hoteis),
+                         "menor": min(pontos) if pontos else None, "busca_id": feita.id,
+                         "html": _cartoes_hoteis(usuario, hoteis, _contexto_hotel(vm.parametros_de(feita))),
+                         "cache": bool(getattr(feita, "do_cache", False)), "creditos": feita.creditos})
 
 
 @rotas.get("/voos/resposta/{busca_id}.json")

@@ -3494,3 +3494,145 @@ th[aria-sort="ascending"] .fl-ordem::after { transform: rotate(180deg); }
 }
 .pv-curto { display: none; }
 @media (max-width: 900px) { .pt-mvo .pv-longo { display: none; } .pt-mvo .pv-curto { display: inline; } .pt-mvo .pv-total-valor { min-width: 0; } }
+
+/* ---------------------------------------------------------------- Hotéis no desenho da busca de voos (15/12) */
+.atalho-icone.tom-hoteis { background: #f1ece4; color: #6b5a40; }
+[data-tema="escuro"] .atalho-icone.tom-hoteis { background: rgba(200, 180, 150, .14); color: #e2d3b8; }
+.ht-form { container: htform / inline-size; }
+.ht-form [hidden], .ht-form[hidden], .ht-hotel[hidden] { display: none !important; }
+.ht-moeda { margin-bottom: 1.1rem; }
+.ht-moeda label > span { display: inline-flex; align-items: center; gap: .45rem; }
+.ht-form[data-modo="milhas"] .ht-moeda .pt-modo-marca { transform: translateX(100%); }
+.ht-moeda-sinal { font: 800 .78rem/1 "Plus Jakarta Sans", Geist, system-ui, sans-serif; letter-spacing: -.02em; }
+.ht-moeda-ico { width: 1rem; height: 1rem; }
+.ht-fontes { margin-bottom: 1.1rem; }
+.ht-fonte { gap: .6rem; height: 2.8rem; padding: 0 1rem 0 .9rem; min-width: 0; }
+.ht-fonte-nome { font: 600 .9rem/1.15 Geist, system-ui, sans-serif; color: var(--tinta-2, #5a6782); white-space: nowrap; transition: color 160ms ease; }
+.pt-cia:has(input:checked) .ht-fonte-nome { color: var(--tinta, #13234a); }
+.ht-fonte .pt-cia-logo { height: 20px; }
+.ht-fonte .pt-cia-logo[data-cor="gol"] { height: 22px; }
+.ht-fonte-fixa { cursor: default; border-color: var(--tinta, #13234a); background: var(--papel-2, #f7f9fc); }
+.ht-fonte-fixa .ht-fonte-nome { color: var(--tinta-2, #5a6782); }
+.ht-fonte-fixa .ht-fonte-nome b { color: var(--tinta, #13234a); margin-right: .3rem; font-weight: 700; }
+.ht-fonte-ico { width: 1.2rem; height: 1.2rem; color: var(--azul); }
+.ht-grade { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1.6fr) minmax(0, 1fr) minmax(0, .9fr); gap: 1rem; }
+.ht-form[data-modo="reais"] .ht-grade { grid-template-columns: minmax(0, 1.6fr) minmax(0, 1.6fr) minmax(0, 1fr); }
+.ht-grade > .pt-caixa { border: 1px solid var(--linha-forte); }
+.ht-hospedes-campos { display: grid; grid-template-columns: 1fr 1fr; gap: .8rem; }
+.ht-hospedes-campos label { display: grid; gap: .1rem; margin: 0; font-weight: 400; }
+.ht-hospedes-campos label > span { font-size: .76rem; color: var(--tinta-2, #5a6782); }
+.ht-noites { font-weight: 600; font-size: .8rem; color: var(--laranja-texto); font-variant-numeric: tabular-nums; }
+.ht-datas { cursor: pointer; }
+.ht-sugestoes li b { min-width: 3.4rem; font: 700 .68rem/1.4 Geist, system-ui, sans-serif; letter-spacing: .06em; text-transform: uppercase; color: var(--azul-texto, var(--azul)); }
+.ht-sugestoes li.ht-nada { cursor: default; color: var(--tinta-2, #5a6782); background: none; }
+.ht-erro { margin: .85rem 0 0; color: var(--erro); font-size: .9rem; font-weight: 600; }
+.ht-mais { margin-top: 1rem; padding-top: .85rem; border-top: 1px dashed var(--linha-forte); }
+.ht-mais > summary { cursor: pointer; width: fit-content; font-weight: 600; font-size: .92rem; color: var(--azul-texto, var(--azul)); }
+.ht-mais-grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); gap: .8rem; margin: .9rem 0; }
+.ht-mais-grade > .pt-caixa { border: 1px solid var(--linha-forte); }
+.ht-cliente { grid-column: span 2; }
+.ht-mais .hotel-opcoes { margin-top: 0; }
+.ht-aba-outra { color: var(--tinta-2, #5a6782); box-shadow: none; text-decoration: none; transition: color 160ms ease; }
+@media (hover: hover) and (pointer: fine) { .ht-aba-outra:hover { color: var(--azul-texto, var(--azul)); } }
+@container htform (max-width: 760px) {
+  .ht-grade, .ht-form[data-modo="reais"] .ht-grade { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: .75rem; }
+  .ht-destino, .ht-datas { grid-column: 1 / -1; }
+  .ht-form[data-modo="reais"] .ht-hospedes { grid-column: 1 / -1; }
+  .ht-form .pt-enviar { flex-direction: column-reverse; align-items: stretch; }
+  .ht-form .pt-botao { width: 100%; }
+  .ht-form .pt-gasto { text-align: center; }
+  .ht-form .pt-modo { display: grid; }
+  .ht-fontes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .6rem; }
+  .ht-fontes:has(.ht-fonte-fixa) { grid-template-columns: minmax(0, 1fr); }
+  .ht-fonte { padding: 0 .6rem; justify-content: center; }
+  .ht-cliente { grid-column: 1 / -1; }
+}
+@container htform (max-width: 380px) {
+  .ht-grade, .ht-form[data-modo="reais"] .ht-grade { grid-template-columns: minmax(0, 1fr); }
+  .ht-fonte-nome { font-size: .8rem; }
+  .ht-fonte .pt-cia-logo { height: 17px; }
+}
+
+/* resultados: provedores, hotéis chegando e os cartões */
+.ht-prov-topo { display: flex; align-items: center; gap: .55rem; }
+.ht-prov-nome { font: 700 .95rem/1.1 "Plus Jakarta Sans", Geist, system-ui, sans-serif; color: var(--cia, var(--tinta)); }
+.ht-prov-cartao .pv-cia-logo { height: 20px; }
+.ht-prov-cartao .pv-cia-logo[data-cor="gol"] { height: 22px; }
+.ht-rota-cama svg { transform: none; fill: var(--papel, #fff); }
+.pt-mvo .ht-resumo { grid-template-columns: 1.6fr .85fr .85fr .6fr 1fr auto; }
+.ht-lista { gap: .7rem; }
+.ht-hotel { display: grid; grid-template-columns: 118px minmax(0, 1fr) auto; align-items: center; gap: .9rem 1.25rem; padding: .85rem 1.1rem .85rem .85rem;
+  border-radius: 14px; border: 1px solid var(--linha); background: var(--papel, #fff); transition: border-color 180ms ease, box-shadow 180ms ease; }
+@media (hover: hover) and (pointer: fine) { .ht-hotel:hover { border-color: var(--linha-forte); box-shadow: 0 8px 20px -14px rgba(19, 35, 74, .35); } }
+.ht-hotel.chegando { animation: pv-chega 380ms var(--ease-out) both; animation-delay: calc(var(--i, 0) * 45ms); }
+.ht-foto { position: relative; display: grid; place-items: center; width: 118px; aspect-ratio: 4 / 3; border-radius: 10px; overflow: hidden;
+  background: var(--papel-2, #eef1f6); grid-row: span 1; }
+.ht-foto > svg { width: 28px; height: 28px; color: var(--tinta-2, #5a6782); opacity: .45; }
+.ht-foto img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.ht-info { display: grid; gap: .28rem; justify-items: start; min-width: 0; }
+.ht-info h3 { margin: 0; font: 700 1.04rem/1.25 "Plus Jakarta Sans", Geist, system-ui, sans-serif; letter-spacing: -.01em; color: var(--tinta, #13234a); }
+.ht-estrelas { display: inline-flex; gap: 1px; color: #e9a23b; }
+.ht-estrelas svg { width: 13px; height: 13px; }
+.ht-lugar { display: flex; align-items: center; gap: .3rem; font-size: .82rem; color: var(--tinta-2, #5a6782); }
+.ht-lugar svg { width: 13px; height: 13px; flex: none; }
+.ht-quarto { font-size: .8rem; color: var(--tinta-2, #5a6782); }
+.ht-prov { display: inline-flex; align-items: center; gap: .45rem; font-size: .78rem; color: var(--tinta-2, #5a6782); }
+.ht-prov .pv-voo-logo { height: 15px; margin: 0; }
+.ht-valores { display: grid; gap: .45rem; justify-items: end; text-align: right; }
+.ht-hotel .pv-extras { grid-column: 1 / -1; }
+.ht-campos { margin: 0; }
+.ht-campos > summary { cursor: pointer; font-weight: 600; }
+.ht-campos[hidden] { display: none; }
+@container (max-width: 640px) {
+  .ht-hotel { grid-template-columns: 88px minmax(0, 1fr); padding: .8rem; }
+  .ht-foto { width: 88px; }
+  .ht-valores { grid-column: 1 / -1; grid-template-columns: minmax(0, 1fr) auto; align-items: end; justify-items: start; text-align: left; }
+  .ht-valores .pv-preco { justify-items: end; text-align: right; }
+}
+@media (max-width: 900px) { .pt-mvo .ht-resumo { grid-template-columns: 1fr 1fr; } .pt-mvo .ht-resumo > div:first-child { grid-column: 1 / -1; } }
+@media (prefers-reduced-motion: reduce) { .ht-hotel.chegando { animation-name: pt-aparecer; } }
+
+/* Fila de envio: os cartões de passagens e de hotéis no desenho da busca de voos */
+.pt-fila .pt-form-fila .pt-link { margin: .6rem 0 .9rem; }
+.pt-fila .pt-cias { gap: .6rem; }
+.pt-fila .pt-cia { background: var(--papel, #fff); }
+.pt-fila .pt-trecho { margin-bottom: .85rem; }
+.pt-fila .pt-linha { grid-template-columns: 1.6fr 1fr 1fr 1fr; gap: .8rem; }
+.pt-fila .pt-enviar { margin-top: 1.1rem; }
+.pt-fila .aviso[data-erro] { margin: 0 0 .8rem; }
+[data-tema="escuro"] .pt-fila .pt-cia-logo { background: #fff; border-radius: 6px; padding: 2px 6px; box-sizing: content-box; }
+@container vmcartao (max-width: 760px) {
+  .pt-fila .pt-cias:not(.ht-fontes) { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .pt-fila .pt-cia { min-width: 0; padding: 0 .4rem; }
+  .pt-fila .pt-modo { display: grid; }
+  .pt-fila .pt-trecho { grid-template-columns: minmax(0, 1fr); }
+  .pt-fila .pt-trecho > .pt-caixa:first-child { border-radius: 12px 12px 0 0; padding-right: 3.6rem; }
+  .pt-fila .pt-trecho .pt-trocar + .pt-caixa { border-left: 0; border-top: 1px solid var(--linha-forte); border-radius: 0 0 12px 12px; padding-left: 1.1rem; padding-right: 3.6rem; }
+  .pt-fila .pt-trocar { left: auto; right: 1rem; margin: -18px 0 0; }
+  .pt-fila .pt-trocar svg { rotate: 90deg; }
+  .pt-fila .pt-linha { grid-template-columns: 1fr 1fr; gap: .75rem; }
+  .pt-fila .pt-linha > .pt-datas { grid-column: 1 / -1; }
+  .pt-fila .pt-enviar { flex-direction: column-reverse; align-items: stretch; }
+  .pt-fila .pt-botao { width: 100%; }
+  .pt-fila .pt-gasto { text-align: center; }
+  .pt-fila .pt-caixa { padding: .7rem .9rem; }
+  .pt-fila .pt-caixa > label, .pt-fila .pt-rotulo { font-size: .86rem; white-space: nowrap; }
+}
+@container vmcartao (max-width: 380px) {
+  .pt-fila .pt-cias:not(.ht-fontes) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .pt-fila .pt-linha { grid-template-columns: minmax(0, 1fr); }
+}
+/* dentro do cartão de hotel, as peças do cartão de voo não usam as áreas da grade do voo */
+.ht-valores > .pv-milhas, .ht-valores > .pv-preco { grid-area: auto; }
+.ht-hotel > .pv-extras { grid-area: auto; grid-column: 1 / -1; }
+@container htform (max-width: 760px) { .ht-grade > .ht-hospedes:last-child { grid-column: 1 / -1; } }
+@container vmcartao (max-width: 760px) {
+  .pt-fila .pt-linha > .pt-caixa:nth-child(3) { order: 5; grid-column: 1 / -1; }   /* Preço para embaixo, largura inteira */
+}
+@container htform (max-width: 460px) {
+  .ht-fonte:not(.ht-fonte-fixa) { flex-direction: column; height: auto; padding: .6rem .4rem .5rem; gap: .3rem; }
+  .ht-fonte:not(.ht-fonte-fixa) .ht-fonte-nome { font-size: .78rem; }
+}
+/* tema escuro: os campos dentro das caixas da busca ficam sem o fundo próprio (a caixa já é o campo) */
+[data-tema="escuro"] .pt-caixa :is(input, select) { background-color: transparent; }
+[data-tema="escuro"] .pt-caixa select option { background: #0f1624; }

@@ -166,21 +166,32 @@ def test_painel_na_tela_da_fila(db, fontes):
         assert "Ler Telegram agora" not in tela and '<a class="btn" href="/promocoes/nova">+ Colar promoção</a>' in tela
         # sem a chave: o cartão do Voe Milhas leva a Configurações e não tem o formulário
         assert "O Voe Milhas ainda não está ligado" in tela and 'name="data_ida"' not in tela
-        # os blocos nascem no desenho: Voe Milhas e Números com meia largura, lado a lado
+        # os blocos nascem no desenho: Passagens em milhas e Hotéis com meia largura, lado a lado
         assert re.findall(r'<div class="bloco([^"]*)" data-bloco="([a-z_]+)"', tela) == [
-            ("", "buscas"), (" bloco-metade", "voemilhas"), (" bloco-metade", "numeros"), ("", "lista")]
+            ("", "buscas"), (" bloco-metade", "voemilhas"), (" bloco-metade", "hoteis"), ("", "numeros"), ("", "lista")]
 
         # com a chave e o saldo: a busca está no cartão, com os créditos, e vai para /voos/buscar
         vm.salvar(db, {"prefixo": PREFIXO, "segredo": SEGREDO})
         db.commit()
         vm.consultar_saldo(db)
         tela = adm.get("/").text
-        cartao = tela[tela.index('<form class="cartao vm-cartao"'):tela.index("</form>", tela.index('<form class="cartao vm-cartao"'))]
-        assert 'action="/voos"' in cartao and 'name="auto" value="1"' in cartao and "Créditos: <b>1.500</b>" in cartao
-        for campo in ("origem", "destino", "passageiros", "data_ida", "data_volta", "cabine", "para"):
+        inicio = tela.index('aria-labelledby="titulo-vm-fila"')
+        cartao = tela[inicio:tela.index("</section>", inicio)]
+        # o mesmo formulário da tela Buscar voos (logos das companhias), que abre /voos já buscando
+        assert 'method="get" action="/voos" id="form-voos"' in cartao and 'name="auto" value="1"' in cartao
+        assert "Créditos: <b>1.500</b>" in cartao and 'src="/static/companhias/gol.png' in cartao
+        for campo in ("origem", "destino", "passageiros", "data_ida", "data_volta", "cabine", "para", "tipo"):
             assert f'name="{campo}"' in cartao
         assert 'value="Smiles" checked' in cartao and 'value="TAP" checked' not in cartao
-        assert '<option value="B2C" selected' in cartao and 'href="/voos/hoteis"' in cartao
+        assert '<option value="B2C" selected' in cartao and 'name="forcar"' not in cartao
+        assert "soFormulario: true" in tela and "/static/busca-voos.js" in tela
+        # o cartão de hotéis: Em reais ⇄ Em milhas, com as logos da Azul Viagens e da Smiles Viagens
+        inicio = tela.index('aria-labelledby="titulo-ht-fila"')
+        hoteis = tela[inicio:tela.index("</section>", inicio)]
+        assert 'name="moeda" value="reais" checked' in hoteis and 'name="moeda" value="milhas"' in hoteis
+        assert 'method="get" action="/hoteis"' in hoteis and 'data-acao-milhas="/voos/hoteis"' in hoteis
+        assert 'value="azul" checked' in hoteis and 'value="smiles" checked' in hoteis and "Smiles Viagens" in hoteis
+        assert 'name="cidade"' in hoteis and 'name="entrada"' in hoteis and 'name="destino_id"' in hoteis
         assert tela.count('id="lista-aeroportos"') == 1
         # recusa por IP: o cartão avisa
         fontes.recusar = True
@@ -196,7 +207,9 @@ def test_painel_na_tela_da_fila(db, fontes):
     try:
         tela = atendente.get("/").text
         assert 'action="/coletar/telegram"' in tela and 'href="/hoteis"' in tela
-        assert "vm-cartao" not in tela and 'data-bloco="voemilhas"' not in tela
+        assert 'id="form-voos"' not in tela and 'data-bloco="voemilhas"' not in tela
+        # hotéis só em reais: sem a chave Em reais ⇄ Em milhas e sem os provedores do Voe Milhas
+        assert "data-busca-hoteis" in tela and 'name="moeda"' not in tela and 'name="provedor"' not in tela
         assert "google-flights/nivel" not in tela
     finally:
         atendente.__exit__(None, None, None)

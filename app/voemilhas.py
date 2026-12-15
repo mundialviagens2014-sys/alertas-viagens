@@ -823,6 +823,224 @@ def hoteis_da_busca(busca: BuscaVoeMilhas | None, limite: int = 200) -> tuple[li
     return colunas[:12], linhas
 
 
+# ---------------------------------------------------------------- hotéis: os cartões da tela
+
+# de que programa são os pontos de cada provedor (para o preço pela Lista de preços) e a logo de cada um
+PROVEDOR_PROGRAMA = {"azul": "Azul", "smiles": "Smiles"}
+PROVEDOR_COR = {"azul": "azul", "smiles": "gol"}
+
+# a documentação não mostra a resposta dos hotéis: a tela procura os campos pelos nomes mais prováveis
+_H_NOME = ("hotelname", "name", "nome", "hotel", "title", "nomehotel")
+_H_MILHAS = ("points", "miles", "pointsprice", "totalpoints", "pricepoints", "pricemiles", "pontos", "milhas", "minpoints",
+             "lowestpoints", "minimumpoints", "bestpoints", "pointsvalue", "amountpoints", "totalmiles")
+_H_TAXA = ("taxes", "tax", "fees", "taxa", "taxas", "cashtaxes", "taxamount", "taxesamount", "fee")
+_H_REAIS = ("cashprice", "pricebrl", "totalcash", "pricecash", "amountbrl", "cash", "money", "reais", "valor", "valorreais",
+            "totalprice", "price")
+_H_ESTRELAS = ("stars", "starrating", "hotelstars", "estrelas", "category", "categoria")
+_H_FOTO = ("image", "imageurl", "mainimage", "photo", "photourl", "thumbnail", "thumb", "picture", "img", "foto",
+           "images", "photos", "pictures", "fotos")
+_H_LUGAR = ("address", "addressline", "fulladdress", "endereco", "neighborhood", "bairro", "location", "zonename", "zone",
+            "city", "cidade")
+_H_QUARTOS = ("rooms", "offers", "rates", "options", "quartos", "roomtypes")
+_H_QUARTO = ("roomname", "roomtype", "name", "nome", "description", "board", "boardname", "regime")
+
+
+def _norm(chave) -> str:
+    return re.sub(r"[^a-z0-9]", "", str(chave).lower())
+
+
+def _valor_num(valor) -> float | None:
+    """45000, 45000.0, "45.000", "R$ 120,50" → número; o resto → None."""
+    if isinstance(valor, bool):
+        return None
+    if isinstance(valor, (int, float)):
+        return float(valor)
+    if isinstance(valor, dict):   # {"amount": 120.5, "currency": "BRL"} e parecidos
+        for k in ("amount", "value", "total", "valor", "points", "miles"):
+            achado = next((v for c, v in valor.items() if _norm(c) == k), None)
+            if achado is not None:
+                return _valor_num(achado)
+        return None
+    if isinstance(valor, str):
+        texto = re.sub(r"[^\d,.\-]", "", valor)
+        if not re.search(r"\d", texto):
+            return None
+        if "," in texto:          # formato brasileiro: 1.234,56
+            texto = texto.replace(".", "").replace(",", ".")
+        elif texto.count(".") > 1 or re.fullmatch(r"\d{1,3}\.\d{3}", texto):
+            texto = texto.replace(".", "")
+        try:
+            return float(texto)
+        except ValueError:
+            return None
+    return None
+
+
+def _campo(item: dict, nomes: tuple, fundo: int = 1):
+    """O primeiro campo com um destes nomes (na ordem dos nomes), no próprio item ou um nível abaixo."""
+    if not isinstance(item, dict):
+        return None
+    por_nome = {_norm(k): v for k, v in item.items()}
+    for n in nomes:
+        v = por_nome.get(n)
+        if v not in (None, "", [], {}):
+            return v
+    if fundo > 0:
+        for k, v in item.items():
+            if isinstance(v, dict) and _norm(k) not in _H_QUARTOS:
+                achado = _campo(v, nomes, fundo - 1)
+                if achado not in (None, "", [], {}):
+                    return achado
+    return None
+
+
+def _url(valor) -> str:
+    if isinstance(valor, list):
+        valor = valor[0] if valor else ""
+    if isinstance(valor, dict):
+        valor = _campo(valor, ("url", "src", "href", "link", "large", "medium", "original", "thumbnail"), 0)
+    texto = str(valor or "").strip()
+    return texto if texto.startswith("https://") else ""
+
+
+@dataclass
+class Hotel:
+    chave: str
+    nome: str
+    provedor: str            # "azul" ou "smiles"
+    milhas: int | None       # pontos da hospedagem, como o Voe Milhas informa
+    taxa: float = 0.0        # taxas em R$
+    reais: float | None = None   # preço em dinheiro, quando a resposta trouxer
+    estrelas: int | None = None
+    foto: str = ""
+    lugar: str = ""
+    quarto: str = ""
+    busca_id: int | None = None
+    programa: str = ""       # o programa no MVO (Lista de preços e estoque)
+    valor_milhas: float | None = None
+    acima_do_limite: bool = False
+    custo: float | None = None
+
+    @property
+    def venda(self) -> float | None:
+        return None if self.valor_milhas is None else round(self.valor_milhas + self.taxa, 2)
+
+    @property
+    def lucro(self) -> float | None:
+        return None if self.valor_milhas is None or self.custo is None else round(self.valor_milhas - self.custo, 2)
+
+    @property
+    def nome_provedor(self) -> str:
+        return PROVEDORES.get(self.provedor, self.provedor.title())
+
+    @property
+    def cor(self) -> str:
+        return PROVEDOR_COR.get(self.provedor, "")
+
+
+def _lista_de_hoteis(dados: dict) -> list:
+    lista = dados.get("results")
+    if not isinstance(lista, list):
+        lista = next((v for k, v in dados.items() if isinstance(v, list) and v and isinstance(v[0], dict)), [])
+    return lista
+
+
+def _hotel_de(item: dict, padrao_provedor: str) -> Hotel | None:
+    nome = _campo(item, _H_NOME)
+    if isinstance(nome, dict):
+        nome = _campo(nome, ("name", "nome", "title"), 0)
+    nome = str(nome or "").strip()
+    milhas = _valor_num(_campo(item, _H_MILHAS))
+    taxa = _valor_num(_campo(item, _H_TAXA))
+    quarto = ""
+    quartos = _campo(item, _H_QUARTOS, 0)
+    if isinstance(quartos, list):   # cada quarto com o seu preço: vale o de menos pontos
+        opcoes = []
+        for q in quartos:
+            if not isinstance(q, dict):
+                continue
+            opcoes.append((_valor_num(_campo(q, _H_MILHAS)), _valor_num(_campo(q, _H_TAXA)),
+                           str(_campo(q, _H_QUARTO, 0) or "").strip()))
+        com_pontos = sorted([o for o in opcoes if o[0]], key=lambda o: o[0])
+        escolhido = com_pontos[0] if com_pontos else (opcoes[0] if opcoes else None)
+        if escolhido:
+            if not milhas and escolhido[0]:
+                milhas, taxa = escolhido[0], escolhido[1] if escolhido[1] is not None else taxa
+            quarto = escolhido[2] if isinstance(escolhido[2], str) else ""
+    if not nome and not milhas:
+        return None
+    if not quarto:   # sem lista de quartos: o quarto ou o regime (café da manhã…) do próprio hotel
+        sozinho = _campo(item, ("roomname", "roomtype", "room", "board", "boardname", "regime", "mealplan"), 0)
+        quarto = sozinho.strip() if isinstance(sozinho, str) else ""
+    estrelas = _valor_num(_campo(item, _H_ESTRELAS))
+    estrelas = int(round(estrelas)) if estrelas and 1 <= estrelas <= 5 else None
+    lugar = _campo(item, _H_LUGAR)
+    if isinstance(lugar, dict):
+        lugar = ", ".join(str(v) for v in lugar.values() if isinstance(v, str) and v.strip())
+    provedor = str(_campo(item, ("provider", "source", "program", "provedor"), 0) or padrao_provedor).strip().lower()
+    provedor = next((p for p in PROVEDORES if p in provedor), provedor)
+    reais = _valor_num(_campo(item, _H_REAIS))
+    if reais is not None and milhas and abs(reais - milhas) < 0.01:   # "price" era os pontos
+        reais = None
+    milhas_int = int(round(milhas)) if milhas and milhas > 0 else None
+    return Hotel(chave="", nome=nome or "Hotel sem nome", provedor=provedor, milhas=milhas_int,
+                 taxa=round(taxa or 0.0, 2) if taxa and taxa > 0 else 0.0, reais=reais if reais and reais > 0 else None,
+                 estrelas=estrelas, foto=_url(_campo(item, _H_FOTO)), lugar=str(lugar or "").strip()[:140],
+                 quarto=quarto[:80])
+
+
+def hoteis_cartoes(db: Session, busca: BuscaVoeMilhas | None, tipo_preco: str = "B2C", ver_custo: bool = False,
+                   limite: int = 200) -> list[Hotel]:
+    """Os hotéis de uma busca para os cartões da tela: nome, provedor, pontos, taxas, estrelas e foto (o que a
+    resposta trouxer), com o preço de venda pela Lista de preços do programa do provedor. Os de menos pontos
+    primeiro."""
+    from .mvo import precos
+    from .mvo.contas import resumo_por_programa
+
+    if busca is None:
+        return []
+    pedidos = parametros_de(busca).get("providers") or []
+    padrao = str(pedidos[0]) if len(pedidos) == 1 else ""
+    tipo_preco = tipo_preco if tipo_preco in TIPOS_NEGOCIO else "B2C"
+    agencia = None if tipo_preco == "B2C" else Agencia(tipo_negocio=tipo_preco)
+    custos = {r["programa"]: r["custo_medio"] for r in resumo_por_programa(db)} if ver_custo else {}
+    nomes: dict = {}
+    sugestoes: dict = {}
+    hoteis = []
+    for i, item in enumerate(_lista_de_hoteis(resposta_de(busca))[:limite]):
+        if not isinstance(item, dict):
+            continue
+        h = _hotel_de(item, padrao)
+        if h is None:
+            continue
+        h.busca_id = busca.id
+        h.chave = f"{busca.id}-{i}"
+        nome_api = PROVEDOR_PROGRAMA.get(h.provedor)
+        h.programa = programa_do_mvo(db, nome_api, nomes) if nome_api else ""
+        if h.programa and h.milhas:
+            if h.programa not in sugestoes:
+                sugestoes[h.programa] = precos.sugerir_preco(db, h.programa, 1000, agencia)
+            s = sugestoes[h.programa]
+            if s is not None and s.milheiro:
+                h.valor_milhas = round(h.milhas / 1000 * s.milheiro * (1 + s.markup_pct / 100) + s.markup_valor, 2)
+                h.acima_do_limite = bool(s.limite_pontos and h.milhas > s.limite_pontos)
+            if custos.get(h.programa):
+                h.custo = round(h.milhas / 1000 * custos[h.programa], 2)
+        hoteis.append(h)
+    return ordenar_hoteis(hoteis)
+
+
+def ordenar_hoteis(hoteis: list[Hotel]) -> list[Hotel]:
+    return sorted(hoteis, key=lambda h: (h.milhas is None, h.milhas or 0, h.taxa, h.nome))
+
+
+def hoteis_das_buscas(db: Session, buscas, tipo_preco: str = "B2C", ver_custo: bool = False) -> list[Hotel]:
+    saida: list[Hotel] = []
+    for b in buscas:
+        saida += hoteis_cartoes(db, b, tipo_preco, ver_custo)
+    return ordenar_hoteis(saida)
+
+
 # ---------------------------------------------------------------- uso
 
 

@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% from "_macros.html" import canhoto, botoes_envio, botoes_confirmacao, botoes_pagina %}
 {% from "_blocos.html" import blocos_organizaveis, botao_organizar with context %}
+{% from "mvo/_busca_hoteis.html" import busca_hoteis with context %}
 {% block titulo %}Fila de envio{% endblock %}
 {% block conteudo %}
 <div class="topo">
@@ -44,59 +45,47 @@
 {% endif %}
 {% endset %}
 
+{% if cartao_vm or cartao_ht %}{% include "portal/_icones.html" %}{% endif %}
 {% set bloco_voemilhas %}
-{# o Voe Milhas com a busca de voos ali mesmo; o resultado abre na tela Buscar voos (/voos) #}
+{# o Voe Milhas com a busca de voos ali mesmo, no desenho da tela Buscar voos; o resultado abre lá (/voos), já buscando #}
 {% if cartao_vm %}{% set vm = cartao_vm %}
-<form class="cartao vm-cartao" method="get" action="/voos" data-vm-fila><input type="hidden" name="auto" value="1">
+<section class="cartao vm-cartao pt pt-fila" aria-labelledby="titulo-vm-fila">
   <div class="vm-cartao-topo">
     <span class="atalho-icone tom-voemilhas" aria-hidden="true"><svg><use href="#i-plane"/></svg></span>
-    <div class="vm-cartao-nome"><b>Voe Milhas</b><small>voos em milhas · <a href="/voos/hoteis">hotéis em milhas</a></small></div>
+    <div class="vm-cartao-nome"><b id="titulo-vm-fila">Passagens em milhas</b><small>Voe Milhas · abre em Buscar voos</small></div>
     <span class="vm-cartao-saldo">{% if vm.saldo is not none %}Créditos: <b>{{ vm.saldo|pontos }}</b>{% endif %}</span>
   </div>
   {% if not vm.configurada %}
   <p class="aviso alerta" style="margin:.2rem 0 0">O Voe Milhas ainda não está ligado. <a href="/configuracoes/voemilhas">Colar a chave em Configurações → Voe Milhas</a>.</p>
   {% else %}
   {% if vm.recusada %}<p class="aviso alerta" style="margin:.2rem 0 .6rem">O Voe Milhas recusou o último pedido: falta liberar o IP do MVO.{% if vm.configura %} <a href="/configuracoes/voemilhas">Ver o IP</a>.{% endif %}</p>{% endif %}
-  <div class="vm-grade">
-    <div class="vm-trecho">
-      <div><label for="vm-origem">Saindo de *</label><input id="vm-origem" name="origem" list="lista-aeroportos" placeholder="FOR" required autocomplete="off"></div>
-      <button type="button" class="vm-trocar" data-vm-trocar aria-label="Trocar origem e destino" title="Trocar origem e destino"><svg aria-hidden="true"><use href="#i-plane"/></svg></button>
-      <div><label for="vm-destino">Indo para *</label><input id="vm-destino" name="destino" list="lista-aeroportos" placeholder="GRU" required autocomplete="off"></div>
-    </div>
-    <div><label for="vm-passageiros">Passageiros</label><input id="vm-passageiros" name="passageiros" type="number" min="1" max="9" value="1"></div>
-    <div class="vm-datas">
-      <div><label for="vm-ida">Ida *</label><input id="vm-ida" name="data_ida" type="date" min="{{ vm.hoje.isoformat() }}" required></div>
-      <div><label for="vm-volta">Volta</label><input id="vm-volta" name="data_volta" type="date" min="{{ vm.hoje.isoformat() }}"></div>
-    </div>
-    <div><label for="vm-cabine">Cabine</label>
-      <select id="vm-cabine" name="cabine">{% for chave, nome in vm.cabines.items() %}<option value="{{ chave }}">{{ nome }}</option>{% endfor %}</select></div>
-    <div class="vm-programas"><span class="rotulo-campo">Programa</span>
-      <div class="chips">{% for chave, nome in vm.programas.items() %}<label class="chip-check"><input type="checkbox" name="programa" value="{{ chave }}" {{ 'checked' if chave in vm.marcados }}><span>{{ chave }}</span></label>{% endfor %}</div>
-      <div class="vm-para"><label for="vm-para">Preço para</label>
-        <select id="vm-para" name="para">{% for chave, nome in vm.tipos.items() %}<option value="{{ chave }}" {{ 'selected' if chave == 'B2C' }}>{{ nome }}</option>{% endfor %}</select></div>
-    </div>
-    <div class="vm-buscar"><button class="btn primario">Buscar</button>
-      <small class="muted" data-vm-custo>até 0 créditos</small></div>
-  </div>
+  <div class="aviso erro" data-erro role="alert" hidden></div>
+  {% with bv={"acao": "/voos", "metodo": "get", "fila": true}, f=vm.f, tipo="ida_volta", companhias=vm.companhias,
+          programas=vm.programas, tipos_negocio=vm.tipos, para="B2C", cabines=vm.cabines, hoje=vm.hoje,
+          disponivel=vm.disponivel, lugar=none %}{% include "mvo/_busca_voos_form.html" %}{% endwith %}
   {% endif %}
-</form>
+</section>
+{% if vm.configurada %}
 <script>
-(() => {
-  const form = document.querySelector('[data-vm-fila]');
-  if (!form || !form.querySelector('[name=data_ida]')) return;
-  const custo = form.querySelector('[data-vm-custo]');
-  const conta = () => {
-    const n = form.querySelectorAll('input[name=programa]:checked').length * (form.querySelector('#vm-volta').value ? 2 : 1);
-    custo.textContent = `pode gastar até ${n} crédito${n === 1 ? '' : 's'}`;
-  };
-  form.addEventListener('change', conta); form.addEventListener('input', conta); conta();
-  form.querySelector('[data-vm-trocar]').addEventListener('click', () => {
-    const a = form.querySelector('#vm-origem'), b = form.querySelector('#vm-destino');
-    [a.value, b.value] = [b.value, a.value];
-  });
-  form.addEventListener('submit', () => { const b = form.querySelector('.vm-buscar .btn'); setTimeout(() => { b.disabled = true; b.textContent = 'Buscando…'; }, 0); });
-})();
+window.BUSCA_VOOS = {aeroportos: {{ vm.aeroportos|tojson }}, nacionais: {{ vm.nacionais|tojson }},
+  soInternacional: {{ vm.so_internacional|tojson }}, soFormulario: true};
 </script>
+<script src="/static/busca-voos.js?v={{ versao }}" defer></script>
+{% endif %}
+{% endif %}
+{% endset %}
+
+{% set bloco_hoteis %}
+{# buscar hotéis ali mesmo: em reais (Google Hotels) ou em milhas (Voe Milhas), no desenho da busca de voos #}
+{% if cartao_ht %}
+<section class="cartao vm-cartao pt pt-fila ht-fila" aria-labelledby="titulo-ht-fila">
+  <div class="vm-cartao-topo">
+    <span class="atalho-icone tom-hoteis" aria-hidden="true"><svg><use href="#i-bed-double"/></svg></span>
+    <div class="vm-cartao-nome"><b id="titulo-ht-fila">Hotéis</b><small>{{ "em reais ou em milhas" if cartao_ht.modos|length > 1 else ("em reais · Google Hotels" if cartao_ht.modos[0] == "reais" else "em milhas · Voe Milhas") }}</small></div>
+  </div>
+  {{ busca_hoteis(cartao_ht) }}
+</section>
+<script src="/static/busca-hoteis.js?v={{ versao }}" defer></script>
 {% endif %}
 {% endset %}
 
@@ -269,5 +258,5 @@
 {% endset %}
 
 {% include "_aeroportos.html" %}
-{{ blocos_organizaveis("fila", {"buscas": bloco_buscas, "voemilhas": bloco_voemilhas, "numeros": bloco_numeros, "lista": bloco_lista}, rodape=False) }}
+{{ blocos_organizaveis("fila", {"buscas": bloco_buscas, "voemilhas": bloco_voemilhas, "hoteis": bloco_hoteis, "numeros": bloco_numeros, "lista": bloco_lista}, rodape=False) }}
 {% endblock %}
