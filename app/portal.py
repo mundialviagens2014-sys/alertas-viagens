@@ -16,6 +16,7 @@ from datetime import date, datetime, timedelta
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from . import aeroportos
 from . import voemilhas as vm
 from .models_mvo import Agencia, BuscaPortal, BuscaVoeMilhas, ContaPortal, PedidoEmissao
 from .servicos import conferir_senha, gerar_hash_senha, gravar_estado, ler_estado
@@ -215,6 +216,14 @@ COMPANHIAS = {   # programa do Voe Milhas → (companhia que a agência reconhec
 ORDEM = ("Azul", "Latam", "Smiles", "TAP", "AA")
 
 
+SO_INTERNACIONAL = ("TAP",)   # programas que ficam de fora quando origem e destino são no Brasil
+
+
+def nacional(origem: str, destino: str) -> bool:
+    """Os dois aeroportos no Brasil (pela lista do MVO; código desconhecido conta como de fora)."""
+    return (origem or "").upper() in aeroportos.BRASIL and (destino or "").upper() in aeroportos.BRASIL
+
+
 def companhia(programa: str) -> str:
     return COMPANHIAS.get(programa, (programa, ""))[0]
 
@@ -256,6 +265,10 @@ def planejar(db: Session, conta: ContaPortal, *, origem: str, destino: str, ida:
     except vm.FalhaVoeMilhas as e:
         raise FalhaPortal(str(e)) from e
     escolhidos = [p for p in ORDEM if p in base["programs"]] + [p for p in base["programs"] if p not in ORDEM]
+    if nacional(base["origin"], base["destination"]):   # a TAP não faz voo dentro do Brasil: não gasta consulta
+        escolhidos = [p for p in escolhidos if p not in SO_INTERNACIONAL]
+        if not escolhidos:
+            raise FalhaPortal("A TAP não faz voos dentro do Brasil. Marque outra companhia.")
     plano = {"pedido": {"origem": base["origin"], "destino": base["destination"], "ida": ida.isoformat(),
                         "volta": volta.isoformat() if volta else None, "passageiros": base["passengers"],
                         "cabine": base["cabin"]},
@@ -282,37 +295,60 @@ def etapas_publicas(linha: BuscaPortal) -> list[dict]:
              "menor": e.get("menor"), "recado": e.get("recado")} for i, e in enumerate(plano["etapas"])]
 
 
+def _gravar_etapa(db: Session, linha: BuscaPortal, i: int, mudancas: dict, so_se: str | None = None,
+                  creditos: int = 0) -> bool:
+    """Grava o que mudou numa etapa, com a linha travada (as companhias rodam ao mesmo tempo, cada uma num pedido;
+    sem a trava, uma resposta apagaria a outra). Com `so_se`, só grava se a etapa ainda estiver nesse estado."""
+    db.commit()
+    db.refresh(linha, with_for_update=True)
+    plano = _plano(linha)
+    if plano is None or not 0 <= i < len(plano["etapas"]):
+        db.rollback()
+        return False
+    e = plano["etapas"][i]
+    if so_se is not None and e["estado"] != so_se:
+        db.rollback()
+        return False
+    e.update(mudancas)
+    linha.etapas = json.dumps(plano)
+    linha.creditos = (linha.creditos or 0) + creditos
+    db.commit()
+    return True
+
+
 def rodar_etapa(db: Session, conta: ContaPortal, linha: BuscaPortal, i: int) -> dict:
-    """Roda a etapa i (uma companhia num sentido), se ainda não rodou. Erro numa companhia não para as outras."""
+    """Roda a etapa i (uma companhia num sentido), se ainda não rodou. Pode rodar ao mesmo tempo que as outras
+    etapas da busca. Erro numa companhia não para as outras."""
     plano = _plano(linha)
     if plano is None or not 0 <= i < len(plano["etapas"]):
         raise FalhaPortal("Etapa inválida.")
-    e = plano["etapas"][i]
-    if e["estado"] == "esperando":
-        conf = vm.configuracao(db)
-        parametros = _parametros_da_etapa(plano, e)
-        if conta.status != "ativa" or not _disponivel(db, conf):
-            e.update(estado="erro", recado="Busca indisponível agora.")
-        elif _custa(db, parametros, conf) > restantes(db, conta):
-            e.update(estado="erro", recado="Acabaram os créditos do mês.")
+    if plano["etapas"][i]["estado"] != "esperando" or not _gravar_etapa(db, linha, i, {"estado": "buscando"},
+                                                                         so_se="esperando"):
+        return etapas_publicas(linha)[i]
+    e = _plano(linha)["etapas"][i]
+    conf = vm.configuracao(db)
+    parametros = _parametros_da_etapa(plano, e)
+    creditos = 0
+    if conta.status != "ativa" or not _disponivel(db, conf):
+        mudancas = {"estado": "erro", "recado": "Busca indisponível agora."}
+    elif _custa(db, parametros, conf) > restantes(db, conta):
+        mudancas = {"estado": "erro", "recado": "Acabaram os créditos do mês."}
+    else:
+        try:
+            busca = vm.buscar_voos(db, origem=parametros["origin"], destino=parametros["destination"],
+                                   data=date.fromisoformat(parametros["departureDate"]),
+                                   passageiros=parametros["passengers"], cabine=parametros["cabin"],
+                                   programas=parametros["programs"], usuario=f"Portal: {conta.nome_agencia}"[:120],
+                                   conf=conf)
+        except vm.FalhaVoeMilhas as falha:
+            mudancas = {"estado": "erro", "recado": _recado_para_agencia(falha)}
         else:
-            try:
-                busca = vm.buscar_voos(db, origem=parametros["origin"], destino=parametros["destination"],
-                                       data=date.fromisoformat(parametros["departureDate"]),
-                                       passageiros=parametros["passengers"], cabine=parametros["cabin"],
-                                       programas=parametros["programs"], usuario=f"Portal: {conta.nome_agencia}"[:120],
-                                       conf=conf)
-            except vm.FalhaVoeMilhas as falha:
-                e.update(estado="erro", recado=_recado_para_agencia(falha))
-            else:
-                creditos = 0 if busca.do_cache else busca.creditos
-                linha.creditos = (linha.creditos or 0) + creditos
-                lista = voos(db, conta, busca)
-                precos = [v.venda_por_passageiro for v in lista if v.venda_por_passageiro is not None]
-                e.update(estado="ok" if lista else "vazio", busca=busca.id, voos=len(lista), creditos=creditos,
-                         menor=min(precos) if precos else None)
-        linha.etapas = json.dumps(plano)
-        db.flush()
+            creditos = 0 if busca.do_cache else busca.creditos
+            lista = voos(db, conta, busca)
+            precos = [v.venda_por_passageiro for v in lista if v.venda_por_passageiro is not None]
+            mudancas = {"estado": "ok" if lista else "vazio", "busca": busca.id, "voos": len(lista),
+                        "creditos": creditos, "menor": min(precos) if precos else None}
+    _gravar_etapa(db, linha, i, mudancas, creditos=creditos)
     return etapas_publicas(linha)[i]
 
 

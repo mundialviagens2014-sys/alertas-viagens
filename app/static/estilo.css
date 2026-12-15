@@ -3384,3 +3384,9 @@ body.com-total .pt-pagina { padding-bottom: 7rem; }
   .pv-voo.chegando { animation-name: pt-aparecer; }
   .pv-total { transition-property: opacity; }
 }
+.pt-cia.fora { opacity: .4; cursor: not-allowed; border-style: dashed; }
+.pt-cia.fora input { cursor: not-allowed; }
+.pt-cia.fora .pt-cia-nome { text-decoration: line-through; text-decoration-thickness: 2px; }
+.pt-nota { margin: .7rem 0 0; font-size: .84rem; color: var(--tinta-2, #5a6782); }
+.pt-nota[hidden] { display: none; }
+.pt-datas, .pt-datas input[type=date] { cursor: pointer; }

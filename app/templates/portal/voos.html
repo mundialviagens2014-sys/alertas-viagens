@@ -30,6 +30,7 @@
       </label>
       {% endfor %}
     </fieldset>
+    <p class="pt-nota" data-so-internacional hidden>Voo dentro do Brasil: a TAP fica de fora, porque não faz voos nacionais.</p>
     <button type="button" class="pt-link" data-todas>Desmarcar todas</button>
 
     <div class="pt-modo" role="radiogroup" aria-label="Tipo de viagem">
@@ -168,6 +169,12 @@
   var todas = form.querySelector('[data-todas]');
   var volta = form.querySelector('[data-volta]'), dataVolta = document.getElementById('data_volta');
   var dataIda = document.getElementById('data_ida');
+  var NACIONAIS = {{ nacionais|tojson }}, SO_INTERNACIONAL = {{ so_internacional|tojson }};
+  var codigoDe = function (k) {   /* o código escolhido na lista, ou as 3 letras digitadas */
+    var c = form.querySelectorAll('[data-lugar]')[k], cod = c.querySelector('input[type="hidden"]').value;
+    var txt = c.querySelector('input[type="text"]').value.trim();
+    return (cod || (/^[a-z]{3}$/i.test(txt) ? txt : '')).toUpperCase();
+  };
   var semAcento = function (s) { return (s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase(); };
 
   /* ---------- tipo de viagem, companhias e créditos ---------- */
@@ -179,18 +186,46 @@
     dataVolta.required = idaVolta;
     if (!idaVolta) dataVolta.value = '';
     document.querySelector('[data-rotulo-datas]').textContent = idaVolta ? 'Ida e volta' : 'Ida';
+    var nac = NACIONAIS.indexOf(codigoDe(0)) !== -1 && NACIONAIS.indexOf(codigoDe(1)) !== -1;
+    cias.forEach(function (c) {   /* rota dentro do Brasil: a TAP fica de fora (não faz voo nacional) */
+      if (SO_INTERNACIONAL.indexOf(c.value) === -1) return;
+      var rotulo = c.closest('.pt-cia');
+      if (nac && !c.disabled) { c.dataset.antes = c.checked ? '1' : ''; c.checked = false; c.disabled = true; }
+      else if (!nac && c.disabled) { c.disabled = false; c.checked = c.dataset.antes === '1'; }
+      rotulo.classList.toggle('fora', nac);
+      rotulo.title = nac ? 'A TAP não faz voos dentro do Brasil' : '';
+    });
+    var aviso = form.querySelector('[data-so-internacional]');
+    aviso.hidden = !nac;
     var marcadas = cias.filter(function (c) { return c.checked; }).length;
     var n = marcadas * (idaVolta ? 2 : 1);
     max.textContent = n + (n === 1 ? ' crédito' : ' créditos');
-    todas.textContent = marcadas === cias.length ? 'Desmarcar todas' : 'Marcar todas';
+    var possiveis = cias.filter(function (c) { return !c.disabled; }).length;
+    todas.textContent = marcadas === possiveis ? 'Desmarcar todas' : 'Marcar todas';
   }
   todas.addEventListener('click', function () {
-    var marcar = cias.some(function (c) { return !c.checked; });
-    cias.forEach(function (c) { c.checked = marcar; });
+    var livres = cias.filter(function (c) { return !c.disabled; });
+    var marcar = livres.some(function (c) { return !c.checked; });
+    livres.forEach(function (c) { c.checked = marcar; });
     atualizar();
   });
   form.addEventListener('change', atualizar);
-  dataIda.addEventListener('change', function () { dataVolta.min = dataIda.value || dataVolta.min; });
+  /* datas: o calendário abre assim que toca no campo; escolhida a ida, já abre o da volta */
+  function abrirCalendario(campo) { try { if (campo.showPicker) campo.showPicker(); } catch (e) { /* o navegador não deixou */ } }
+  [dataIda, dataVolta].forEach(function (campo) {
+    campo.addEventListener('click', function () { abrirCalendario(campo); });
+    campo.addEventListener('focus', function () { abrirCalendario(campo); });
+  });
+  form.querySelector('.pt-datas').addEventListener('click', function (ev) {
+    if (ev.target.tagName === 'INPUT') return;
+    var campo = !dataIda.value || volta.hidden ? dataIda : dataVolta;
+    campo.focus();
+  });
+  dataIda.addEventListener('change', function () {
+    dataVolta.min = dataIda.value || dataVolta.min;
+    if (dataVolta.value && dataIda.value && dataVolta.value < dataIda.value) dataVolta.value = '';
+    if (!volta.hidden && dataIda.value && !dataVolta.value) setTimeout(function () { dataVolta.focus(); }, 60);
+  });
 
   /* ---------- De / Para: lista de aeroportos ---------- */
   var caixas = Array.prototype.slice.call(form.querySelectorAll('[data-lugar]'));
@@ -198,7 +233,7 @@
     var texto = caixa.querySelector('input[type="text"]'), codigo = caixa.querySelector('input[type="hidden"]');
     var lista = caixa.querySelector('.pt-sugestoes'), ativo = -1, achados = [];
     function fechar() { lista.hidden = true; texto.setAttribute('aria-expanded', 'false'); ativo = -1; }
-    function escolher(a) { codigo.value = a[0]; texto.value = a[1]; fechar(); }
+    function escolher(a) { codigo.value = a[0]; texto.value = a[1]; fechar(); atualizar(); }
     function mostrar() {
       var q = semAcento(texto.value.trim());
       codigo.value = '';
@@ -247,6 +282,7 @@
     var a = caixas[0].querySelectorAll('input'), b = caixas[1].querySelectorAll('input');
     for (var k = 0; k < 2; k++) { var t = a[k].value; a[k].value = b[k].value; b[k].value = t; }
     trocar.classList.toggle('virado');
+    atualizar();
   });
 
   /* ---------- resultados: lista, filtros, ordem e escolha ---------- */
@@ -436,21 +472,28 @@
     andamento.classList.remove('pronto', 'saindo'); andamento.hidden = false;
     andar(0, plano.etapas.length);
     resumoBusca.scrollIntoView({ block: 'start', behavior: 'smooth' });
-    var total = plano.etapas.length, voos = 0, porCia = {};
-    plano.companhias.forEach(function (c) { porCia[c.programa] = { programa: c.programa, voos: 0, menor: null, feitas: 0, ok: 0, erros: 0, recado: null }; });
+    var total = plano.etapas.length, voos = 0, porCia = {}, prontas = 0, proximaEtapa = 0, rodando = 0;
+    var AO_MESMO_TEMPO = 6;   /* as companhias buscam juntas: o tempo total é o da mais lenta, não a soma */
+    plano.companhias.forEach(function (c) { porCia[c.programa] = { programa: c.programa, voos: 0, menor: null, feitas: 0, ok: 0, erros: 0, rodando: 0, recado: null }; });
     var quantas = function (p) { return plano.etapas.filter(function (e) { return e.programa === p; }).length; };
-    function proxima(i) {
-      if (i >= total) {
-        buscando = false;
-        tituloAnd.textContent = voos ? 'Busca concluída · ' + voos + (voos === 1 ? ' voo encontrado' : ' voos encontrados') : 'Busca concluída · nenhum voo nesta data';
-        andamento.classList.add('pronto');
-        botao.disabled = false; botao.classList.remove('carregando'); botao.querySelector('span').textContent = 'Buscar voos';
-        aplicar(); escolherMaisBaratos();
-        return;
-      }
+    function tituloAgora() {
+      var buscandoAgora = plano.companhias.filter(function (c) { return porCia[c.programa].rodando > 0; })
+        .map(function (c) { return c.companhia; });
+      tituloAnd.textContent = (buscandoAgora.length ? 'Buscando ' + buscandoAgora.join(', ') + '…' : 'Buscando…') +
+        ' (' + prontas + '/' + total + ' concluídas)';
+    }
+    function terminar() {
+      buscando = false;
+      tituloAnd.textContent = voos ? 'Busca concluída · ' + voos + (voos === 1 ? ' voo encontrado' : ' voos encontrados') : 'Busca concluída · nenhum voo nesta data';
+      andamento.classList.add('pronto');
+      botao.disabled = false; botao.classList.remove('carregando'); botao.querySelector('span').textContent = 'Buscar voos';
+      aplicar(); escolherMaisBaratos();
+    }
+    function rodar(i) {
       var e = plano.etapas[i], agg = porCia[e.programa];
+      rodando++; agg.rodando++;
       pintarCia({ programa: e.programa, estado: 'buscando' });
-      tituloAnd.textContent = 'Buscando ' + e.companhia + (temVolta ? (e.sentido === 'volta' ? ' (volta)' : ' (ida)') : '') + '… (' + (i + 1) + '/' + total + ')';
+      tituloAgora();
       fetch('/portal/voos/' + plano.id + '/etapa/' + i, { method: 'POST', headers: { 'x-requested-with': 'fetch' }, credentials: 'same-origin' })
         .then(function (resp) { return resp.json(); })
         .then(function (res) {
@@ -465,15 +508,18 @@
         })
         .catch(function () { agg.erros++; agg.recado = 'Sem conexão'; })
         .then(function () {
-          agg.feitas++;
+          rodando--; agg.rodando--; agg.feitas++; prontas++;
           var fim = agg.feitas >= quantas(e.programa);
-          pintarCia({ programa: e.programa, voos: agg.voos, menor: agg.menor, recado: agg.recado,   /* a ida já trouxe voos: mostra enquanto a volta espera */
-                      estado: agg.ok ? 'ok' : !fim ? 'esperando' : agg.erros === agg.feitas ? 'erro' : 'vazio' });
-          andar(i + 1, total);
-          proxima(i + 1);
+          pintarCia({ programa: e.programa, voos: agg.voos, menor: agg.menor, recado: agg.recado,   /* a ida já trouxe voos: mostra enquanto a volta busca */
+                      estado: agg.rodando ? 'buscando' : agg.ok ? 'ok' : !fim ? 'esperando' : agg.erros === agg.feitas ? 'erro' : 'vazio' });
+          andar(prontas, total);
+          if (prontas >= total) { terminar(); return; }
+          tituloAgora();
+          if (proximaEtapa < total) rodar(proximaEtapa++);
         });
     }
-    proxima(0);
+    if (!total) { terminar(); return; }
+    while (proximaEtapa < total && rodando < AO_MESMO_TEMPO) rodar(proximaEtapa++);
   }
 
   form.addEventListener('submit', function (ev) {

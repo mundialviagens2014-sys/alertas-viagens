@@ -509,7 +509,7 @@ def test_busca_de_voos_pela_tela(db, equipe, falso):
                                            "data_volta": VOLTA.isoformat(), "passageiros": "1",
                                            "programa": ["Smiles", "Latam", "Azul"]})
     assert r.status_code == 200 and len(falso.pedidos) == 2
-    assert [json.loads(p.content)["origin"] for p in falso.pedidos] == ["FOR", "GRU"]
+    assert sorted(json.loads(p.content)["origin"] for p in falso.pedidos) == ["FOR", "GRU"]   # ida e volta juntas
     assert "Ida: 2 voos, 2 créditos." in r.text and "Volta: 2 voos, 2 créditos." in r.text
     assert "Ida · Fortaleza (FOR) → São Paulo (GRU)" in r.text and "Volta · São Paulo (GRU) → Fortaleza (FOR)" in r.text
     assert "G3 1612" in r.text and "24.500" in r.text and "R$ 538,92" in r.text     # 24,5 milheiros × R$ 20 + R$ 48,92
@@ -837,3 +837,16 @@ def test_hotel_da_pesquisa_vira_promocao_para_mandar(db, equipe):
     # sem preço não vira promoção
     assert "não tem preço" in adm.post("/hoteis/promocao", data={"nome": "Sem preço", "cidade": "Recife"}).text
     assert db.query(Promocao).count() == 1 and db.query(Cliente).count() == 1
+
+
+def test_mvo_tira_a_tap_de_voo_nacional(db, equipe, falso):
+    emissor = equipe["emissor"]
+    r = emissor.post("/voos/buscar", data={"origem": "FOR", "destino": "GRU", "data_ida": IDA.isoformat(),
+                                           "programa": ["Smiles", "TAP"]})
+    assert "a TAP ficou de fora" in r.text
+    assert [json.loads(p.content)["programs"] for p in falso.pedidos] == [["Smiles"]]
+    r = emissor.post("/voos/buscar", data={"origem": "FOR", "destino": "GRU", "data_ida": IDA.isoformat(), "programa": ["TAP"]})
+    assert "A TAP não faz voos dentro do Brasil" in r.text and len(falso.pedidos) == 1
+    emissor.post("/voos/buscar", data={"origem": "FOR", "destino": "LIS", "data_ida": IDA.isoformat(),
+                                       "programa": ["Smiles", "TAP"]})
+    assert json.loads(falso.pedidos[-1].content)["programs"] == ["Smiles", "TAP"]

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import logging
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 from urllib.parse import urlencode
 
@@ -102,6 +103,22 @@ def _sentido(nome: str, busca: BuscaVoeMilhas | None, voos: list) -> dict | None
     return sentido
 
 
+_em_paralelo = ThreadPoolExecutor(max_workers=4, thread_name_prefix="voemilhas")
+
+
+def _buscar_volta(parametros: dict) -> tuple[int | None, str]:
+    """A busca da volta, numa ligação própria ao banco (roda junto com a da ida). Devolve (id da busca, "cache" ou
+    "") ou (None, o recado do erro)."""
+    from ..database import SessionLocal
+
+    with SessionLocal() as outra:
+        try:
+            busca = vm.buscar_voos(outra, **parametros)
+        except vm.FalhaVoeMilhas as e:
+            return None, str(e)
+        return busca.id, "cache" if busca.do_cache else ""
+
+
 @rotas.get("/voos", response_class=HTMLResponse)
 def tela_voos(request: Request, ida: Inteiro = 0, volta: Inteiro = 0, origem: str = "", destino: str = "",
               data_ida: str = "", data_volta: str = "", passageiros: Inteiro = 1, cabine: str = "economy",
@@ -162,23 +179,39 @@ def buscar_voos(request: Request, origem: str = Form(""), destino: str = Form(""
         avisar(request, "A volta não pode ser antes da ida.", "erro")
         return voltar(de_volta)
 
+    from ..portal import SO_INTERNACIONAL, nacional
+
+    if nacional(cod_origem, cod_destino) and any(p in SO_INTERNACIONAL for p in programas):
+        programas = [p for p in programas if p not in SO_INTERNACIONAL]   # a TAP não faz voo dentro do Brasil
+        if not programas:
+            avisar(request, "A TAP não faz voos dentro do Brasil. Marque outro programa.", "erro")
+            return voltar(de_volta)
+        avisar(request, "Voo dentro do Brasil: a TAP ficou de fora da busca (não faz voos nacionais).")
     comum = dict(passageiros=passageiros, cabine=cabine, programas=programas, usuario=usuario.nome,
                  forcar=bool(forcar), conf=conf)
+    # ida e volta ao mesmo tempo: a volta roda noutra linha de execução, com a própria ligação ao banco
+    tarefa_volta = None
+    if volta is not None:
+        tarefa_volta = _em_paralelo.submit(_buscar_volta, dict(comum, origem=cod_destino, destino=cod_origem, data=volta))
     try:
         busca_ida = vm.buscar_voos(db, origem=cod_origem, destino=cod_destino, data=ida, **comum)
     except vm.FalhaVoeMilhas as e:
+        if tarefa_volta is not None:
+            tarefa_volta.result()
         avisar(request, str(e), "erro")
         return voltar(de_volta)
     avisar(request, _recado("Ida", busca_ida))
     destino_final = {"ida": busca_ida.id, "para": para}
     busca_volta = None
-    if volta is not None:
-        try:
-            busca_volta = vm.buscar_voos(db, origem=cod_destino, destino=cod_origem, data=volta, **comum)
+    if tarefa_volta is not None:
+        volta_id, falha = tarefa_volta.result()
+        busca_volta = db.get(BuscaVoeMilhas, volta_id) if volta_id else None
+        if busca_volta is not None:
+            busca_volta.do_cache = falha == "cache"
             destino_final["volta"] = busca_volta.id
             avisar(request, _recado("Volta", busca_volta))
-        except vm.FalhaVoeMilhas as e:
-            avisar(request, f"A ida foi buscada, mas a volta não: {e}", "erro")
+        else:
+            avisar(request, f"A ida foi buscada, mas a volta não: {falha}", "erro")
             destino_final["data_volta"] = volta.isoformat()
     if volta is None or busca_volta is not None:   # busca completa: o mais barato vai para a Fila de envio, para conferir
         _mais_barato_para_a_fila(request, db, busca_ida, busca_volta, usuario)

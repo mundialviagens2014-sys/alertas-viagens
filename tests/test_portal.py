@@ -286,3 +286,40 @@ def test_busca_companhia_por_companhia_pela_pagina(db, falso):
     r = site.post("/portal/voos/buscar", data={**dados, "destino": "REC"}, headers=fetch)
     assert "pode gastar até 6 créditos e restam 6" not in r.text   # 6 cabe nos 6 que sobram
     assert r.status_code == 200
+
+
+def test_tap_fica_de_fora_em_voo_nacional(db, falso):
+    site, admin = _navegador(), _admin()
+    _cadastrar(site)
+    _aprovar(db, admin)
+    fetch = {"x-requested-with": "fetch"}
+    dados = {"data_ida": IDA.isoformat(), "tipo": "ida", "passageiros": "1", "cabine": "economy"}
+    plano = site.post("/portal/voos/buscar", headers=fetch,
+                      data={**dados, "origem": "FOR", "destino": "GRU", "programa": ["Smiles", "TAP"]}).json()
+    assert [e["programa"] for e in plano["etapas"]] == ["Smiles"]          # nacional: sem a TAP
+    assert [c["companhia"] for c in plano["companhias"]] == ["GOL"]
+    r = site.post("/portal/voos/buscar", headers=fetch, data={**dados, "origem": "FOR", "destino": "GRU", "programa": ["TAP"]})
+    assert r.status_code == 400 and "A TAP não faz voos dentro do Brasil" in r.json()["erro"]
+    plano = site.post("/portal/voos/buscar", headers=fetch,
+                      data={**dados, "origem": "FOR", "destino": "LIS", "programa": ["Smiles", "TAP"]}).json()
+    assert [e["programa"] for e in plano["etapas"]] == ["Smiles", "TAP"]   # internacional: com a TAP
+    tela = site.get("/portal/voos").text
+    assert "a TAP fica de fora" in tela and '"FOR"' in tela.split("NACIONAIS =")[1][:900]
+    assert "showPicker" in tela   # o calendário abre sozinho ao tocar na data
+
+
+def test_etapa_nao_roda_duas_vezes(db, falso):
+    """As companhias rodam ao mesmo tempo: uma etapa que já está buscando não é buscada de novo."""
+    site, admin = _navegador(), _admin()
+    _cadastrar(site)
+    conta, _ = _aprovar(db, admin)
+    plano = site.post("/portal/voos/buscar", headers={"x-requested-with": "fetch"},
+                      data={"origem": "FOR", "destino": "GRU", "data_ida": IDA.isoformat(), "tipo": "ida",
+                            "programa": ["Smiles", "Latam"]}).json()
+    linha = db.get(BuscaPortal, plano["id"])
+    assert portal._gravar_etapa(db, linha, 0, {"estado": "buscando"}, so_se="esperando")
+    assert not portal._gravar_etapa(db, linha, 0, {"estado": "buscando"}, so_se="esperando")   # já reservada
+    assert portal.rodar_etapa(db, conta, linha, 0)["estado"] == "buscando" and falso.pedidos == []
+    assert portal.rodar_etapa(db, conta, linha, 1)["estado"] == "ok" and len(falso.pedidos) == 1
+    db.expire_all()
+    assert [e["estado"] for e in portal.etapas_publicas(db.get(BuscaPortal, plano["id"]))] == ["buscando", "ok"]

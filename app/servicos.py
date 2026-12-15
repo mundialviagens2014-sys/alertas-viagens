@@ -373,7 +373,15 @@ def gravar_estado(db: Session, chave: str, valor: str) -> None:
     if item:
         item.valor = valor
     else:
-        db.add(EstadoColetor(chave=chave, valor=valor))
+        from sqlalchemy.exc import IntegrityError
+
+        try:   # duas buscas terminando juntas podem criar a mesma chave ao mesmo tempo: a segunda atualiza
+            with db.begin_nested():
+                db.add(EstadoColetor(chave=chave, valor=valor))
+        except IntegrityError:
+            item = db.get(EstadoColetor, chave, populate_existing=True)
+            if item is not None:
+                item.valor = valor
     db.commit()
 
 

@@ -216,6 +216,7 @@ def tela_voos(request: Request, b: Inteiro = 0, db: Session = Depends(get_db)):
                  f=f, soma=soma, programas=vm.PROGRAMAS, cabines=vm.CABINES, hoje=date.today(),
                  companhias=[(p, *portal.COMPANHIAS[p]) for p in portal.ORDEM], **_marcas(),
                  cias_busca=portal.companhias_da_busca(linha) if linha else [],
+                 nacionais=sorted(aeroportos.BRASIL), so_internacional=list(portal.SO_INTERNACIONAL),
                  lista_aeroportos=[[c, n] for c, n in aeroportos.opcoes()],
                  ultimas=portal.ultimas_buscas(db, conta), disponivel=disponivel, pagina_portal="voos")
 
