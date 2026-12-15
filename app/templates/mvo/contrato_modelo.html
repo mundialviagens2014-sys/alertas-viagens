@@ -25,6 +25,12 @@
     <label for="texto" style="margin-top:1rem">Texto *</label>
     <textarea id="texto" name="texto" rows="26" required>{{ m.texto if m else '' }}</textarea>
     <p class="muted pequeno">Uma linha em branco separa os parágrafos. Linha toda em MAIÚSCULAS vira título de cláusula no PDF.</p>
+    <p class="muted pequeno"><b>Cláusula opcional</b> (liga e desliga em cada contrato): selecione o trecho e clique em
+      <button type="button" class="btn mini" data-opcional="hospedagem">Hospedagem</button>
+      <button type="button" class="btn mini" data-opcional="seguro">Seguro-viagem</button>
+      <button type="button" class="btn mini" data-opcional="">Outra…</button>.
+      O trecho fica entre <code>[[nome]]</code> e <code>[[/nome]]</code>; entre <code>[[sem nome]]</code> e <code>[[/sem nome]]</code> vai o que só aparece com ela desligada. Desligada, as cláusulas seguintes são renumeradas sozinhas.</p>
+    {% if opcionais %}<p class="pequeno">Cláusulas opcionais deste modelo: {% for o in opcionais %}<span class="etiqueta">{{ o }}</span> {% endfor %}</p>{% endif %}
     <label class="pequeno" style="display:flex; gap:.4rem; align-items:center"><input type="checkbox" name="ativo" value="1" style="width:auto" {{ 'checked' if not m or m.ativo }}> Em uso (aparece em “Fazer contrato”)</label>
     <div class="acoes" style="margin-top:1rem">
       <button class="btn primario" name="acao" value="salvar">Salvar modelo</button>
@@ -54,6 +60,16 @@
     if (!b) return;
     var marca = '{' + b.dataset.campo + '}', ini = texto.selectionStart, fim = texto.selectionEnd;
     texto.setRangeText(marca, ini, fim, 'end');
+    texto.focus();
+  });
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-opcional]');
+    if (!b) return;
+    var nome = b.dataset.opcional || (window.prompt('Nome da cláusula opcional (uma palavra, sem acento):') || '');
+    nome = nome.trim().toLowerCase().replace(/[^a-z0-9_]/g, '');
+    if (!nome) return;
+    var ini = texto.selectionStart, fim = texto.selectionEnd, trecho = texto.value.slice(ini, fim);
+    texto.setRangeText('[[' + nome + ']]\n' + trecho + '\n[[/' + nome + ']]', ini, fim, 'select');
     texto.focus();
   });
 })();

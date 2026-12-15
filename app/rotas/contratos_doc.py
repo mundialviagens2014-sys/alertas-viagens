@@ -253,8 +253,10 @@ def ver(doc_id: int, request: Request, db: Session = Depends(get_db), usuario: U
     doc = _documento(db, doc_id)
     dados = cd.ler_dados(doc)
     conhecidos = cd.campos_conhecidos(doc.tipo)
-    campos = [(c, conhecidos.get(c, c.replace("_", " ")), dados.get(c, "")) for c in cd.campos_do_texto(doc.texto)
-              if c != "numero_contrato"]
+    campos = [(c, conhecidos.get(c, c.replace("_", " ")), dados.get(c, ""))
+              for c in cd.campos_do_texto(cd.texto_do_contrato(doc)) if c != "numero_contrato"]
+    ligadas = cd.opcoes_ligadas(dados)
+    opcionais = [(nome, cd.rotulo_opcional(nome), nome in ligadas) for nome in cd.opcionais_do_texto(doc.texto)]
     # os da própria agência por último (vêm de Modelos → Dados da agência)
     campos.sort(key=lambda campo: campo[0] in cd.CAMPOS_AGENCIA)
     link = _link(request, doc)
@@ -264,7 +266,7 @@ def ver(doc_id: int, request: Request, db: Session = Depends(get_db), usuario: U
                   campos=campos, texto=cd.texto_atual(doc), blocos=cd.blocos(cd.texto_atual(doc)), faltando=cd.faltando(doc), link=link,
                   whatsapp=link_whatsapp(doc.parte_telefone, mensagem) if mensagem and doc.parte_telefone else "",
                   mensagem=mensagem, tipos=TIPOS_DOCUMENTO_CONTRATO, status_doc=STATUS_DOCUMENTO_CONTRATO,
-                  agencia=cd.dados_agencia(db), branco=cd.BRANCO)
+                  agencia=cd.dados_agencia(db), branco=cd.BRANCO, opcionais=opcionais, largos=cd.LARGOS)
 
 
 @rotas.post("/contratos/documentos/{doc_id}")
@@ -282,6 +284,9 @@ async def salvar(doc_id: int, request: Request, db: Session = Depends(get_db), u
     doc.parte_nome = _texto(form.get("parte_nome"), 160) or doc.parte_nome
     doc.parte_telefone = re.sub(r"\D", "", str(form.get("parte_telefone") or ""))[:30] or None
     dados = cd.ler_dados(doc)
+    if form.get("opcionais_enviados"):   # as cláusulas opcionais (hospedagem, seguro-viagem…) ligadas neste contrato
+        for nome in cd.opcionais_do_texto(doc.texto):
+            dados[cd.PREFIXO_OPCAO + nome] = "1" if form.get(f"opcional_{nome}") else ""
     for campo in cd.campos_do_texto(doc.texto):
         if f"campo_{campo}" in form:
             dados[campo] = " ".join(str(form.get(f"campo_{campo}") or "").split())[:500]
@@ -381,6 +386,31 @@ def criar_exemplos(request: Request, db: Session = Depends(get_db), usuario: Usu
     return voltar("/contratos/modelos")
 
 
+MODELOS_PRONTOS = {
+    "passagens_cliente": ("Contrato de compra de transporte aéreo de passageiros", "cliente"),
+}
+
+
+@rotas.post("/contratos/modelos/pronto")
+async def criar_pronto(request: Request, db: Session = Depends(get_db), usuario: Usuario = Depends(pode_fazer)):
+    """O contrato da agência já passado para o MVO (campos entre chaves e cláusulas opcionais): entra em Modelos."""
+    chave = str((await request.form()).get("modelo") or "")
+    if chave not in MODELOS_PRONTOS:
+        raise HTTPException(404)
+    nome, tipo = MODELOS_PRONTOS[chave]
+    existente = db.scalar(select(ModeloContrato).where(ModeloContrato.nome == nome))
+    if existente is not None:
+        avisar(request, "Esse modelo já está na lista. Se quiser o texto original de volta, exclua ou renomeie o atual e adicione de novo.")
+        return voltar(f"/contratos/modelos/{existente.id}")
+    m = ModeloContrato(nome=nome, tipo=tipo, texto=cd.modelo_pronto(chave), criado_por=usuario.nome)
+    db.add(m)
+    db.flush()
+    registrar(db, usuario, "contrato_doc", f"contrato_modelo:{m.id}", f"Adicionou o modelo pronto \"{nome}\"", ip_de(request))
+    db.commit()
+    avisar(request, "Modelo adicionado. Confira o texto e os Dados da agência antes de fazer o primeiro contrato.")
+    return voltar(f"/contratos/modelos/{m.id}")
+
+
 @rotas.post("/contratos/modelos/importar")
 async def importar(request: Request, arquivo: UploadFile = File(...), db: Session = Depends(get_db),
                    usuario: Usuario = Depends(pode_fazer)):
@@ -422,7 +452,7 @@ def modelo(modelo_id: int, request: Request, db: Session = Depends(get_db), usua
     desconhecidos = [c for c in cd.campos_do_texto(m.texto) if c not in cd.campos_conhecidos(m.tipo)]
     return render(request, "mvo/contrato_modelo.html", usuario, pagina="contratos_modelos", m=m, tipo=m.tipo,
                   tipos=TIPOS_DOCUMENTO_CONTRATO, campos={t: cd.campos_conhecidos(t) for t in TIPOS_DOCUMENTO_CONTRATO},
-                  desconhecidos=desconhecidos)
+                  desconhecidos=desconhecidos, opcionais=cd.opcionais_do_texto(m.texto))
 
 
 @rotas.post("/contratos/modelos/{modelo_id}")

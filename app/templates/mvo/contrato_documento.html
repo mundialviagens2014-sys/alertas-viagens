@@ -51,6 +51,17 @@
       <div><label for="parte_nome">Com quem</label><input id="parte_nome" name="parte_nome" value="{{ doc.parte_nome }}" maxlength="160"></div>
       <div><label for="parte_telefone">WhatsApp (para mandar o link)</label><input id="parte_telefone" name="parte_telefone" value="{{ doc.parte_telefone|telefone if doc.parte_telefone else '' }}" inputmode="tel"></div>
     </div>
+    {% if opcionais %}
+    <h3 style="margin-top:1.1rem">Cláusulas opcionais</h3>
+    <p class="muted pequeno">Ligue só o que este cliente contratou. Desligada, a cláusula sai do contrato e as seguintes são renumeradas.</p>
+    <input type="hidden" name="opcionais_enviados" value="1">
+    <div class="contrato-opcionais">
+      {% for nome, rotulo, ligada in opcionais %}
+      <label class="contrato-opcional"><input type="checkbox" name="opcional_{{ nome }}" value="1" {{ 'checked' if ligada }} data-opcional-contrato>
+        <span class="chave" aria-hidden="true"></span><span class="contrato-opcional-nome"><b>{{ rotulo }}</b><small>{{ "no contrato" if ligada else "fora do contrato" }}</small></span></label>
+      {% endfor %}
+    </div>
+    {% endif %}
     {% if campos %}
     <h3 style="margin-top:1.1rem">Campos do texto</h3>
     <p class="muted pequeno">O que ficar em branco sai como uma linha ({{ branco }}) para preencher à mão.</p>
@@ -59,7 +70,7 @@
       {% if chave.startswith("agencia_") and (loop.first or not loop.previtem[0].startswith("agencia_")) %}
       <p class="muted pequeno" style="grid-column:1/-1; margin:.4rem 0 0"><b>Da agência</b> · vêm de <a href="/contratos/modelos#agencia">Dados da agência</a>; mudar aqui vale só para este contrato.</p>
       {% endif %}
-      <div class="{{ 'faltando' if not valor }}" {% if chave in ('endereco', 'passageiros', 'trecho', 'valor_extenso', 'agencia_endereco') %}style="grid-column:1/-1"{% endif %}>
+      <div class="{{ 'faltando' if not valor }}" {% if chave in largos %}style="grid-column:1/-1"{% endif %}>
         <label for="c-{{ chave }}">{{ rotulo[:1]|upper ~ rotulo[1:] }} <span class="muted pequeno">{{ "{" ~ chave ~ "}" }}</span></label>
         <input id="c-{{ chave }}" name="campo_{{ chave }}" value="{{ valor }}" maxlength="500" autocomplete="off">
       </div>
@@ -72,7 +83,7 @@
       <textarea name="texto" rows="18" aria-label="Texto deste contrato">{{ doc.texto }}</textarea>
     </details>
     <div class="acoes" style="margin-top:1rem">
-      <button class="btn" name="acao" value="salvar">Salvar e ver</button>
+      <button class="btn" name="acao" value="salvar" id="salvar-contrato">Salvar e ver</button>
       <button class="btn primario" name="acao" value="enviar">Gerar link para aceite</button>
     </div>
     {% if faltando %}
@@ -101,4 +112,15 @@
     <button class="btn mini perigo">Excluir</button></form>
   {% endif %}
 </div>
+{% if rascunho and opcionais %}
+<script>
+/* ligar ou desligar uma cláusula opcional salva na hora: os campos e o texto ao lado já voltam certos */
+document.querySelectorAll('[data-opcional-contrato]').forEach(function (c) {
+  c.addEventListener('change', function () {
+    var f = document.getElementById('form-contrato');
+    if (f.requestSubmit) f.requestSubmit(document.getElementById('salvar-contrato')); else f.submit();
+  });
+});
+</script>
+{% endif %}
 {% endblock %}

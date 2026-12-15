@@ -11,6 +11,14 @@
 {% set aba = "modelos" %}{% include "mvo/_contratos_abas.html" %}
 
 <div class="cartao">
+  <h2>Contrato de passagens da agência</h2>
+  <p class="muted pequeno">O contrato de compra de transporte aéreo de passageiros que vocês mandaram, já com os campos do MVO e com as cláusulas de <b>hospedagem</b> e de <b>seguro-viagem</b> para ligar ou desligar em cada contrato.</p>
+  <form method="post" action="/contratos/modelos/pronto" style="margin:0">
+    <button class="btn primario" name="modelo" value="passagens_cliente">Adicionar aos modelos</button>
+  </form>
+</div>
+
+<div class="cartao">
   <h2>Importar o contrato de vocês</h2>
   <p class="muted pequeno">Word (.docx), PDF com texto ou .txt. O texto vira um modelo; depois, na tela do modelo, você troca o nome, o CPF e os outros dados da pessoa pelos campos.</p>
   <form method="post" action="/contratos/modelos/importar" enctype="multipart/form-data" class="filtros" style="margin:0">

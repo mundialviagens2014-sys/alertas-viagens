@@ -1,0 +1,278 @@
+CONTRATO DE COMPRA DE TRANSPORTE AÉREO DE PASSAGEIROS
+
+Ao utilizar os nossos serviços, você concorda com as condições estabelecidas neste contrato.
+
+CONTRATADA: {agencia_razao_social}, pessoa jurídica de direito privado, inscrita no CNPJ sob o nº {agencia_cnpj}, com sede em {agencia_endereco}, doravante denominada “contratada”, neste ato representada por {agencia_responsavel}, portador(a) do CPF nº {agencia_cpf_responsavel}.
+
+CONTRATANTE: {nome}, inscrito(a) no CPF/CNPJ sob o nº {cpf}, residente em {endereco}, telefone {telefone}, e-mail {email}, doravante denominada “contratante”.
+
+A contratada tem como objeto social a prestação de serviços do ramo turístico, bem como a comercialização de passagens aéreas para voos nacionais e internacionais.
+
+Este contrato é regido pelo Código Civil (Lei nº 10.406, de 10 de janeiro de 2002), pela Lei nº 8.078/1990 (Código de Defesa do Consumidor – CDC), pela Lei nº 11.771/2008 (Política Nacional de Turismo) e pela Resolução nº 400, de 13 de dezembro de 2016, da Agência Nacional de Aviação Civil (ANAC).
+
+QUADRO-RESUMO DA CONTRATAÇÃO
+
+Trechos: {trecho}
+Datas: ida em {data_ida}; volta em {data_volta}
+Companhia aérea e voos: {companhia}, {voos}
+Passageiros: {passageiros}
+Valor total: {valor} ({valor_extenso})
+Entrada (ato da compra): {entrada}
+Saldo: {saldo}
+Parcelamento no cartão: {parcelamento}
+[[hospedagem]]Hospedagem (Cláusula 10): contratada, {hotel_valor}[[/hospedagem]][[sem hospedagem]]Hospedagem: não contratada[[/sem hospedagem]]
+[[seguro]]Seguro-viagem (Cláusula 11): contratado, {seguro_valor}[[/seguro]][[sem seguro]]Seguro-viagem: não contratado[[/sem seguro]]
+
+CLÁUSULA 1 – DO OBJETO
+
+1.1. O presente contrato tem por objeto a aquisição de transporte aéreo de passageiros junto à contratada, mediante a compra de passagens aéreas nacionais e/ou internacionais, conforme as condições aqui estabelecidas.
+
+1.2. A contratada se compromete a emitir as passagens aéreas para os voos contratados, de acordo com as informações fornecidas pela contratante.
+
+1.3. Além das passagens, o contrato poderá abranger, mediante pedido da contratante e confirmação por escrito da contratada, os serviços opcionais de hospedagem e de seguro-viagem. A contratação desses serviços é facultativa, eles são cobrados à parte e só integram este contrato quando indicados como contratados no quadro-resumo.
+
+CLÁUSULA 2 – DO PROCESSO DE COMPRA E EMISSÃO
+
+2.1. Durante o processo de compra, a contratante deverá informar à contratada o trecho (origem e destino final), as datas de ida e volta, a quantidade de passageiros e o nome completo de cada passageiro, conforme consta no documento de identidade.
+
+2.2. Após a aprovação da compra pela contratante, a emissão das passagens aéreas só será confirmada pela contratada depois de confirmado o pagamento da entrada prevista na Cláusula 3.4, alínea “a”.
+
+2.3. Após a emissão, o bilhete eletrônico será enviado à contratante por WhatsApp ou e-mail, contendo o trecho, a data, a companhia aérea e o nome do passageiro, imediatamente após a finalização do processo de emissão.
+
+CLÁUSULA 3 – DOS VALORES E DA FORMA DE PAGAMENTO
+
+3.1. O valor total das passagens aéreas, bem como de quaisquer serviços adicionais (como bagagem, escolha de assento, transporte de animais, serviço de menor desacompanhado, entre outros), será informado previamente à contratante por escrito, que deverá aprová-lo formalmente antes da emissão dos bilhetes.
+
+3.2. O pagamento poderá ser realizado por transferência bancária, Pix ou cartão de crédito, conforme acordado entre as partes.
+
+3.3. No pagamento por cartão de crédito, eventuais encargos da operadora ou o parcelamento, com os juros, serão informados antecipadamente e por escrito, observadas as informações exigidas pelo art. 52 do CDC.
+
+3.4. O valor total desta contratação é de {valor} ({valor_extenso}), referente aos passageiros indicados no quadro-resumo, pago da seguinte forma:
+
+a) entrada de {entrada};
+
+b) saldo de {saldo}, a ser pago após o envio dos bilhetes, conforme a Cláusula 2.3.
+
+3.5. Havendo parcelamento no cartão de crédito, o número de parcelas, os juros e a soma total a pagar são os indicados no quadro-resumo, conforme demonstrativo entregue previamente à contratante.
+
+3.6. Em caso de atraso no pagamento do saldo, incidirão juros de mora de 1% (um por cento) ao mês e multa moratória de 2% (dois por cento) sobre o valor em atraso, nos termos do art. 52, § 1º, do CDC. Até a regularização, a contratada poderá suspender a prestação de novos serviços, sem prejuízo da cobrança dos valores devidos.
+
+3.7. A contratada fornecerá à contratante comprovante de cada pagamento recebido, com data, valor e forma de pagamento.
+
+3.8. A contratante reconhece que, uma vez emitidas as passagens, os valores pagos ficam sujeitos às regras de remarcação, cancelamento e reembolso previstas nas Cláusulas 5 a 7 deste contrato e nas condições da companhia aérea.
+
+CLÁUSULA 4 – DA CONTESTAÇÃO DE COBRANÇA (CHARGEBACK)
+
+4.1. A contratante reconhece que a compra feita no cartão de crédito pode ser contestada junto à operadora ou à instituição emissora (chargeback). Antes de formalizar qualquer contestação, a contratante deverá comunicar a contratada por escrito, por e-mail ou WhatsApp, indicando o motivo, para que haja tentativa de solução amigável no prazo de 5 (cinco) dias úteis.
+
+4.2. Esta cláusula não afasta os direitos garantidos à contratante pelo CDC, inclusive o direito de arrependimento previsto no art. 49, quando aplicável, nem a possibilidade de buscar a solução de falha na prestação do serviço junto aos órgãos de defesa do consumidor, à ANAC ou ao Poder Judiciário.
+
+4.3. Contestação antes da emissão dos bilhetes: a contratada não emitirá as passagens e cancelará a compra, sem aplicação de multa.
+
+4.4. Contestação após a emissão dos bilhetes: quando a contestação ocorrer depois da emissão e não houver falha na prestação do serviço imputável à contratada, a contratante fica ciente de que:
+
+a) a contratada poderá cancelar os bilhetes e as reservas junto à companhia aérea e aos fornecedores, aplicando-se as regras e penalidades da Cláusula 6;
+
+b) a contratada poderá apresentar à operadora do cartão a documentação comprobatória da contratação, incluindo este contrato, os bilhetes, as comunicações trocadas e o aceite eletrônico;
+
+c) as quantias que a contratada não consiga recuperar junto à companhia aérea ou aos fornecedores, bem como as penalidades da Cláusula 6, poderão ser cobradas da contratante, mediante comunicação prévia por escrito, acrescidas dos encargos moratórios legais quando houver atraso;
+
+d) a contratada poderá suspender a prestação de novos serviços à contratante até a regularização da situação.
+
+4.5. Uso fraudulento: se a contestação decorrer de uso fraudulento do cartão por terceiro, a contratante deverá comunicar a contratada imediatamente e apresentar boletim de ocorrência. Nessa hipótese, a compra será cancelada sem aplicação de penalidades, e o valor já pago será reembolsado integralmente, nos termos da Cláusula 6.3.
+
+4.6. A contratante declara que a compra foi feita por ela ou com a autorização do titular do cartão utilizado.
+
+CLÁUSULA 5 – DA REMARCAÇÃO DE PASSAGENS AÉREAS
+
+5.1. Remarcação voluntária:
+
+5.1.1. A tarifa contratada permite remarcação, conforme as regras da companhia aérea operadora do voo.
+
+5.1.2. Quando a tarifa permitir remarcação, a alteração dependerá da disponibilidade de lugar, do pagamento de eventual diferença tarifária e das taxas da companhia, informados previamente à contratante.
+
+5.2. Remarcação involuntária:
+
+5.2.1. Ocorre quando a companhia aérea altera o trecho ou o horário de partida ou de chegada do voo em mais de 2 (duas) horas, nos voos nacionais e internacionais. A companhia deve comunicar a alteração com pelo menos 72 (setenta e duas) horas de antecedência, conforme a Resolução ANAC nº 400/2016.
+
+5.2.2. Nessa hipótese, a contratante terá direito a remarcar o voo para nova data e horário sem custo adicional, ou a reembolso integral.
+
+5.2.3. Se a companhia alterar o voo poucas horas antes da partida original, a contratante deverá se dirigir ao balcão da companhia aérea operadora do voo para solicitar remarcação ou reacomodação em novo voo.
+
+CLÁUSULA 6 – DO CANCELAMENTO E DO REEMBOLSO
+
+6.1. Cancelamento voluntário:
+
+6.1.1. A tarifa contratada não permite reembolso, permite apenas reembolso das taxas de embarque, por regra da companhia aérea operadora do voo, ressalvado o disposto no item 6.1.3.
+
+6.1.2. O cancelamento realizado dentro das 22 (vinte e duas) horas da compra, com embarque previsto para menos de 7 (sete) dias, somente é possível quando a tarifa permitir. Algumas tarifas nacionais e internacionais não admitem reembolso. Quando admitido o cancelamento, incidirá multa de R$ 600,00 (seiscentos reais) por trecho e por passageiro em voos nacionais, ou de US$ 200,00 (duzentos dólares) ou € 200,00 (duzentos euros) por trecho e por passageiro em voos internacionais, podendo o valor variar para mais ou para menos conforme a companhia aérea. A contratante deve verificar com a contratada as condições de reembolso da classe tarifária adquirida.
+
+6.1.3. O cancelamento realizado dentro das 22 (vinte e duas) horas da compra, quando o embarque estiver previsto para data posterior a 7 (sete) dias (168 horas) contados da compra, é isento de multa e dá direito ao reembolso integral da passagem. Para que haja tempo hábil à efetivação do procedimento, o pedido deverá ser formalizado pela contratante com pelo menos 1 (uma) hora de antecedência do término desse prazo de 22 (vinte e duas) horas.
+
+6.2. Cancelamento por motivo de doença, óbito ou força maior: a contratante deverá comunicar a contratada com no mínimo 22 (vinte e duas) horas de antecedência do embarque, ou, se não for possível observar esse prazo, no menor prazo possível, apresentando a devida justificativa e documento que comprove a impossibilidade de embarque. A contratada verificará, junto à companhia aérea operadora do voo, as possibilidades aplicáveis.
+
+6.3. Os valores devidos serão reembolsados à contratante na mesma forma de pagamento, descontados os valores de multa e encargos previstos neste contrato, no prazo previsto na regulamentação aplicável. Nos pagamentos parcelados no cartão, o estorno observará as regras da operadora do cartão.
+
+CLÁUSULA 7 – DO NÃO COMPARECIMENTO AO EMBARQUE (NO-SHOW)
+
+7.1. O não comparecimento ao embarque (no-show) não dá direito ao reembolso da passagem aérea, mas apenas da taxa de embarque, da bagagem adicional, da escolha de assento ou de outros serviços adicionais, nos termos permitidos pela companhia aérea.
+
+7.2. Se os trechos de ida e volta estiverem no mesmo bilhete e a contratante não comparecer ao embarque do trecho de ida, a volta será cancelada automaticamente. Entretanto, se a contratante comunicar, com antecedência mínima de 48 (quarenta e oito) horas do embarque do primeiro trecho, que não utilizará a ida, mas pretende utilizar a volta, a contratada informará à companhia aérea que o segundo trecho será utilizado, evitando o cancelamento integral do bilhete.
+
+CLÁUSULA 8 – DO MENOR DESACOMPANHADO
+
+8.1. As companhias aéreas oferecem o serviço de menor desacompanhado para crianças e adolescentes de 8 (oito) a 17 (dezessete) anos incompletos.
+
+8.2. O serviço é obrigatório para crianças e adolescentes de 8 (oito) a 15 (quinze) anos incompletos, sendo necessário que o voo seja direto.
+
+8.3. O serviço é opcional para adolescentes de 16 (dezesseis) e 17 (dezessete) anos incompletos, em voos diretos ou com conexões de até 2 (duas) horas.
+
+8.4. Os valores do serviço variam conforme a companhia aérea operadora do voo; devem ser consultados com a contratada.
+
+CLÁUSULA 9 – DO TRANSPORTE DE ANIMAL DE ESTIMAÇÃO
+
+9.1. Consiste no transporte aéreo de animais de estimação (pets) na cabine ou no porão da aeronave.
+
+9.2. Transporte na cabine:
+
+9.2.1. Transporte de cães e gatos de até 10 kg (peso incluindo a caixa transportadora), com idade mínima de 6 (seis) meses.
+
+9.2.2. Raças não permitidas: cães (Affenpinscher, American Bully, Boston Terrier, Boxer, Bullmastiff, Buldogue (todas as raças), Chow Chow, Dogue de Bordeaux, Griffon de Bruxelas, Lhasa Apso, Mastim Inglês, Mastim Italiano (Cane Corso), Mastim Napolitano, Pequinês, Pitbull (todas as raças), Presa Canário (Dogo Canário), Pug ou Carlino (todas as raças), Shar Pei, Shih Tzu, Spaniel Japonês (Chin), Spaniel Tibetano, Staffordshire Bull Terrier (Staffbull), Staffordshire Terrier Americano (Amstaff), Toy Spaniel Inglês) e gatos (Burmês Americano, Himalaio, Persa (todos os tipos) e Shorthair Exótico).
+
+9.2.3. Documentação para voos nacionais: atestado de saúde emitido por médico veterinário (original e uma cópia para ser deixada no aeroporto), datado de no máximo 10 (dez) dias antes da viagem; e carteira de vacinação, incluindo a vacina antirrábica.
+
+9.2.4. Documentação para voos internacionais: atestado de saúde emitido por médico veterinário (original e uma cópia para ser deixada no aeroporto), datado de no máximo 10 (dez) dias antes da viagem; carteira de vacinação, incluindo a vacina antirrábica; Certificado Veterinário Internacional (CVI), válido por 60 (sessenta) dias a contar da data de legalização pelo Vigiagro; Certificado Zoossanitário Internacional (CZI), válido por 60 (sessenta) dias corridos contados da emissão; e autorização do CDC (Centro de Controle e Prevenção de Doenças), com validade determinada pelo CDC.
+
+9.2.5. Requisitos da caixa ou bolsa de transporte:
+
+• Latam: bolsa flexível (25 cm de altura, 28 cm de largura e 40 cm de comprimento) ou caixa rígida (19 cm de altura, 33 cm de largura e 36 cm de comprimento);
+• Gol: bolsa flexível (24 cm de altura, 32 cm de largura e 43 cm de comprimento) ou caixa rígida (22 cm de altura, 32 cm de largura e 43 cm de comprimento);
+• Azul: bolsa flexível ou caixa rígida (20 cm de altura, 31,5 cm de largura e 43 cm de comprimento);
+• em todos os tipos de caixa, o animal precisa ter espaço suficiente para se mover, mudar de posição, conseguir fazer 360° (trezentos e sessenta graus) e ter abertura para circulação de ar.
+
+9.2.6. Situações em que o serviço não está disponível:
+
+• quando a aeronave atingir a quantidade específica em voos nacionais (Latam: 5 pets por voo; Gol: 8 pets por voo; Azul: 3 pets por voo);
+• menores de idade viajando com adultos ou com serviço de menor desacompanhado, e cadeirantes, não podem transportar pets na cabine;
+• a cabine Premium Business não é permitida por não possuir o espaço necessário no assento dianteiro;
+• nos voos com destino a Fernando de Noronha, só é permitido cão-guia, cão policial credenciado, pets tutelados por moradores permanentes da ilha e de servidores públicos transferidos;
+• serviço indisponível ou com restrição em voos com partida ou chegada na África do Sul, Arquipélago de Galápagos (inclusive voos de ou para as Ilhas Galápagos, mesmo quando esse ponto não conste no itinerário, mas o voo compartilhe o mesmo número), Aruba, Austrália, Inglaterra, Mount Pleasant e Nova Zelândia;
+• nos voos com destino aos Estados Unidos, somente o aeroporto de Miami (MIA) é autorizado pelo CDC para a entrada de cães.
+
+9.3. Transporte no porão:
+
+9.3.1. Cães e gatos transportados no bagageiro da aeronave, dentro de caixa de transporte rígida que atenda aos requisitos necessários, dentro do peso máximo permitido, que não sejam de raça potencialmente perigosa ou braquicefálica, com idade mínima de 4 (quatro) meses.
+
+9.3.2. Peso:
+
+• em aviões de um corredor (A319, A320, A321): até 32 kg (pet + caixa de transporte) para voos de até 4 horas, e até 23 kg (pet + caixa de transporte) para voos de 4 a 5 horas;
+• em aviões de dois corredores (B767, B777, B787): até 45 kg (pet + caixa de transporte). Para voos de, para ou via Europa, Argentina ou Venezuela, o peso máximo é de 32 kg (pet + caixa de transporte);
+• passageiros em aviões de dois corredores com conexão em aviões de um corredor: a confirmação do transporte do pet no porão estará sujeita à condição mais restrita da origem até o ponto de conexão.
+
+9.3.3. Documentação para voos nacionais: as mesmas exigências do item 9.2.3.
+
+9.3.4. Documentação para voos internacionais: as mesmas exigências do item 9.2.4.
+
+9.3.5. Requisitos da caixa de transporte:
+
+• a caixa precisa ser rígida; o pet deve caber de pé, conseguir fazer uma volta de 360° (trezentos e sessenta graus) e ter abertura para circulação de ar, além de espaço para deitar-se, esticar-se e virar-se sem tocar as paredes da caixa;
+• medidas máximas: 300 cm (soma de altura, largura e comprimento), com no máximo 115 cm de altura e pelo menos 5 cm de folga entre a cabeça do animal e o teto da caixa;
+• 2 (dois) recipientes para água e comida fixados na porta da caixa de transporte.
+
+9.3.6. Raças não permitidas:
+
+• cães (braquicefálicos): todas as raças citadas no item 9.2.2;
+• cães (perigosos): Akita Americano, Akita Inu (japonês), American Bully, Boxer, Bullmastiff, Bull Terrier, Buldogue Americano, Doberman, Dogo Argentino, Dogue de Bordeaux, Fila Brasileiro, Mastim Italiano (Cane Corso), Mastim Napolitano, Pastor da Anatólia (Karabash), Pitbull (todas as raças), Presa Canário (Dogue Canário), Rottweiler, Staffordshire Bull Terrier (Staffy), Staffordshire Terrier Americano (Amstaff) e Tosa Inu (japonês);
+• gatos (braquicefálicos): Burmês Americano, Himalaio, Persa (todos os tipos) e Shorthair Exótico.
+
+9.3.7. Restrições:
+
+• atualmente o serviço está disponível apenas pela companhia Latam;
+• em aviões de um corredor (A319, A320, A321), o serviço não estará disponível em voos com mais de 5 horas;
+• as raças perigosas são aceitas em voos da Latam Cargo;
+• se a caixa de transporte ultrapassar as medidas máximas permitidas, ou se o peso total do pet + caixa ultrapassar o máximo permitido, o pet deverá viajar pela Latam Cargo;
+• serviço indisponível ou com restrição nos mesmos destinos e origens listados no item 9.2.6;
+• menores de idade viajando com adultos ou com serviço de menor desacompanhado, e cadeirantes, não podem transportar pets na cabine ou no porão;
+• não são permitidos em conexões com outras companhias aéreas;
+• não é permitido adicionar o serviço em voos com mais de 1 (uma) conexão e com tempo de espera inferior a 7 (sete) horas entre os dois voos;
+• serviço temporariamente indisponível entre os Estados Unidos e Bolívia, Brasil, Equador, Peru e Colômbia, em razão de restrições do CDC para a entrada de cães provenientes de países com alto risco de raiva.
+
+9.4. Para adicionar esses serviços, a contratante deve consultar os valores com a contratada, pois variam conforme a companhia aérea.
+
+9.5. Antes da confirmação da emissão das passagens, a contratante deve consultar junto à contratada a disponibilidade de adicionar o serviço ao voo desejado, para evitar transtornos futuros.
+
+[[hospedagem]]
+CLÁUSULA 10 – DA HOSPEDAGEM
+
+10.1. Mediante solicitação da contratante e confirmação por escrito da contratada, esta intermedeia a reserva de hospedagem, com os seguintes dados:
+
+a) estabelecimento: {hotel_nome};
+
+b) período: check-in em {hotel_checkin} e check-out em {hotel_checkout};
+
+c) acomodação: {hotel_acomodacao};
+
+d) valor: {hotel_valor}.
+
+10.2. A contratada atua como intermediária da reserva. O contrato de hospedagem é firmado entre a contratante, como hóspede, e o estabelecimento, sem prejuízo da responsabilidade da contratada pela correta intermediação e pelas informações prestadas, nos termos do CDC.
+
+10.3. As regras do estabelecimento, incluindo horários de check-in e check-out, política de cancelamento e de no-show, exigências de documentos e de idade mínima, depósito ou caução e cobranças feitas diretamente no local, serão informadas à contratante antes da confirmação da reserva e vinculam a contratante.
+
+10.4. O cancelamento e a alteração da reserva seguem a política tarifária informada antes da confirmação. Multas ou retenções aplicadas pelo estabelecimento serão repassadas à contratante somente quando previstas na política informada.
+
+10.5. Não estão incluídos no valor da hospedagem, salvo indicação expressa, traslados, taxas de resort, impostos locais e serviços extras.
+
+10.6. Se o estabelecimento não puder honrar a reserva, por overbooking ou indisponibilidade, a contratada providenciará acomodação de categoria equivalente ou superior, sem custo adicional para a contratante, ou o reembolso dos valores pagos pelo serviço não prestado, sem prejuízo das indenizações cabíveis.
+[[/hospedagem]]
+
+[[seguro]]
+CLÁUSULA 11 – DO SEGURO-VIAGEM
+
+11.1. A contratação do seguro-viagem é facultativa, não constitui condição para a compra das passagens aéreas e não altera o preço nem as demais condições deste contrato, sendo vedada a venda casada nos termos do art. 39, I, do CDC.
+
+11.2. Caso a contratante opte pela contratação, a contratada adquirirá o seguro da operadora {seguro_operadora}, que será regido pelo certificado ou apólice emitido pela operadora, sob o nº {seguro_apolice}, com vigência de {seguro_vigencia}, para os passageiros {seguro_passageiros}, durante o período indicado no certificado.
+
+11.3. As coberturas, os limites máximos de indenização, as franquias, as carências e as exclusões são os constantes do certificado ou apólice, que prevalecem sobre qualquer resumo deste contrato.
+
+11.4. O prêmio do seguro, de {seguro_valor}, será pago à contratada e discriminado em separado no quadro-resumo, não se confundindo com o valor das passagens.
+
+11.5. A contratada comercializa à contratante o seguro adquirido da operadora, atuando como intermediária da contratação, e presta apoio à contratante na abertura de sinistros. A operadora responde pela cobertura, pela análise dos sinistros e pelo pagamento de indenizações, nos termos do certificado ou apólice e da regulamentação aplicável.
+
+11.6. A operadora somente reembolsa o valor de cobertura indicado no certificado ou apólice, e apenas após a contratante apresentar os documentos necessários que comprovem as despesas realizadas. A contratada não se responsabiliza pelo reembolso desses valores, por atuar apenas como intermediária da contratação, cabendo à operadora a análise e o pagamento e à contratante o dever de acionar o seguro-viagem e enviar a documentação exigida.
+
+11.7. A contratada declara que a operadora está regularmente habilitada junto à Superintendência de Seguros Privados (SUSEP), sob o registro nº {seguro_susep}.
+
+11.8. Declarações de saúde eventualmente exigidas pela operadora são prestadas diretamente a ela, conforme as regras do certificado ou apólice.
+
+11.9. O cancelamento do seguro observará as regras do certificado ou apólice e as normas da SUSEP, inclusive quanto à devolução proporcional do prêmio, quando cabível.
+
+11.10. Quando o destino exigir seguro-viagem obrigatório, a contratante é responsável por contratar cobertura compatível com essa exigência antes da viagem.
+[[/seguro]]
+
+CLÁUSULA 12 – DAS OBRIGAÇÕES DA CONTRATANTE
+
+12.1. A contratante deve conferir todos os dados do bilhete (trechos, datas, horários e nome do passageiro) no momento em que o receber, podendo relatar erros e solicitar correção em até 22 (vinte e duas) horas. Após esse prazo, qualquer correção de dados estará sujeita à multa cobrada pela companhia aérea. Se o embarque ocorrer em menos de 7 (sete) dias da data de emissão, a contratante estará automaticamente sujeita à cobrança de multa pela companhia aérea.
+
+12.2. A contratante deve estar presente no aeroporto de embarque com no mínimo 2 (duas) horas de antecedência do horário do voo.
+
+12.3. A contratante deve portar documento de identidade com foto válido para embarque: RG físico ou digital, CNH física ou digital, ou passaporte.
+
+12.4. Em voos internacionais, a contratante deve portar cartão de vacinação contra febre amarela atualizado, visto (quando exigido pelo país de destino) e passaporte com validade mínima de 6 (seis) meses. Para alguns países sul-americanos (Argentina, Bolívia, Chile, Colômbia, Equador, Paraguai, Peru, Uruguai e Venezuela), a carteira de identidade (RG) deve ter no máximo 10 (dez) anos de emissão, estar em bom estado de conservação e apresentar foto que permita identificar o titular.
+
+12.5. Para qualquer país que exija visto, a contratante é responsável por providenciar a documentação antes da compra das passagens para esse destino.
+
+12.6. Em caso de extravio, danificação ou desvio de bagagem para outro destino, a contratante, assim que for notificada, deverá dirigir-se ao balcão da companhia aérea que operou o voo e iniciar um protocolo para solução do caso.
+
+CLÁUSULA 13 – DAS DISPOSIÇÕES GERAIS
+
+13.1. As comunicações entre as partes poderão ser feitas por e-mail ou WhatsApp, nos contatos informados pela contratante na compra, e produzem efeitos a partir do envio.
+
+13.2. Qualquer alteração deste contrato ou dos serviços contratados deverá ser feita por escrito e aceita pelas partes, inclusive por meio eletrônico.
+
+13.3. Este contrato não afasta os direitos assegurados à contratante pelo CDC nem as normas expedidas pela ANAC. As cláusulas contratuais serão interpretadas de maneira mais favorável à contratante, nos termos do art. 47 do CDC.
+
+13.4. Para dirimir controvérsias decorrentes deste contrato, fica eleito o foro do domicílio da contratante, nos termos do art. 101, I, do CDC.
+
+E, por estarem assim justas e contratadas, as partes firmam o presente instrumento, por aceite eletrônico ou em 2 (duas) vias de igual teor e forma.
+
+{local_data}.

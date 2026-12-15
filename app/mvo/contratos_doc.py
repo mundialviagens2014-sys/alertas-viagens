@@ -52,6 +52,17 @@ CAMPOS = {
         "email": "e-mail", "endereco": "endereço completo", "passageiros": "passageiros", "trecho": "trecho (Fortaleza – Lisboa)",
         "data_ida": "ida", "data_volta": "volta", "companhia": "companhia aérea", "localizador": "localizador",
         "valor": "valor (R$)", "valor_extenso": "valor por extenso", "forma_pagamento": "forma de pagamento",
+        "voos": "números dos voos", "entrada": "entrada: valor, data e forma (R$ 3.675,00, paga em 14/10 no cartão final 0231)",
+        "saldo": "saldo: valor, forma e data (ou “não há”)",
+        "parcelamento": "parcelamento no cartão: parcelas, juros e total (ou “não há”)",
+        "hotel_nome": "hotel: nome e endereço", "hotel_checkin": "hotel: check-in (data e horário)",
+        "hotel_checkout": "hotel: check-out (data e horário)",
+        "hotel_acomodacao": "hotel: tipo de quarto, regime de alimentação e hóspedes",
+        "hotel_valor": "hotel: valor, taxas incluídas ou não, forma e data do pagamento",
+        "seguro_operadora": "seguro: nome e CNPJ da operadora", "seguro_apolice": "seguro: nº do certificado ou apólice",
+        "seguro_vigencia": "seguro: vigência (10/01/2027 a 20/01/2027)", "seguro_passageiros": "seguro: passageiros cobertos",
+        "seguro_valor": "seguro: valor por passageiro, forma e data do pagamento",
+        "seguro_susep": "seguro: nº do registro da operadora na SUSEP",
     },
     "agencia": {
         "nome": "nome da agência parceira", "razao_social": "razão social", "cnpj": "CNPJ", "endereco": "endereço completo",
@@ -59,6 +70,16 @@ CAMPOS = {
         "tipo_negocio": "tipo (B2B ou B2F)", "responsavel": "quem assina pela parceira", "cpf_responsavel": "CPF de quem assina",
     },
 }
+
+
+# Cláusulas opcionais (pedido do dono, 15/12/2026: "tem que ser possível habilitar e desabilitar as cláusulas de
+# hotel e seguro de viagens"). No texto do modelo, o trecho fica entre [[nome]] e [[/nome]] e só entra no contrato
+# quando a opção está ligada nele; [[sem nome]] … [[/sem nome]] é o contrário (entra quando está desligada).
+OPCIONAL = re.compile(r"\[\[\s*(sem\s+)?([a-z][a-z0-9_]*)\s*\]\](.*?)\[\[\s*/\s*(?:sem\s+)?\2\s*\]\]", re.S | re.I)
+ROTULOS_OPCIONAIS = {"hospedagem": "Hospedagem (hotel)", "hotel": "Hospedagem (hotel)", "seguro": "Seguro-viagem"}
+PREFIXO_OPCAO = "__opc_"
+LARGOS = ("endereco", "passageiros", "trecho", "valor_extenso", "agencia_endereco", "entrada", "saldo", "parcelamento",
+          "hotel_nome", "hotel_acomodacao", "hotel_valor", "seguro_operadora", "seguro_passageiros", "seguro_valor")
 
 
 def campos_conhecidos(tipo: str) -> dict[str, str]:
@@ -241,6 +262,73 @@ def valores_iniciais(db: Session, tipo: str, *, colaborador=None, contrato=None,
     return {k: val for k, val in v.items() if val is not None}
 
 
+def opcionais_do_texto(texto: str) -> list[str]:
+    """As cláusulas opcionais que o texto tem, na ordem em que aparecem (sem repetir)."""
+    return list(dict.fromkeys(m.group(2).lower() for m in OPCIONAL.finditer(texto or "")))
+
+
+def rotulo_opcional(nome: str) -> str:
+    return ROTULOS_OPCIONAIS.get(nome) or nome.replace("_", " ").capitalize()
+
+
+def opcoes_ligadas(dados: dict[str, str]) -> set[str]:
+    return {k[len(PREFIXO_OPCAO):] for k, v in dados.items() if k.startswith(PREFIXO_OPCAO) and v == "1"}
+
+
+_REFERENCIA = re.compile(
+    r"(?m)(?P<titulo>^CL[ÁA]USULA\s+)(?P<t>\d+)\b"                     # o título da cláusula
+    r"|(?P<item>^)(?P<i>\d+)(?=\.\d)"                                   # 12.1. no começo do parágrafo
+    r"|(?P<faixa>\b[Cc]láusulas\s+)(?P<f1>\d+)(?P<meio>\s+(?:a|e)\s+)(?P<f2>\d+)\b"   # Cláusulas 5 a 7
+    r"|(?P<ref>\b(?:[Cc]láusulas?|itens|item)\s+)(?P<r>\d+)\b")         # Cláusula 6.3, item 9.2.2
+
+
+def renumerar(texto: str) -> str:
+    """Sem uma cláusula no meio, as seguintes sobem (a 12 vira 10), nos títulos, nos itens (12.1 → 10.1) e nas
+    citações ("Cláusula 12", "item 12.3"). Só mexe quando os títulos CLÁUSULA N estão em ordem e com um buraco."""
+    numeros = [int(n) for n in re.findall(r"(?m)^CL[ÁA]USULA\s+(\d+)\b", texto)]
+    if not numeros or numeros != sorted(set(numeros)) or numeros == list(range(numeros[0], numeros[0] + len(numeros))):
+        return texto
+    novo = {antigo: numeros[0] + i for i, antigo in enumerate(numeros)}
+
+    def n(valor: str) -> str:
+        return str(novo.get(int(valor), valor))
+
+    def troca(m: re.Match) -> str:
+        if m.group("t"):
+            return m.group("titulo") + n(m.group("t"))
+        if m.group("i"):
+            return n(m.group("i"))
+        if m.group("f1"):
+            return m.group("faixa") + n(m.group("f1")) + m.group("meio") + n(m.group("f2"))
+        return m.group("ref") + n(m.group("r"))
+    return _REFERENCIA.sub(troca, texto)
+
+
+def aplicar_opcionais(texto: str, ligadas: set[str] | None) -> str:
+    """Tira as cláusulas opcionais desligadas (e as marcas das ligadas) e acerta a numeração das seguintes."""
+    if not OPCIONAL.search(texto or ""):
+        return texto or ""
+    ligadas = ligadas or set()
+
+    def troca(m: re.Match) -> str:
+        fica = (m.group(2).lower() in ligadas) != bool(m.group(1))
+        return m.group(3).strip() if fica else ""
+    limpo = OPCIONAL.sub(troca, texto)
+    limpo = "\n".join(linha.rstrip() for linha in limpo.split("\n"))
+    return renumerar(re.sub(r"\n{3,}", "\n\n", limpo).strip())
+
+
+def texto_do_contrato(doc: DocumentoContrato) -> str:
+    """O texto do rascunho com as cláusulas opcionais resolvidas (os campos ainda entre chaves)."""
+    return aplicar_opcionais(doc.texto, opcoes_ligadas(ler_dados(doc)))
+
+
+def modelo_pronto(nome: str) -> str:
+    from pathlib import Path
+
+    return (Path(__file__).parent / "modelos_prontos" / f"{nome}.txt").read_text(encoding="utf-8").strip()
+
+
 def campos_do_texto(texto: str) -> list[str]:
     """Os campos que o texto usa, na ordem em que aparecem (sem repetir)."""
     return list(dict.fromkeys(m.group(1).lower() for m in CAMPO.finditer(texto or "")))
@@ -264,12 +352,14 @@ def ler_dados(doc: DocumentoContrato) -> dict[str, str]:
 
 def texto_atual(doc: DocumentoContrato) -> str:
     """O texto como está: o congelado (depois de enviado) ou o preenchido na hora (rascunho)."""
-    return doc.texto_final if doc.texto_final else preencher(doc.texto, {**ler_dados(doc), "numero_contrato": doc.numero})
+    return doc.texto_final if doc.texto_final else preencher(texto_do_contrato(doc),
+                                                             {**ler_dados(doc), "numero_contrato": doc.numero})
 
 
 def faltando(doc: DocumentoContrato) -> list[str]:
     dados = ler_dados(doc)
-    return [c for c in campos_do_texto(doc.texto) if c != "numero_contrato" and not str(dados.get(c) or "").strip()]
+    return [c for c in campos_do_texto(texto_do_contrato(doc))
+            if c != "numero_contrato" and not str(dados.get(c) or "").strip()]
 
 
 def impressao_digital(texto: str) -> str:

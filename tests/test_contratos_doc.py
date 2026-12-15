@@ -202,3 +202,73 @@ def test_importar_modelo_e_permissao(db, admin):
         assert site.get("/contratos/documentos", follow_redirects=False).status_code in (302, 303, 403)
     finally:
         site.__exit__(None, None, None)
+
+
+def test_clausulas_opcionais_e_renumeracao():
+    """[[nome]] … [[/nome]] só entra com a opção ligada; [[sem nome]] é o contrário; sem a cláusula do meio, as
+    seguintes sobem nos títulos, nos itens e nas citações (os valores em dinheiro não mudam)."""
+    texto = ("QUADRO\n\n[[hospedagem]]Hospedagem (Cláusula 2): {hotel_valor}[[/hospedagem]][[sem hospedagem]]Hospedagem: não[[/sem hospedagem]]\n\n"
+             "CLÁUSULA 1 – OBJETO\n\n1.1. Vale R$ 3.675,00, conforme as Cláusulas 3 a 4 e o item 4.2.\n\n"
+             "[[hospedagem]]\nCLÁUSULA 2 – HOSPEDAGEM\n\n2.1. Hotel {hotel_nome}.\n[[/hospedagem]]\n\n"
+             "[[seguro]]\nCLÁUSULA 3 – SEGURO\n\n3.1. Operadora {seguro_operadora}.\n[[/seguro]]\n\n"
+             "CLÁUSULA 4 – GERAIS\n\n4.1. Ver a Cláusula 3.1.\n\n4.2. Foro.")
+    assert cd.opcionais_do_texto(texto) == ["hospedagem", "seguro"]
+    tudo = cd.aplicar_opcionais(texto, {"hospedagem", "seguro"})
+    assert "[[" not in tudo and "Hospedagem (Cláusula 2): {hotel_valor}" in tudo and "Hospedagem: não" not in tudo
+    assert "\n\nCLÁUSULA 2 – HOSPEDAGEM\n\n2.1." in tudo and "CLÁUSULA 4 – GERAIS" in tudo
+    so_seguro = cd.aplicar_opcionais(texto, {"seguro"})
+    assert "HOSPEDAGEM" not in so_seguro and "hotel_nome" not in so_seguro and "Hospedagem: não" in so_seguro
+    assert "CLÁUSULA 2 – SEGURO\n\n2.1. Operadora" in so_seguro and "CLÁUSULA 3 – GERAIS\n\n3.1. Ver a Cláusula 2.1." in so_seguro
+    assert "R$ 3.675,00, conforme as Cláusulas 2 a 3 e o item 3.2." in so_seguro and "\n\n\n" not in so_seguro
+    nada = cd.aplicar_opcionais(texto, set())
+    assert "CLÁUSULA 2 – GERAIS\n\n2.1. Ver a Cláusula" in nada and cd.campos_do_texto(nada) == []
+    assert cd.aplicar_opcionais("Sem marcas {nome}", set()) == "Sem marcas {nome}"
+
+
+def test_modelo_pronto_de_passagens_com_hotel_e_seguro(db, admin):
+    """O contrato da agência (15/12) entra por um botão; em cada contrato, hospedagem e seguro-viagem ligam e
+    desligam, com os campos e a numeração acompanhando; o texto aceito é o que estava na tela."""
+    tela = admin.get("/contratos/modelos").text
+    assert "Contrato de passagens da agência" in tela
+    admin.post("/contratos/modelos/pronto", data={"modelo": "passagens_cliente"})
+    admin.post("/contratos/modelos/pronto", data={"modelo": "passagens_cliente"})   # de novo: não duplica
+    modelo = db.query(ModeloContrato).one()
+    assert modelo.tipo == "cliente" and cd.opcionais_do_texto(modelo.texto) == ["hospedagem", "seguro"]
+    assert "[confirmar]" not in modelo.texto and "{agencia_cnpj}" in modelo.texto and "CLÁUSULA 13 –" in modelo.texto
+    tela = admin.get(f"/contratos/modelos/{modelo.id}").text
+    assert "Campos que o MVO não conhece" not in tela and "Cláusula opcional" in tela
+    admin.post("/contratos/documentos/novo", data={"modelo_id": modelo.id, "parte_nome": "Carlos Lima"})
+    doc = db.query(DocumentoContrato).one()
+    pagina = f"/contratos/documentos/{doc.id}"
+
+    def ver():   # os campos do formulário e a prévia (sem a caixa "Mudar o texto só deste contrato")
+        html = admin.get(pagina).text
+        return html[:html.index("<details class=\"contrato-texto-editar\"")] + html[html.index("contrato-previa"):]
+    # nasce sem os opcionais: 11 cláusulas, sem os campos do hotel e do seguro
+    tela = ver()
+    assert 'name="opcional_hospedagem" value="1"  data-opcional' in tela and 'name="opcional_seguro"' in tela
+    assert "CLÁUSULA 11 – DAS DISPOSIÇÕES GERAIS" in tela and "CLÁUSULA 12" not in tela and "DA HOSPEDAGEM" not in tela
+    assert "Hospedagem: não contratada" in tela and "Seguro-viagem: não contratado" in tela
+    assert 'name="campo_hotel_nome"' not in tela and 'name="campo_seguro_operadora"' not in tela and "[[" not in tela
+    assert "10.1. A contratante deve conferir todos os dados do bilhete" in tela and "11.4. Para dirimir" in tela
+    # só o seguro: vira a Cláusula 10 e os campos dele aparecem
+    admin.post(pagina, data={"opcionais_enviados": "1", "opcional_seguro": "1", "acao": "salvar"})
+    tela = ver()
+    assert "CLÁUSULA 10 – DO SEGURO-VIAGEM" in tela and "CLÁUSULA 12 – DAS DISPOSIÇÕES GERAIS" in tela
+    assert "Seguro-viagem (Cláusula 10): contratado" in tela and "10.1. A contratação do seguro-viagem é facultativa" in tela
+    assert 'name="campo_seguro_operadora"' in tela and 'name="campo_hotel_nome"' not in tela
+    # os dois, com o hotel preenchido: numeração do modelo
+    admin.post(pagina, data={"opcionais_enviados": "1", "opcional_seguro": "1", "opcional_hospedagem": "1",
+                             "campo_hotel_nome": "Hotel Praia, Av. Beira-Mar, 100", "acao": "salvar"})
+    db.expire_all()
+    tela = ver()
+    assert "CLÁUSULA 10 – DA HOSPEDAGEM" in tela and "CLÁUSULA 11 – DO SEGURO-VIAGEM" in tela and "CLÁUSULA 13 –" in tela
+    assert "a) estabelecimento: Hotel Praia, Av. Beira-Mar, 100;" in tela and "hotel_checkin" in cd.faltando(doc)
+    # desligar o hotel guarda o que foi digitado; o texto enviado e o PDF saem sem a cláusula
+    admin.post(pagina, data={"opcionais_enviados": "1", "opcional_seguro": "1", "acao": "enviar", "mesmo_assim": "1"})
+    db.expire_all()
+    assert doc.status == "enviado" and "DA HOSPEDAGEM" not in doc.texto_final and "CLÁUSULA 10 – DO SEGURO-VIAGEM" in doc.texto_final
+    assert "[[" not in doc.texto_final and json.loads(doc.dados)["hotel_nome"].startswith("Hotel Praia")
+    pdf = _texto_pdf(admin.get(f"{pagina}/pdf").content)
+    assert "DO SEGURO-VIAGEM" in pdf and "DA HOSPEDAGEM" not in pdf and "Affenpinscher" in pdf
+    assert "DO SEGURO-VIAGEM" in TestClient(app).get(f"/contrato/{doc.token}").text
