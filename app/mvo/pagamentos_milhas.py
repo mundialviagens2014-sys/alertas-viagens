@@ -516,6 +516,38 @@ def a_usar(db: Session) -> tuple[float, int]:
     return round(valor, 2), pontos
 
 
+@dataclass
+class AguardandoUso:
+    """Negociação após utilização com milhas ainda não usadas: não é conta a pagar ainda (só vira conta quando as
+    milhas forem usadas), mas aparece em Milhas a pagar para ninguém esquecer dela."""
+    negociacao: NegociacaoMilhas
+    pontos: int            # milhas ainda não usadas
+    valor: float           # o máximo que ainda pode virar conta, se forem todas usadas
+    quando: date | None    # 30 dias: o dia em que se paga o usado até lá; prazo curto: cada uso em 1 dia útil
+
+
+def aguardando_uso(db: Session) -> list[AguardandoUso]:
+    negs = db.scalars(select(NegociacaoMilhas).where(NegociacaoMilhas.status == "concluida",
+                                                     NegociacaoMilhas.historico.is_not(True),
+                                                     NegociacaoMilhas.modalidade.in_(("uso_curto", "uso_30")))
+                      .order_by(NegociacaoMilhas.concluida_em)).all()
+    if not negs:
+        return []
+    ids = [n.id for n in negs]
+    usados = dict(db.execute(select(UsoNegociacao.negociacao_id, func.sum(UsoNegociacao.pontos))
+                             .where(UsoNegociacao.negociacao_id.in_(ids)).group_by(UsoNegociacao.negociacao_id)).all())
+    cobertos = dict(db.execute(select(PagamentoMilhas.negociacao_id, func.sum(PagamentoMilhas.pontos))
+                               .where(PagamentoMilhas.negociacao_id.in_(ids), PagamentoMilhas.tipo == "vendedor",
+                                      PagamentoMilhas.status.in_(COBRE)).group_by(PagamentoMilhas.negociacao_id)).all())
+    saida = []
+    for n in negs:
+        livres = max(n.capacidade - max(int(usados.get(n.id) or 0) + (n.uso_ajuste or 0), int(cobertos.get(n.id) or 0)), 0)
+        if livres > 0:
+            saida.append(AguardandoUso(negociacao=n, pontos=livres, valor=round(livres * n.por_ponto, 2),
+                                       quando=data_dos_30_dias(n) if n.modalidade == "uso_30" else None))
+    return saida
+
+
 def numeros(db: Session, pendentes: list[PagamentoMilhas], hoje: date | None = None) -> dict:
     hoje = hoje or date.today()
     reais = [p for p in pendentes if p.status == "pendente"]

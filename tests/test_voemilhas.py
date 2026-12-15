@@ -696,7 +696,8 @@ def test_ida_e_volta_vira_uma_promocao_so_do_mesmo_programa(db, equipe, falso, m
     assert ("O mais barato (Smiles, 49.000 milhas, R$ 1.077,84 por pessoa) entrou na Fila de envio para conferir: "
             "1 cliente quer esse trecho") in r.text
     (promo,) = _do_voemilhas(db)
-    ida, volta = db.query(BuscaVoeMilhas).order_by(BuscaVoeMilhas.id).all()
+    # ida e volta buscam juntas: qualquer uma pode gravar primeiro; a ida é a que sai de FOR
+    ida, volta = sorted(db.query(BuscaVoeMilhas).all(), key=lambda b: vm.parametros_de(b)["origin"] != "FOR")
     assert (promo.origem, promo.destino, promo.milhas, promo.preco, promo.tipo_viagem) == ("FOR", "GRU", 49000, 1077.84, "ida_volta")
     assert (promo.data_inicio, promo.data_fim, promo.link_fonte) == (IDA, VOLTA, f"/voos?ida={ida.id}&volta={volta.id}")
     assert [m.cliente.nome for m in promo.matches] == ["Ana Lima"]

@@ -229,6 +229,7 @@
     {% endif %}
     {% for a in avisos %}<div class="aviso {{ a.tipo }}">{{ a.texto }}</div>{% endfor %}
     {% block conteudo %}{% endblock %}
+    <script src="/static/filtro-listas.js?v={{ versao }}"></script>
     <script src="/static/blocos-auto.js?v={{ versao }}"></script>
   </main>
   {% if pode(usuario, "relatorios") and pagina not in ("crm", "relatorios") %}

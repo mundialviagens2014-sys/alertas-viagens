@@ -24,7 +24,7 @@ def _neg(db, modalidade="uso_curto", pontos=100_000, valor=1340.0, cpf="52998224
     n = NegociacaoMilhas(origem=origem, modalidade=modalidade, programa="LATAM Pass", pontos=pontos, valor=valor,
                          comissao=comissao, comissao_pct=5 if comissao else (0 if origem == "oktoplus" else None),
                          consulta_nome="limpo", consulta_custo=0, cpfs_usados=1, pontuacao_confere=True, sem_bloqueio=True,
-                         contrato_enviado=True, vendedor_nome="Ana Souza", vendedor_cpf=cpf, **mais)
+                         contrato_enviado=True, vendedor_cpf=cpf, **{"vendedor_nome": "Ana Souza", **mais})
     db.add(n)
     db.flush()
     ng.concluir(db, n, "teste")
@@ -429,3 +429,46 @@ def test_lotes_de_validade_abatem_dos_mais_velhos_e_voltam_no_cancelamento(db):
     assert validade.prejuizo(db)["pontos"] == 10_000 and validade.prejuizo(db)["valor"] == 134.0
     assert _contas(db, n) == []                                    # expiração não é uso: não gera conta a pagar
 
+
+
+def test_aguardando_uso_aparece_e_filtros_de_milhas_a_pagar(db):
+    """Negociação após utilização ainda sem uso aparece em Milhas a pagar (aguardando uso); filtros e pesquisa."""
+    trinta = _neg(db, "uso_30", pontos=38_000, valor=509.20, origem="oktoplus", numero_op="19894102587729",
+                  vendedor_nome="Ivan Sganderla")   # como o print do dono: concluída, nada usado ainda
+    curto = _neg(db, "uso_curto", cpf="11144477735")
+    lancar(db, curto.conta, "emissao", 25_000)                                  # vira conta de R$ 335,00
+    antecipado = _neg(db, "antecipado", pontos=10_000, valor=200.0, cpf="39053344705", vendedor_nome="Bruno Lima")
+    db.commit()
+    esperando = pm.aguardando_uso(db)
+    assert [(a.negociacao.id, a.pontos, a.valor) for a in esperando] == [(trinta.id, 38_000, 509.2), (curto.id, 75_000, 1005.0)]
+    assert esperando[0].quando == pm.data_dos_30_dias(trinta) and esperando[1].quando is None
+
+    with TestClient(app) as admin:
+        admin.post("/login", data={"login": "admin", "senha": "admin123"})
+        tela = admin.get("/negociacoes/pagamentos").text
+        assert "Aguardando uso" in tela and "Ivan Sganderla" in tela and "op. 19894102587729" in tela
+        assert "R$ 509,20" in tela and "1 dia útil após cada uso" in tela and "Bruno Lima" in tela
+        # pesquisa pelo nº da operação: só a do Ivan (e nenhuma conta a pagar)
+        tela = admin.get("/negociacoes/pagamentos?q=19894102587729").text
+        assert "Ivan Sganderla" in tela and "Bruno Lima" not in tela and "Nenhuma conta a pagar com esses filtros" in tela
+        tela = admin.get("/negociacoes/pagamentos?q=ivan").text
+        assert "Ivan Sganderla" in tela and "Ana Souza" not in tela
+        # situação: só aguardando uso / só as que vencem neste mês
+        tela = admin.get("/negociacoes/pagamentos?situacao=aguardando").text
+        assert "Ivan Sganderla" in tela and "Bruno Lima" not in tela and 'id="form-pagar"' not in tela
+        tela = admin.get("/negociacoes/pagamentos?situacao=vencidas").text
+        assert 'id="aguardando"' not in tela and "Nenhuma conta a pagar" in tela
+        # valor e origem
+        tela = admin.get("/negociacoes/pagamentos?valor_de=300&valor_ate=400").text
+        assert "R$ 335,00" in tela and "Bruno Lima" not in tela and "Ivan Sganderla" not in tela
+        tela = admin.get("/negociacoes/pagamentos?origem=oktoplus").text
+        assert "Ivan Sganderla" in tela and "Bruno Lima" not in tela
+        # vencimento: a do antecipado vence em até 5 dias úteis
+        fim = somar_dias_uteis(HOJE, 5).isoformat()
+        tela = admin.get(f"/negociacoes/pagamentos?venc_de={HOJE.isoformat()}&venc_ate={fim}&tipo=vendedor").text
+        assert "Bruno Lima" in tela and "Ivan Sganderla" not in tela
+        # os números do alto levam à lista já filtrada
+        tela = admin.get("/negociacoes/pagamentos").text
+        assert 'href="/negociacoes/pagamentos?situacao=aguardando#aguardando"' in tela and 'href="/negociacoes/pagamentos?situacao=vencidas"' in tela
+        assert "data-sem-filtro-auto" in tela   # esta tela tem filtros próprios
+    assert antecipado.id

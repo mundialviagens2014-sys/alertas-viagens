@@ -13,15 +13,15 @@
 
 <div class="numeros">
   <div class="numero destaque"><b>{{ numeros.real|dinheiro }}</b><span>a pagar de verdade</span><small>o que já foi usado ou fechado e ainda não foi pago</small></div>
-  <div class="numero"><b>{{ numeros.a_usar|dinheiro }}</b><span>ainda a usar</span><small>{{ numeros.pontos_a_usar|pontos }} milhas após utilização: só vira conta se forem usadas</small></div>
+  <a class="numero" href="/negociacoes/pagamentos?situacao=aguardando#aguardando" style="text-decoration:none"><b>{{ numeros.a_usar|dinheiro }}</b><span>ainda a usar</span><small>{{ numeros.pontos_a_usar|pontos }} milhas após utilização: só vira conta se forem usadas</small></a>
   <div class="numero"><b>{{ numeros.total|dinheiro }}</b><span>total máximo</span><small>se todas as milhas registradas forem usadas</small></div>
   {% if numeros.conferir %}<div class="numero"><b>{{ numeros.conferir|dinheiro }}</b><span>aguardando o Administrador</span><small>comprovante não bateu com o valor</small></div>{% endif %}
 </div>
 <div class="numeros">
-  <div class="numero"><b class="{{ 'menos' if numeros.vencidas.qtd }}">{{ numeros.vencidas.valor|dinheiro }}</b><span>vencidas</span><small>{{ numeros.vencidas.qtd }} conta(s)</small></div>
-  <div class="numero"><b>{{ numeros.hoje.valor|dinheiro }}</b><span>vencem hoje</span><small>{{ numeros.hoje.qtd }} conta(s)</small></div>
-  <div class="numero"><b>{{ numeros.semana.valor|dinheiro }}</b><span>até o fim da semana</span><small>{{ numeros.semana.qtd }} conta(s), com as de hoje</small></div>
-  <div class="numero"><b>{{ numeros.mes.valor|dinheiro }}</b><span>até o fim do mês</span><small>{{ numeros.mes.qtd }} conta(s)</small></div>
+  <a class="numero" href="/negociacoes/pagamentos?situacao=vencidas" style="text-decoration:none"><b class="{{ 'menos' if numeros.vencidas.qtd }}">{{ numeros.vencidas.valor|dinheiro }}</b><span>vencidas</span><small>{{ numeros.vencidas.qtd }} conta(s)</small></a>
+  <a class="numero" href="/negociacoes/pagamentos?situacao=hoje" style="text-decoration:none"><b>{{ numeros.hoje.valor|dinheiro }}</b><span>vencem hoje</span><small>{{ numeros.hoje.qtd }} conta(s)</small></a>
+  <a class="numero" href="/negociacoes/pagamentos?situacao=semana" style="text-decoration:none"><b>{{ numeros.semana.valor|dinheiro }}</b><span>até o fim da semana</span><small>{{ numeros.semana.qtd }} conta(s), com as de hoje</small></a>
+  <a class="numero" href="/negociacoes/pagamentos?situacao=mes" style="text-decoration:none"><b>{{ numeros.mes.valor|dinheiro }}</b><span>até o fim do mês</span><small>{{ numeros.mes.qtd }} conta(s)</small></a>
   <a class="numero" href="/negociacoes/pagamentos?tipo=comissao" style="text-decoration:none"><b>{{ numeros.comissao.valor|dinheiro }}</b><span>comissão da Oktoplus</span><small>{{ numeros.comissao.qtd }} conta(s): paga no dia 15 do mês seguinte</small></a>
 </div>
 
@@ -67,10 +67,34 @@
 </div>
 {% endif %}
 
+{% macro faixa(rotulo, nome, tipo="text", dica_de="de", dica_ate="até", modo="decimal") -%}
+<div class="faixa-filtro{{ ' com-valor' if valores[nome ~ '_de'] or valores[nome ~ '_ate'] }}" role="group" aria-labelledby="faixa-{{ nome }}">
+  <span class="faixa-rotulo" id="faixa-{{ nome }}">{{ rotulo }}</span>
+  <input type="{{ tipo }}" name="{{ nome }}_de" value="{{ valores[nome ~ '_de'] }}" {% if tipo == 'text' %}inputmode="{{ modo }}" placeholder="{{ dica_de }}"{% endif %} aria-label="{{ rotulo }}: a partir de" autocomplete="off">
+  <span class="faixa-sep" aria-hidden="true">–</span>
+  <input type="{{ tipo }}" name="{{ nome }}_ate" value="{{ valores[nome ~ '_ate'] }}" {% if tipo == 'text' %}inputmode="{{ modo }}" placeholder="{{ dica_ate }}"{% endif %} aria-label="{{ rotulo }}: até" autocomplete="off">
+</div>
+{%- endmacro %}
+<form class="filtros filtros-disponibilidade" method="get" action="/negociacoes/pagamentos" data-sem-filtro-auto>
+  {% if ver == "calendario" %}<input type="hidden" name="ver" value="calendario">{% if mes %}<input type="hidden" name="mes" value="{{ mes }}">{% endif %}{% endif %}
+  <input type="search" name="q" value="{{ valores.q }}" placeholder="Vendedor, CPF, nº da operação ou da negociação" aria-label="Pesquisar">
+  <select name="situacao" aria-label="Situação">{% for chave, nome in situacoes.items() %}<option value="{{ chave }}" {{ 'selected' if chave == filtros.situacao }}>{{ nome if chave else "Todas as situações" }}</option>{% endfor %}</select>
+  <select name="tipo" aria-label="Para quem"><option value="">Vendedor e comissão</option>
+    <option value="vendedor" {{ 'selected' if tipo == 'vendedor' }}>Só vendedores</option><option value="comissao" {{ 'selected' if tipo == 'comissao' }}>Só comissão da Oktoplus</option></select>
+  <select name="programa" aria-label="Programa"><option value="">Todos os programas</option>
+    {% for prog in programas %}<option {{ 'selected' if prog == filtros.programa }}>{{ prog }}</option>{% endfor %}</select>
+  <select name="origem" aria-label="Origem"><option value="">Todas as origens</option>
+    {% for chave, nome in origens.items() %}<option value="{{ chave }}" {{ 'selected' if chave == filtros.origem }}>{{ nome }}</option>{% endfor %}</select>
+  <span class="quebra-filtros" aria-hidden="true"></span>
+  {{ faixa("Vencimento", "venc", tipo="date") }}
+  {{ faixa("Valor (R$)", "valor") }}
+  {% if filtrando %}<a href="/negociacoes/pagamentos{{ '?ver=calendario' if ver == 'calendario' }}">Limpar</a>{% endif %}
+  <button class="btn">Filtrar</button>
+</form>
+
 <nav class="segmentos" aria-label="Como ver" style="margin-bottom:1rem">
-  <a class="{{ 'ativo' if ver == 'lista' }}" href="/negociacoes/pagamentos{{ '?tipo=' ~ tipo if tipo }}">Lista</a>
-  <a class="{{ 'ativo' if ver == 'calendario' }}" href="/negociacoes/pagamentos?ver=calendario{{ '&tipo=' ~ tipo if tipo }}">Calendário</a>
-  {% if tipo %}<a href="/negociacoes/pagamentos{{ '?ver=calendario' if ver == 'calendario' }}">Todas (tirar o filtro)</a>{% endif %}
+  <a class="{{ 'ativo' if ver == 'lista' }}" href="{{ url_filtro(request, ver=none, mes=none) }}">Lista</a>
+  <a class="{{ 'ativo' if ver == 'calendario' }}" href="{{ url_filtro(request, ver='calendario') }}">Calendário</a>
 </nav>
 
 {% if ver == "calendario" %}
@@ -94,6 +118,7 @@
   <p class="muted pequeno">O calendário mostra as contas a pagar de verdade (o que já foi usado ou fechado). Para dar baixa, use a Lista.</p>
 </div>
 {% else %}
+{% if pendentes or filtrando %}<p class="contagem-lista pequeno muted"><b>{{ pendentes|length }}</b> conta{{ 's' if pendentes|length != 1 }} a pagar{% if pendentes %} · <b>{{ total_filtrado|dinheiro }}</b>{% endif %}{% if aguardando %} · <b>{{ aguardando|length }}</b> negociaç{{ 'ões' if aguardando|length != 1 else 'ão' }} aguardando uso (até {{ total_aguardando|dinheiro }}){% endif %}</p>{% endif %}
 {% if pendentes %}
 <form method="post" action="/negociacoes/pagamentos/pagar" enctype="multipart/form-data" id="form-pagar">
   <div class="rolagem">
@@ -124,9 +149,35 @@
     </div>
   </div>
 </form>
-{% else %}
-<div class="vazio"><b>Nada a pagar{{ ' de comissão' if tipo == 'comissao' }} agora</b>
-  As contas aparecem aqui quando uma negociação antecipada é concluída, quando milhas compradas após utilização são usadas numa emissão e quando há comissão da Oktoplus.</div>
+{% elif filtros.situacao != "aguardando" %}
+<div class="vazio">{% if filtrando %}<b>Nenhuma conta a pagar com esses filtros</b> <a href="/negociacoes/pagamentos">Limpar os filtros</a>{% else %}<b>Nada a pagar{{ ' de comissão' if tipo == 'comissao' }} agora</b>
+  As contas aparecem aqui quando uma negociação antecipada é concluída, quando milhas compradas após utilização são usadas numa emissão e quando há comissão da Oktoplus.{% endif %}</div>
+{% endif %}
+
+{% if aguardando %}
+<section class="cartao pm-aguardando" id="aguardando">
+  <h2>Aguardando uso <span class="pequeno muted">· após utilização</span></h2>
+  <p class="muted pequeno">Negociações concluídas cujas milhas ainda não foram usadas. Ainda não é conta: cada uso (emissão, transferência ou resgate) vira uma conta a pagar acima, pelo valor proporcional. Nos 30 dias, paga-se no dia marcado o que tiver sido usado até lá.</p>
+  <div class="rolagem">
+  <table class="tabela cartoes-moveis">
+    <thead><tr><th>Paga em</th><th>Vendedor</th><th>Origem</th><th>Programa</th><th class="num">Milhas sem uso</th><th class="num">Até</th></tr></thead>
+    <tbody>
+    {% for a in aguardando %}{% set n = a.negociacao %}
+      <tr>
+        <td data-rotulo="Paga em">{% if a.quando %}{{ a.quando|data }}<div class="pequeno muted">30 dias · o que for usado até lá</div>{% else %}<span>1 dia útil após cada uso</span>{% endif %}</td>
+        <td data-rotulo="Vendedor"><a href="/negociacoes/{{ n.id }}"><b>{{ n.vendedor_nome or "Vendedor" }}</b></a><div class="muted pequeno">{% if n.numero_op %}op. {{ n.numero_op }} · {% endif %}negociação nº {{ n.id }}</div></td>
+        <td data-rotulo="Origem">{{ origens.get(n.origem, n.origem) }}</td>
+        <td data-rotulo="Programa">{{ n.programa or "—" }}</td>
+        <td class="num" data-rotulo="Milhas sem uso">{{ a.pontos|pontos }}{% if a.pontos < n.capacidade %}<div class="pequeno muted">de {{ n.capacidade|pontos }}</div>{% endif %}</td>
+        <td class="num" data-rotulo="Até"><b>{{ a.valor|dinheiro }}</b><div class="pequeno muted">se usar tudo</div></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</section>
+{% elif filtros.situacao == "aguardando" %}
+<div class="vazio"><b>Nenhuma negociação aguardando uso{{ ' com esses filtros' if filtrando }}</b></div>
 {% endif %}
 {% endif %}
 

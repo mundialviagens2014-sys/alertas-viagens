@@ -12,7 +12,8 @@ from sqlalchemy.orm import Session, selectinload
 
 from ..database import get_db
 from ..models import Usuario
-from ..models_mvo import AjusteNegociacao, ComprovanteMilhas, NegociacaoMilhas, PagamentoMilhas
+from ..models_mvo import (ORIGENS_NEGOCIACAO, AjusteNegociacao, ComprovanteMilhas, NegociacaoMilhas,
+                          PagamentoMilhas)
 from ..mvo import pagamentos_milhas as pm
 from ..mvo.contas import ErroMVO, registrar
 from ..mvo.mil import ler_mil
@@ -57,12 +58,81 @@ def _reais(valor: float | None) -> str:
     return "R$ " + f"{valor or 0:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
 
 
+SITUACOES = {"": "Todas", "vencidas": "Vencidas", "hoje": "Vencem hoje", "semana": "Até o fim da semana",
+             "mes": "Até o fim do mês", "futuras": "Depois deste mês", "aguardando": "Aguardando uso"}
+
+
+def _texto_da_negociacao(n: NegociacaoMilhas | None, extra: str = "") -> str:
+    from ..aeroportos import sem_acento
+
+    if n is None:
+        return extra
+    partes = [n.vendedor_nome, n.vendedor_cpf, n.numero_op, n.programa, f"nº {n.id}", str(n.id),
+              ORIGENS_NEGOCIACAO.get(n.origem, n.origem), extra]
+    return sem_acento(" ".join(str(x) for x in partes if x)).lower()
+
+
+def _filtrar(pendentes: list[PagamentoMilhas], aguardando: list, f: dict, hoje: date) -> tuple[list, list]:
+    """Os filtros e a pesquisa de Milhas a pagar (valem para as contas e para as negociações aguardando uso)."""
+    from ..aeroportos import sem_acento
+
+    termos = sem_acento(f["q"]).lower().split()
+
+    def casa(n, extra, vencimento, valor, tipo) -> bool:
+        texto = _texto_da_negociacao(n, extra)
+        if termos and not all(x in texto or x.replace(".", "").replace("-", "") in texto for x in termos):
+            return False
+        if f["programa"] and (n is None or (n.programa or "") != f["programa"]):
+            return False
+        if f["origem"] and (n is None or n.origem != f["origem"]):
+            return False
+        if f["tipo"] and tipo != f["tipo"]:
+            return False
+        if vencimento is not None:
+            if f["venc_de"] and vencimento < f["venc_de"]:
+                return False
+            if f["venc_ate"] and vencimento > f["venc_ate"]:
+                return False
+        elif f["venc_de"] or f["venc_ate"]:
+            return False
+        if f["valor_de"] is not None and valor < f["valor_de"]:
+            return False
+        if f["valor_ate"] is not None and valor > f["valor_ate"]:
+            return False
+        return True
+
+    fim_semana, fim_mes = pm._fim_da_semana(hoje), pm._fim_do_mes(hoje)
+    por_situacao = {"vencidas": lambda v: v < hoje, "hoje": lambda v: v == hoje,
+                    "semana": lambda v: hoje <= v <= fim_semana, "mes": lambda v: hoje <= v <= fim_mes,
+                    "futuras": lambda v: v > fim_mes}
+    sit = f["situacao"]
+    contas = [] if sit == "aguardando" else [
+        p for p in pendentes
+        if casa(p.negociacao, "oktoplus comissao" if p.tipo == "comissao" else "", p.vencimento, p.valor, p.tipo)
+        and (sit not in por_situacao or por_situacao[sit](p.vencimento))]
+    esperando = [] if (sit and sit != "aguardando") or f["tipo"] == "comissao" else [
+        a for a in aguardando if casa(a.negociacao, "aguardando uso", a.quando, a.valor, "vendedor")]
+    return contas, esperando
+
+
 @rotas.get("/negociacoes/pagamentos", response_class=HTMLResponse)
-def pendencias(request: Request, ver: str = "lista", mes: str = "", tipo: str = "", db: Session = Depends(get_db),
-               usuario: Usuario = Depends(pode)):
+def pendencias(request: Request, ver: str = "lista", mes: str = "", tipo: str = "", q: str = "", programa: str = "",
+               origem: str = "", situacao: str = "", venc_de: str = "", venc_ate: str = "", valor_de: str = "",
+               valor_ate: str = "", db: Session = Depends(get_db), usuario: Usuario = Depends(pode)):
+    from ..web import ler_data
+
     hoje = date.today()
     todas = pm.abertas(db)
-    pendentes = [p for p in todas if p.status == "pendente" and (not tipo or p.tipo == tipo)]
+    filtros = {"q": q.strip()[:80], "programa": programa.strip()[:80], "origem": origem if origem in ORIGENS_NEGOCIACAO else "",
+               "tipo": tipo if tipo in ("vendedor", "comissao") else "", "situacao": situacao if situacao in SITUACOES else "",
+               "venc_de": ler_data(venc_de), "venc_ate": ler_data(venc_ate),
+               "valor_de": ler_numero(valor_de), "valor_ate": ler_numero(valor_ate)}
+    todos_aguardando = pm.aguardando_uso(db)
+    pendentes, aguardando = _filtrar([p for p in todas if p.status == "pendente"], todos_aguardando, filtros, hoje)
+    tipo = filtros["tipo"]
+    filtrando = any(v not in (None, "") for v in filtros.values())
+    programas = sorted({p.negociacao.programa for p in todas if p.negociacao and p.negociacao.programa}
+                       | {a.negociacao.programa for a in todos_aguardando if a.negociacao.programa})
     try:
         ano, numero_mes = (int(x) for x in mes.split("-"))
         date(ano, numero_mes, 1)
@@ -89,7 +159,12 @@ def pendencias(request: Request, ver: str = "lista", mes: str = "", tipo: str = 
                   mes=f"{ano:04d}-{numero_mes:02d}", mes_anterior=f"{anterior[0]:04d}-{anterior[1]:02d}",
                   mes_seguinte=f"{seguinte[0]:04d}-{seguinte[1]:02d}", fila=fila, por_comprovante=por_comprovante,
                   ajustes=[a for a in ajustes], pagos=pagos, aprova=tem_permissao(usuario, "pagamentos_aprovar"),
-                  destinatario=pm.destinatario, meses=MESES)
+                  destinatario=pm.destinatario, meses=MESES, aguardando=aguardando, filtros=filtros, filtrando=filtrando,
+                  programas=programas, origens=ORIGENS_NEGOCIACAO, situacoes=SITUACOES,
+                  valores={"q": filtros["q"], "venc_de": venc_de[:10], "venc_ate": venc_ate[:10],
+                           "valor_de": valor_de[:20], "valor_ate": valor_ate[:20]},
+                  total_filtrado=round(sum(p.valor for p in pendentes), 2),
+                  total_aguardando=round(sum(a.valor for a in aguardando), 2))
 
 
 @rotas.post("/negociacoes/pagamentos/pagar")
