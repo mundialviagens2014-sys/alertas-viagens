@@ -1,0 +1,15 @@
+{% extends "portal/base.html" %}
+{% block titulo %}Entrar{% endblock %}
+{% block publico %}
+<form class="cartao pt-cartao" method="post" action="/portal/entrar">
+  <h1>Entrar</h1>
+  <p class="sub">Busque voos em milhas na Smiles, LATAM, Azul, AAdvantage e TAP, com o preço da Mundial Viagens para agências, e peça a emissão aqui mesmo.</p>
+  <label for="email">E-mail</label>
+  <input id="email" name="email" type="email" autocomplete="username" required autofocus>
+  <label for="senha">Senha</label>
+  <input id="senha" name="senha" type="password" autocomplete="current-password" required>
+  <button class="btn primario pt-largo" type="submit">Entrar</button>
+  <div class="pt-links"><a href="/portal/esqueci">Esqueci minha senha</a>
+    {% if ligado %}<span>Ainda não tem conta? <a href="/portal/cadastro"><b>Cadastre sua agência</b></a></span>{% endif %}</div>
+</form>
+{% endblock %}

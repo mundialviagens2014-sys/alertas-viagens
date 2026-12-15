@@ -1,0 +1,120 @@
+{% extends "base.html" %}
+{% block titulo %}Portal das agências{% endblock %}
+{% block conteudo %}
+<div class="topo">
+  <div>
+    <h1>Portal das agências</h1>
+    <p class="sub">Outras agências buscam voos em milhas pelo Voe Milhas com o preço da Mundial para agência e pedem a emissão. Fica fora do MVO: login próprio e nenhum acesso aos dados daqui.</p>
+  </div>
+  <div class="acoes"><a class="btn" href="{{ endereco }}" target="_blank" rel="noopener">Abrir o portal ↗</a></div>
+</div>
+
+{% if link_senha %}
+<div class="cartao portal-link">
+  <b>Link de senha nova para {{ link_senha.nome }}</b> <span class="pequeno muted">(vale por 48 horas e uma vez só)</span>
+  <div class="portal-link-linha"><code>{{ link_senha.link }}</code>
+    <button type="button" class="btn mini" data-copiar="{{ link_senha.link }}">Copiar</button>
+    {% if link_senha.zap %}<a class="btn mini zap" href="{{ link_senha.zap }}" target="_blank" rel="noopener">Mandar no WhatsApp</a>{% endif %}</div>
+</div>
+{% endif %}
+
+{% set bloco_config %}
+<form class="cartao" method="post" action="/agencias-portal/config">
+  <h2>Configuração</h2>
+  {% if not vm_pronto %}<div class="aviso erro">O Voe Milhas ainda não está ligado: as agências veem “busca indisponível”. <a href="/configuracoes/voemilhas">Configurar</a></div>{% endif %}
+  <label class="chip-check"><input type="checkbox" name="ligado" value="1" {{ 'checked' if ligado }}><span>Portal ligado (cadastro e busca)</span></label>
+  <div class="campos" style="margin-top:.8rem">
+    <div><label for="limite">Créditos por mês para cada agência</label>
+      <input id="limite" name="limite" type="number" min="0" max="100000" value="{{ limite_padrao }}">
+      <span class="ajuda">O padrão. Dá para mudar por agência na lista. O teto geral do mês, em Configurações → Voe Milhas, vale por cima de tudo.</span></div>
+  </div>
+  <p class="pequeno muted">Endereço para mandar às agências: <b>{{ endereco }}</b> <button type="button" class="btn mini" data-copiar="{{ endereco }}">Copiar</button></p>
+  <p class="pequeno muted">Créditos usados pelas agências neste mês: <b>{{ creditos_portal }}</b>.</p>
+  <button class="btn primario">Guardar</button>
+</form>
+{% endset %}
+
+{% set bloco_lista %}
+<section class="cartao">
+  <div class="portal-filtros">
+    <h2>Agências</h2>
+    <nav class="abas-pequenas">
+      <a href="/agencias-portal" {{ 'aria-current=page' if not filtro }}>Todas ({{ todas|length }})</a>
+      {% for chave, nome in status.items() %}{% set n = todas|selectattr("status", "equalto", chave)|list|length %}
+      {% if n %}<a href="/agencias-portal?ver={{ chave }}" {{ 'aria-current=page' if filtro == chave }}>{{ nome }} ({{ n }})</a>{% endif %}{% endfor %}
+    </nav>
+  </div>
+  {% if not contas %}
+  <div class="vazio"><b>Nenhuma agência {{ 'nesta situação' if filtro else 'cadastrada ainda' }}</b><span>Mande o endereço do portal para as agências parceiras se cadastrarem.</span></div>
+  {% endif %}
+  <div class="portal-contas">
+  {% for c in contas %}
+    {% set lim = c.limite_mes if c.limite_mes is not none else limite_padrao %}
+    <article class="portal-conta {{ c.status }}" id="conta-{{ c.id }}">
+      <div class="portal-conta-cabeca">
+        <div><div class="portal-nome"><b>{{ c.nome_agencia }}</b> <span class="etiqueta {{ {'pendente': 'revisar', 'ativa': 'ok', 'recusada': 'off', 'bloqueada': 'off'}[c.status] }}">{{ status[c.status] }}</span></div>
+          <div class="pequeno muted">CNPJ {{ cnpj(c.cnpj) }}{% if c.cidade %} · {{ c.cidade }}{% endif %} · cadastro em {{ c.criado_em|datahora }}</div>
+          <div class="pequeno">{{ c.responsavel }} · {{ c.email }} · {{ c.whatsapp|telefone if c.whatsapp }}</div>
+          {% if c.decidido_por %}<div class="pequeno muted">{{ status[c.status] }} por {{ c.decidido_por }} em {{ c.decidido_em|datahora }}{% if c.motivo %} · “{{ c.motivo }}”{% endif %}</div>{% endif %}
+        </div>
+        {% if c.status == "ativa" %}<div class="portal-uso"><b>{{ usados.get(c.id, 0) }}</b> de {{ lim }}<span class="pequeno muted">créditos no mês</span></div>{% endif %}
+      </div>
+
+      {% if c.status == "pendente" %}
+      <form class="portal-decidir" method="post" action="/agencias-portal/{{ c.id }}/decidir">
+        <input type="hidden" name="status" value="ativa">
+        <div><label for="ligar-{{ c.id }}">Agência no MVO</label>
+          <select id="ligar-{{ c.id }}" name="ligar">
+            <option value="criar">Criar com os dados do cadastro</option>
+            <option value="">Não ligar (preço geral para agência)</option>
+            {% for a in agencias %}<option value="{{ a.id }}" {{ 'selected' if a.documento and a.documento|replace('.', '')|replace('/', '')|replace('-', '') == c.cnpj }}>{{ a.nome }}</option>{% endfor %}
+          </select></div>
+        <div><label for="lim-{{ c.id }}">Créditos por mês</label><input id="lim-{{ c.id }}" name="limite" type="number" min="0" placeholder="{{ limite_padrao }} (padrão)"></div>
+        <button class="btn primario">Aprovar</button>
+      </form>
+      <form class="portal-decidir" method="post" action="/agencias-portal/{{ c.id }}/decidir">
+        <input type="hidden" name="status" value="recusada">
+        <div class="portal-motivo"><label for="mot-{{ c.id }}">Motivo da recusa (a agência vê)</label><input id="mot-{{ c.id }}" name="motivo" maxlength="300" placeholder="opcional"></div>
+        <button class="btn perigo">Recusar</button>
+      </form>
+      {% else %}
+      <details class="portal-mais">
+        <summary>Ajustar</summary>
+        <form class="portal-decidir" method="post" action="/agencias-portal/{{ c.id }}/ajustar">
+          <div><label for="ag-{{ c.id }}">Agência no MVO</label>
+            <select id="ag-{{ c.id }}" name="agencia">
+              <option value="">Nenhuma (preço geral para agência)</option>
+              <option value="criar">Criar com os dados do cadastro</option>
+              {% for a in agencias %}<option value="{{ a.id }}" {{ 'selected' if a.id == c.agencia_id }}>{{ a.nome }}</option>{% endfor %}
+            </select></div>
+          <div><label for="li-{{ c.id }}">Créditos por mês</label><input id="li-{{ c.id }}" name="limite" type="number" min="0" value="{{ c.limite_mes if c.limite_mes is not none }}" placeholder="{{ limite_padrao }} (padrão)"></div>
+          <button class="btn">Guardar</button>
+        </form>
+        <div class="acoes" style="margin-top:.6rem">
+          {% if c.status == "ativa" %}
+          <form class="portal-decidir" method="post" action="/agencias-portal/{{ c.id }}/decidir">
+            <input type="hidden" name="status" value="bloqueada">
+            <div class="portal-motivo"><input name="motivo" maxlength="300" placeholder="Motivo do bloqueio (a agência vê)" aria-label="Motivo do bloqueio"></div>
+            <button class="btn perigo">Bloquear</button>
+          </form>
+          {% else %}
+          <form method="post" action="/agencias-portal/{{ c.id }}/decidir"><input type="hidden" name="status" value="ativa"><button class="btn">Liberar</button></form>
+          {% endif %}
+          <form method="post" action="/agencias-portal/{{ c.id }}/senha"><button class="btn">Link de senha nova</button></form>
+        </div>
+      </details>
+      {% endif %}
+      <div class="acoes portal-conta-acoes">
+        {% if avisos_zap.get(c.id) %}<a class="btn mini zap" href="{{ avisos_zap[c.id] }}" target="_blank" rel="noopener">Avisar que foi liberada</a>{% endif %}
+        {% if c.agencia_id %}<a class="btn mini" href="/agencias/{{ c.agencia_id }}">Agência no MVO</a>{% endif %}
+        <a class="btn mini" href="/pedidos?q={{ c.nome_agencia|urlencode }}">Pedidos</a>
+        {% if c.ultimo_acesso %}<span class="pequeno muted">último acesso {{ c.ultimo_acesso|datahora }}</span>{% endif %}
+      </div>
+    </article>
+  {% endfor %}
+  </div>
+</section>
+{% endset %}
+{{ bloco_lista }}
+{{ bloco_config }}
+{% endblock %}

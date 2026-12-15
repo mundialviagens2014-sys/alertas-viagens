@@ -280,6 +280,15 @@ def pagamentos_milhas_vencendo() -> int:
             PagamentoMilhas.status == "pendente", PagamentoMilhas.vencimento <= _data.today())) or 0
 
 
+@_por_30s
+def portal_pendentes() -> int:
+    """Agências do Portal esperando aprovação (aparece no menu do Manager)."""
+    from . import portal
+
+    with SessionLocal() as db:
+        return portal.pendentes(db)
+
+
 def menu_lateral(usuario, modulo: str | None, pagina: str) -> list[dict]:
     """O menu do sistema atual, como a conta organizou (ver app/menu.py)."""
     from . import menu
@@ -287,7 +296,8 @@ def menu_lateral(usuario, modulo: str | None, pagina: str) -> list[dict]:
     contadores = {"pedidos_abertos": pedidos_abertos, "compradores_milhas": compradores_milhas,
                   "contar_pendentes": contar_pendentes, "instagram_prontos": instagram_prontos,
                   "respostas_whatsapp": respostas_whatsapp, "negociacoes_aguardando": negociacoes_aguardando,
-                  "pagamentos_milhas_vencendo": pagamentos_milhas_vencendo, "validades_urgentes": validades_urgentes}
+                  "pagamentos_milhas_vencendo": pagamentos_milhas_vencendo, "validades_urgentes": validades_urgentes,
+                  "portal_pendentes": portal_pendentes}
     return menu.montar(modulo or "", usuario, pagina, pode, contadores, {"api_whatsapp": api_whatsapp_pronta})
 
 
@@ -486,7 +496,7 @@ PAGINAS_DO_MODULO = {
                 "colaboradores", "colaborador",
                 "colaborador_form", "conta", "contas", "conta_form", "lancamentos", "lancamento_form", "transferencia", "transferencias", "fornecedores",
                 "fornecedor", "importar_manager", "clientes_manager", "cliente_manager", "cliente_manager_form",
-                "comissoes", "pedidos", "pedido_form", "agencias", "agencia", "agencia_form", "contratos",
+                "comissoes", "pedidos", "pedido_form", "agencias", "agencia", "agencia_form", "agencias_portal", "contratos",
                 "contratos_documentos", "contratos_modelos", "negociacoes", "pagamentos_milhas",
                 "compras_externas", "compra_externa_form", "programas", "programa_tipo", "markups-programa",
                 "markups-companhia", "grupos-produto", "classificacoes", "consolidadores", "franquias",

@@ -1,0 +1,29 @@
+{% extends "portal/base.html" %}
+{% block titulo %}Meus pedidos{% endblock %}
+{% block conteudo %}
+<div class="pt-titulo"><h1>Meus pedidos</h1>
+  <p class="sub">Os pedidos de emissão que sua agência mandou pelo portal.</p></div>
+{% if pedidos %}
+<div class="cartao"><div class="rolagem">
+<table class="tabela cartoes-moveis">
+  <thead><tr><th>Nº</th><th>Pedido em</th><th>Trecho</th><th>Ida</th><th>Volta</th><th>Programa</th><th class="num">Passageiros</th><th class="num">Valor</th><th>Situação</th></tr></thead>
+  <tbody>
+  {% for p in pedidos %}
+    <tr>
+      <td data-rotulo="Nº">{{ p.id }}</td>
+      <td data-rotulo="Pedido em">{{ p.criado_em|datahora }}</td>
+      <td data-rotulo="Trecho"><b>{{ p.origem }} → {{ p.destino }}</b></td>
+      <td data-rotulo="Ida">{{ p.data_ida|data if p.data_ida else "—" }}</td>
+      <td data-rotulo="Volta">{{ p.data_volta|data if p.data_volta else "—" }}</td>
+      <td data-rotulo="Programa">{{ p.programa or "—" }}</td>
+      <td class="num" data-rotulo="Passageiros">{{ p.qtd_passageiros or 1 }}</td>
+      <td class="num" data-rotulo="Valor">{{ p.preco_combinado|dinheiro if p.preco_combinado else "—" }}</td>
+      <td data-rotulo="Situação"><span class="etiqueta {{ {'aguardando': 'revisar', 'emitido': 'ok', 'cancelado': 'off'}.get(p.status, '') }}">{{ status_pedido.get(p.status, p.status) }}</span></td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table></div></div>
+{% else %}
+<div class="cartao vazio"><b>Nenhum pedido ainda</b><span>Busque um voo e toque em “Pedir emissão”.</span><a class="btn primario" href="/portal/voos">Buscar voos</a></div>
+{% endif %}
+{% endblock %}

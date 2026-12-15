@@ -1,0 +1,10 @@
+{% extends "portal/base.html" %}
+{% block titulo %}Esqueci a senha{% endblock %}
+{% block publico %}
+<div class="cartao pt-cartao">
+  <h1>Esqueci a senha</h1>
+  <p class="sub">Peça um link de senha nova à Mundial Viagens pelo WhatsApp, informando o e-mail do cadastro. O link vale por 48 horas.</p>
+  {% if zap %}<a class="btn primario pt-largo" href="{{ zap }}" target="_blank" rel="noopener">Pedir pelo WhatsApp</a>{% endif %}
+  <div class="pt-links"><a href="/portal/entrar">Voltar para Entrar</a></div>
+</div>
+{% endblock %}

@@ -1,0 +1,22 @@
+{% extends "portal/base.html" %}
+{% block titulo %}Cadastrar agência{% endblock %}
+{% block publico %}
+<form class="cartao pt-cartao pt-cartao-largo" method="post" action="/portal/cadastro">
+  <h1>Cadastre sua agência</h1>
+  <p class="sub">A Mundial Viagens confere o cadastro e libera a busca. Você recebe o aviso pelo WhatsApp.</p>
+  <div class="pt-campos">
+    <div class="pt-inteiro"><label for="nome_agencia">Nome da agência *</label><input id="nome_agencia" name="nome_agencia" value="{{ f.nome_agencia }}" required maxlength="160" autocomplete="organization"></div>
+    <div><label for="cnpj">CNPJ *</label><input id="cnpj" name="cnpj" value="{{ f.cnpj }}" required inputmode="numeric" placeholder="00.000.000/0000-00" maxlength="20"></div>
+    <div><label for="cidade">Cidade</label><input id="cidade" name="cidade" value="{{ f.cidade }}" maxlength="80" autocomplete="address-level2"></div>
+    <div class="pt-inteiro"><label for="responsavel">Seu nome *</label><input id="responsavel" name="responsavel" value="{{ f.responsavel }}" required maxlength="160" autocomplete="name"></div>
+    <div><label for="email">E-mail (é o seu login) *</label><input id="email" name="email" type="email" value="{{ f.email }}" required maxlength="160" autocomplete="email"></div>
+    <div><label for="whatsapp">WhatsApp com DDD *</label><input id="whatsapp" name="whatsapp" type="tel" value="{{ f.whatsapp }}" required inputmode="tel" placeholder="(85) 99999-9999" maxlength="20" autocomplete="tel"></div>
+    <div><label for="senha">Senha *</label><input id="senha" name="senha" type="password" required minlength="8" autocomplete="new-password"><span class="ajuda">Pelo menos 8 caracteres.</span></div>
+    <div><label for="senha2">Repita a senha *</label><input id="senha2" name="senha2" type="password" required minlength="8" autocomplete="new-password"></div>
+  </div>
+  <label class="pt-aceite"><input type="checkbox" name="aceite" value="1" required>
+    <span>Li e concordo: os preços mostrados são da Mundial Viagens para agências, sujeitos a disponibilidade, e só valem depois de confirmados no pedido de emissão. Cada busca usa créditos do meu limite mensal.</span></label>
+  <button class="btn primario pt-largo" type="submit">Enviar cadastro</button>
+  <div class="pt-links"><span>Já tem conta? <a href="/portal/entrar"><b>Entrar</b></a></span></div>
+</form>
+{% endblock %}

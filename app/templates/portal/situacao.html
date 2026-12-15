@@ -1,0 +1,25 @@
+{% extends "portal/base.html" %}
+{% block titulo %}{{ status_portal[conta.status] }}{% endblock %}
+{% block publico %}
+<div class="cartao pt-cartao">
+  {% if conta.status == "pendente" %}
+  <span class="etiqueta revisar">Esperando aprovação</span>
+  <h1>Cadastro recebido</h1>
+  <p class="sub">Obrigado, {{ conta.responsavel.split()[0] }}. A Mundial Viagens vai conferir os dados da <b>{{ conta.nome_agencia }}</b> e liberar a busca. O aviso chega no WhatsApp {{ conta.whatsapp }}.</p>
+  {% elif conta.status == "recusada" %}
+  <span class="etiqueta off">Recusado</span>
+  <h1>Cadastro não aprovado</h1>
+  <p class="sub">{{ conta.motivo or "Fale com a Mundial Viagens para saber mais." }}</p>
+  {% else %}
+  <span class="etiqueta off">Bloqueado</span>
+  <h1>Acesso suspenso</h1>
+  <p class="sub">{{ conta.motivo or "Fale com a Mundial Viagens para saber mais." }}</p>
+  {% endif %}
+  <dl class="pt-dados">
+    <dt>Agência</dt><dd>{{ conta.nome_agencia }}</dd>
+    <dt>CNPJ</dt><dd>{{ cnpj(conta.cnpj) }}</dd>
+    <dt>E-mail</dt><dd>{{ conta.email }}</dd>
+  </dl>
+  <div class="pt-links"><a href="/portal/sair">Sair</a></div>
+</div>
+{% endblock %}

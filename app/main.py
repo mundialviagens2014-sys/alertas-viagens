@@ -59,6 +59,8 @@ from .rotas import equipe as rotas_equipe
 from .rotas import importar_manager as rotas_importar
 from .rotas import aparencia as rotas_aparencia
 from .rotas import mandar as rotas_mandar
+from .rotas import portal as rotas_portal
+from .rotas import portal_admin as rotas_portal_admin
 from .rotas import blocos as rotas_blocos
 from .rotas import menu as rotas_menu
 from .rotas import manager as rotas_manager
@@ -240,10 +242,31 @@ class CabecalhosSeguranca:
         return await self.app(scope, receive, com_cabecalhos)
 
 
+class EnderecoDoPortal:
+    """No endereço próprio do Portal das agências (agencias.<domínio>) só abre o portal: qualquer outra página (o
+    MVO, o login da equipe) leva para /portal. No endereço do MVO, o portal continua em /portal."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http":
+            host = next((v.decode("latin-1") for k, v in scope.get("headers", []) if k == b"host"), "").lower()
+            caminho = scope.get("path", "")
+            if host.startswith("agencias.") and not (caminho == "/portal" or caminho.startswith(("/portal/", "/static/"))
+                                                    or caminho in ("/saude", "/favicon.ico", "/robots.txt")):
+                await send({"type": "http.response.start", "status": 307,
+                            "headers": [(b"location", b"/portal"), (b"cache-control", b"no-store")]})
+                await send({"type": "http.response.body", "body": b""})
+                return
+        return await self.app(scope, receive, send)
+
+
 app.add_middleware(
     SessionMiddleware, secret_key=settings.secret_key, same_site="lax",
     https_only=settings.cookie_seguro, max_age=60 * 60 * 12,
 )
+app.add_middleware(EnderecoDoPortal)
 app.add_middleware(AceitaHead)
 app.add_middleware(CabecalhosSeguranca)
 # páginas e arquivos de texto vão compactados (listas grandes chegam bem mais rápido no celular)
@@ -256,6 +279,8 @@ app.include_router(rotas_menu.rotas)
 app.include_router(rotas_blocos.rotas)
 app.include_router(rotas_aparencia.rotas)
 app.include_router(rotas_mandar.rotas)
+app.include_router(rotas_portal.rotas)
+app.include_router(rotas_portal_admin.rotas)
 app.include_router(rotas_validade.rotas)
 app.include_router(rotas_voemilhas.rotas)
 app.include_router(rotas_pagamentos_milhas.rotas)

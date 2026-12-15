@@ -1,0 +1,19 @@
+{% extends "portal/base.html" %}
+{% block titulo %}Senha nova{% endblock %}
+{% block publico %}
+{% if valido %}
+<form class="cartao pt-cartao" method="post" action="/portal/senha/{{ token }}">
+  <h1>Senha nova</h1>
+  <label for="senha">Senha nova</label><input id="senha" name="senha" type="password" required minlength="8" autocomplete="new-password" autofocus>
+  <span class="ajuda">Pelo menos 8 caracteres.</span>
+  <label for="senha2">Repita a senha</label><input id="senha2" name="senha2" type="password" required minlength="8" autocomplete="new-password">
+  <button class="btn primario pt-largo" type="submit">Guardar senha</button>
+</form>
+{% else %}
+<div class="cartao pt-cartao">
+  <h1>Link indisponível</h1>
+  <p class="sub">Este link de senha nova já foi usado ou passou de 48 horas. Peça outro à Mundial Viagens.</p>
+  <div class="pt-links"><a href="/portal/entrar">Voltar para Entrar</a></div>
+</div>
+{% endif %}
+{% endblock %}

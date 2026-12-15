@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="pt-BR" data-tema="claro">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex, nofollow">
+  <title>{% block titulo %}Portal das agências{% endblock %} · {{ agencia }}</title>
+  <link rel="preload" href="/static/fontes/geist-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/static/fontes/plus-jakarta-sans-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/static/estilo.css?v={{ versao }}">
+  <link rel="icon" href="/static/app/logo-mvo-negativo.png?v={{ versao }}">
+</head>
+<body class="pt">
+{% if conta and conta.status == "ativa" %}
+<header class="pt-topo">
+  <a class="pt-marca" href="/portal/voos"><span class="pt-selo" aria-hidden="true">✈</span><span><b>{{ agencia }}</b><small>Portal das agências</small></span></a>
+  <nav class="pt-nav" aria-label="Portal">
+    <a href="/portal/voos" {{ 'aria-current=page' if pagina_portal == "voos" }}>Buscar voos</a>
+    <a href="/portal/pedidos" {{ 'aria-current=page' if pagina_portal == "pedidos" }}>Meus pedidos</a>
+  </nav>
+  <div class="pt-conta">
+    <span class="pt-creditos" title="Créditos de busca deste mês. Um crédito por programa que devolver voo.">
+      <b>{{ [limite - usados, 0]|max }}</b> de {{ limite }} créditos no mês</span>
+    <span class="pt-quem">{{ conta.nome_agencia }}</span>
+    <a class="btn mini" href="/portal/sair">Sair</a>
+  </div>
+</header>
+<main class="pt-pagina">
+  {% for a in avisos %}<div class="aviso {{ a.tipo }}">{{ a.texto }}</div>{% endfor %}
+  {% block conteudo %}{% endblock %}
+</main>
+<footer class="pt-rodape">{{ agencia }} · Portal das agências{% if zap %} · <a href="{{ zap }}" target="_blank" rel="noopener">Falar com a Mundial no WhatsApp</a>{% endif %}</footer>
+{% else %}
+<main class="pt-entrada">
+  <div class="pt-entrada-marca"><span class="pt-selo" aria-hidden="true">✈</span><span><b>{{ agencia }}</b><small>Portal das agências</small></span></div>
+  {% for a in avisos %}<div class="aviso {{ a.tipo }}">{{ a.texto }}</div>{% endfor %}
+  {% block publico %}{% endblock %}
+  {% if zap %}<p class="pt-ajuda-rodape"><a href="{{ zap }}" target="_blank" rel="noopener">Falar com a Mundial no WhatsApp</a></p>{% endif %}
+</main>
+{% endif %}
+</body>
+</html>

@@ -586,6 +586,7 @@ class PedidoEmissao(Base):
     observacoes: Mapped[str | None] = mapped_column(Text)
     preco_combinado: Mapped[float | None] = mapped_column(Float)
     id_manager: Mapped[int | None] = mapped_column(Integer)  # pedido trazido do Manager
+    portal_conta_id: Mapped[int | None] = mapped_column(Integer, index=True)  # pedido feito no Portal das agências
     emissao_id: Mapped[int | None] = mapped_column(Integer)
     usuario: Mapped[str | None] = mapped_column(String(120))
     atendido_por: Mapped[str | None] = mapped_column(String(120))
@@ -1274,3 +1275,50 @@ class BuscaVoeMilhas(Base):
     erro: Mapped[str | None] = mapped_column(String(300))
     usuario: Mapped[str | None] = mapped_column(String(120))
     criado_em: Mapped[datetime] = mapped_column(DateTime, default=agora, index=True)
+
+
+class ContaPortal(Base):
+    """Conta de uma agência no Portal das agências (busca de voos em milhas, fora do MVO). Nasce "pendente" e só busca
+    depois que alguém da Mundial aprova. Nada daqui dá acesso ao MVO."""
+
+    __tablename__ = "portal_contas"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    criado_em: Mapped[datetime] = mapped_column(DateTime, default=agora, index=True)
+    nome_agencia: Mapped[str] = mapped_column(String(160))
+    cnpj: Mapped[str | None] = mapped_column(String(20), index=True)
+    cidade: Mapped[str | None] = mapped_column(String(80))
+    responsavel: Mapped[str] = mapped_column(String(160))
+    email: Mapped[str] = mapped_column(String(160), unique=True, index=True)   # o login, sempre em minúsculas
+    whatsapp: Mapped[str | None] = mapped_column(String(20))
+    senha_hash: Mapped[str] = mapped_column(String(200))
+    status: Mapped[str] = mapped_column(String(12), default="pendente", index=True)  # pendente, ativa, recusada, bloqueada
+    agencia_id: Mapped[int | None] = mapped_column(ForeignKey("agencias.id", ondelete="SET NULL"), index=True)
+    limite_mes: Mapped[int | None] = mapped_column(Integer)    # créditos por mês; vazio = o padrão do portal
+    decidido_por: Mapped[str | None] = mapped_column(String(120))
+    decidido_em: Mapped[datetime | None] = mapped_column(DateTime)
+    motivo: Mapped[str | None] = mapped_column(String(300))   # da recusa ou do bloqueio (a agência vê)
+    ultimo_acesso: Mapped[datetime | None] = mapped_column(DateTime)
+    token_senha: Mapped[str | None] = mapped_column(String(64), index=True)   # link de senha nova, de uso único
+    token_senha_ate: Mapped[datetime | None] = mapped_column(DateTime)
+
+    agencia: Mapped[Agencia | None] = relationship()
+
+
+class BuscaPortal(Base):
+    """Uma busca feita por uma agência no portal: qual busca do Voe Milhas e quantos créditos contam no limite dela
+    (0 quando a mesma busca tinha sido feita há poucos minutos e a resposta guardada serviu)."""
+
+    __tablename__ = "portal_buscas"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    conta_id: Mapped[int] = mapped_column(ForeignKey("portal_contas.id", ondelete="CASCADE"), index=True)
+    busca_id: Mapped[int | None] = mapped_column(ForeignKey("buscas_voemilhas.id", ondelete="SET NULL"))
+    volta_id: Mapped[int | None] = mapped_column(ForeignKey("buscas_voemilhas.id", ondelete="SET NULL"))
+    creditos: Mapped[int] = mapped_column(Integer, default=0)
+    resumo: Mapped[str | None] = mapped_column(String(160))
+    criado_em: Mapped[datetime] = mapped_column(DateTime, default=agora, index=True)
+
+    conta: Mapped[ContaPortal] = relationship()
+    busca: Mapped[BuscaVoeMilhas | None] = relationship(foreign_keys=[busca_id])
+    volta: Mapped[BuscaVoeMilhas | None] = relationship(foreign_keys=[volta_id])

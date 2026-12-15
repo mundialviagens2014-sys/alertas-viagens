@@ -1,0 +1,28 @@
+{% extends "portal/base.html" %}
+{% block titulo %}Pedir emissão{% endblock %}
+{% block conteudo %}
+<div class="pt-titulo"><h1>Pedir emissão</h1>
+  <p class="sub">O pedido vai para a equipe da Mundial Viagens, que confirma a disponibilidade e o valor com você antes de emitir.</p></div>
+<form class="cartao" method="post" action="/portal/pedir">
+  <input type="hidden" name="b" value="{{ linha.id }}"><input type="hidden" name="voo" value="{{ voo }}"><input type="hidden" name="voo_volta" value="{{ voo_volta }}">
+  {% for nome, s, v in (("Ida", ida, v_ida), ("Volta", volta, v_volta)) %}{% if s and v %}
+  <div class="pt-voo">
+    <span class="etiqueta">{{ nome if volta else "Voo" }}</span>
+    <b>{{ lugar(s.origem) }} → {{ lugar(s.destino) }}</b>
+    <span>{{ s.data|data }} · {{ v.programa }} · {{ v.companhia }} {{ v.numero }} · {{ v.saida }} → {{ v.chegada }}{% if v.paradas_texto %} · {{ v.paradas_texto }}{% endif %}</span>
+    <span class="pequeno muted">{{ v.milhas|pontos }} milhas + {{ v.taxa|dinheiro }} de taxa por pessoa{% if v.venda is not none %} · {{ v.venda_por_passageiro|dinheiro }} por pessoa{% endif %}</span>
+  </div>
+  {% endif %}{% endfor %}
+  <p class="pt-total">{{ ida.passageiros }} passageiro{{ 's' if ida.passageiros != 1 }}{% if total is not none %} · <b>{{ total|dinheiro }}</b> com as taxas{% else %} · valor sob consulta{% endif %}</p>
+  <label for="passageiros">Passageiros (nome completo e CPF, um por linha)</label>
+  <textarea id="passageiros" name="passageiros" rows="{{ [ida.passageiros, 2]|max + 1 }}" maxlength="4000" placeholder="Nome Sobrenome, 000.000.000-00"></textarea>
+  <span class="ajuda">Pode mandar depois, na confirmação pelo WhatsApp.</span>
+  <label for="observacoes">Observações</label>
+  <textarea id="observacoes" name="observacoes" rows="3" maxlength="1000" placeholder="Bagagem, assento, horário de contato…"></textarea>
+  <div class="acoes" style="margin-top:1rem">
+    <button class="btn primario">Enviar pedido à Mundial</button>
+    <a class="btn" href="/portal/voos?b={{ linha.id }}">Voltar aos voos</a>
+  </div>
+  <p class="ajuda">Valores sujeitos a alteração e à disponibilidade das companhias até a emissão.</p>
+</form>
+{% endblock %}

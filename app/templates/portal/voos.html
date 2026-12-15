@@ -1,0 +1,97 @@
+{% extends "portal/base.html" %}
+{% block titulo %}Buscar voos em milhas{% endblock %}
+{% block conteudo %}
+<div class="pt-titulo">
+  <h1>Buscar voos em milhas</h1>
+  <p class="sub">Disponibilidade na hora na Smiles, LATAM, Azul, AAdvantage e TAP, com o preço da Mundial Viagens para a sua agência.</p>
+</div>
+
+{% if not disponivel %}<div class="aviso erro">A busca está indisponível agora. Tente mais tarde ou fale com a Mundial Viagens.</div>{% endif %}
+
+<form class="cartao voo-busca" method="post" action="/portal/voos/buscar" id="form-voos">
+  <div class="campos">
+    <div><label for="origem">Saindo de *</label>
+      <input id="origem" name="origem" list="lista-aeroportos" value="{{ f.origem }}" placeholder="ex.: FOR ou Fortaleza" required autocomplete="off"></div>
+    <div><label for="destino">Indo para *</label>
+      <input id="destino" name="destino" list="lista-aeroportos" value="{{ f.destino }}" placeholder="ex.: GRU ou São Paulo" required autocomplete="off"></div>
+    <div><label for="data_ida">Ida *</label><input id="data_ida" name="data_ida" type="date" value="{{ f.data_ida }}" min="{{ hoje.isoformat() }}" required></div>
+    <div><label for="data_volta">Volta</label><input id="data_volta" name="data_volta" type="date" value="{{ f.data_volta }}" min="{{ hoje.isoformat() }}"></div>
+    <div><label for="passageiros">Passageiros</label><input id="passageiros" name="passageiros" type="number" min="1" max="9" value="{{ f.passageiros or 1 }}"></div>
+    <div><label for="cabine">Cabine</label>
+      <select id="cabine" name="cabine">{% for chave, nome in cabines.items() %}<option value="{{ chave }}" {{ 'selected' if chave == f.cabine }}>{{ nome }}</option>{% endfor %}</select></div>
+  </div>
+  <span class="rotulo-campo" style="margin-top:1rem">Programas</span>
+  <div class="chips">
+    {% for chave, nome in programas.items() %}
+    <label class="chip-check"><input type="checkbox" name="programa" value="{{ chave }}" {{ 'checked' if chave in f.programas }}><span>{{ nome }}</span></label>
+    {% endfor %}
+  </div>
+  <div class="acoes" style="margin-top:1rem; align-items:center">
+    <button class="btn primario" id="botao-buscar" {{ 'disabled' if not disponivel }}>Buscar voos</button>
+    <span class="pequeno muted">Pode usar até <b data-max>—</b> do seu limite. Só conta o programa que devolver voo.</span>
+  </div>
+  <p class="ajuda">Sem a volta, busca só a ida. Ida e volta são duas consultas. A busca consulta as companhias na hora e pode levar até um minuto.</p>
+</form>
+{% include "_aeroportos.html" %}
+
+{% if soma is not none %}
+<div class="cartao voo-par">
+  <span class="muted">Mais barato na ida e na volta{{ ' (' ~ sentidos[0].passageiros ~ ' passageiros)' if sentidos[0].passageiros > 1 }}</span>
+  <b>{{ soma|dinheiro }}</b>
+  <a class="btn mini primario" style="margin-left:auto" href="/portal/pedir?{{ {'b': linha.id, 'voo': sentidos[0].voos[0].programa ~ '|' ~ sentidos[0].voos[0].numero ~ '|' ~ sentidos[0].voos[0].saida, 'voo_volta': sentidos[1].voos[0].programa ~ '|' ~ sentidos[1].voos[0].numero ~ '|' ~ sentidos[1].voos[0].saida}|urlencode }}">Pedir emissão de ida e volta</a>
+</div>
+{% endif %}
+
+{% for s in sentidos %}
+<section class="cartao voo-sentido" data-sentido>
+  <div class="voo-cabeca"><div>
+    <h2>{{ s.nome }} · {{ lugar(s.origem) }} → {{ lugar(s.destino) }}</h2>
+    <p class="pequeno muted" style="margin:.15rem 0 0">{% if s.data %}{{ s.data|data }} · {% endif %}{{ s.passageiros }} passageiro{{ 's' if s.passageiros != 1 }} · {{ cabines.get(s.cabine, s.cabine) }} · buscado em {{ s.busca.criado_em|datahora }}</p>
+  </div></div>
+  {% if s.voos %}
+  <div class="rolagem">
+  <table class="tabela cartoes-moveis">
+    <thead><tr><th>Programa</th><th>Voo</th><th>Horário</th><th>Paradas</th><th class="num">Milhas</th><th class="num">Taxa</th><th class="num">Preço Mundial</th><th></th></tr></thead>
+    <tbody>
+    {% for v in s.voos %}
+      <tr>
+        <td data-rotulo="Programa"><b>{{ v.programa }}</b></td>
+        <td data-rotulo="Voo" style="white-space:nowrap">{{ v.numero }}{% if v.companhia %}<div class="pequeno muted">{{ v.companhia }}</div>{% endif %}</td>
+        <td data-rotulo="Horário" style="white-space:nowrap">{{ v.saida }} → {{ v.chegada }}{% if v.duracao %}<div class="pequeno muted">{{ v.duracao }}</div>{% endif %}</td>
+        <td data-rotulo="Paradas">{{ v.paradas_texto or "—" }}</td>
+        <td class="num" data-rotulo="Milhas">{{ v.milhas|pontos }}{% if v.passageiros > 1 %}<div class="pequeno muted">por pessoa</div>{% endif %}</td>
+        <td class="num" data-rotulo="Taxa">{{ v.taxa|dinheiro }}</td>
+        <td class="num" data-rotulo="Preço Mundial">{% if v.venda is not none %}<b>{{ v.venda_por_passageiro|dinheiro }}</b><div class="pequeno muted">por pessoa{% if v.passageiros > 1 %} · {{ v.venda|dinheiro }} no total{% endif %}</div>{% else %}<span class="pequeno muted">sob consulta</span>{% endif %}</td>
+        <td class="acoes-linha"><a class="btn mini primario" href="/portal/pedir?{{ {'b': linha.id, ('voo' if s.nome == 'Ida' else 'voo_volta'): v.programa ~ '|' ~ v.numero ~ '|' ~ v.saida}|urlencode }}">Pedir emissão</a></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}
+  <div class="vazio"><b>Nenhum voo em milhas nesta data</b><span>Nenhum programa devolveu voo, então nada contou no seu limite. Tente outra data ou outros programas.</span></div>
+  {% endif %}
+</section>
+{% endfor %}
+
+{% if ultimas %}
+<section class="cartao">
+  <h2>Suas últimas buscas</h2>
+  <ul class="pt-ultimas">
+    {% for u in ultimas %}<li><a href="/portal/voos?b={{ u.id }}">{{ u.resumo }}</a> <span class="pequeno muted">· {{ u.criado_em|datahora }} · {{ u.creditos }} crédito{{ 's' if u.creditos != 1 }}</span></li>{% endfor %}
+  </ul>
+</section>
+{% endif %}
+
+<script>
+(function () {
+  var form = document.getElementById('form-voos'), max = form.querySelector('[data-max]');
+  function atualizar() {
+    var n = form.querySelectorAll('input[name="programa"]:checked').length * (form.querySelector('#data_volta').value ? 2 : 1);
+    max.textContent = n + (n === 1 ? ' crédito' : ' créditos');
+  }
+  form.addEventListener("change", atualizar); form.addEventListener("input", atualizar); atualizar();
+  form.addEventListener('submit', function () { var b = document.getElementById('botao-buscar'); b.disabled = true; b.textContent = 'Buscando…'; });
+})();
+</script>
+{% endblock %}
