@@ -30,6 +30,24 @@ DIAS_UTEIS_ANTECIPADO = 5
 DIAS_CORRIDOS_LONGO = 30
 
 
+# Comissão da Oktoplus (regra do dono, 15/12/2026): a % sai da quantidade de milhas, igual para qualquer programa, e
+# não é digitada. Até 20.000 → 5%; 20.001 a 50.000 → 5,5%; 50.001 a 100.000 → 6%; acima de 100.000 → 6,6%.
+FAIXAS_OKTOPLUS: tuple[tuple[int | None, float], ...] = ((20_000, 5.0), (50_000, 5.5), (100_000, 6.0), (None, 6.6))
+
+
+def comissao_oktoplus_pct(pontos: int | None) -> float | None:
+    """A % da comissão da Oktoplus para essa quantidade de milhas; None sem quantidade."""
+    if not pontos or pontos <= 0:
+        return None
+    return next(pct for ate, pct in FAIXAS_OKTOPLUS if ate is None or pontos <= ate)
+
+
+def aplicar_comissao(n: NegociacaoMilhas) -> None:
+    """Põe na negociação a % e o valor da comissão: pela tabela na Oktoplus; nas outras origens não há comissão."""
+    n.comissao_pct = comissao_oktoplus_pct(n.pontos) if n.origem == "oktoplus" else None
+    n.comissao = round((n.valor or 0) * n.comissao_pct / 100, 2) if n.comissao_pct is not None else None
+
+
 def eh_smiles(n: NegociacaoMilhas) -> bool:
     return "smiles" in (n.programa or "").lower()
 
@@ -52,8 +70,6 @@ def pendencias(n: NegociacaoMilhas) -> list[str]:
         falta.append("Quantidade de milhas")
     if n.valor is None or n.valor <= 0:
         falta.append("Valor a pagar ao vendedor")
-    if n.origem == "oktoplus" and n.comissao_pct is None and n.comissao is None:
-        falta.append("Comissão da Oktoplus, em % (se não houver, preencha 0)")
     if n.consulta_nome == "restricao" and n.modalidade == "antecipado":
         falta.append("Nome com restrição não pode ser antecipado: proponha ao vendedor o pagamento após utilização "
                      "(se ele não aceitar, marque como não fechada)")

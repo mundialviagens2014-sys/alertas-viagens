@@ -36,7 +36,7 @@ def test_dias_uteis_e_feriados():
 BASE = {"origem": "oktoplus", "numero_op": "8400782101697", "programa": "Smiles", "pontos": "100", "valor": "1.340,00",
         "modalidade": "antecipado", "vendedor_nome": "ana souza", "vendedor_cpf": CPF, "vendedor_telefone": "(85) 99999-0000",
         "chave_pix": "ana@exemplo.com"}
-TRIAGEM = {"comissao_pct": "5", "consulta_nome": "limpo", "consulta_custo": "5,00", "cpfs_usados": "3",
+TRIAGEM = {"comissao_pct": "99", "consulta_nome": "limpo", "consulta_custo": "5,00", "cpfs_usados": "3",
            "pontuacao_confere": "1", "sem_bloqueio": "1", "teste_emissao": "sem_facial"}
 
 
@@ -55,14 +55,14 @@ def test_triagem_trava_e_a_conclusao_da_entrada_no_estoque(db, admin):
 
     r = admin.post(f"/negociacoes/{n.id}", data={**BASE, **TRIAGEM, "acao": "concluir"})
     db.refresh(n)
-    assert n.status == "concluida" and n.comissao == 67 and n.custo_total == 1412 and n.milheiro == 13.4 and n.milheiro_real == 14.12
+    assert n.status == "concluida" and n.comissao_pct == 6 and n.comissao == 80.4 and n.custo_total == 1425.4 and n.milheiro == 13.4 and n.milheiro_real == 14.25
     assert n.vencimento == somar_dias_uteis(date.today(), 5)
     col = db.query(Colaborador).one()
     conta = db.query(ContaPrograma).one()
     lanc = db.query(Lancamento).one()
     assert col.nome == "ANA SOUZA" and col.cpf == "52998224725" and col.pix == "ana@exemplo.com"
-    assert conta.programa == "Smiles" and conta.saldo == 100_000 and round(conta.custo_total, 2) == 1412
-    assert lanc.tipo == "compra" and lanc.pontos == 100_000 and lanc.valor == 1412 and "Negociação de milhas" in lanc.observacao
+    assert conta.programa == "Smiles" and conta.saldo == 100_000 and round(conta.custo_total, 2) == 1425.4
+    assert lanc.tipo == "compra" and lanc.pontos == 100_000 and lanc.valor == 1425.4 and "Negociação de milhas" in lanc.observacao
     assert "entraram no estoque" in r.text and f"/contas/{conta.id}" in r.text
 
     # concluída: o que mexe no estoque fica travado; não vira "não fechada" nem se exclui
@@ -224,3 +224,34 @@ def test_so_quem_opera_e_ve_custos_abre(db):
         site.post("/login", data={"login": "emissor1", "senha": "senha123"})
         assert site.get("/negociacoes").status_code == 403
         assert "Negociação Milhas" not in site.get("/manager").text
+
+
+def test_comissao_da_oktoplus_sai_da_tabela(db, admin):
+    """Regra do dono (15/12): na Oktoplus a % vem da quantidade de milhas, para qualquer programa, e não é digitada;
+    nas outras origens não há comissão; a negociação concluída fica com a % que tinha."""
+    assert [ng.comissao_oktoplus_pct(p) for p in (1, 20_000, 20_001, 21_000, 50_000, 50_001, 100_000, 100_001, 900_000)] == [
+        5.0, 5.0, 5.5, 5.5, 5.5, 6.0, 6.0, 6.6, 6.6]
+    assert ng.comissao_oktoplus_pct(None) is None and ng.comissao_oktoplus_pct(0) is None
+    r = admin.post("/negociacoes/nova", data={**BASE, "pontos": "20", "valor": "300,00", "programa": "LATAM Pass", "comissao_pct": "1"})
+    n = db.query(NegociacaoMilhas).one()
+    assert (n.pontos, n.comissao_pct, n.comissao) == (20_000, 5.0, 15.0)
+    assert 'name="comissao_pct"' not in r.text and "data-comissao-oktoplus" in r.text and "<b data-comissao-pct>5%</b>" in r.text
+    assert "Comissão da Oktoplus, em %" not in r.text   # não é mais pendência: entra sozinha
+    for pontos, valor, pct, comissao in (("20.001", "300,00", 5.5, 16.5), ("50", "700,00", 5.5, 38.5), ("51", "700,00", 6.0, 42.0),
+                                         ("150", "2.000,00", 6.6, 132.0)):
+        admin.post(f"/negociacoes/{n.id}", data={**BASE, "pontos": pontos, "valor": valor, "acao": "salvar"})
+        db.refresh(n)
+        assert (n.comissao_pct, n.comissao) == (pct, comissao), pontos
+    # outra origem: sem comissão; voltando para a Oktoplus, a tabela de novo
+    admin.post(f"/negociacoes/{n.id}", data={**BASE, "origem": "whatsapp", "pontos": "150", "valor": "2.000,00", "acao": "salvar"})
+    db.refresh(n)
+    assert n.comissao_pct is None and n.comissao is None
+    admin.post(f"/negociacoes/{n.id}", data={**BASE, "pontos": "150", "valor": "2.000,00", "acao": "salvar"})
+    db.refresh(n)
+    assert (n.comissao_pct, n.comissao) == (6.6, 132.0)
+    # concluída com outra % (lançada antes da tabela): não muda ao salvar
+    n.status, n.comissao_pct, n.comissao = "concluida", 4.0, 80.0
+    db.commit()
+    admin.post(f"/negociacoes/{n.id}", data={**BASE, "pontos": "150", "valor": "2.000,00", "acao": "salvar"})
+    db.refresh(n)
+    assert (n.comissao_pct, n.comissao) == (4.0, 80.0)

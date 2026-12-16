@@ -142,8 +142,10 @@
         <div style="grid-column:1/-1"><label for="modalidade">Pagamento *</label>
           <select id="modalidade" name="modalidade" {{ trava }}>{% for chave, nome in modalidades.items() %}<option value="{{ chave }}" {{ 'selected' if n.modalidade == chave }}>{{ nome }}</option>{% endfor %}</select>
           <div class="ajuda">O vencimento nunca cai em sábado, domingo ou feriado: vai para o próximo dia útil.</div></div>
-        <div><label for="comissao_pct">Comissão da Oktoplus (%)</label><input id="comissao_pct" name="comissao_pct" inputmode="decimal" value="{{ n.comissao_pct|campo if n.comissao_pct is not none else '' }}" placeholder="ex.: 5 (obrigatória na Oktoplus)" {{ trava }}>
-          <div class="ajuda" id="comissao-eco">{% if n.comissao is not none %}= {{ n.comissao|dinheiro }} sobre o valor da negociação. {% endif %}Devida inteira ao fechar e paga à Oktoplus no dia 15 do mês seguinte. O vendedor recebe só o valor da plataforma.</div></div>
+        <div data-comissao-oktoplus data-faixas='{{ faixas_oktoplus|tojson }}' {{ 'data-travada' if trava }}>
+          <label>Comissão da Oktoplus</label>
+          <p class="neg-custo neg-comissao" aria-live="polite"><b data-comissao-pct>{% if n.comissao_pct is not none %}{{ n.comissao_pct|campo }}%{% else %}—{% endif %}</b><span data-comissao-valor>{% if n.comissao is not none %} · {{ n.comissao|dinheiro }}{% endif %}</span></p>
+          <div class="ajuda" data-comissao-ajuda>Calculada pela quantidade de milhas: até 20.000, 5%; até 50.000, 5,5%; até 100.000, 6%; acima, 6,6%. É sobre o valor da negociação, devida ao fechar e paga à Oktoplus no dia 15 do mês seguinte.</div></div>
         <div><label>Custo real</label><p class="neg-custo">{% if n.pontos and n.custo_total %}<b>{{ n.custo_total|dinheiro }}</b> · milheiro {{ n.milheiro_real|dinheiro }}{% else %}—{% endif %}</p>
           <div class="ajuda">vendedor + comissão + consulta: é o custo que entra no estoque.</div></div>
       </div>
@@ -277,4 +279,29 @@
 })();
 </script>
 {% endif %}
+<script>
+/* Comissão da Oktoplus: a % sai da quantidade de milhas (tabela) e muda na hora; ninguém digita */
+(function () {
+  var caixa = document.querySelector('[data-comissao-oktoplus]');
+  if (!caixa || caixa.hasAttribute('data-travada')) return;
+  var form = caixa.closest('form'), faixas = JSON.parse(caixa.dataset.faixas || '[]');
+  var pct = caixa.querySelector('[data-comissao-pct]'), valor = caixa.querySelector('[data-comissao-valor]'), ajuda = caixa.querySelector('[data-comissao-ajuda]');
+  var explicacao = ajuda.textContent;
+  function numero(texto) { var n = parseFloat(String(texto || '').replace(/[^\d,.-]/g, '').replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.')); return isNaN(n) ? null : n; }
+  function atualizar() {
+    var oktoplus = form.elements.origem.value === 'oktoplus';
+    var pontos = window.MVO && MVO.lerMil ? MVO.lerMil(form.elements.pontos.value) : null;
+    var v = numero(form.elements.valor.value), p = null;
+    if (oktoplus && pontos > 0) for (var i = 0; i < faixas.length; i++) if (faixas[i][0] === null || pontos <= faixas[i][0]) { p = faixas[i][1]; break; }
+    pct.textContent = p === null ? '—' : String(p).replace('.', ',') + '%';
+    valor.textContent = p !== null && v > 0 ? ' · ' + (Math.round(v * p) / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }) : '';
+    ajuda.textContent = oktoplus ? explicacao : 'Só a Oktoplus tem comissão: nesta origem não há.';
+  }
+  ['origem', 'pontos', 'valor'].forEach(function (nome) {
+    var c = form.elements[nome];
+    if (c) { c.addEventListener('input', atualizar); c.addEventListener('change', atualizar); }
+  });
+  atualizar();
+})();
+</script>
 {% endblock %}

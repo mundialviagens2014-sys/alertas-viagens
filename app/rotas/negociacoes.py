@@ -55,13 +55,7 @@ def _preencher(n: NegociacaoMilhas, form) -> None:
         n.programa = _texto(form.get("programa"), 80)
         n.pontos = ler_mil(form.get("pontos"))
         n.valor = ler_numero(form.get("valor"))
-        # a comissão da Oktoplus é uma porcentagem do valor da negociação
-        n.comissao_pct = ler_numero(form.get("comissao_pct"))
-        if n.comissao_pct is not None:
-            n.comissao_pct = min(max(n.comissao_pct, 0.0), 100.0)
-            n.comissao = round((n.valor or 0) * n.comissao_pct / 100, 2)
-        else:
-            n.comissao = None
+        ng.aplicar_comissao(n)   # a % da Oktoplus sai da quantidade de milhas (tabela); ninguém digita
         n.consulta_custo = ler_numero(form.get("consulta_custo"))
         n.vendedor_nome = _texto(form.get("vendedor_nome"))
         n.vendedor_cpf = so_digitos(str(form.get("vendedor_cpf") or ""))[:14] or None
@@ -198,7 +192,7 @@ def _ficha(request: Request, db: Session, usuario: Usuario, n: NegociacaoMilhas,
                       origens=ORIGENS_NEGOCIACAO, status_neg=STATUS_NEGOCIACAO, modalidades=MODALIDADES_NEGOCIACAO,
                       motivos=MOTIVOS_NEGOCIACAO, falta=ng.pendencias(n) if n.status != "concluida" else [],
                       alertas=ng.alertas(n), eh_smiles=ng.eh_smiles(n), consulta_obrigatoria=ng.consulta_obrigatoria(n),
-                      sit=sit, ajustes=ajustes)
+                      sit=sit, ajustes=ajustes, faixas_oktoplus=[list(f) for f in ng.FAIXAS_OKTOPLUS])
     resposta.status_code = status_code
     return resposta
 
