@@ -113,7 +113,15 @@ def painel(request: Request, db: Session = Depends(get_db), usuario: Usuario = D
         "compras_vencidas": sum(1 for c in compras if c.status == "pendente" and c.vencimento and c.vencimento < hoje),
         "negativas": contas_negativas(db),   # contas usadas além do saldo: alguém precisa lançar os pontos
         "validades": validades_proximas(db, hoje),   # milhas compradas perto de vencer: emitir nelas primeiro
+        "pendencias": [], "paradas": None,
     }
+    if pode(usuario, "milhas_operar", "custos"):   # pendências das contas: as da pessoa; o Administrador vê todas
+        from ..mvo import paradas
+
+        minhas = paradas.pendencias_abertas(db, None if pode(usuario, "pagamentos_aprovar") else usuario)
+        avisos_manager["pendencias"] = [(p, paradas.falta_para(p.prazo, hoje)) for p in minhas
+                                        if (p.prazo - hoje).days <= 7]
+        avisos_manager["paradas"] = paradas.resumo(paradas.levantar(db, hoje=hoje))
     return render(request, "mvo/painel.html", usuario, programas=resumo_por_programa(db), mes=mes,
                   nome_mes=nome_do_mes(hoje.year, hoje.month), ultimas=ultimas, a_creditar=a_creditar,
                   mes_atual=f"{hoje.year:04d}-{hoje.month:02d}", pedidos=pedidos, agora=datetime.now(),

@@ -434,9 +434,19 @@ def ver_conta(conta_id: int, request: Request, todos: Inteiro = 0, db: Session =
                     vistos.add(chave)
                     passageiros.append({"nome": p.nome, "cpf": p.cpf, "data": e.data_emissao, "emissao": e.id})
     fornecedores = db.scalars(select(Fornecedor).where(Fornecedor.ativo.is_(True)).order_by(Fornecedor.nome)).all()
+    from ..mvo import paradas
     from ..mvo.validade import restos as restos_validade
+    from ..models_mvo import CANAIS_CONTATO, RESULTADOS_CONTATO, TIPOS_PENDENCIA
+    from .paradas import responsaveis
 
-    return render(request, "mvo/conta.html", usuario, conta=conta, lancamentos=lancamentos, total=total,
+    ve_parada = pode(usuario, "milhas_operar") and pode(usuario, "custos")
+    extras = {"ve_parada": ve_parada, "parada": None}
+    if ve_parada:   # a situação da conta nas Milhas paradas: pendência, contato com o titular e sobra
+        extras.update(parada=paradas.da_conta(db, conta), pendencias=paradas.pendencias_da_conta(db, conta.id),
+                      contatos=paradas.contatos_da_conta(db, conta.id), falta_para=paradas.falta_para,
+                      andamento_do_prazo=paradas.andamento_do_prazo, tipos_pendencia=TIPOS_PENDENCIA,
+                      canais_contato=CANAIS_CONTATO, resultados_contato=RESULTADOS_CONTATO, responsaveis=responsaveis(db))
+    return render(request, "mvo/conta.html", usuario, **extras, conta=conta, lancamentos=lancamentos, total=total,
                   pares=transf.pares_dos_lancamentos(db, lancamentos),
                   lotes_validade=restos_validade(db, [conta.id]).get(conta.id, []), hoje_validade=date.today(),
                   todos=todos, sit=sit, cfg=cfg, desde=desde, passageiros=passageiros, fornecedores=fornecedores,

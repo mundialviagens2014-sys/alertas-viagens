@@ -2,6 +2,7 @@
 {% block titulo %}{{ conta.programa }} · {{ conta.colaborador.nome }}{% endblock %}
 {% from "_mil.html" import campo_mil %}
 {% block conteudo %}
+{% from "mvo/_parada.html" import prazo_pendencia, form_contato, form_pendencia with context %}
 {% set ve_custo = pode(usuario, "custos") %}
 {% set opera = pode(usuario, "milhas_operar") %}
 <div class="topo">
@@ -10,6 +11,7 @@
     <p class="sub">{% if conta.numero %}Nº {{ conta.numero }} · {% endif %}conta cadastrada em {{ conta.criado_em|data }}
       {% if conta.uso_pessoal %} · <span class="etiqueta">uso pessoal</span>{% endif %}
       {% if conta.pede_facial %} · <span class="etiqueta revisar">pede facial</span>{% endif %}
+      {% if parada and parada.situacao == "pendencia" %} · <a class="etiqueta vence-ja" href="#parada">com pendência</a>{% elif parada and parada.situacao == "titular" %} · <a class="etiqueta revisar" href="#parada">titular não responde</a>{% elif parada and parada.situacao == "baixa" %} · <a class="etiqueta revisar" href="#parada">sobra baixa</a>{% endif %}
       {% if not conta.ativa %} · <span class="etiqueta off">inativa</span>{% endif %}</p>
   </div>
   <div class="acoes">
@@ -135,6 +137,49 @@
         {% for p in passageiros %}<li><span>{{ p.nome }}{% if p.cpf %} <span class="muted pequeno">{{ p.cpf|cpf }}</span>{% endif %}</span><a class="pequeno" href="/emissoes/{{ p.emissao }}">{{ p.data|data }}</a></li>{% endfor %}
       </ul>
       {% else %}<p class="muted pequeno">Nenhum passageiro emitido no período.</p>{% endif %}
+    </div>
+    {% endif %}
+
+    {% if ve_parada %}
+    <div class="cartao" id="parada">
+      <h2>Situação da conta{% if parada %} <span class="etiqueta{{ ' vence-ja' if parada.situacao == 'pendencia' else (' revisar' if parada.situacao != 'disponivel' else '') }}">{{ parada.nome_situacao }}</span>{% endif %}</h2>
+      {% if parada %}<p class="muted pequeno">{% if parada.ultimo_movimento %}Sem movimentação há {{ parada.dias }} dia{{ 's' if parada.dias != 1 }} (último lançamento em {{ parada.ultimo_movimento|data }}).{% else %}Conta sem lançamento.{% endif %}{% if parada.sobra_baixa %} Saldo abaixo do mínimo de {{ parada.minimo|pontos }} do programa.{% endif %} <a href="/milhas-paradas">Ver todas as milhas paradas</a>.</p>{% endif %}
+
+      {% set aberta = pendencias|selectattr("aberta")|first %}
+      {% if aberta %}
+      <div class="pend-caixa">
+        <b>{{ aberta.nome_tipo }}</b> <span class="muted pequeno">· aberta em {{ aberta.aberta_em|data }} por {{ aberta.aberta_por or "—" }} · responsável: {{ aberta.responsavel_nome or "—" }}</span>
+        {{ prazo_pendencia(aberta, falta_para, andamento_do_prazo) }}
+        <p class="pend-texto">{{ aberta.justificativa }}</p>
+        {% if aberta.andamentos %}<ul class="pend-andamentos">{% for a in aberta.andamentos %}<li><span class="muted pequeno">{{ a.criado_em|data }} · {{ a.por or "—" }}</span> {{ a.texto }}{% if a.prazo_novo %} <span class="etiqueta">prazo: {{ a.prazo_antigo|data }} → {{ a.prazo_novo|data }}</span>{% endif %}</li>{% endfor %}</ul>{% endif %}
+        {% if opera %}
+        <details><summary class="btn mini">Registrar andamento ou mudar o prazo</summary>
+          <form method="post" action="/pendencias/{{ aberta.id }}/andamento" class="campos parada-form">
+            <div style="grid-column:1/-1"><label>O que foi feito *</label><textarea name="texto" rows="2" maxlength="2000" required placeholder="ex.: liguei para a companhia, pediram um documento"></textarea></div>
+            <div><label>Novo prazo (opcional)</label><input type="date" name="prazo" min="{{ hoje_iso }}"><div class="ajuda">Mudou o prazo: explique o motivo no texto.</div></div>
+            <div style="grid-column:1/-1"><button class="btn primario">Registrar</button></div>
+          </form></details>
+        <details><summary class="btn mini">Resolver a pendência</summary>
+          <form method="post" action="/pendencias/{{ aberta.id }}/resolver" class="campos parada-form">
+            <div style="grid-column:1/-1"><label>Como foi resolvida *</label><textarea name="resolucao" rows="2" maxlength="2000" required></textarea></div>
+            <div style="grid-column:1/-1"><button class="btn primario">Resolver</button></div>
+          </form></details>
+        {% endif %}
+      </div>
+      {% elif opera %}
+      <details><summary class="btn mini">Abrir pendência (bloqueio, acesso…)</summary>{{ form_pendencia(conta.id, tipos_pendencia, responsaveis, usuario, hoje_validade) }}</details>
+      {% endif %}
+
+      <h3 style="margin-top:1rem">Contato com o titular</h3>
+      {% if parada and parada.tentativas %}<p class="pequeno"><b>{{ parada.tentativas }} tentativa{{ 's' if parada.tentativas != 1 }} seguida{{ 's' if parada.tentativas != 1 }} sem resultado.</b></p>{% endif %}
+      {% if contatos %}
+      <ul class="resumo-lado">{% for c in contatos %}<li><span>{{ c.quando|data }} · {{ c.nome_canal }} <span class="muted pequeno">· {{ c.por or "—" }}{% if c.observacao %} · {{ c.observacao }}{% endif %}</span></span><b class="{{ 'menos' if c.resultado != 'respondeu' else 'mais' }}">{{ c.nome_resultado }}</b></li>{% endfor %}</ul>
+      {% else %}<p class="muted pequeno">Nenhuma tentativa registrada.</p>{% endif %}
+      {% if opera %}<details><summary class="btn mini">Tentei contato</summary>{{ form_contato(conta.id, canais_contato, resultados_contato) }}</details>{% endif %}
+
+      {% set resolvidas = pendencias|rejectattr("aberta")|list %}
+      {% if resolvidas %}<details style="margin-top:.8rem"><summary class="pequeno">Pendências resolvidas ({{ resolvidas|length }})</summary>
+        <ul class="pend-andamentos">{% for p in resolvidas %}<li><b>{{ p.nome_tipo }}</b> <span class="muted pequeno">· {{ p.aberta_em|data }} a {{ p.resolvida_em|data }} · {{ p.resolvida_por or "—" }}</span><br>{{ p.justificativa }}<br><span class="muted">Resolução:</span> {{ p.resolucao }}</li>{% endfor %}</ul></details>{% endif %}
     </div>
     {% endif %}
 

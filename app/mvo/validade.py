@@ -36,7 +36,7 @@ def restos(db: Session, conta_ids: list[int] | None = None, ignorar_emissao_id: 
     saidas = db.execute(select(Lancamento.conta_id, Lancamento.tipo, Lancamento.pontos, Lancamento.data_efetivacao,
                                Lancamento.emissao_id)
                         .where(Lancamento.conta_id.in_(list(por_conta)), Lancamento.status == "ativo",
-                               Lancamento.tipo.in_(SAIDAS + ("expiracao",)))
+                               Lancamento.tipo.in_(SAIDAS + ("expiracao", "baixa_sobra")))
                         .order_by(Lancamento.data_efetivacao, Lancamento.id)).all()
     for conta_id, tipo, pontos, quando, emissao_id in saidas:
         if ignorar_emissao_id and emissao_id == ignorar_emissao_id:

@@ -3662,3 +3662,34 @@ textarea.campo-contrato { resize: none; overflow: hidden; min-height: 2.6rem; li
 .campo-vivo:empty::before { content: attr(data-rotulo); color: var(--tinta-2, #5a6782); font-style: italic; font-size: .92em; }
 .campo-vivo:focus, .campo-vivo.aceso { background: color-mix(in srgb, var(--azul) 20%, transparent); box-shadow: inset 0 0 0 1.5px var(--azul); }
 @media (hover: hover) and (pointer: fine) { .campo-vivo:hover { background: color-mix(in srgb, var(--azul) 17%, transparent); } }
+
+/* ---------------------------------------------------------------- Milhas paradas (16/12) */
+.parada-grupo h2 { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
+.parada-soma { margin-left: auto; font-weight: 400; }
+.parada-marca { width: 2rem; text-align: center; }
+.parada-tabela td { vertical-align: top; }
+.parada-acoes { white-space: nowrap; text-align: right; }
+.parada-acoes .btn { margin: 0 0 .25rem .25rem; }
+.parada-justificativa { max-width: 34ch; margin-top: .2rem; overflow-wrap: anywhere; }
+.parada-baixa { display: inline-block; text-align: left; white-space: normal; }
+.parada-baixa > summary { list-style: none; }
+.parada-baixa > summary::-webkit-details-marker { display: none; }
+.parada-baixa form { display: grid; gap: .4rem; min-width: 15rem; margin-top: .4rem; padding: .6rem; border: 1px solid var(--linha-forte); border-radius: 10px; background: var(--papel-2, #f7f9fc); }
+.parada-baixa label { font-size: .82rem; margin: 0; }
+.parada-form { margin-top: .7rem; }
+.parada-lote-opcoes { display: grid; gap: .6rem; }
+.parada-lote-opcoes > details > summary, #parada details > summary.btn { list-style: none; width: fit-content; }
+.parada-lote-opcoes > details > summary::-webkit-details-marker, #parada details > summary.btn::-webkit-details-marker { display: none; }
+#parada details { margin-top: .5rem; }
+.parada-mes { display: flex; align-items: center; justify-content: space-between; gap: .6rem; flex-wrap: wrap; }
+.parada-mes h2 { margin: 0; }
+.pend-prazo { display: grid; gap: .25rem; margin: .3rem 0; font-size: .88rem; min-width: 12rem; }
+.pend-prazo.vencida b { color: var(--erro); }
+.pend-prazo.perto b { color: var(--laranja-texto, #b45309); }
+.pend-barra { display: block; height: 6px; border-radius: 99px; background: var(--linha); overflow: hidden; }
+.pend-barra i { display: block; height: 100%; border-radius: 99px; background: var(--azul); }
+.pend-prazo.perto .pend-barra i { background: var(--laranja, #f97316); }
+.pend-prazo.vencida .pend-barra i { background: var(--erro); }
+.pend-caixa { padding: .8rem .9rem; border: 1px solid var(--linha-forte); border-radius: 12px; background: var(--papel-2, #f7f9fc); }
+.pend-texto { margin: .3rem 0 .5rem; overflow-wrap: anywhere; }
+.pend-andamentos { margin: .4rem 0 .6rem; padding-left: 1.1rem; display: grid; gap: .35rem; font-size: .92rem; }

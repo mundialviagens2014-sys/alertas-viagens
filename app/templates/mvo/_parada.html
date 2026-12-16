@@ -1,0 +1,29 @@
+{# Peças das milhas paradas usadas na tela Milhas paradas e na página da conta. #}
+{% macro prazo_pendencia(p, falta_para, andamento_do_prazo) -%}
+{% set f = falta_para(p.prazo) %}
+<div class="pend-prazo{{ ' vencida' if f.vencida }}{{ ' perto' if f.perto }}">
+  <span><b>{{ f.texto }}</b> · prazo {{ p.prazo|data }}</span>
+  <span class="pend-barra" role="img" aria-label="{{ andamento_do_prazo(p) }}% do prazo já passou"><i style="width:{{ andamento_do_prazo(p) }}%"></i></span>
+</div>
+{%- endmacro %}
+
+{% macro form_contato(conta_id, canais, resultados, volta="") -%}
+<form method="post" action="/contas/{{ conta_id }}/contatos" class="campos parada-form">
+  {% if volta %}<input type="hidden" name="volta" value="{{ volta }}">{% endif %}
+  <div><label>Por onde</label><select name="canal">{% for k, nome in canais.items() %}<option value="{{ k }}">{{ nome }}</option>{% endfor %}</select></div>
+  <div><label>O que aconteceu</label><select name="resultado">{% for k, nome in resultados.items() %}<option value="{{ k }}">{{ nome }}</option>{% endfor %}</select></div>
+  <div style="grid-column:1/-1"><label>Observação (opcional)</label><input name="observacao" maxlength="500" placeholder="ex.: mandei mensagem às 10h pedindo o token"></div>
+  <div style="grid-column:1/-1"><button class="btn primario">Registrar tentativa</button></div>
+</form>
+{%- endmacro %}
+
+{% macro form_pendencia(conta_id, tipos, responsaveis, usuario, hoje, volta="") -%}
+<form method="post" action="/contas/{{ conta_id }}/pendencias" class="campos parada-form">
+  {% if volta %}<input type="hidden" name="volta" value="{{ volta }}">{% endif %}
+  <div><label>Tipo</label><select name="tipo">{% for k, nome in tipos.items() %}<option value="{{ k }}">{{ nome }}</option>{% endfor %}</select></div>
+  <div><label>Prazo para resolver *</label><input type="date" name="prazo" min="{{ hoje.isoformat() }}" required></div>
+  <div><label>Responsável</label><select name="responsavel_id">{% for u in responsaveis %}<option value="{{ u.id }}" {{ 'selected' if u.id == usuario.id }}>{{ u.nome }}</option>{% endfor %}</select></div>
+  <div style="grid-column:1/-1"><label>Justificativa *</label><textarea name="justificativa" rows="2" maxlength="2000" required placeholder="O que aconteceu com a conta e o que a companhia informou"></textarea></div>
+  <div style="grid-column:1/-1"><button class="btn primario">Abrir pendência</button></div>
+</form>
+{%- endmacro %}

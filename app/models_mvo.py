@@ -32,6 +32,8 @@ TIPOS_LANCAMENTO: dict[str, dict] = {
     "resgate": {"nome": "Resgate", "sinal": -1},
     "transferencia_saida": {"nome": "Transferência enviada", "sinal": -1},
     "expiracao": {"nome": "Expiração", "sinal": -1},
+    # sobra baixa demais para emitir, dada como perdida pelo Administrador (Milhas paradas); não é uso
+    "baixa_sobra": {"nome": "Baixa de sobra (perda)", "sinal": -1},
     "ajuste_saida": {"nome": "Ajuste (saída)", "sinal": -1},
 }
 # os que a equipe lança à mão (os outros são criados pelo sistema)
@@ -1323,3 +1325,85 @@ class BuscaPortal(Base):
     conta: Mapped[ContaPortal] = relationship()
     busca: Mapped[BuscaVoeMilhas | None] = relationship(foreign_keys=[busca_id])
     volta: Mapped[BuscaVoeMilhas | None] = relationship(foreign_keys=[volta_id])
+
+
+# ---------------------------------------------------------------- milhas paradas (16/12/2026)
+
+TIPOS_PENDENCIA = {"bloqueio": "Bloqueio da conta", "acesso": "Senha ou acesso", "facial": "Facial",
+                   "saldo": "Divergência de saldo", "outro": "Outro"}
+CANAIS_CONTATO = {"whatsapp": "WhatsApp", "ligacao": "Ligação", "outro": "Outro"}
+RESULTADOS_CONTATO = {"sem_resposta": "Não respondeu", "sem_token": "Respondeu, mas não mandou o token",
+                      "respondeu": "Respondeu e resolveu"}
+
+
+class PendenciaConta(Base):
+    """Um problema que deixa a conta parada (bloqueio, acesso…), com justificativa, responsável e prazo para
+    resolver, os dois escritos por quem abre (o dono: "isso deve ser preenchido de forma manual, tanto o prazo
+    quanto a justificativa"; um bloqueio pode levar até 6 meses)."""
+
+    __tablename__ = "pendencias_conta"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    conta_id: Mapped[int] = mapped_column(ForeignKey("contas_programa.id", ondelete="CASCADE"), index=True)
+    tipo: Mapped[str] = mapped_column(String(20), default="bloqueio")
+    justificativa: Mapped[str] = mapped_column(Text)
+    prazo: Mapped[date] = mapped_column(Date, index=True)
+    responsavel_id: Mapped[int | None] = mapped_column(Integer, index=True)
+    responsavel_nome: Mapped[str | None] = mapped_column(String(120))
+    aberta_em: Mapped[datetime] = mapped_column(DateTime, default=agora)
+    aberta_por: Mapped[str | None] = mapped_column(String(120))
+    resolvida_em: Mapped[datetime | None] = mapped_column(DateTime, index=True)
+    resolvida_por: Mapped[str | None] = mapped_column(String(120))
+    resolucao: Mapped[str | None] = mapped_column(Text)
+
+    conta: Mapped[ContaPrograma] = relationship()
+    andamentos: Mapped[list["AndamentoPendencia"]] = relationship(
+        back_populates="pendencia", cascade="all, delete-orphan", order_by="AndamentoPendencia.id")
+
+    @property
+    def aberta(self) -> bool:
+        return self.resolvida_em is None
+
+    @property
+    def nome_tipo(self) -> str:
+        return TIPOS_PENDENCIA.get(self.tipo, self.tipo)
+
+
+class AndamentoPendencia(Base):
+    """O que foi feito numa pendência (e as mudanças de prazo, com o motivo)."""
+
+    __tablename__ = "andamentos_pendencia"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    pendencia_id: Mapped[int] = mapped_column(ForeignKey("pendencias_conta.id", ondelete="CASCADE"), index=True)
+    texto: Mapped[str] = mapped_column(Text)
+    prazo_antigo: Mapped[date | None] = mapped_column(Date)   # quando o andamento mudou o prazo
+    prazo_novo: Mapped[date | None] = mapped_column(Date)
+    por: Mapped[str | None] = mapped_column(String(120))
+    criado_em: Mapped[datetime] = mapped_column(DateTime, default=agora)
+
+    pendencia: Mapped[PendenciaConta] = relationship(back_populates="andamentos")
+
+
+class ContatoTitular(Base):
+    """Uma tentativa de falar com o dono da conta (para o token, por exemplo). Duas seguidas sem resultado e a
+    conta passa a "titular não responde"."""
+
+    __tablename__ = "contatos_titular"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    conta_id: Mapped[int] = mapped_column(ForeignKey("contas_programa.id", ondelete="CASCADE"), index=True)
+    canal: Mapped[str] = mapped_column(String(15), default="whatsapp")
+    resultado: Mapped[str] = mapped_column(String(15), default="sem_resposta", index=True)
+    observacao: Mapped[str | None] = mapped_column(Text)
+    por: Mapped[str | None] = mapped_column(String(120))
+    quando: Mapped[datetime] = mapped_column(DateTime, default=agora, index=True)
+
+    @property
+    def nome_resultado(self) -> str:
+        return RESULTADOS_CONTATO.get(self.resultado, self.resultado)
+
+    @property
+    def nome_canal(self) -> str:
+        return CANAIS_CONTATO.get(self.canal, self.canal)
+

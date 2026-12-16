@@ -618,6 +618,7 @@ def resumo_por_programa(db: Session) -> list[dict]:
 
 
 ACOES_REGISTRO: dict[str, str] = {
+    "milhas_paradas": "Milhas paradas: contato com o titular, pendência, baixa de sobra ou regras",
     "login": "Entrou no sistema",
     "login_recusado": "Login recusado (senha errada ou acesso bloqueado)",
     "ver_credenciais": "Viu login e senha de conta",

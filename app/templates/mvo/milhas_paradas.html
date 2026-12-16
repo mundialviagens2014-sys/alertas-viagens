@@ -1,0 +1,180 @@
+{% extends "base.html" %}
+{% from "mvo/_parada.html" import prazo_pendencia %}
+{% block titulo %}Milhas paradas{% endblock %}
+{% block conteudo %}
+<div class="topo">
+  <div>
+    <h1>Milhas paradas</h1>
+    <p class="sub">As sobras das contas e o motivo de cada uma estar parada. O ciclo ideal de uso é de até {{ conf.dias_parado }} dias; a partir de {{ conf.dias_alerta }} dias sem movimentação a conta entra em alerta.</p>
+  </div>
+  <div class="acoes"><a class="btn" href="/disponibilidade">Disponibilidade</a><a class="btn" href="#perdas">Perdas do mês</a>{% if pode_baixar %}<a class="btn" href="#regras">Regras</a>{% endif %}</div>
+</div>
+
+{% set g = {} %}{% for grupo in grupos %}{% set _ = g.update({grupo.chave: grupo}) %}{% endfor %}
+<div class="numeros">
+  <div class="numero destaque"><b>{{ resumo.parado_valor|dinheiro }}</b><span>valor parado</span><small>{{ resumo.parado_pontos|pontos }} milhas em {{ resumo.parado_contas }} conta(s): {{ conf.dias_parado }} dias ou mais, sobra baixa, titular ou pendência</small></div>
+  <a class="numero" href="#g-alerta" style="text-decoration:none"><b>{{ resumo.alerta_valor|dinheiro }}</b><span>em alerta</span><small>{{ resumo.alerta_contas }} conta(s) sem movimentação há {{ conf.dias_alerta }} dias ou mais</small></a>
+  <a class="numero" href="#g-pendencia" style="text-decoration:none">{% set venc = g.pendencia.linhas|selectattr("pendencia")|list %}{% set atrasadas = [] %}{% for l in venc %}{% if falta_para(l.pendencia.prazo).vencida %}{% set _ = atrasadas.append(1) %}{% endif %}{% endfor %}
+    <b class="{{ 'menos' if atrasadas }}">{{ g.pendencia.linhas|length }}</b><span>pendência(s) aberta(s)</span><small>{% if atrasadas %}{{ atrasadas|length }} com o prazo vencido{% else %}nenhuma com o prazo vencido{% endif %} · {{ g.pendencia.valor|dinheiro }} parados</small></a>
+  <a class="numero" href="#perdas" style="text-decoration:none"><b class="{{ 'menos' if perdas.total.tudo.valor }}">{{ perdas.total.tudo.valor|dinheiro }}</b><span>perdido em {{ mes_nome }}</span><small>{{ perdas.total.tudo.pontos|pontos }} milhas (baixas de sobra e expirações)</small></a>
+</div>
+
+<form method="post" action="/milhas-paradas/lote" id="lote"></form>
+{% set dicas = {
+  "pendencia": "Contas com um problema aberto (bloqueio e outros). A barra mostra quanto do prazo já passou.",
+  "titular": "Contas em que o titular não respondeu ou não mandou o token em " ~ conf.tentativas ~ " tentativas seguidas.",
+  "baixa": "Saldo abaixo do mínimo do programa. Dê um destino: juntar por transferência, resgatar um produto, devolver ao vendedor ou, com o Administrador, dar baixa como perda.",
+  "parada": "Dá para usar, mas não teve movimentação no ciclo de " ~ conf.dias_parado ~ " dias. Priorize estas contas nas próximas emissões.",
+  "alerta": "Sem movimentação há " ~ conf.dias_alerta ~ " dias ou mais: ainda dentro do ciclo, mas já pedindo uso.",
+} %}
+{% for grupo in grupos %}
+<div class="cartao parada-grupo" id="g-{{ grupo.chave }}">
+  <h2>{{ grupo.nome }} <span class="etiqueta{{ ' revisar' if grupo.linhas and grupo.chave != 'alerta' }}">{{ grupo.linhas|length }}</span>
+    {% if grupo.linhas %}<span class="muted pequeno parada-soma">{{ grupo.pontos|pontos }} milhas · {{ grupo.valor|dinheiro }}</span>{% endif %}</h2>
+  <p class="muted pequeno">{{ dicas[grupo.chave] }}</p>
+  {% if grupo.linhas %}
+  <div class="rolagem">
+  <table class="tabela parada-tabela" data-sem-filtro>
+    <thead><tr><th class="parada-marca"><input type="checkbox" data-marcar-grupo aria-label="Marcar todas deste grupo"></th><th>Titular</th><th>Programa</th><th class="num">Milhas</th><th class="num">Valor</th><th>Sem movimentação</th>
+      <th>{% if grupo.chave == "pendencia" %}Pendência{% elif grupo.chave == "titular" %}Contato{% elif grupo.chave == "baixa" %}Mínimo{% else %}Vence{% endif %}</th><th></th></tr></thead>
+    <tbody>
+    {% for l in grupo.linhas %}
+    <tr>
+      <td class="parada-marca"><input type="checkbox" name="conta" value="{{ l.conta.id }}" form="lote" aria-label="Marcar {{ l.conta.colaborador.nome }}"></td>
+      <td><a href="/contas/{{ l.conta.id }}#parada"><b>{{ l.conta.colaborador.nome }}</b></a>{% if l.conta.pede_facial %} <span class="etiqueta revisar">pede facial</span>{% endif %}</td>
+      <td>{{ l.conta.programa }}</td>
+      <td class="num">{{ l.pontos|pontos }}</td>
+      <td class="num">{{ l.valor|dinheiro if l.valor else "—" }}</td>
+      <td>{% if l.ultimo_movimento %}<b class="{{ 'menos' if l.dias >= conf.dias_parado }}">{{ l.dias }} dia{{ 's' if l.dias != 1 }}</b> <span class="muted pequeno">· último em {{ l.ultimo_movimento|data }}</span>{% else %}<span class="muted">sem lançamento</span>{% endif %}</td>
+      <td>
+        {% if grupo.chave == "pendencia" %}
+          <b>{{ l.pendencia.nome_tipo }}</b> <span class="muted pequeno">· {{ l.pendencia.responsavel_nome or "sem responsável" }}</span>
+          {{ prazo_pendencia(l.pendencia, falta_para, andamento_do_prazo) }}
+          <div class="muted pequeno parada-justificativa">{{ l.pendencia.justificativa }}</div>
+        {% elif grupo.chave == "titular" %}
+          <b>{{ l.tentativas }} tentativas</b>{% if l.ultimo_contato %} <span class="muted pequeno">· última em {{ l.ultimo_contato.quando|data }} ({{ l.ultimo_contato.nome_canal }}): {{ l.ultimo_contato.nome_resultado|lower }}</span>{% endif %}
+        {% elif grupo.chave == "baixa" %}
+          <span class="muted pequeno">mínimo de {{ l.minimo|pontos }}</span>{% if l.validade %} <span class="muted pequeno">· vence em {{ l.validade|data }}</span>{% endif %}
+        {% else %}
+          {% if l.validade %}{{ l.validade|data }}{% else %}<span class="muted pequeno">validade não informada</span>{% endif %}
+        {% endif %}
+      </td>
+      <td class="parada-acoes">
+        <a class="btn mini" href="/contas/{{ l.conta.id }}#parada">Abrir</a>
+        {% if grupo.chave in ("parada", "alerta") and pode(usuario, "emitir") %}<a class="btn mini primario" href="/emissoes/nova?conta={{ l.conta.id }}">Emitir</a>{% endif %}
+        {% if grupo.chave == "baixa" %}
+          <a class="btn mini" href="/lancamentos/novo?conta={{ l.conta.id }}&tipo=resgate" title="Lançar o resgate de um produto ou serviço">Resgate</a>
+          <a class="btn mini" href="/transferencias/nova?origem={{ l.conta.id }}" title="Juntar com outra conta por transferência">Transferir</a>
+          {% if pode_baixar %}
+          <details class="parada-baixa"><summary class="btn mini perigo">Dar baixa</summary>
+            <form method="post" action="/contas/{{ l.conta.id }}/baixa-sobra">
+              <input type="hidden" name="volta" value="/milhas-paradas#g-baixa">
+              <label for="motivo-{{ l.conta.id }}">Motivo da baixa de {{ l.pontos|pontos }} milhas{% if l.valor %} ({{ l.valor|dinheiro }}){% endif %}</label>
+              <input id="motivo-{{ l.conta.id }}" name="motivo" maxlength="400" required placeholder="ex.: sem produto para resgatar">
+              <button class="btn mini perigo">Confirmar a perda</button>
+            </form></details>
+          {% endif %}
+        {% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}<p class="muted">Nenhuma conta nesta situação.</p>{% endif %}
+</div>
+{% endfor %}
+
+<div class="cartao parada-lote" id="em-lote">
+  <h2>Marcar várias contas de uma vez</h2>
+  <p class="muted pequeno">Marque as contas nas listas acima e escolha o que registrar em todas. Serve para classificar as contas antigas que já estavam paradas por esses motivos. <b data-marcadas>Nenhuma conta marcada.</b></p>
+  <div class="parada-lote-opcoes">
+    <details><summary class="btn">Tentativa de contato sem resultado</summary>
+      <div class="campos parada-form">
+        <div><label>Por onde</label><select name="canal" form="lote">{% for k, nome in canais.items() %}<option value="{{ k }}">{{ nome }}</option>{% endfor %}</select></div>
+        <div><label>O que aconteceu</label><select name="resultado" form="lote">{% for k, nome in resultados.items() if k != "respondeu" %}<option value="{{ k }}">{{ nome }}</option>{% endfor %}</select></div>
+        <div style="grid-column:1/-1"><label>Observação (opcional)</label><input name="observacao" form="lote" maxlength="500"></div>
+        <div style="grid-column:1/-1"><button class="btn primario" form="lote" name="acao" value="contato">Registrar nas contas marcadas</button></div>
+      </div></details>
+    <details><summary class="btn">Abrir pendência</summary>
+      <div class="campos parada-form">
+        <div><label>Tipo</label><select name="tipo" form="lote">{% for k, nome in tipos_pendencia.items() %}<option value="{{ k }}">{{ nome }}</option>{% endfor %}</select></div>
+        <div><label>Prazo para resolver</label><input type="date" name="prazo" form="lote" min="{{ hoje.isoformat() }}"></div>
+        <div><label>Responsável</label><select name="responsavel_id" form="lote">{% for u in responsaveis %}<option value="{{ u.id }}" {{ 'selected' if u.id == usuario.id }}>{{ u.nome }}</option>{% endfor %}</select></div>
+        <div style="grid-column:1/-1"><label>Justificativa</label><textarea name="justificativa" form="lote" rows="2" maxlength="2000"></textarea></div>
+        <div style="grid-column:1/-1"><button class="btn primario" form="lote" name="acao" value="pendencia">Abrir nas contas marcadas</button></div>
+      </div></details>
+  </div>
+</div>
+
+<div class="cartao" id="perdas">
+  <div class="parada-mes"><h2>Perdas de {{ mes_nome }}</h2>
+    <span><a class="btn mini" href="/milhas-paradas?mes={{ mes_anterior }}#perdas">‹ Mês anterior</a>{% if mes_seguinte %} <a class="btn mini" href="/milhas-paradas?mes={{ mes_seguinte }}#perdas">Mês seguinte ›</a>{% endif %}</span></div>
+  <p class="muted pequeno">As sobras que o Administrador deu baixa como perda e, à parte, as milhas que expiraram. O valor é o custo dessas milhas no estoque.</p>
+  {% if perdas.programas %}
+  <div class="rolagem">
+  <table class="tabela" data-sem-filtro>
+    <thead><tr><th>Programa</th><th class="num">Baixas de sobra</th><th class="num">Valor</th><th class="num">Expirações</th><th class="num">Valor</th><th class="num">Total perdido</th></tr></thead>
+    <tbody>
+      {% for p in perdas.programas %}
+      <tr><td><b>{{ p.programa }}</b></td><td class="num">{{ p.baixa.pontos|pontos if p.baixa.pontos else "—" }}</td><td class="num">{{ p.baixa.valor|dinheiro if p.baixa.qtd else "—" }}</td>
+        <td class="num">{{ p.expiracao.pontos|pontos if p.expiracao.pontos else "—" }}</td><td class="num">{{ p.expiracao.valor|dinheiro if p.expiracao.qtd else "—" }}</td>
+        <td class="num"><b class="menos">{{ p.tudo.valor|dinheiro }}</b> <span class="muted pequeno">{{ p.tudo.pontos|pontos }} mi</span></td></tr>
+      {% endfor %}
+    </tbody>
+    <tfoot><tr><td><b>Total</b></td><td class="num"><b>{{ perdas.total.baixa.pontos|pontos }}</b></td><td class="num"><b>{{ perdas.total.baixa.valor|dinheiro }}</b></td>
+      <td class="num"><b>{{ perdas.total.expiracao.pontos|pontos }}</b></td><td class="num"><b>{{ perdas.total.expiracao.valor|dinheiro }}</b></td>
+      <td class="num"><b class="menos">{{ perdas.total.tudo.valor|dinheiro }}</b> <span class="muted pequeno">{{ perdas.total.tudo.pontos|pontos }} mi</span></td></tr></tfoot>
+  </table>
+  </div>
+  {% else %}<p class="muted">Nenhuma perda registrada em {{ mes_nome }}.</p>{% endif %}
+  <p class="pequeno muted" style="margin-top:.8rem">Pendências em {{ mes_nome }}: {{ pendencias_mes.abertas }} aberta(s), {{ pendencias_mes.resolvidas }} resolvida(s){% if pendencias_mes.resolvidas %} ({{ pendencias_mes.no_prazo }} no prazo, {{ pendencias_mes.fora_do_prazo }} fora){% endif %}{% if pendencias_mes.media_dias is not none %} · em média {{ pendencias_mes.media_dias }} dia(s) para resolver{% endif %}.</p>
+</div>
+
+<details class="cartao" id="regras" {{ 'open' if not pode_baixar }}>
+  <summary><b>Regras</b> <span class="muted pequeno">mínimo por programa, dias de alerta e tentativas</span></summary>
+  {% if pode_baixar %}
+  <form method="post" action="/milhas-paradas/config">
+    <div class="campos" style="margin-top:.8rem">
+      <div><label for="dias_alerta">Alerta de conta sem movimentação (dias)</label><input id="dias_alerta" name="dias_alerta" inputmode="numeric" value="{{ conf.dias_alerta }}"></div>
+      <div><label for="dias_parado">Conta parada e valor parado (dias)</label><input id="dias_parado" name="dias_parado" inputmode="numeric" value="{{ conf.dias_parado }}"></div>
+      <div><label for="tentativas">Tentativas para “titular não responde”</label><input id="tentativas" name="tentativas" inputmode="numeric" value="{{ conf.tentativas }}"></div>
+      <div><label for="minimo_outros">Sobra baixa nos programas sem mínimo (milhas)</label><input id="minimo_outros" name="minimo_outros" inputmode="numeric" value="{{ conf.minimo_outros|pontos }}">
+        <div class="ajuda">Abaixo disso, a sobra dos outros programas entra em “Sobra baixa”.</div></div>
+    </div>
+    <h3 style="margin-top:1rem">Mínimo por programa</h3>
+    <p class="muted pequeno">Em branco, vale o mínimo de emissão conhecido (LATAM 6.000, Smiles 15.000, TAP 38.000) ou, nos outros, o corte acima.</p>
+    <div class="campos">
+      {% for programa, minimo, proprio in minimos %}
+      <div><label for="min-{{ loop.index }}">{{ programa }}</label><input id="min-{{ loop.index }}" name="minimo_{{ programa }}" inputmode="numeric" value="{{ conf.minimos[programa]|pontos if programa in conf.minimos else '' }}" placeholder="{{ minimo|pontos }}{{ '' if proprio else ' (corte dos outros)' }}"></div>
+      {% endfor %}
+    </div>
+    <div class="acoes" style="margin-top:1rem"><button class="btn primario">Salvar regras</button></div>
+  </form>
+  {% else %}
+  <ul class="pequeno" style="margin-top:.6rem">
+    <li>Alerta a partir de {{ conf.dias_alerta }} dias sem movimentação; parada (e valor parado) a partir de {{ conf.dias_parado }} dias.</li>
+    <li>Titular não responde: {{ conf.tentativas }} tentativas seguidas sem resultado.</li>
+    <li>Sobra baixa: {% for programa, minimo, proprio in minimos if proprio %}{{ programa }} abaixo de {{ minimo|pontos }}; {% endfor %}os outros programas abaixo de {{ conf.minimo_outros|pontos }}.</li>
+    <li>Dar baixa como perda e mudar estas regras: só o Administrador.</li>
+  </ul>
+  {% endif %}
+</details>
+
+<script>
+(function () {
+  var caixas = Array.prototype.slice.call(document.querySelectorAll('input[name="conta"][form="lote"]')), eco = document.querySelector('[data-marcadas]');
+  function contar() {
+    var n = caixas.filter(function (c) { return c.checked; }).length;
+    eco.textContent = n ? n + (n === 1 ? ' conta marcada.' : ' contas marcadas.') : 'Nenhuma conta marcada.';
+  }
+  caixas.forEach(function (c) { c.addEventListener('change', contar); });
+  document.querySelectorAll('[data-marcar-grupo]').forEach(function (todas) {
+    todas.addEventListener('change', function () {
+      todas.closest('table').querySelectorAll('input[name="conta"]').forEach(function (c) { c.checked = todas.checked; });
+      contar();
+    });
+  });
+})();
+</script>
+{% endblock %}

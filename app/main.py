@@ -51,6 +51,7 @@ from .rotas import contratos_doc as rotas_contratos_doc
 from .rotas import negociacoes as rotas_negociacoes
 from .rotas import escolha as rotas_escolha
 from .rotas import pagamentos_milhas as rotas_pagamentos_milhas
+from .rotas import paradas as rotas_paradas
 from .rotas import validade as rotas_validade
 from .rotas import canva as rotas_canva
 from .rotas import cobrancas as rotas_cobrancas
@@ -283,6 +284,7 @@ app.include_router(rotas_mandar.rotas)
 app.include_router(rotas_portal.rotas)
 app.include_router(rotas_portal_admin.rotas)
 app.include_router(rotas_validade.rotas)
+app.include_router(rotas_paradas.rotas)
 app.include_router(rotas_voemilhas.rotas)
 app.include_router(rotas_pagamentos_milhas.rotas)
 app.include_router(rotas_negociacoes.rotas)

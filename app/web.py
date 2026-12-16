@@ -269,6 +269,15 @@ def validades_urgentes() -> int:
 
 
 @_por_30s
+def pendencias_vencidas() -> int:
+    """Pendências de conta (bloqueio e outras) com o prazo vencido (aparece no menu do Manager)."""
+    from .mvo import paradas
+
+    with SessionLocal() as db:
+        return paradas.vencidas(db)
+
+
+@_por_30s
 def pagamentos_milhas_vencendo() -> int:
     """Contas de milhas a pagar que vencem hoje ou já venceram (aparece no menu do Manager)."""
     from datetime import date as _data
@@ -297,7 +306,7 @@ def menu_lateral(usuario, modulo: str | None, pagina: str) -> list[dict]:
                   "contar_pendentes": contar_pendentes, "instagram_prontos": instagram_prontos,
                   "respostas_whatsapp": respostas_whatsapp, "negociacoes_aguardando": negociacoes_aguardando,
                   "pagamentos_milhas_vencendo": pagamentos_milhas_vencendo, "validades_urgentes": validades_urgentes,
-                  "portal_pendentes": portal_pendentes}
+                  "portal_pendentes": portal_pendentes, "pendencias_vencidas": pendencias_vencidas}
     return menu.montar(modulo or "", usuario, pagina, pode, contadores, {"api_whatsapp": api_whatsapp_pronta})
 
 
@@ -497,7 +506,7 @@ PAGINAS_DO_MODULO = {
                 "colaborador_form", "conta", "contas", "conta_form", "lancamentos", "lancamento_form", "transferencia", "transferencias", "fornecedores",
                 "fornecedor", "importar_manager", "clientes_manager", "cliente_manager", "cliente_manager_form",
                 "comissoes", "pedidos", "pedido_form", "agencias", "agencia", "agencia_form", "agencias_portal", "contratos",
-                "contratos_documentos", "contratos_modelos", "negociacoes", "pagamentos_milhas",
+                "contratos_documentos", "contratos_modelos", "negociacoes", "pagamentos_milhas", "milhas_paradas",
                 "compras_externas", "compra_externa_form", "programas", "programa_tipo", "markups-programa",
                 "markups-companhia", "grupos-produto", "classificacoes", "consolidadores", "franquias",
                 "venda_milhas", "cobrancas", "cobranca", "cobranca_nova", "cobranca_recebimento", "voos", "voos_hoteis"},

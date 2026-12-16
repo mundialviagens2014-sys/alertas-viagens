@@ -71,6 +71,8 @@ from ..web import (Inteiro, SemPermissao, templates, avisar, checar_exportar, ex
                    render, voltar)
 from .pedidos import marcar_emitido, valores_do_pedido
 
+from ..mvo import paradas as _paradas  # noqa: E402
+
 rotas = APIRouter()
 pode_ver = exigir("milhas_ver")
 pode_operar = exigir("milhas_ver", "milhas_operar")
@@ -175,6 +177,7 @@ def tela_disponibilidade(request: Request, programa: str = "", pontos: str = "",
     from ..mvo import validade as _validade
 
     resposta = render(request, "mvo/disponibilidade.html", usuario, validades=_validade.por_conta(db),
+                      paradas=_paradas.marcas(db),
                       vencendo=[v for v in _validade.proximas(db) if v["urgente"]],
                       linhas=linhas, resumo=resumo, programas=programas,
                       programa=programa, minimo=minimo, valores=valores, ordem=ordem, ordens=ordens, q=q, pessoal=pessoal,
@@ -448,7 +451,8 @@ def contas_para_emitir(request: Request, todas: str = "", conta: str = "", db: S
     sem_controle = {p.nome for p in db.scalars(select(ProgramaMilhas)) if p.controla_saldo is False}
     return templates.TemplateResponse(request, "mvo/_contas_emissao.html", {
         "usuario": usuario, "grupos": grupos, "v": {"conta_id": conta_id}, "sem_controle": sem_controle,
-        "validades": _validades(db), "pagar_ao_usar": _pagar_ao_usar(db)}, headers={"Cache-Control": "no-store"})
+        "validades": _validades(db), "pagar_ao_usar": _pagar_ao_usar(db), "paradas": _paradas.marcas(db)},
+        headers={"Cache-Control": "no-store"})
 
 
 def _tela_emissao(request: Request, db: Session, usuario: Usuario, v: dict, passageiros: list[tuple[str, str]],
