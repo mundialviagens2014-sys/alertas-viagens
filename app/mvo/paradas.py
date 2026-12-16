@@ -264,6 +264,70 @@ def marcas(db: Session) -> dict[int, Marca]:
 
 
 @dataclass
+class Prioridade:
+    """Conta que deve ser usada antes das outras: está parada, em alerta ou com milhas perto de vencer."""
+    dias: int                  # dias sem movimentação
+    parada: bool               # passou do ciclo (30 dias)
+    vence: date | None = None  # milhas que vencem nos próximos 30 dias
+
+    @property
+    def ordem(self) -> tuple:
+        # vencendo primeiro (a data mais próxima na frente); depois a parada há mais tempo
+        return (0, self.vence.toordinal(), -self.dias) if self.vence else (1, 0, -self.dias)
+
+    @property
+    def texto(self) -> str:
+        partes = []
+        if self.vence:
+            partes.append(f"vence em {self.vence:%d/%m}")
+        if self.parada:
+            partes.append(f"parada há {self.dias} dias")
+        elif self.dias:
+            partes.append(f"{self.dias} dias sem uso")
+        return ", ".join(partes)
+
+
+def prioridades(db: Session, hoje: date | None = None) -> dict[int, Prioridade]:
+    """As contas para usar primeiro (decisão do dono, 16/12: girar o estoque parado vale mais do que a margem de uma
+    emissão, "quanto mais tempo a gente demora para utilizar, mais fácil ter problemas para usar"). Entram as contas
+    com saldo útil paradas há 15 dias ou mais, ou com milhas vencendo em 30 dias. Ficam de fora as que não dá para
+    usar agora (pendência, titular sem responder) e as sobras abaixo do mínimo."""
+    from .validade import proximas
+
+    hoje = hoje or date.today()
+    conf = configuracao(db)
+    travadas = marcas(db)
+    contas = db.execute(
+        select(ContaPrograma.id, ContaPrograma.programa, ContaPrograma.saldo, ContaPrograma.criado_em).join(Colaborador)
+        .where(ContaPrograma.ativa.is_(True), Colaborador.ativo.is_(True), ContaPrograma.uso_pessoal.is_(False),
+               ContaPrograma.saldo > 0)).all()
+    uteis = {c.id: c for c in contas if c.id not in travadas and c.saldo >= minimo_do_programa(conf, c.programa)}
+    movimentos, _ = _ultimos_movimentos(db, list(uteis), hoje)
+    vencendo: dict[int, date] = {}
+    for v in proximas(db, hoje):
+        if v["conta"].id in uteis and not v["vencida"]:
+            vencendo.setdefault(v["conta"].id, v["data"])
+    saida = {}
+    for conta_id, c in uteis.items():
+        referencia = movimentos.get(conta_id) or (c.criado_em.date() if c.criado_em else hoje)
+        dias = max(0, (hoje - referencia).days)
+        if dias >= conf["dias_alerta"] or conta_id in vencendo:
+            saida[conta_id] = Prioridade(dias, dias >= conf["dias_parado"], vencendo.get(conta_id))
+    return saida
+
+
+def usar_primeiro(linhas: list, prioridade: dict[int, Prioridade], travadas: dict[int, Marca]) -> list:
+    """A lista de contas com as de usar primeiro na frente e, no fim, as que não dá para usar agora (pendência,
+    titular sem responder). Dentro de cada parte fica a ordem que já vinha (menor custo)."""
+    def chave(l):
+        conta_id = l.conta.id
+        if conta_id in travadas:
+            return (2, ())
+        return (0, prioridade[conta_id].ordem) if conta_id in prioridade else (1, ())
+    return sorted(linhas, key=chave)
+
+
+@dataclass
 class Grupo:
     chave: str
     nome: str

@@ -465,7 +465,8 @@ SEM_LIMITE = float("inf")  # conta sem limite de CPFs: passa em "CPFs livres a p
 
 # a ordem da lista na Disponibilidade (também ao clicar no título da coluna); "" é a de sempre
 ORDENS_DISPONIBILIDADE = {
-    "": "Menor custo primeiro",
+    "": "Usar primeiro: paradas e vencendo",   # depois delas, o menor custo (app/mvo/paradas.py)
+    "custo": "Menor custo primeiro",
     "disponivel_desc": "Maior saldo disponível",
     "disponivel": "Menor saldo disponível",
     "cpfs_desc": "Mais CPFs livres",

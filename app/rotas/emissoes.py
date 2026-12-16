@@ -129,6 +129,9 @@ def tela_disponibilidade(request: Request, programa: str = "", pontos: str = "",
     linhas = disponibilidade(db, programa=programa or None, busca=q, pontos_min=minimo,
                              incluir_pessoal=bool(pessoal), incluir_zeradas=bool(zeradas), incluir_negativas=True)
     linhas = ordenar_disponibilidade(filtrar_disponibilidade(linhas, **faixas), ordem)
+    usar_antes = _paradas.prioridades(db)
+    if ordem == "":   # a de sempre: as contas paradas, em alerta ou vencendo vêm antes do menor custo
+        linhas = _paradas.usar_primeiro(linhas, usar_antes, _paradas.marcas(db))
     precos = {p.nome: p for p in db.scalars(select(ProgramaMilhas))}
     if quer_planilha(formato):
         checar_exportar(usuario)
@@ -177,7 +180,7 @@ def tela_disponibilidade(request: Request, programa: str = "", pontos: str = "",
     from ..mvo import validade as _validade
 
     resposta = render(request, "mvo/disponibilidade.html", usuario, validades=_validade.por_conta(db),
-                      paradas=_paradas.marcas(db),
+                      paradas=_paradas.marcas(db), usar_antes=usar_antes,
                       vencendo=[v for v in _validade.proximas(db) if v["urgente"]],
                       linhas=linhas, resumo=resumo, programas=programas,
                       programa=programa, minimo=minimo, valores=valores, ordem=ordem, ordens=ordens, q=q, pessoal=pessoal,
@@ -417,8 +420,13 @@ def _contas_para_emitir(db: Session, todas: bool = False) -> "OrderedDict[str, l
     contas = disponibilidade(db, incluir_zeradas=todas, incluir_negativas=True)
     for linha in sorted(contas, key=lambda l: l.conta.programa):
         grupos.setdefault(linha.conta.programa, []).append(linha)
+    # dentro do programa: as contas para usar primeiro (paradas, em alerta, vencendo), depois a de menor custo; as
+    # que não dá para usar agora (pendência, titular sem responder) e as sem pontos ficam no fim
+    prioridade, travadas = _paradas.prioridades(db), _paradas.marcas(db)
     for programa, linhas in grupos.items():
         linhas.sort(key=lambda l: (l.conta.disponivel <= 0, l.custo_medio is None, l.custo_medio or 0, -l.conta.folga))
+        com = _paradas.usar_primeiro([l for l in linhas if l.conta.disponivel > 0], prioridade, travadas)
+        linhas[:] = com + [l for l in linhas if l.conta.disponivel <= 0]
     return grupos
 
 
@@ -451,8 +459,8 @@ def contas_para_emitir(request: Request, todas: str = "", conta: str = "", db: S
     sem_controle = {p.nome for p in db.scalars(select(ProgramaMilhas)) if p.controla_saldo is False}
     return templates.TemplateResponse(request, "mvo/_contas_emissao.html", {
         "usuario": usuario, "grupos": grupos, "v": {"conta_id": conta_id}, "sem_controle": sem_controle,
-        "validades": _validades(db), "pagar_ao_usar": _pagar_ao_usar(db), "paradas": _paradas.marcas(db)},
-        headers={"Cache-Control": "no-store"})
+        "validades": _validades(db), "pagar_ao_usar": _pagar_ao_usar(db), "paradas": _paradas.marcas(db),
+        "usar_antes": _paradas.prioridades(db)}, headers={"Cache-Control": "no-store"})
 
 
 def _tela_emissao(request: Request, db: Session, usuario: Usuario, v: dict, passageiros: list[tuple[str, str]],

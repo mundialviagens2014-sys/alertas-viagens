@@ -203,3 +203,39 @@ def test_telas_e_quem_pode(db, admin):
         emissor.post("/login", data={"login": "emissor", "senha": "senha12345"})
         assert "Joao Baixa" not in emissor.get("/milhas-paradas").text
         assert 'id="parada"' not in emissor.get(f"/contas/{outra.id}").text
+
+
+def test_contas_paradas_vem_primeiro_na_emissao_e_na_disponibilidade(db, admin):
+    """Decisão do dono (16/12): girar o estoque parado vale mais que a margem. Na nova emissão e na Disponibilidade,
+    as contas paradas, em alerta ou vencendo vêm antes da de menor custo; as travadas vão para o fim."""
+    import re
+
+    from app.models_mvo import LoteValidade
+
+    barata = _conta(db, "Ana Barata", "LATAM Pass", 50_000, 2, valor=500.0)      # a de menor custo, em uso
+    parada = _conta(db, "Beto Parado", "LATAM Pass", 50_000, 45, valor=900.0)
+    alerta = _conta(db, "Caio Alerta", "LATAM Pass", 50_000, 20, valor=800.0)
+    vence = _conta(db, "Dani Vence", "LATAM Pass", 50_000, 3, valor=950.0)
+    travada = _conta(db, "Eva Travada", "LATAM Pass", 50_000, 60, valor=400.0)
+    sobra = _conta(db, "Fred Sobra", "LATAM Pass", 2_000, 60, valor=10.0)         # abaixo do mínimo: não é prioridade
+    db.add(LoteValidade(conta_id=vence.id, pontos=50_000, data=HOJE + timedelta(days=10)))
+    pr.abrir_pendencia(db, travada, tipo="bloqueio", justificativa="Bloqueada", prazo=HOJE + timedelta(days=30),
+                       responsavel=None, usuario="x")
+    db.commit()
+    p = pr.prioridades(db)
+    assert set(p) == {parada.id, alerta.id, vence.id}
+    assert p[parada.id].texto == "parada há 45 dias" and p[alerta.id].texto == "20 dias sem uso"
+    assert p[vence.id].texto == f"vence em {HOJE + timedelta(days=10):%d/%m}, 3 dias sem uso"
+    opcoes = admin.get("/emissoes/nova/contas").text
+    ordem = re.findall(r'data-nome="([^"]+)"', opcoes)
+    assert ordem == ["Dani Vence", "Beto Parado", "Caio Alerta", "Fred Sobra", "Ana Barata", "Eva Travada"]   # depois das de usar primeiro, o menor custo
+    assert "USE PRIMEIRO: PARADA HÁ 45 DIAS" in opcoes and "USE PRIMEIRO: 20 DIAS SEM USO" in opcoes
+    assert opcoes.count("USE PRIMEIRO") == 6   # três contas, no texto e no detalhe
+    tela = admin.get("/disponibilidade").text
+    nomes = [n for n in re.findall(r"<b>([A-Z][a-z]+ [A-Z][a-z]+)</b>", tela) if n in ordem]
+    assert list(dict.fromkeys(nomes)) == ordem and "usar primeiro · parada há 45 dias" in tela
+    assert "Usar primeiro: paradas e vencendo" in tela
+    # pedindo o menor custo, volta a ordem antiga
+    tela = admin.get("/disponibilidade?ordem=custo").text
+    nomes = list(dict.fromkeys(n for n in re.findall(r"<b>([A-Z][a-z]+ [A-Z][a-z]+)</b>", tela) if n in ordem))
+    assert nomes[:2] == ["Fred Sobra", "Eva Travada"] and nomes.index("Ana Barata") < nomes.index("Beto Parado")
