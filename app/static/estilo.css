@@ -2258,6 +2258,9 @@ form.filtros .faixa-filtro input:focus, .fl-faixa input:focus { background: var(
 .escolha-nome { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--tinta); }
 .escolha-detalhe { flex: none; max-width: 55%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .76rem;
   color: var(--tinta-2); font-variant-numeric: tabular-nums; }
+/* Conta da emissão: o aviso ("use primeiro: parada há 47 dias") não pode ser cortado; sem espaço ao lado do nome, desce para a linha de baixo. */
+.escolha:has(#conta) .escolha-lista li[role=option] { flex-wrap: wrap; row-gap: .1rem; }
+.escolha:has(#conta) .escolha-detalhe { max-width: 100%; overflow: visible; text-overflow: clip; white-space: normal; overflow-wrap: anywhere; }
 .escolha-lista li[aria-selected="true"] .escolha-nome { font-weight: 600; color: var(--azul-texto); }
 .escolha-lista li[aria-selected="true"] .escolha-nome::before { content: "✓ "; }
 .escolha-lista li.opcao-vazia .escolha-nome { font-style: italic; color: var(--tinta-2); }
@@ -3668,7 +3671,8 @@ textarea.campo-contrato { resize: none; overflow: hidden; min-height: 2.6rem; li
 .parada-soma { margin-left: auto; font-weight: 400; }
 .parada-marca { width: 2rem; text-align: center; }
 .parada-tabela td { vertical-align: top; }
-.parada-acoes { white-space: nowrap; text-align: right; }
+/* os botões quebram de linha: numa linha só, a tabela passava da tela e o último botão ficava cortado */
+.parada-acoes { white-space: normal; min-width: 13.5rem; text-align: right; }
 .parada-acoes .btn { margin: 0 0 .25rem .25rem; }
 .parada-justificativa { max-width: 34ch; margin-top: .2rem; overflow-wrap: anywhere; }
 .parada-baixa { display: inline-block; text-align: left; white-space: normal; }
@@ -3676,6 +3680,9 @@ textarea.campo-contrato { resize: none; overflow: hidden; min-height: 2.6rem; li
 .parada-baixa > summary::-webkit-details-marker { display: none; }
 .parada-baixa form { display: grid; gap: .4rem; min-width: 15rem; margin-top: .4rem; padding: .6rem; border: 1px solid var(--linha-forte); border-radius: 10px; background: var(--papel-2, #f7f9fc); }
 .parada-baixa label { font-size: .82rem; margin: 0; }
+/* Aberto, o formulário desce para a linha de baixo dos botões: ao lado deles alargava a tabela e o "Confirmar a perda" ficava fora da tela. */
+.parada-baixa[open] { display: block; }
+.parada-baixa[open] form { width: min(17rem, 100%); min-width: 0; margin-left: auto; }
 .parada-form { margin-top: .7rem; }
 .parada-lote-opcoes { display: grid; gap: .6rem; }
 .parada-lote-opcoes > details > summary, #parada details > summary.btn { list-style: none; width: fit-content; }
