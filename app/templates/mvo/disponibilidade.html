@@ -23,7 +23,7 @@
 <div class="topo">
   <div>
     <h1>Disponibilidade</h1>
-    <p class="sub">Quem tem pontos e CPF livre para emitir. {{ "Uma linha por colaborador, com os pontos dele em cada programa." if ver == "colaborador" else "Em cada busca, a conta de menor custo aparece primeiro." }}</p>
+    <p class="sub">Quem tem pontos e CPF livre para emitir. {{ "Uma linha por colaborador, com os pontos dele em cada programa." if ver == "colaborador" else "As contas paradas, em alerta ou com milhas vencendo aparecem primeiro; depois, a de menor custo." }}</p>
   </div>
   <div class="acoes">
     {% if pode(usuario, "senhas", "milhas_operar") %}{% set exportar_dica = "Baixar esta lista em Excel, com os filtros aplicados e os logins e senhas das contas (fica registrado)" %}{% endif %}
