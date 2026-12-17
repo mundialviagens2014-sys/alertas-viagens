@@ -121,3 +121,39 @@ def test_pela_tela_cada_sentido_pede_o_seu_e_a_pagina_so_usa_o_guardado(db, chav
         assert 'data-comparativo' in tela and 'comparativo: {url: "/voos/comparativo"' in tela and len(google.pedidos) == 1
     with TestClient(app) as fora:
         assert fora.post("/voos/comparativo", data=plano["comparativo"][0]["dados"], follow_redirects=False).status_code in (302, 303, 401, 403)
+
+
+def test_promocao_da_busca_mostra_o_comparativo_na_fila(db, chave):
+    """A promoção que veio da busca em milhas guarda o preço da companhia da hora da busca e mostra na Fila."""
+    import json as _json
+
+    from app.models import Promocao
+    from app.models_mvo import BuscaVoeMilhas
+    from app.servicos import gravar_estado
+
+    def busca(origem, destino, dia):
+        b = BuscaVoeMilhas(tipo="voos", chave=f"{origem}{destino}{dia}", parametros=_json.dumps(
+            {"origin": origem, "destination": destino, "departureDate": dia.isoformat(), "cabin": "economy",
+             "passengers": 1, "programs": ["Smiles"]}), resposta="{}", creditos=1, usuario="Admin")
+        db.add(b)
+        db.flush()
+        return b
+
+    volta = DIA + timedelta(days=7)
+    ida_b, volta_b = busca("SAO", "FOR", DIA), busca("FOR", "SAO", volta)
+    promo = Promocao(fonte="voemilhas", origem="GRU", destino="FOR", preco=3000.0, programa="Smiles", tipo_viagem="ida_volta",
+                     data_inicio=DIA, data_fim=volta, link_fonte=f"/voos?ida={ida_b.id}&volta={volta_b.id}")
+    outra = Promocao(fonte="telegram", origem="GRU", destino="FOR", preco=3000.0, programa="Smiles", link_fonte="/voos?ida=1")
+    db.add_all([promo, outra])
+    db.commit()
+    assert cmp.da_promocao(db, promo) is None   # ainda não há preço da companhia guardado
+    google = GoogleFalso()
+    cmp.consultar(db, "SAO", "FOR", DIA, cliente_http=google.cliente())
+    assert cmp.da_promocao(db, promo) is None   # falta a volta
+    cmp.consultar(db, "FOR", "SAO", volta, cliente_http=google.cliente())
+    c = cmp.da_promocao(db, promo)
+    assert c == {"cia": 3651.78, "pct": 17.85}   # 2 × 1.825,89 na GOL contra R$ 3.000
+    assert cmp.da_promocao(db, outra) is None    # só as da busca em milhas
+    # fica anotado: o guardado some (ou muda) e a promoção continua com o preço da hora
+    gravar_estado(db, cmp._chave("SAO", "FOR", DIA, "economy"), "x")
+    assert cmp.da_promocao(db, promo) == c

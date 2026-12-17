@@ -47,27 +47,35 @@
 
 {% if cartao_vm or cartao_ht %}{% include "portal/_icones.html" %}{% endif %}
 {% set bloco_voemilhas %}
-{# o Voe Milhas com a busca de voos ali mesmo, no desenho da tela Buscar voos; o resultado abre lá (/voos), já buscando #}
+{# o Voe Milhas com a busca de voos ali mesmo, no desenho da tela Buscar voos. Desde 17/12 o resultado aparece aqui
+   (companhias, comparativo com a companhia, voos e o total), sem abrir Buscar voos; sem script, o formulário abre lá. #}
 {% if cartao_vm %}{% set vm = cartao_vm %}
-<section class="cartao vm-cartao pt pt-fila" aria-labelledby="titulo-vm-fila">
+<div class="pt pt-mvo vm-fila-raiz" data-voos-raiz>
+{% if vm.configurada %}{% with parte="resumo", tem_busca=false, s_ida=none, s_volta=none, lugar=none %}{% include "mvo/_busca_voos_resultado.html" %}{% endwith %}{% endif %}
+<section class="cartao vm-cartao pt pt-fila" aria-labelledby="titulo-vm-fila" data-busca>
   <div class="vm-cartao-topo">
     <span class="atalho-icone tom-voemilhas" aria-hidden="true"><svg><use href="#i-plane"/></svg></span>
-    <div class="vm-cartao-nome"><b id="titulo-vm-fila">Passagens em milhas</b><small>Voe Milhas · abre em Buscar voos</small></div>
+    <div class="vm-cartao-nome"><b id="titulo-vm-fila">Passagens em milhas</b><small>Voe Milhas · o resultado aparece aqui</small></div>
   </div>
   {% if not vm.configurada %}
   <p class="aviso alerta" style="margin:.2rem 0 0">O Voe Milhas ainda não está ligado. <a href="/configuracoes/voemilhas">Colar a chave em Configurações → Voe Milhas</a>.</p>
   {% else %}
   {% if vm.recusada %}<p class="aviso alerta" style="margin:.2rem 0 .6rem">O Voe Milhas recusou o último pedido: falta liberar o IP do MVO.{% if vm.configura %} <a href="/configuracoes/voemilhas">Ver o IP</a>.{% endif %}</p>{% endif %}
-  <div class="aviso erro" data-erro role="alert" hidden></div>
-  {% with bv={"acao": "/voos", "metodo": "get", "fila": true}, f=vm.f, tipo="ida_volta", companhias=vm.companhias,
+  {% with bv={"acao": "/voos/buscar", "metodo": "post", "fila": true, "aqui": true}, f=vm.f, tipo="ida_volta", companhias=vm.companhias,
           programas=vm.programas, tipos_negocio=vm.tipos, para="B2C", cabines=vm.cabines, hoje=vm.hoje,
           disponivel=vm.disponivel, lugar=none %}{% include "mvo/_busca_voos_form.html" %}{% endwith %}
   {% endif %}
 </section>
 {% if vm.configurada %}
+{% with parte="resultado", tem_busca=false, s_ida=none, s_volta=none, cias_busca=[], lugar=none %}{% include "mvo/_busca_voos_resultado.html" %}{% endwith %}
+{% endif %}
+</div>
+{% if vm.configurada %}
 <script>
+window.MVO_COPIAR_GLOBAL = true;
 window.BUSCA_VOOS = {aeroportos: {{ vm.aeroportos|tojson }}, nacionais: {{ vm.nacionais|tojson }},
-  soInternacional: {{ vm.so_internacional|tojson }}, soFormulario: true};
+  soInternacional: {{ vm.so_internacional|tojson }}, naFila: true, ids: {ida: [], volta: []},
+  comparativo: {url: "/voos/comparativo", precos: {}}};
 </script>
 <script src="/static/busca-voos.js?v={{ versao }}" defer></script>
 {% endif %}
@@ -238,6 +246,11 @@ window.BUSCA_VOOS = {aeroportos: {{ vm.aeroportos|tojson }}, nacionais: {{ vm.na
       {% endfor %}
       <a class="mandar-mais" href="/promocoes/{{ p.id }}/mandar">+ Mandar para outros clientes</a>
     </div>
+    {% set cmp = cmp_promos.get(p.id) %}
+    {% if cmp %}<p class="bilhete-cmp {{ 'melhor' if cmp.pct > 0 else ('pior' if cmp.pct < 0 else '') }}">
+      <b>{% if cmp.pct > 0 %}{{ "%.2f"|format(cmp.pct)|replace(".", ",") }}% mais barato comprando na Mundial Viagens{% elif cmp.pct < 0 %}Na companhia está {{ "%.2f"|format(-cmp.pct)|replace(".", ",") }}% mais barato{% else %}Mesmo preço da companhia{% endif %}</b>
+      <span>Preço Mundial Viagens: <b>{{ p.preco|preco }}</b> · Preço companhia: <b>{{ cmp.cia|preco }}</b> <small class="muted">(menor preço no Google Flights na hora da busca, por pessoa)</small></span>
+    </p>{% endif %}
   </section>
 {% else %}
   {% if not confirmacoes and not clientes_link %}

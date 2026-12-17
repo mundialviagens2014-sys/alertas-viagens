@@ -7,7 +7,8 @@
   var AEROPORTOS = CFG.aeroportos || [];
   var form = document.getElementById('form-voos');
   var botao = document.getElementById('botao-buscar');
-  var erro = document.querySelector('[data-erro]');
+  var RAIZ = form.closest('[data-voos-raiz]') || document;   /* Fila de envio: a busca mora num bloco, ao lado de outros */
+  var erro = RAIZ.querySelector('[data-erro]');
   var cias = Array.prototype.slice.call(form.querySelectorAll('input[name="programa"]'));
   var todas = form.querySelector('[data-todas]');
   var volta = form.querySelector('[data-volta]'), dataVolta = document.getElementById('data_volta');
@@ -151,8 +152,9 @@
   var BUSCA = CFG.busca || 0;   /* portal: o nº da busca; MVO: não usa */
   var IDS = CFG.ids || { ida: [], volta: [] };   /* MVO: as buscas do Voe Milhas de cada sentido */
   var reais = function (v) { return Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }); };
-  var $ = function (s, raiz) { return (raiz || document).querySelector(s); };
-  var $$ = function (s, raiz) { return Array.prototype.slice.call((raiz || document).querySelectorAll(s)); };
+  var $ = function (s, raiz) { return (raiz || RAIZ).querySelector(s); };
+  var $$ = function (s, raiz) { return Array.prototype.slice.call((raiz || RAIZ).querySelectorAll(s)); };
+  var BLOCO = CFG.naFila ? form.closest('.bloco') : null;   /* com resultado, o bloco da Fila ocupa a largura toda */
   var secaoBusca = $('[data-busca]'), resumoBusca = $('[data-resumo-busca]'), alterar = $('[data-alterar]');
   var andamento = $('[data-andamento]'), tituloAnd = $('[data-titulo]', andamento), cartoesCia = $('[data-cias]');
   var corpo = $('[data-corpo]'), listas = { ida: $('[data-lista="ida"]'), volta: $('[data-lista="volta"]') };
@@ -166,6 +168,12 @@
     if (!caixa) return;
     caixa.className = 'aviso ' + (tipo || 'ok');
     caixa.textContent = texto; caixa.hidden = false;
+    if (CFG.naFila && /entrou na Fila/.test(texto)) {   /* a lista desta mesma tela ainda não mostra a promoção nova */
+      var b = document.createElement('button');
+      b.type = 'button'; b.className = 'pt-link'; b.textContent = 'Atualizar a lista';
+      b.addEventListener('click', function () { location.reload(); });
+      caixa.appendChild(document.createTextNode(' ')); caixa.appendChild(b);
+    }
   }
   function avisar(texto) { erro.textContent = texto; erro.hidden = !texto; if (texto) erro.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
   if (matchMedia('(max-width: 900px)').matches) filtros.open = false;
@@ -397,7 +405,8 @@
 
   function iniciar(plano) {
     BUSCA = plano.id; buscando = true;
-    if (plano.endereco) history.replaceState(null, '', plano.endereco);
+    if (BLOCO) BLOCO.classList.add('com-resultado');
+    if (plano.endereco && !CFG.naFila) history.replaceState(null, '', plano.endereco);
     var recado = $('[data-recado-busca]'); if (recado) recado.hidden = true;
     if (plano.aviso) mostrarRecado(plano.aviso, 'ok');
     var forcar = form.querySelector('input[name="forcar"]'); if (forcar) forcar.value = '';
@@ -440,7 +449,7 @@
       botao.disabled = false; botao.classList.remove('carregando'); botao.querySelector('span').textContent = 'Buscar voos';
       aplicar(); escolherMaisBaratos(); pintarComparativo();
       IDS = ids;
-      if (plano.endereco_base) {
+      if (plano.endereco_base && !CFG.naFila) {   /* na Fila o endereço continua sendo o da Fila */
         var q = new URLSearchParams(plano.endereco_base.split('?')[1] || '');
         if (ids.ida.length) q.set('ida', ids.ida.join(','));
         if (ids.volta.length) q.set('volta', ids.volta.join(','));

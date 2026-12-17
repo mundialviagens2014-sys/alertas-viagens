@@ -124,3 +124,48 @@ def consultar(db: Session, origem: str, destino: str, dia: date, cabine: str = "
     gravar_estado(db, _chave(origem, destino, dia, cabine),
                   json.dumps({"em": _agora().isoformat(), "precos": precos}))
     return {"estado": "ok", "precos": precos, "guardado": False}
+
+
+# ---------------------------------------------------------------- na Fila de envio: a promoção que veio da busca
+
+def da_promocao(db: Session, promo) -> dict | None:
+    """O comparativo de uma promoção que veio da busca de voos em milhas: {"cia": R$ na companhia, "pct": quanto a
+    promoção está mais barata (negativo: a companhia está mais barata)}. O preço da companhia é o que estava guardado
+    quando a promoção apareceu na Fila pela primeira vez (fica anotado: não muda nem gasta busca depois)."""
+    from . import voemilhas as vm
+
+    if promo is None or promo.fonte != "voemilhas" or not promo.preco or not (promo.link_fonte or "").startswith("/voos?"):
+        return None
+    chave = f"cmp-promo:{promo.id}"
+    cia = None
+    try:
+        cia = float(ler_estado(db, chave) or 0) or None
+    except ValueError:
+        pass
+    if cia is None:
+        from urllib.parse import parse_qs
+
+        ids = parse_qs(promo.link_fonte.split("?", 1)[1])
+        prog = next((api for api in vm.PROGRAMAS if vm.programa_do_mvo(db, api) == promo.programa), None)
+        if prog is None:
+            return None
+        total = 0.0
+        for sentido in ("ida", "volta"):
+            buscas = vm.buscas_da_lista(db, (ids.get(sentido) or [""])[0])
+            if not buscas:
+                if sentido == "ida":
+                    return None
+                continue
+            p = vm.parametros_de(buscas[0])
+            try:
+                dia = date.fromisoformat(str(p.get("departureDate") or ""))
+            except ValueError:
+                return None
+            precos = guardado(db, str(p.get("origin") or ""), str(p.get("destination") or ""), dia,
+                              str(p.get("cabin") or "economy")) or {}
+            if prog not in precos:
+                return None
+            total += precos[prog]
+        cia = round(total, 2)
+        gravar_estado(db, chave, str(cia))
+    return {"cia": cia, "pct": round((cia - promo.preco) / cia * 100, 2)} if cia > 0 else None

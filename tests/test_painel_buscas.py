@@ -177,14 +177,20 @@ def test_painel_na_tela_da_fila(db, fontes):
         tela = adm.get("/").text
         inicio = tela.index('aria-labelledby="titulo-vm-fila"')
         cartao = tela[inicio:tela.index("</section>", inicio)]
-        # o mesmo formulário da tela Buscar voos (logos das companhias), que abre /voos já buscando
-        assert 'method="get" action="/voos" id="form-voos"' in cartao and 'name="auto" value="1"' in cartao
+        # o mesmo formulário da tela Buscar voos (logos das companhias); desde 17/12 o resultado aparece na própria Fila
+        assert 'method="post" action="/voos/buscar" id="form-voos"' in cartao and 'name="auto"' not in cartao
         assert "rédito" not in cartao and 'src="/static/companhias/gol.png' in cartao
         for campo in ("origem", "destino", "passageiros", "data_ida", "data_volta", "cabine", "para", "tipo"):
             assert f'name="{campo}"' in cartao
         assert 'value="Smiles" checked' in cartao and 'value="TAP" checked' not in cartao
-        assert '<option value="B2C" selected' in cartao and 'name="forcar"' not in cartao
-        assert "soFormulario: true" in tela and "/static/busca-voos.js" in tela
+        assert '<option value="B2C" selected' in cartao and 'name="forcar"' in cartao
+        assert "naFila: true" in tela and "/static/busca-voos.js" in tela and "soFormulario" not in tela
+        # o resultado mora no mesmo bloco: resumo, andamento, companhias, comparativo com a companhia, lista e total
+        raiz = tela[tela.index("data-voos-raiz"):tela.index('aria-labelledby="titulo-ht-fila"')]
+        for parte in ("data-resumo-busca hidden", "data-andamento hidden", "data-cias", "data-comparativo hidden",
+                      "data-corpo hidden", 'data-lista="ida"', "data-total-barra hidden", 'action="/voos/promocao"'):
+            assert parte in raiz, parte
+        assert raiz.count("data-erro") == 1 and 'comparativo: {url: "/voos/comparativo"' in tela
         # o cartão de hotéis: Em reais ⇄ Em milhas, com as logos da Azul Viagens e da Smiles Viagens
         inicio = tela.index('aria-labelledby="titulo-ht-fila"')
         hoteis = tela[inicio:tela.index("</section>", inicio)]

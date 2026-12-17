@@ -533,7 +533,10 @@ def fila(request: Request, revisar: Inteiro = 0, ver: str = "", q: str = "", ori
     filtrando = bool(q.strip() or origem.strip() or destino.strip() or tipo or fonte or ordem != "recentes")
     from .collectors import google_flights
     nivel_google = google_flights.nivel_preco(db) if settings.serpapi_key and pode(usuario, "configurar") else None
+    from . import comparativo
+    cmp_promos = {g["promo"].id: c for g in lista if (c := comparativo.da_promocao(db, g["promo"]))}
     return render(request, "fila.html", usuario, grupos=lista, resumo=resumo, ver=ver, nivel_google=nivel_google,
+                  cmp_promos=cmp_promos,
                   atalhos=painel_buscas.atalhos(db, usuario), cartao_vm=painel_buscas.cartao_voemilhas(db, usuario), cartao_ht=painel_buscas.cartao_hoteis(db, usuario),
                   coletas=coleta.ultima_execucao, tem_telegram=bool(settings.telegram_api_id),
                   tem_google=bool(settings.serpapi_key), tem_site=bool(settings.site_firebase_projeto), emitir=emitir, confirmacoes=confirmacoes,

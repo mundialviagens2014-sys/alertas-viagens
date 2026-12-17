@@ -1690,6 +1690,9 @@ details.pc-nuvem[open] > summary { margin-bottom: .6rem; }
 .blocos { display: grid; gap: var(--espaco-cartoes, 1.1rem); grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .blocos > .bloco { grid-column: 1 / -1; min-width: 0; }
 .blocos > .bloco.bloco-metade { grid-column: auto; }          /* metade: dois seguidos ficam lado a lado */
+.blocos > .bloco.bloco-metade.com-resultado { grid-column: 1 / -1; }   /* a busca de voos da Fila com resultado: largura toda */
+.vm-fila-raiz { display: grid; gap: var(--espaco-cartoes, 1.1rem); min-width: 0; }
+.vm-fila-raiz > [hidden] { display: none; }
 .blocos > .bloco > :last-child { margin-bottom: 0; }
 @media (max-width: 900px) { .blocos > .bloco.bloco-metade { grid-column: 1 / -1; } }
 .blocos-rodape { display: flex; justify-content: flex-end; margin-top: 1rem; }  /* "Organizar blocos": fim da página, à direita */
@@ -3286,6 +3289,12 @@ body.pt { min-height: 100vh; display: flex; flex-direction: column; background: 
 .pv-cmp-linha { margin: 0; font-size: .92rem; color: var(--tinta-2); }
 .pv-cmp-linha b { color: var(--tinta); font-weight: 600; font-variant-numeric: tabular-nums; }
 .pv-cmp-nota { margin: 0; }
+/* o mesmo comparativo na promoção da Fila de envio (a que veio da busca em milhas) */
+.bilhete-cmp { grid-column: 1 / -1; display: grid; gap: .15rem; margin: 0; padding: .7rem 1.1rem; border-top: 1px solid var(--linha); font-size: .92rem; color: var(--tinta-2); }
+.bilhete-cmp > b { font-weight: 650; font-size: .98rem; color: var(--tinta); }
+.bilhete-cmp.melhor > b { color: var(--zap-escuro); }
+.bilhete-cmp.pior > b { color: var(--laranja-texto); }
+.bilhete-cmp span b { color: var(--tinta); font-weight: 600; font-variant-numeric: tabular-nums; }
 @media (prefers-reduced-motion: reduce) { .pv-cmp { transition: none; } }
 .pv-cia-cartao:focus-visible { outline: 2px solid var(--laranja); outline-offset: 2px; }
 .pv-cia-nome { font: 800 1.12rem/1 "Plus Jakarta Sans", Geist, system-ui, sans-serif; letter-spacing: -.01em; color: var(--cia, var(--tinta)); }

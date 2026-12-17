@@ -3,7 +3,7 @@
    de envio (bv.fila: vai por GET para /voos, que abre já buscando). Variáveis: bv, f, tipo, companhias, programas,
    tipos_negocio, para, cabines, hoje, disponivel, lugar. Precisa de portal/_icones.html e static/busca-voos.js. #}
   <form method="{{ bv.metodo }}" action="{{ bv.acao }}" id="form-voos" data-tipo="{{ tipo }}"{{ " class=pt-form-fila" if bv.fila }}>
-    {% if bv.fila %}<input type="hidden" name="auto" value="1">{% endif %}
+    {% if bv.fila and not bv.aqui %}<input type="hidden" name="auto" value="1">{% endif %}
     <fieldset class="pt-cias">
       <legend class="sr-only">Companhias</legend>
       {% for prog, nome, cor in companhias %}
@@ -59,7 +59,7 @@
       </div>
     </div>
 
-    {% if not bv.fila %}<input type="hidden" name="forcar" value="">{% endif %}
+    {% if not bv.fila or bv.aqui %}<input type="hidden" name="forcar" value="">{% endif %}
     <div class="pt-enviar">
       <span class="pt-gasto"></span>
       <button class="pt-botao" id="botao-buscar" {{ 'disabled' if not disponivel }}><span>Buscar voos</span></button>
