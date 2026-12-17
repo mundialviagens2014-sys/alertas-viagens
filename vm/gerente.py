@@ -218,6 +218,27 @@ def especificacao(cfg: Config, usuario: int, rede: str) -> dict:
     }
 
 
+_IGNORAR_NOMES = shutil.ignore_patterns("Singleton*", "*.log", "Downloads", ".XDG", "*.sock", *PASTAS_DE_CACHE)
+
+
+def ignorar_na_copia(pasta: str, nomes: list[str]) -> set[str]:
+    """O que não vai do navegador antigo para o perfil novo: travas, logs, downloads, cache e os arquivos especiais
+    da tela que estava ligada (soquetes como .XDG/wayland-0, que não dá para copiar: "No such device or address").
+    Só vão pastas, arquivos comuns e atalhos."""
+    import stat
+
+    fora = set(_IGNORAR_NOMES(pasta, nomes))
+    for nome in nomes:
+        try:
+            modo = os.lstat(os.path.join(pasta, nome)).st_mode
+        except OSError:
+            fora.add(nome)
+            continue
+        if not (stat.S_ISDIR(modo) or stat.S_ISREG(modo) or stat.S_ISLNK(modo)):
+            fora.add(nome)
+    return fora
+
+
 # ---------------------------------------------------------------- o gerente
 
 
@@ -333,7 +354,7 @@ class Gerente:
         shutil.rmtree(temporario, ignore_errors=True)
         if os.path.isdir(self.cfg.modelo) and os.listdir(self.cfg.modelo):
             shutil.copytree(self.cfg.modelo, temporario, symlinks=True,
-                            ignore=shutil.ignore_patterns("Singleton*", "*.log", "Downloads", *PASTAS_DE_CACHE))
+                            ignore=ignorar_na_copia)
         os.makedirs(temporario, exist_ok=True)
         dono = getattr(os, "lchown", None)  # o navegador roda como o usuário 1000 (no Windows dos testes, não há)
         for raiz, pastas, arquivos in os.walk(temporario) if dono else ():

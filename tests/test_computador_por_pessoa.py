@@ -457,3 +457,22 @@ def test_mac_manda_cada_sessao_ao_computador_da_pessoa():
     assert "LIMITE_GB:-30" in instalador and "docker pull -q lscr.io/linuxserver/chromium:latest" in instalador
     politicas = json.loads((VM / "chromium-politicas.json").read_text(encoding="utf-8"))
     assert politicas["DiskCacheSize"] == 200 * 1024 * 1024
+
+
+def test_perfil_novo_pula_os_arquivos_especiais_da_tela_antiga(ger, monkeypatch, tmp_path):
+    """17/12 no Mac: a cópia parava em navegador/.XDG/wayland-0 (soquete da tela): "No such device or address"."""
+    _preparar_ja(ger, monkeypatch)
+    (tmp_path / "navegador" / ".XDG").mkdir()
+    (tmp_path / "navegador" / ".XDG" / "wayland-0").write_text("soquete")
+    ignorados = gerente.ignorar_na_copia(str(tmp_path / "navegador"), [".XDG", ".config"])
+    assert ignorados == {".XDG"}
+    if hasattr(__import__("socket"), "AF_UNIX") and __import__("os").name != "nt":
+        import socket as soquete
+        caminho = tmp_path / "navegador" / "tela.s"
+        s = soquete.socket(soquete.AF_UNIX)
+        s.bind(str(caminho))
+        assert "tela.s" in gerente.ignorar_na_copia(str(tmp_path / "navegador"), ["tela.s"])
+        s.close()
+    ger.garantir(7)
+    perfil = tmp_path / "navegadores" / "u7"
+    assert (perfil / ".config" / "chromium" / "Default" / "Cookies").exists() and not (perfil / ".XDG").exists()
