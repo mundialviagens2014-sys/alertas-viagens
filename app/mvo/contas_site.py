@@ -15,7 +15,7 @@ import re
 from datetime import datetime
 
 from sqlalchemy import or_
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from ..cripto import SenhaIlegivel, cifrar, decifrar
 from ..models_mvo import ContaPrograma
@@ -69,7 +69,9 @@ def contas_do_site(db: Session, host: str | None) -> dict:
         return {"programa": None, "contas": []}
     nome, palavras, dominios = site
     filtro = or_(*[ContaPrograma.programa.ilike(f"%{p}%") for p in palavras])
-    consulta = (db.query(ContaPrograma).filter(filtro, ContaPrograma.ativa.is_(True))
+    # o titular vem na mesma consulta (antes: uma consulta ao banco por conta, lento com centenas de contas)
+    consulta = (db.query(ContaPrograma).options(joinedload(ContaPrograma.colaborador))
+                .filter(filtro, ContaPrograma.ativa.is_(True))
                 .filter(or_(ContaPrograma.login_cripto.isnot(None), ContaPrograma.senha_cripto.isnot(None))))
     agora = datetime.now()
     contas = []

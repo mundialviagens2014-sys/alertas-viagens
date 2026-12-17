@@ -77,10 +77,20 @@ chrome.action.onClicked.addListener(async (aba) => {
 // (outro endereço) nem os cookies protegidos (HttpOnly) do próprio site.
 
 async function mvo(cfg, caminho, opcoes = {}) {
-  const resposta = await fetch(cfg.url + caminho, {
-    ...opcoes,
-    headers: { "Content-Type": "application/json", "X-Mvo-Chave": cfg.chave, ...(opcoes.headers || {}) },
-  });
+  // o MVO (Render) pode estar acordando: espera até `tempo` antes de desistir
+  const parar = new AbortController(), relogio = setTimeout(() => parar.abort(), opcoes.tempo || 30000);
+  let resposta;
+  try {
+    resposta = await fetch(cfg.url + caminho, {
+      method: opcoes.method || "GET", body: opcoes.body, signal: parar.signal,
+      headers: { "Content-Type": "application/json", "X-Mvo-Chave": cfg.chave },
+    });
+  } catch (erro) {
+    throw new Error(erro.name === "AbortError" ? "O MVO demorou demais para responder. Tente de novo."
+                                              : "Não consegui falar com o MVO. Confira a internet.");
+  } finally {
+    clearTimeout(relogio);
+  }
   const dados = await resposta.json().catch(() => ({}));
   if (!resposta.ok) throw new Error(dados.erro || `O MVO respondeu ${resposta.status}.`);
   return dados;
@@ -123,7 +133,12 @@ chrome.runtime.onMessage.addListener((pedido, remetente, responder) => {
     if (!cfg.url || !cfg.chave) throw new Error("Extensão sem configuração: reinstale o computador virtual pelo MVO.");
     const site = new URL(remetente.url || remetente.tab.url).hostname;
     if (pedido.tipo === "contas") {
-      return mvo(cfg, `/api/computador/contas?site=${encodeURIComponent(site)}`);
+      // a última lista deste site fica na memória do navegador (some ao fechar): abre na hora e a nova vem depois
+      const chave = "contas:" + site;
+      if (pedido.guardada) return (await chrome.storage.session.get(chave))[chave] || null;
+      const dados = await mvo(cfg, `/api/computador/contas?site=${encodeURIComponent(site)}`, { tempo: 90000 });
+      await chrome.storage.session.set({ [chave]: dados }).catch(() => {});
+      return dados;
     }
     if (pedido.tipo === "entrar") {  // a sessão salva da conta: troca os cookies do site pelos dela
       const sessao = await mvo(cfg, `/api/computador/contas/${pedido.id}/sessao?site=${encodeURIComponent(site)}`);
@@ -141,3 +156,12 @@ chrome.runtime.onMessage.addListener((pedido, remetente, responder) => {
   })().then(dados => responder({ ok: true, dados }), erro => responder({ ok: false, erro: String(erro.message || erro) }));
   return true;  // responde depois (assíncrono)
 });
+
+// o navegador ligou: acorda o MVO (no Render ele dorme sem uso) para o menu Contas abrir rápido
+async function acordarMvo() {
+  const cfg = await configuracao();
+  if (cfg.url) fetch(cfg.url + "/api/computador/contas?site=acordar", { headers: { "X-Mvo-Chave": cfg.chave || "" } })
+    .catch(() => {});
+}
+chrome.runtime.onStartup.addListener(acordarMvo);
+chrome.runtime.onInstalled.addListener(acordarMvo);

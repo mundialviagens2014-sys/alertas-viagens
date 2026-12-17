@@ -265,16 +265,19 @@
     }
   }
 
-  async function carregar() {
-    try {
-      dados = await pedir({ tipo: "contas" });
-    } catch (erro) {
+  // carregando: o botão aparece na hora (o MVO pode levar uns segundos, ou acordar no Render)
+  const carregando = (sim) => {
+    if (sim && !dados) {
       botao.hidden = false;
-      botao.querySelector("b").textContent = "!";
-      aviso(erro.message, "erro");
-      return;
+      botao.querySelector("b").textContent = "…";
+      lista.innerHTML = '<div class="vazio">Carregando as contas do MVO…</div>';
     }
-    if (!dados.programa) return;
+    $("[data-sub]").textContent = sim ? (dados ? "Atualizando a lista…" : "Carregando as contas do MVO…") : $("[data-sub]").textContent;
+  };
+
+  async function mostrar(novos) {
+    if (!novos || !novos.programa) return false;
+    dados = novos;
     $("[data-titulo]").textContent = "Contas " + dados.programa;
     $("[data-sub]").textContent = `${dados.contas.length} contas com login e senha no MVO · quem tem menos dias primeiro`;
     botao.querySelector("b").textContent = String(dados.contas.length);
@@ -282,6 +285,31 @@
     atual = (await chrome.storage.local.get(chaveAtual()))[chaveAtual()] || null;
     desenharAtual();
     desenhar();
+    return true;
+  }
+
+  async function carregar() {
+    carregando(true);
+    const guardada = await pedir({ tipo: "contas", guardada: true }).catch(() => null);
+    if (guardada) await mostrar(guardada);  // a última lista, na hora
+    try {
+      const nova = await pedir({ tipo: "contas" });
+      if (!(await mostrar(nova)) && !dados) botao.hidden = true;  // site sem programa no MVO
+    } catch (erro) {
+      if (dados) {  // ficou a lista guardada: avisa sem atrapalhar
+        $("[data-sub]").textContent = `${dados.contas.length} contas (lista guardada: ${erro.message})`;
+        return;
+      }
+      botao.hidden = false;
+      botao.querySelector("b").textContent = "!";
+      lista.innerHTML = "";
+      $("[data-sub]").textContent = "Não carregou.";
+      aviso(erro.message + " ", "erro");
+      const deNovo = document.createElement("button");
+      deNovo.className = "mini"; deNovo.type = "button"; deNovo.textContent = "Tentar de novo";
+      deNovo.addEventListener("click", () => { aviso(""); carregar(); });
+      avisoEl.appendChild(deNovo);
+    }
   }
 
   botao.addEventListener("click", () => { painel.classList.toggle("aberto"); if (painel.classList.contains("aberto")) busca.focus(); });

@@ -67,7 +67,7 @@ for arquivo in docker-compose.yml Caddyfile porteiro.py gerente.py chromium-poli
 done
 mkdir -p navegador navegadores extensao caddy/dados caddy/config
 # a extensão "Enviar reserva ao MVO" (o config.json, com a chave desta máquina, quem grava é o porteiro)
-for arquivo in manifest.json fundo-2.js icone.png contas.js; do
+for arquivo in manifest.json fundo-3.js icone.png contas.js; do
   curl -fsSL --retry 5 --retry-delay 10 "$RAW/extensao/$arquivo" -o "extensao/$arquivo.novo"
   mv "extensao/$arquivo.novo" "extensao/$arquivo"
   chmod 644 "extensao/$arquivo"
