@@ -558,6 +558,15 @@ LINHA_VALOR = re.compile(r"^(?:r\$\s*)?(\d{1,3}(?:[.,]\d{1,2})?)\s*(?:reais)?$")
 FIM_VALOR = re.compile(r"(?<![\d.,$])(\d{1,3}(?:[.,]\d{1,2})?)$")
 OFERTA = re.compile(r"(?:r\$|\bvalor\b|\bpago\b|\bpagamos\b|\bpagando\b|\bpor\b)\s*:?\s*(\d{1,3}(?:[.,]\d{1,2})?)(?![\d.,])"
                     r"(?!\s*(?:k|kk|mil|mi|m|cpfs?)\b)")
+# o valor com o que vem depois dizendo que é preço: "16 reais", "16$", "16/k", "16 o milheiro", "16 cada", "16 no pix"
+OFERTA_DEPOIS = re.compile(r"(?<![\d.,$a-z])(\d{1,3}(?:[.,]\d{1,2})?)\s*(?:reais\b|real\b|r\$|\$|/\s*(?:k|mil|milheiro)\b|"
+                           r"(?:o|por|ao|no|cada)\s+(?:k|mil|milheiro)\b|cada\b|(?:no\s+|via\s+)?pix\b|a\s+vista\b)")
+# o que é número mas não é preço: quantidade, CPFs, passageiros, datas, horas, prazos, porcentagem, telefone
+NAO_E_PRECO = re.compile(r"\b\d{1,2}/\d{1,2}(?:/\d{2,4})?\b|\b\d{1,2}\s*(?:h|hs|hrs?|horas?)\b(?:\s*\d{2})?|\b\d{1,2}:\d{2}\b|"
+                         r"\bdias?\s+\d{1,2}\b|\b\d{1,2}\s+de\s+(?:jan|fev|mar|abr|mai|jun|jul|ago|set|out|nov|dez)[a-z]*\b|"
+                         r"\b\d{1,3}\s*(?:dias?|horas?|min(?:utos)?|d|x|anos?|vezes)\b|\d{1,3}\s*%|"
+                         r"\+?\d[\d\s().-]{8,}\d")
+NUMERO_SOLTO = re.compile(r"(?<![\d.,$a-z/:@#-])(\d{1,3}(?:[.,]\d{1,2})?)(?![\d.,a-z%/:])")
 MULTIPLICADOR = {"k": 1_000, "mil": 1_000, "kk": 1_000_000, "mi": 1_000_000, "m": 1_000_000, "milhao": 1_000_000,
                  "milhoes": 1_000_000}
 LINHAS_DO_FORMATO = 8  # o pedido sem "compro" é curto: programa, quantidade, CPFs e valor
@@ -599,17 +608,34 @@ def ler_cpfs(normal: str) -> int | None:
 
 def ler_oferta(normal: str, linhas: list[str] | None = None) -> float | None:
     """Quanto o comprador paga o milheiro: 'R$ 15', 'valor 27', 'pago 16', ou o número sozinho numa linha ('16,5')
-    ou no fim da mensagem. Abaixo do nosso preço só informa; acima, a resposta sai com o valor dele
+    ou no fim da mensagem; também "16 reais", "16/k", "16 no pix" e o número que sobra sozinho no meio do pedido
+    ("100k 16 2cpf"). Abaixo do nosso preço só informa; acima, a resposta sai com o valor dele
     (valor_da_resposta)."""
     achou = OFERTA.search(normal)
     if not achou:
         achou = next((m for m in (LINHA_VALOR.match(linha) for linha in reversed(linhas or [])) if m), None)
     if not achou and len(linhas or [normal]) == 1:
         achou = FIM_VALOR.search(normal)
+        if achou and any(m.start() <= achou.start(1) < m.end() for m in NAO_E_PRECO.finditer(normal)):
+            achou = None  # "para dia 20", "voo 15/02": o número do fim é data, não preço
     if not achou:
-        return None
-    valor = _decimal(achou.group(1))
-    return valor if 5 <= valor < 1000 else None  # "2" sozinho é CPF ou passageiro, não preço
+        achou = OFERTA_DEPOIS.search(normal)
+    if achou:
+        valor = _decimal(achou.group(1))
+        return valor if 5 <= valor < 1000 else None  # "2" sozinho é CPF ou passageiro, não preço
+    return _unico_valor_solto(normal)
+
+
+def _unico_valor_solto(normal: str) -> float | None:
+    """O valor no meio da mensagem, sem nada dizendo que é preço ("compro smiles 100k 16 2cpf", "16,00 pagamento na
+    hora"): tirando quantidade, CPFs, passageiros, datas, horas e prazos, sobrou um número só com cara de preço do
+    milheiro (de 5 a 99,99)? É a oferta. Com dois ou mais não dá para saber: fica sem oferta."""
+    resto = normal
+    for padrao in (NAO_E_PRECO, QUANTIDADE, QUANTIDADE_INTEIRA, CPFS, PASSAGEIROS):
+        resto = padrao.sub(" | ", resto)
+    valores = {_decimal(m.group(1)) for m in NUMERO_SOLTO.finditer(resto)}
+    valores = {v for v in valores if 5 <= v < 100}
+    return valores.pop() if len(valores) == 1 else None
 
 
 def _normal(texto: str) -> str:

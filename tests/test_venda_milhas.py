@@ -128,6 +128,18 @@ def test_le_pedidos_de_compra(texto, esperado):
     ("Latam (voo quarta)\n86.5k\n01 cpf\nR$ 25", 86_500, 1, 25.0),
     ("Compro Latam\n138.942\n3 Adultos e 1 bebê\nR$ 24,00", 138_942, 4, 24.0),  # passageiros contam como CPFs
     ("Compro Smiles 100k 2", 100_000, None, None),  # 2 não é preço
+    # 17/12: o valor seguido de outra coisa não era lido, e o robô respondia abaixo do que o comprador ofereceu
+    ("compro smiles 100k 16 reais", 100_000, None, 16.0),
+    ("compro 100k smiles 16/k", 100_000, None, 16.0),
+    ("compro smiles 100k 16,00 no pix", 100_000, None, 16.0),
+    ("compro smiles 100k 16,00 2cpf", 100_000, 2, 16.0),
+    ("compro 100k smiles 16 1cpf", 100_000, 1, 16.0),
+    ("compro smiles 100k 2 cpfs 16,00 pagamento na hora", 100_000, 2, 16.0),
+    ("compro smiles 100k 17 voo dia 20", 100_000, None, 17.0),
+    ("compro smiles 100k para dia 20", 100_000, None, None),  # data não é preço
+    ("compro smiles 100k voo 20 de janeiro", 100_000, None, None),
+    ("compro smiles 100k pagamento em 30 dias", 100_000, None, None),
+    ("compro smiles 100k chamar 85 99999-1234", 100_000, None, None),
 ])
 def test_le_quantidade_cpfs_e_oferta(texto, quantidade, cpfs, oferta):
     pedido = vm.ler_pedido_completo(texto, ["Smiles", "LATAM Pass"])
