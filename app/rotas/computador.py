@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from ..database import get_db
 from ..models import Usuario
-from ..models_mvo import ContaPrograma, PerfilComputador
+from ..models_mvo import ContaPrograma
 from ..mvo import bilhetes, computador
 from ..mvo.contas import registrar
 from ..web import IntOpcional, Inteiro, avisar, exigir, exigir_uma, ip_de, render, voltar
@@ -18,28 +18,13 @@ pode_ver_estado = exigir_uma("senhas", "configurar")
 SEM_CACHE = {"Cache-Control": "no-store"}
 
 
-def _perfil_padrao(db: Session, usuario: Usuario, perfil: int | None, conta) -> PerfilComputador | None:
-    """A conta do computador virtual que a tela abre: a pedida; a ligada à conta do programa que veio no link; ou a
-    última que esta pessoa abriu."""
-    if perfil:
-        return db.get(PerfilComputador, perfil)
-    if conta:
-        return db.query(PerfilComputador).filter(PerfilComputador.conta_id == conta.id).first()
-    return (db.query(PerfilComputador).filter(PerfilComputador.usado_por == usuario.nome)
-            .order_by(PerfilComputador.usado_em.desc()).first())
-
-
 @rotas.get("/computador")
-def tela(request: Request, conta: IntOpcional = None, perfil: IntOpcional = None, db: Session = Depends(get_db),
+def tela(request: Request, conta: IntOpcional = None, db: Session = Depends(get_db),
          usuario: Usuario = Depends(pode_usar)):
     endereco = computador.endereco(db)
     conta_escolhida = db.get(ContaPrograma, conta) if conta else None
     pem = computador.certificado(db)
-    escolhido = _perfil_padrao(db, usuario, perfil, conta_escolhida)
-    nome_sugerido = (f"{conta_escolhida.programa} · {conta_escolhida.colaborador.nome}"[:80]
-                     if conta_escolhida else "")
     return render(request, "mvo/computador.html", usuario, pronto=computador.pronto(db), endereco=endereco,
-                  perfis=computador.perfis(db), perfil=escolhido, nome_sugerido=nome_sugerido,
                   modo=computador.modo(db), tem_certificado=bool(pem), digital=computador.impressao_digital(pem),
                   conta=conta_escolhida, relato=computador.ler_relato(db), fora=computador.endereco_fora(db),
                   dentro=computador.na_agencia(db, ip_de(request)))
@@ -56,42 +41,9 @@ def baixar_certificado(request: Request, db: Session = Depends(get_db), usuario:
         **SEM_CACHE, "Content-Disposition": 'attachment; filename="certificado-computador-virtual-mvo.crt"'})
 
 
-@rotas.post("/computador/perfis")
-def criar_perfil(request: Request, nome: str = Form(""), conta: IntOpcional = Form(None),
-                 db: Session = Depends(get_db), usuario: Usuario = Depends(pode_usar)):
-    """Qualquer colaborador cria uma conta no computador virtual (um navegador novo, com os logins guardados)."""
-    conta_programa = db.get(ContaPrograma, conta) if conta else None
-    try:
-        perfil = computador.criar_perfil(db, nome, usuario.nome, conta_programa.id if conta_programa else None)
-    except ValueError as erro:
-        avisar(request, str(erro), "erro")
-        return voltar("/computador")
-    registrar(db, usuario, "computador_conta", "computador", f"criou a conta {perfil.nome}", ip_de(request))
-    db.commit()
-    return voltar(f"/computador?perfil={perfil.id}")
-
-
-@rotas.post("/computador/perfis/{perfil_id}/renomear")
-def renomear_perfil(request: Request, perfil_id: int, nome: str = Form(""), db: Session = Depends(get_db),
-                    usuario: Usuario = Depends(pode_usar)):
-    perfil = db.get(PerfilComputador, perfil_id)
-    if not perfil:
-        return voltar("/computador")
-    antigo = perfil.nome
-    try:
-        computador.renomear_perfil(db, perfil, nome)
-    except ValueError as erro:
-        avisar(request, str(erro), "erro")
-        return voltar(f"/computador?perfil={perfil.id}")
-    registrar(db, usuario, "computador_conta", "computador", f"renomeou a conta {antigo} → {perfil.nome}",
-              ip_de(request))
-    db.commit()
-    return voltar(f"/computador?perfil={perfil.id}")
-
-
 @rotas.get("/computador/abrir")
-def abrir(request: Request, quadro: Inteiro = 0, onde: str = "", perfil: IntOpcional = None,
-          db: Session = Depends(get_db), usuario: Usuario = Depends(pode_usar)):
+def abrir(request: Request, quadro: Inteiro = 0, onde: str = "", db: Session = Depends(get_db),
+          usuario: Usuario = Depends(pode_usar)):
     """onde: 'lan' (rede da agência), 'fora' (pela internet, se o acesso de fora estiver ligado) ou nada: a página
     escolhe depois de conferir o que este computador alcança; sem escolha, só vai pela internet quem claramente não
     está na agência."""
@@ -104,14 +56,8 @@ def abrir(request: Request, quadro: Inteiro = 0, onde: str = "", perfil: IntOpci
     else:
         fora = computador.na_agencia(db, ip) == "nao"
     fora = fora and bool(computador.endereco_fora(db))
-    escolhido = _perfil_padrao(db, usuario, perfil, None)  # sem conta no link: a última que a pessoa abriu
-    if not escolhido:
-        avisar(request, "Escolha qual conta abrir (ou crie uma).", "erro")
-        return voltar("/computador")
-    computador.marcar_uso(escolhido, usuario.nome)
-    destino = computador.url_entrada(db, usuario, fora=fora, perfil=escolhido)
-    detalhe = (f"conta {escolhido.nome} · " + ("dentro do MVO" if quadro else "em aba nova")
-               + (" · de fora da agência" if fora else ""))
+    destino = computador.url_entrada(db, usuario, fora=fora)
+    detalhe = ("dentro do MVO" if quadro else "em aba nova") + (" · de fora da agência" if fora else "")
     registrar(db, usuario, "computador_aberto", "computador", detalhe, ip)
     db.commit()
     return RedirectResponse(destino, status_code=303, headers=SEM_CACHE)

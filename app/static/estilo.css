@@ -1334,18 +1334,6 @@ form.filtros > .segmentos + span { order: -1; }
 .pc-conta-cabeca h2 { margin: 0; }
 .pc-conta-cabeca h2 a { color: inherit; text-decoration: none; }
 .pc-perfil { flex: 0 1 340px; }
-.pc-contas .ajuda { margin: .1rem 0 .9rem; }
-.pc-contas-lista { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: .5rem; margin-bottom: .9rem; }
-.pc-conta-item { display: grid; gap: .15rem; padding: .65rem .8rem; border: 1px solid var(--linha); border-radius: 12px;
-  background: var(--papel-2); color: inherit; text-decoration: none; transition: border-color .15s, background-color .15s; }
-.pc-conta-item strong { color: var(--forte); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pc-conta-item:hover { border-color: var(--linha-forte); }
-.pc-conta-item.ativo { border-color: var(--azul); background: var(--azul-claro); box-shadow: inset 3px 0 0 var(--laranja); }
-.pc-conta-item:focus-visible { outline: 2px solid var(--azul); outline-offset: 2px; }
-.pc-contas-acoes { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1.2rem; }
-.pc-contas-acoes form { flex: 1 1 320px; max-width: 520px; }
-.pc-renomear summary { cursor: pointer; }
-.pc-renomear form { margin-top: .4rem; }
 .pc-perfil input { font-weight: 600; }
 .pc-cofre { margin-bottom: .6rem; }
 .pc-barra { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem 1rem; }

@@ -55,7 +55,7 @@ SESSAO_SEGUNDOS = 10 * 3600
 AVISO_SEGUNDOS = 5 * 60
 PRONTO_SEGUNDOS = 20  # depois de o gerente dizer "pronto", não pergunta de novo a cada página por este tempo
 TELA = "http://navegador:3000"  # a tela (Selkies) no Mac; na nuvem, o computador de cada pessoa (X-Mvo-Navegador)
-NAVEGADOR_VALIDO = re.compile(r"mvo-pc-c\d{1,9}")
+NAVEGADOR_VALIDO = re.compile(r"mvo-pc-u\d{1,9}")
 SCRIPT_COLAR = '<script src="/mvo-colar.js"></script>'
 
 # Colar no computador virtual o que foi copiado fora dele. A tela (Selkies) só busca a área de transferência do
@@ -312,12 +312,6 @@ class Porteiro(BaseHTTPRequestHandler):
         texto = str(sessao.get("u", ""))
         return int(texto) if texto.isdigit() and 0 < len(texto) <= 9 and int(texto) > 0 else None
 
-    @staticmethod
-    def _computador(sessao: dict) -> int | None:
-        """A conta escolhida no MVO (cada conta tem o próprio computador, mvo-pc-c<id>)."""
-        texto = str(sessao.get("c", ""))
-        return int(texto) if texto.isdigit() and 0 < len(texto) <= 9 and int(texto) > 0 else None
-
     def _garantir(self, usuario: int) -> dict:
         """Pede ao gerente o computador da pessoa (cria ou liga, se preciso)."""
         prontos = self.server.prontos  # type: ignore[attr-defined]
@@ -337,7 +331,7 @@ class Porteiro(BaseHTTPRequestHandler):
     def _parar(self, usuario: int) -> None:
         self.server.prontos.pop(usuario, None)  # type: ignore[attr-defined]
         try:
-            with urllib.request.urlopen(f"{self.cfg.gerente}/parar?u={usuario}&vazio=1", timeout=60):
+            with urllib.request.urlopen(f"{self.cfg.gerente}/parar?u={usuario}", timeout=60):
                 pass
         except (OSError, http.client.HTTPException) as erro:
             self._anotar(f"não consegui desligar o computador do usuário {usuario}: {erro}")
@@ -378,15 +372,14 @@ class Porteiro(BaseHTTPRequestHandler):
                      and "text/html" in self.headers.get("Accept", ""))
         if sessao:
             extras = [("X-Mvo-Usuario", quote(str(sessao.get("n", ""))[:60]))]
-            if self.cfg.gerente:  # cada conta no próprio computador
-                computador = self._computador(sessao)
-                if not computador:
-                    if navegando:
-                        return self._ir("/mvo-conferir", status=302)
-                    return self._responder(401, "Escolha a conta no MVO.".encode(), tipo="text/plain; charset=utf-8")
-                if navegando and self._garantir(computador).get("estado") != "pronto":
+            if self.cfg.gerente:  # cada pessoa no próprio computador
+                usuario = self._usuario(sessao)
+                if not usuario:
+                    return self._responder(401, "Sessão sem usuário. Entre pelo MVO.".encode(),
+                                           tipo="text/plain; charset=utf-8")
+                if navegando and self._garantir(usuario).get("estado") != "pronto":
                     return self._ir("/mvo-conferir", status=302)
-                extras.append(("X-Mvo-Navegador", f"mvo-pc-c{computador}"))
+                extras.append(("X-Mvo-Navegador", f"mvo-pc-u{usuario}"))
             return self._responder(200, extras=extras)
         if navegando:  # abriu o endereço direto: volta para o MVO buscar um passe
             return self._ir(self._abrir_no_mvo(), status=302)
@@ -410,11 +403,11 @@ class Porteiro(BaseHTTPRequestHandler):
     # --------------------------------------------- arquivos baixados na tela → PC de quem usa
     def _pasta_downloads(self, sessao: dict | None) -> str:
         """A pasta Downloads da tela, se esta máquina entrega os arquivos (só no Mac). Com um computador por pessoa,
-        DOWNLOADS é a pasta dos perfis e cada um só recebe os da conta aberta (c<id>/Downloads)."""
+        DOWNLOADS é a pasta dos perfis e cada pessoa só recebe os da pasta dela (u<id>/Downloads)."""
         pasta = self.cfg.downloads
         if pasta and self.cfg.gerente:
-            computador = self._computador(sessao or {})
-            pasta = os.path.join(pasta, f"c{computador}", "Downloads") if computador else ""
+            usuario = self._usuario(sessao or {})
+            pasta = os.path.join(pasta, f"u{usuario}", "Downloads") if usuario else ""
         return pasta if pasta and os.path.isdir(pasta) else ""
 
     def _arquivo(self, pasta: str, nome: str) -> str | None:
@@ -546,11 +539,10 @@ class Porteiro(BaseHTTPRequestHandler):
                 "Ele vale 2 minutos e uma vez só. Volte ao MVO e clique em Abrir de novo.",
                 f"{self.cfg.mvo_url}/computador", "Voltar ao MVO"))
         nome = str(dados.get("n", ""))[:60]
-        sessao = assinar(self.cfg.segredo, "sessao", {"u": dados.get("u"), "n": nome, "c": dados.get("c"),
-                                                      "cn": str(dados.get("cn", ""))[:80],
+        sessao = assinar(self.cfg.segredo, "sessao", {"u": dados.get("u"), "n": nome,
                                                       "exp": int(time.time()) + SESSAO_SEGUNDOS,
                                                       "j": secrets.token_hex(8)})
-        self._anotar(f"entrou: {nome} (usuário {dados.get('u')}) na conta {dados.get('cn', '')} ({dados.get('c')})")
+        self._anotar(f"entrou: {nome} (usuário {dados.get('u')})")
         self._ir("/mvo-conferir", extras=[("Set-Cookie", self._cookie(sessao, SESSAO_SEGUNDOS))])
 
     def _conferir(self, consulta: dict) -> None:
@@ -567,11 +559,10 @@ class Porteiro(BaseHTTPRequestHandler):
             self._abrir_no_mvo(), "Abrir numa aba nova", alvo="_blank"))
 
     def _preparando(self, sessao: dict) -> None:
-        """O computador da conta já está pronto? Se não, mostra "Preparando" e confere de novo sozinho."""
-        usuario = self._computador(sessao)
+        """Nuvem: o computador da pessoa já está pronto? Se não, mostra "Preparando" e confere de novo sozinho."""
+        usuario = self._usuario(sessao)
         if not usuario:
-            return self._responder(403, _pagina("Escolha a conta no MVO",
-                                                "Cada conta tem o próprio navegador: escolha qual abrir no MVO.",
+            return self._responder(403, _pagina("Entre de novo pelo MVO", "Esta entrada não diz quem você é.",
                                                 f"{self.cfg.mvo_url}/computador", "Voltar ao MVO"))
         self.server.prontos.pop(usuario, None)  # type: ignore[attr-defined]  # aqui sempre pergunta de novo
         resultado = self._garantir(usuario)
@@ -580,20 +571,19 @@ class Porteiro(BaseHTTPRequestHandler):
             return self._ir("/")
         if estado == "ligando":
             return self._responder(200, _pagina(
-                f"Preparando o navegador da conta {sessao.get('cn') or ''}…".replace(" …", "…"),
-                "Cada conta tem o próprio navegador, com os logins guardados. Na primeira vez leva até 1 minuto; depois, poucos "
+                "Preparando o seu computador…",
+                "Cada pessoa tem o próprio computador virtual. Na primeira vez leva até 1 minuto; depois, poucos "
                 "segundos.", recarregar=3))
         if estado == "lotado":
             maximo = resultado.get("maximo")
             return self._responder(200, _pagina(
-                "Muitas contas abertas agora",
-                f"A máquina comporta {maximo} contas abertas ao mesmo tempo. Uma conta fechada libera lugar em até 30 "
-                "minutos (ou abra uma das contas que já estão abertas). Esta página tenta de novo sozinha.",
-                recarregar=30))
+                "Todos os computadores estão em uso",
+                f"A máquina comporta {maximo} computadores ligados ao mesmo tempo. Quem fecha a tela libera o seu "
+                "em até 30 minutos. Esta página tenta de novo sozinha.", recarregar=30))
         if estado == "cheio":
             return self._responder(200, _pagina(
-                "Sem espaço para uma conta nova",
-                f"Os navegadores das contas já usam o limite de {resultado.get('limite_gb')} GB do disco. Avise quem "
+                "Sem espaço para um computador novo",
+                f"Os computadores virtuais já usam o limite de {resultado.get('limite_gb')} GB do disco. Avise quem "
                 "configura o MVO: dá para apagar downloads antigos ou aumentar o limite. Esta página tenta de novo "
                 "sozinha.", recarregar=60))
         self._anotar(f"computador do usuário {usuario} não ligou: {resultado.get('erro', '')}")
@@ -607,8 +597,8 @@ class Porteiro(BaseHTTPRequestHandler):
         sessao = self._sessao()
         if sessao:
             self._anotar(f"saiu: {sessao.get('n', '')}")
-            usuario = self._computador(sessao)
-            if self.cfg.gerente and usuario:  # libera a memória se ninguém mais está nesta conta (o perfil fica)
+            usuario = self._usuario(sessao)
+            if self.cfg.gerente and usuario:  # libera a memória na hora (o perfil fica guardado)
                 threading.Thread(target=self._parar, args=(usuario,), daemon=True).start()
         self._responder(200, _pagina("Você saiu do computador virtual", "Para entrar de novo, use o MVO.",
                                      f"{self.cfg.mvo_url}/computador", "Voltar ao MVO"),

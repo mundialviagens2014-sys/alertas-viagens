@@ -51,15 +51,15 @@ def test_configuracao_e_especificacao(tmp_path):
     assert gerente.memoria_da_maquina(str(tmp_path / "nada")) == 0
     for ruim in ("", "0", "-3", "3a", "1234567890", None, "../1"):
         assert gerente.usuario_valido(ruim) is None, ruim
-    assert gerente.usuario_valido("7") == 7 and gerente.nome_do_computador(7) == "mvo-pc-c7"
+    assert gerente.usuario_valido("7") == 7 and gerente.nome_do_computador(7) == "mvo-pc-u7"
 
     cfg = gerente.Config({"MVO_ORIGENS": "https://mvo.exemplo.com.br/, https://x.onrender.com", "MAXIMO": "3",
                           "OCIOSO_MINUTOS": "10"})
     assert (cfg.maximo, cfg.ocioso, cfg.pasta) == (3, 600, "/opt/mvo-pc")
-    spec = gerente.especificacao(cfg, 7, "mvo-pc-c7")
-    assert spec["HostConfig"]["Binds"][0] == "/opt/mvo-pc/navegadores/c7:/config"
-    assert spec["HostConfig"]["NetworkMode"] == "mvo-pc-c7"
-    assert spec["Labels"] == {"mvo-pc.conta": "7"}  # sem rótulo do compose: o --remove-orphans não apaga
+    spec = gerente.especificacao(cfg, 7, "mvo-pc-u7")
+    assert spec["HostConfig"]["Binds"][0] == "/opt/mvo-pc/navegadores/u7:/config"
+    assert spec["HostConfig"]["NetworkMode"] == "mvo-pc-u7"
+    assert spec["Labels"] == {"mvo-pc.usuario": "7"}  # sem rótulo do compose: o --remove-orphans não apaga
     ambiente = dict(item.split("=", 1) for item in spec["Env"])
     assert ambiente["SELKIES_FRAME_ANCESTORS"] == "'self',https://mvo.exemplo.com.br,https://x.onrender.com"
     assert ambiente["HARDEN_DESKTOP"] == "true" and ambiente["SELKIES_ENABLE_SHARED"] == "false"
@@ -123,7 +123,7 @@ class DockerFalso:
         return self.pedir("GET", f"/containers/{nome}/json")
 
     def listar(self):
-        return self.pedir("GET", "/containers/json?all=1&filters=" + json.dumps({"label": ["mvo-pc.conta"]}))
+        return self.pedir("GET", "/containers/json?all=1&filters=" + json.dumps({"label": ["mvo-pc.usuario"]}))
 
     def executar(self, nome, comando, tempo=20):
         return self.tcp.get(nome, "")
@@ -158,33 +158,33 @@ def test_gerente_cria_um_computador_por_pessoa(ger, monkeypatch, tmp_path):
     _preparar_ja(ger, monkeypatch)
     docker = ger.docker
     assert ger.garantir(7)["estado"] == "ligando"
-    assert docker.conteineres["mvo-pc-c7"]["Running"]
+    assert docker.conteineres["mvo-pc-u7"]["Running"]
     # na rede da pessoa entram só o Caddy (mostra a tela) e o porteiro (busca a página da tela)
-    assert docker.redes["mvo-pc-c7"] == {"caddy1", "porteiro1"}
-    perfil = tmp_path / "navegadores" / "c7" / ".config" / "chromium"
+    assert docker.redes["mvo-pc-u7"] == {"caddy1", "porteiro1"}
+    perfil = tmp_path / "navegadores" / "u7" / ".config" / "chromium"
     assert (perfil / "Default" / "Cookies").read_text() == "login da LATAM"  # começa com os logins compartilhados
     assert not (perfil / "SingletonLock").exists()
 
     assert ger.garantir(7)["estado"] == "ligando"  # ligado, mas a tela ainda não atende
-    docker.tcp["mvo-pc-c7"] = TCP_OUVINDO
-    assert ger.garantir(7) == {"estado": "pronto", "nome": "mvo-pc-c7"}
+    docker.tcp["mvo-pc-u7"] = TCP_OUVINDO
+    assert ger.garantir(7) == {"estado": "pronto", "nome": "mvo-pc-u7"}
 
     ger.garantir(8)
-    assert docker.conteineres["mvo-pc-c8"]["spec"]["HostConfig"]["NetworkMode"] == "mvo-pc-c8"
-    assert "caddy1" not in docker.redes["mvo-pc-c7"] - {"caddy1"}  # as redes não se misturam
-    assert ger.garantir(9) == {"estado": "lotado", "nome": "mvo-pc-c9", "maximo": 2}
+    assert docker.conteineres["mvo-pc-u8"]["spec"]["HostConfig"]["NetworkMode"] == "mvo-pc-u8"
+    assert "caddy1" not in docker.redes["mvo-pc-u7"] - {"caddy1"}  # as redes não se misturam
+    assert ger.garantir(9) == {"estado": "lotado", "nome": "mvo-pc-u9", "maximo": 2}
 
-    docker.redes["mvo-pc-c7"].discard("caddy1")  # o Caddy foi recriado (atualização): volta para a rede
+    docker.redes["mvo-pc-u7"].discard("caddy1")  # o Caddy foi recriado (atualização): volta para a rede
     ger.garantir(7)
-    assert "caddy1" in docker.redes["mvo-pc-c7"]
+    assert "caddy1" in docker.redes["mvo-pc-u7"]
 
-    (tmp_path / "navegadores" / "c7" / "meu").write_text("só meu")
+    (tmp_path / "navegadores" / "u7" / "meu").write_text("só meu")
     ger.parar(7)
-    assert not docker.conteineres["mvo-pc-c7"]["Running"]
+    assert not docker.conteineres["mvo-pc-u7"]["Running"]
     docker.imagem = "sha256:mais-nova"  # o navegador foi atualizado: recria, com o mesmo perfil
     ger.garantir(7)
-    assert docker.conteineres["mvo-pc-c7"]["Image"] == "sha256:mais-nova"
-    assert (tmp_path / "navegadores" / "c7" / "meu").read_text() == "só meu"
+    assert docker.conteineres["mvo-pc-u7"]["Image"] == "sha256:mais-nova"
+    assert (tmp_path / "navegadores" / "u7" / "meu").read_text() == "só meu"
 
 
 def test_gerente_mostra_o_erro_uma_vez_e_tenta_de_novo(ger, monkeypatch):
@@ -202,7 +202,7 @@ def test_gerente_mostra_o_erro_uma_vez_e_tenta_de_novo(ger, monkeypatch):
     assert resposta["estado"] == "erro" and "não foi baixada" in resposta["erro"]
     ger.docker.pedir = original
     ger.garantir(7)
-    assert ger.docker.conteineres["mvo-pc-c7"]["Running"]
+    assert ger.docker.conteineres["mvo-pc-u7"]["Running"]
 
 
 def test_gerente_desliga_quem_nao_esta_usando(ger, monkeypatch):
@@ -210,14 +210,14 @@ def test_gerente_desliga_quem_nao_esta_usando(ger, monkeypatch):
     docker = ger.docker
     ger.garantir(7)
     ger.garantir(8)
-    docker.tcp["mvo-pc-c7"] = TCP_CONECTADO  # a pessoa 7 está com a tela aberta
-    docker.tcp["mvo-pc-c8"] = TCP_OUVINDO  # a 8 fechou a aba
+    docker.tcp["mvo-pc-u7"] = TCP_CONECTADO  # a pessoa 7 está com a tela aberta
+    docker.tcp["mvo-pc-u8"] = TCP_OUVINDO  # a 8 fechou a aba
     ger.agora[0] += 29 * 60
     ger.vigiar()
-    assert docker.conteineres["mvo-pc-c8"]["Running"]
+    assert docker.conteineres["mvo-pc-u8"]["Running"]
     ger.agora[0] += 2 * 60
     ger.vigiar()
-    assert docker.conteineres["mvo-pc-c7"]["Running"] and not docker.conteineres["mvo-pc-c8"]["Running"]
+    assert docker.conteineres["mvo-pc-u7"]["Running"] and not docker.conteineres["mvo-pc-u8"]["Running"]
 
 
 # ---------------------------------------------------------------- porteiro com o gerente
@@ -266,25 +266,25 @@ def nuvem():
 
 
 def _sessao(usuario: int) -> dict:
-    sessao = porteiro.assinar(SEGREDO, "sessao", {"u": 1, "c": usuario, "cn": "LATAM X", "n": "Ana", "exp": time.time() + 60, "j": "x"})
+    sessao = porteiro.assinar(SEGREDO, "sessao", {"u": usuario, "n": "Ana", "exp": time.time() + 60, "j": "x"})
     return {"Cookie": f"mvo_pc={sessao}"}
 
 
 def test_porteiro_manda_cada_um_para_o_proprio_computador(nuvem):
     html = {"Accept": "text/html"}
     r, corpo = nuvem("/mvo-conferir", _sessao(3))
-    assert r.status == 200 and "Preparando o navegador da conta LATAM X" in corpo and 'http-equiv="refresh"' in corpo
+    assert r.status == 200 and "Preparando o seu computador" in corpo and 'http-equiv="refresh"' in corpo
     r, _ = nuvem("/mvo-conferir", _sessao(3))
     assert r.status == 303 and r.getheader("Location") == "/"
 
     r, _ = nuvem("/mvo-verificar", {**_sessao(3), **html})
-    assert r.status == 200 and r.getheader("X-Mvo-Navegador") == "mvo-pc-c3"
+    assert r.status == 200 and r.getheader("X-Mvo-Navegador") == "mvo-pc-u3"
     garantias = len(nuvem.pedidos)
     r, _ = nuvem("/mvo-verificar", {**_sessao(3), "Upgrade": "websocket"})  # a tela (websocket) não pergunta ao gerente
-    assert r.getheader("X-Mvo-Navegador") == "mvo-pc-c3" and len(nuvem.pedidos) == garantias
+    assert r.getheader("X-Mvo-Navegador") == "mvo-pc-u3" and len(nuvem.pedidos) == garantias
 
     r, corpo = nuvem("/mvo-conferir", _sessao(4))
-    assert "Muitas contas abertas agora" in corpo and "9" in corpo
+    assert "Todos os computadores estão em uso" in corpo and "9" in corpo
     r, _ = nuvem("/mvo-verificar", {**_sessao(4), **html})  # a página da tela com o computador desligado: espera
     assert r.status == 302 and r.getheader("Location") == "/mvo-conferir"
     r, corpo = nuvem("/mvo-conferir", _sessao(5))
@@ -366,29 +366,29 @@ def test_disco_cheio_limpa_cache_e_downloads_antigos(ger, monkeypatch, tmp_path)
     agora = time.time()
     ger.relogio = lambda: agora
     base = tmp_path / "navegadores"
-    _arquivo(base / "c7" / ".config" / "chromium" / "Default" / "Cookies", 1000)
-    _arquivo(base / "c7" / ".config" / "chromium" / "Default" / "Cache" / "data_1", 4000)
-    _arquivo(base / "c8" / ".config" / "chromium" / "Default" / "Cache" / "data_1", 3000)  # u8 está ligado
-    _arquivo(base / "c7" / "Downloads" / "velho.pdf", 3000, idade=86400 * 3, agora=agora)
-    _arquivo(base / "c8" / "Downloads" / "medio.pdf", 2000, idade=86400, agora=agora)
-    _arquivo(base / "c8" / "Downloads" / "agora.pdf", 2000)  # acabou de baixar: nunca sai
-    ger.docker.conteineres["mvo-pc-c8"] = {"Running": True, "Labels": {"mvo-pc.conta": "8"}, "Image": "x"}
+    _arquivo(base / "u7" / ".config" / "chromium" / "Default" / "Cookies", 1000)
+    _arquivo(base / "u7" / ".config" / "chromium" / "Default" / "Cache" / "data_1", 4000)
+    _arquivo(base / "u8" / ".config" / "chromium" / "Default" / "Cache" / "data_1", 3000)  # u8 está ligado
+    _arquivo(base / "u7" / "Downloads" / "velho.pdf", 3000, idade=86400 * 3, agora=agora)
+    _arquivo(base / "u8" / "Downloads" / "medio.pdf", 2000, idade=86400, agora=agora)
+    _arquivo(base / "u8" / "Downloads" / "agora.pdf", 2000)  # acabou de baixar: nunca sai
+    ger.docker.conteineres["mvo-pc-u8"] = {"Running": True, "Labels": {"mvo-pc.usuario": "8"}, "Image": "x"}
 
     ger.cuidar_do_disco()  # 15.000 > 10.000: cache do u7 (desligado) sai, depois o download mais antigo
-    assert not (base / "c7" / ".config" / "chromium" / "Default" / "Cache").exists()
-    assert (base / "c8" / ".config" / "chromium" / "Default" / "Cache" / "data_1").exists()  # ligado: fica
-    assert not (base / "c7" / "Downloads" / "velho.pdf").exists()
-    assert (base / "c8" / "Downloads" / "medio.pdf").exists() and (base / "c8" / "Downloads" / "agora.pdf").exists()
-    assert (base / "c7" / ".config" / "chromium" / "Default" / "Cookies").exists()  # login nunca sai
+    assert not (base / "u7" / ".config" / "chromium" / "Default" / "Cache").exists()
+    assert (base / "u8" / ".config" / "chromium" / "Default" / "Cache" / "data_1").exists()  # ligado: fica
+    assert not (base / "u7" / "Downloads" / "velho.pdf").exists()
+    assert (base / "u8" / "Downloads" / "medio.pdf").exists() and (base / "u8" / "Downloads" / "agora.pdf").exists()
+    assert (base / "u7" / ".config" / "chromium" / "Default" / "Cookies").exists()  # login nunca sai
     assert ger.disco_usado == 8000 and not ger.disco_cheio
 
     # nada mais para apagar e ainda passa do limite: ninguém novo ganha computador; quem já tem continua
-    _arquivo(base / "c8" / "perfil-grande", 5000)
+    _arquivo(base / "u8" / "perfil-grande", 5000)
     ger.cuidar_do_disco()
     assert ger.disco_cheio
-    assert ger.garantir(9) == {"estado": "cheio", "nome": "mvo-pc-c9", "limite_gb": 10}
+    assert ger.garantir(9) == {"estado": "cheio", "nome": "mvo-pc-u9", "limite_gb": 10}
     assert ger.garantir(7)["estado"] != "cheio"
-    os.remove(base / "c8" / "perfil-grande")
+    os.remove(base / "u8" / "perfil-grande")
     ger.cuidar_do_disco()
     assert not ger.disco_cheio
 
@@ -398,14 +398,14 @@ def test_perfil_novo_nao_copia_o_cache(ger, monkeypatch, tmp_path):
     _arquivo(tmp_path / "navegador" / ".config" / "chromium" / "Default" / "Cache" / "data_1", 100)
     _arquivo(tmp_path / "navegador" / ".config" / "chromium" / "Default" / "Code Cache" / "js", 100)
     ger.garantir(7)
-    perfil = tmp_path / "navegadores" / "c7" / ".config" / "chromium" / "Default"
+    perfil = tmp_path / "navegadores" / "u7" / ".config" / "chromium" / "Default"
     assert (perfil / "Cookies").exists() and not (perfil / "Cache").exists() and not (perfil / "Code Cache").exists()
 
 
 def test_porteiro_avisa_disco_cheio_e_entrega_downloads_so_da_pessoa(tmp_path):
     base = tmp_path / "navegadores"
-    _arquivo(base / "c3" / "Downloads" / "bilhete-ana.pdf", 10, idade=5, agora=time.time())
-    _arquivo(base / "c4" / "Downloads" / "bilhete-bia.pdf", 10, idade=5, agora=time.time())
+    _arquivo(base / "u3" / "Downloads" / "bilhete-ana.pdf", 10, idade=5, agora=time.time())
+    _arquivo(base / "u4" / "Downloads" / "bilhete-bia.pdf", 10, idade=5, agora=time.time())
 
     class GerenteCheio(BaseHTTPRequestHandler):
         def log_message(self, *a):
@@ -426,14 +426,14 @@ def test_porteiro_avisa_disco_cheio_e_entrega_downloads_so_da_pessoa(tmp_path):
     threading.Thread(target=servidor.serve_forever, daemon=True).start()
 
     def pedir(caminho, usuario):
-        sessao = porteiro.assinar(SEGREDO, "sessao", {"u": 1, "c": usuario, "n": "X", "exp": time.time() + 60})
+        sessao = porteiro.assinar(SEGREDO, "sessao", {"u": usuario, "n": "X", "exp": time.time() + 60})
         conexao = http.client.HTTPConnection("127.0.0.1", servidor.server_address[1], timeout=5)
         conexao.request("GET", caminho, headers={"Cookie": f"{porteiro.COOKIE}={sessao}"})
         resposta = conexao.getresponse()
         return resposta, resposta.read().decode(errors="replace")
 
     _, corpo = pedir("/mvo-conferir", 3)
-    assert "Sem espaço para uma conta nova" in corpo and "30 GB" in corpo
+    assert "Sem espaço para um computador novo" in corpo and "30 GB" in corpo
 
     _, corpo = pedir("/mvo-baixados?desde=0", 3)
     nomes = [a["nome"] for a in json.loads(corpo)["arquivos"]]
@@ -477,46 +477,5 @@ def test_perfil_novo_pula_os_arquivos_especiais_da_tela_antiga(ger, monkeypatch,
         assert "tela.s" in gerente.ignorar_na_copia(str(tmp_path / "navegador"), ["tela.s"])
         s.close()
     ger.garantir(7)
-    perfil = tmp_path / "navegadores" / "c7"
+    perfil = tmp_path / "navegadores" / "u7"
     assert (perfil / ".config" / "chromium" / "Default" / "Cookies").exists() and not (perfil / ".XDG").exists()
-
-
-def test_gerente_apaga_os_computadores_por_pessoa_e_so_desliga_conta_vazia(ger, monkeypatch):
-    chamadas = []
-    original = ger.docker.pedir
-
-    def falso(metodo, caminho, *a, **k):
-        if "mvo-pc.usuario" in caminho:
-            chamadas.append((metodo, caminho))
-            return [{"Id": "velho1", "Names": ["/mvo-pc-u1"]}] if caminho.startswith("/containers") else [{"Id": "rede1"}]
-        if caminho in ("/containers/velho1?force=1", "/networks/rede1"):
-            chamadas.append((metodo, caminho))
-            return b""
-        return original(metodo, caminho, *a, **k)
-
-    ger.docker.pedir = falso
-    ger.apagar_antigos()
-    assert ("DELETE", "/containers/velho1?force=1") in chamadas and ("DELETE", "/networks/rede1") in chamadas
-    ger.docker.pedir = original
-
-    _preparar_ja(ger, monkeypatch)
-    ger.garantir(7)
-    ger.docker.tcp["mvo-pc-c7"] = TCP_CONECTADO  # outra pessoa ainda está nesta conta
-    ger.parar(7, so_se_vazio=True, espera=0)
-    assert ger.docker.conteineres["mvo-pc-c7"]["Running"]
-    ger.docker.tcp["mvo-pc-c7"] = TCP_OUVINDO  # ninguém mais
-    ger.parar(7, so_se_vazio=True, espera=0)
-    assert not ger.docker.conteineres["mvo-pc-c7"]["Running"]
-
-
-def test_porteiro_sem_conta_manda_escolher_no_mvo():
-    cfg = porteiro.Config(segredo=SEGREDO, mvo_url="https://mvo.exemplo.com.br", origens=["https://mvo.exemplo.com.br"],
-                          gerente="http://127.0.0.1:9")
-    servidor = porteiro.Servidor(("127.0.0.1", 0), cfg)
-    threading.Thread(target=servidor.serve_forever, daemon=True).start()
-    sessao = porteiro.assinar(SEGREDO, "sessao", {"u": 1, "n": "Ana", "exp": time.time() + 60})
-    conexao = http.client.HTTPConnection("127.0.0.1", servidor.server_address[1], timeout=5)
-    conexao.request("GET", "/mvo-conferir", headers={"Cookie": f"{porteiro.COOKIE}={sessao}"})
-    corpo = conexao.getresponse().read().decode()
-    assert "Escolha a conta no MVO" in corpo
-    servidor.shutdown()
