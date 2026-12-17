@@ -145,8 +145,11 @@ hr { border: 0; border-top: 1px solid var(--linha); }
 .menu .menu-organizar { margin-top: .6rem; color: #8fa6cf; font-size: .8rem; }
 .menu .menu-organizar:hover { color: #fff; }
 .menu .contador { background: var(--laranja); color: var(--noite); border-radius: 99px; font-size: .72rem; padding: 0 .5rem; font-weight: 700; font-variant-numeric: tabular-nums; }
-.modulos { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 3px; padding: 3px; background: rgba(0, 0, 0, .28); border-radius: 10px; }
-.modulos a { text-align: center; padding: .48rem .4rem; border-radius: 7px; color: #c2d2ea; font-weight: 600; font-size: .84rem; letter-spacing: .01em; }
+/* Alertas · Manager · CRM têm de caber sempre na barra (248px fixos): com a letra do navegador aumentada, as três colunas
+   iguais empurravam o CRM para fora. Agora cada um ocupa o que o nome pede, a letra e o respiro têm teto e nada passa da caixa. */
+.modulos { display: flex; gap: 3px; padding: 3px; min-width: 0; background: rgba(0, 0, 0, .28); border-radius: 10px; }
+.modulos a { flex: 1 1 auto; min-width: 0; text-align: center; padding: .48rem min(.4rem, 6px); border-radius: 7px; color: #c2d2ea; font-weight: 600;
+  font-size: min(.84rem, 15px); letter-spacing: .01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .modulos a:hover { color: #fff; background: rgba(255,255,255,.07); text-decoration: none; }
 .modulos a.ativo { background: #fff; color: var(--noite); box-shadow: 0 1px 3px rgba(0,0,0,.25); }
 .modulos a.ativo::after { content: ""; display: block; height: 3px; width: 20px; margin: .2rem auto 0; border-radius: 3px; background: var(--laranja); }
@@ -441,8 +444,13 @@ details summary { cursor: pointer; font-size: .82rem; color: var(--tinta-2); }
 .vazio b { display: block; color: var(--forte); font-family: var(--titulo); font-size: 1.1rem; margin-bottom: .3rem; }
 
 .trecho { margin-bottom: 1rem; }
-.trecho summary { color: var(--tinta); list-style: none; display: grid; grid-template-columns: 1fr auto auto; gap: 1rem; align-items: center; padding: .9rem 1.1rem; }
+.trecho summary { color: var(--tinta); list-style: none; display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 1rem; align-items: center; padding: .9rem 1.1rem; }
 .trecho summary::-webkit-details-marker { display: none; }
+/* tela estreita: o trecho ocupa a linha inteira e as pílulas vão para a linha de baixo (lado a lado, tudo ficava espremido) */
+@media (max-width: 560px) {
+  .trecho summary { display: flex; flex-wrap: wrap; gap: .45rem .5rem; padding: .85rem .9rem; }
+  .trecho summary > :first-child { flex: 1 1 100%; min-width: 0; }
+}
 .trecho[open] summary { border-bottom: 1px solid var(--linha); }
 .trecho .corpo { padding: 1rem 1.1rem; display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
 .trecho h3 { font-size: .72rem; text-transform: uppercase; letter-spacing: .08em; color: var(--tinta-2); margin: 0 0 .5rem; font-weight: 600; }

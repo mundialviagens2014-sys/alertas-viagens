@@ -157,9 +157,9 @@ dialog#am-mais { background: var(--noite) var(--am-arcos) no-repeat right 70px; 
 .am-perfil h2 { margin: 0; color: #fff; font-size: 1.08rem; }
 .am-perfil small { color: var(--am-ceu-fraco); font-size: .8rem; }
 /* Alertas · Manager · CRM: a pílula de módulos */
-.am-segmento { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 3px; padding: 3px; margin-bottom: 14px; border-radius: 10px;
+.am-segmento { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3px; padding: 3px; margin-bottom: 14px; border-radius: 10px;
   background: rgba(0, 0, 0, .28); }
-.am-segmento a { text-align: center; padding: .55rem .4rem; border-radius: 7px; color: #c2d2ea; font-weight: 600; font-size: .88rem;
+.am-segmento a { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: center; padding: .55rem min(.4rem, 6px); border-radius: 7px; color: #c2d2ea; font-weight: 600; font-size: .88rem;
   letter-spacing: .01em; text-decoration: none !important; }
 .am-segmento a.ativo { background: #fff; color: var(--noite); box-shadow: 0 1px 3px rgba(0, 0, 0, .25); }
 .am-segmento a.ativo::after { content: ""; display: block; height: 3px; width: 20px; margin: .2rem auto 0; border-radius: 3px; background: var(--laranja); }
@@ -230,7 +230,8 @@ textarea { min-height: 110px; }
 /* ---------- filtros: a busca fica à vista; o resto vai para a folha "Filtros" (app-movel.js) ---------- */
 form.filtros.am-filtros { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 form.filtros.am-filtros > [hidden] { display: none !important; }
-.am-busca { position: relative; flex: 1 1 0; min-width: 0; }
+/* a busca nunca fica espremida ao lado do período: sem uns 9rem livres, desce para a linha de baixo */
+.am-busca { position: relative; flex: 1 1 9rem; min-width: 0; }
 .am-busca input { width: 100% !important; max-width: none !important; min-width: 0 !important; flex: none !important; padding-left: 38px !important; }
 .am-busca svg { position: absolute; left: 12px; top: 50%; width: 18px; height: 18px; margin-top: -9px; fill: none; stroke: var(--tinta-2);
   stroke-width: 2.2; stroke-linecap: round; pointer-events: none; }
@@ -328,7 +329,9 @@ form.filtros .faixa-filtro input { min-height: 44px !important; text-align: cent
 .quadro { display: grid !important; grid-auto-flow: column; grid-auto-columns: 100%; grid-template-columns: none !important; gap: 14px;
   overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none;
   margin: 0 calc(-1 * var(--am-margem-dir)) 0 calc(-1 * var(--am-margem)); padding: 0 var(--am-margem-dir) 8px var(--am-margem);
-  scroll-padding-inline: var(--am-margem); }
+  scroll-padding-inline: var(--am-margem);
+  /* no celular a página é que rola: a altura fixa do computador deixava um vão em branco embaixo dos cartões */
+  height: auto !important; min-height: 0 !important; align-items: start !important; }
 .quadro::-webkit-scrollbar { display: none; }
 .coluna-crm { scroll-snap-align: start; scroll-snap-stop: always; width: auto !important; min-width: 0 !important; max-height: none !important;
   overflow: visible !important; padding: 0; border: 0 !important; background: transparent !important; }
