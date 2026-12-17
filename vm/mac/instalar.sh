@@ -91,6 +91,9 @@ gravar_env PASTA "$PASTA"   # o gerente monta o perfil de cada pessoa por este c
 LIMITE_GB="${LIMITE_GB:-30}"
 case "$LIMITE_GB" in ''|*[!0-9]*) LIMITE_GB=30 ;; esac
 gravar_env LIMITE_GB "$LIMITE_GB"   # teto de memória e de disco dos computadores virtuais
+MAXIMO="${MAXIMO:-6}"
+case "$MAXIMO" in ''|*[!0-9]*) MAXIMO=6 ;; esac
+gravar_env MAXIMO "$MAXIMO"   # computadores ligados ao mesmo tempo (uma pessoa em cada)
 ENDERECO="https://$IP_LAN"
 if [ "$PORTA_LAN" != 443 ]; then ENDERECO="$ENDERECO:$PORTA_LAN"; fi
 echo "Endereço na rede da agência: $ENDERECO"

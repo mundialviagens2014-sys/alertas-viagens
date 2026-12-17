@@ -17,7 +17,7 @@ services:
       PASTA: ${PASTA}
       PROJETO: mvo-pc
       MVO_ORIGENS: ${MVO_ORIGENS}
-      MAXIMO: ${MAXIMO:-}
+      MAXIMO: ${MAXIMO:-6}
       OCIOSO_MINUTOS: ${OCIOSO_MINUTOS:-30}
       LIMITE_GB: ${LIMITE_GB:-30}
       # muda a cada versão: o gerente é recriado e lê o gerente.py novo (o Docker não percebe que o arquivo mudou)
