@@ -1,0 +1,107 @@
+{% extends "base.html" %}
+{% block titulo %}A receber{% endblock %}
+{% block conteudo %}
+<div class="topo">
+  <div>
+    <h1>A receber</h1>
+    <p class="sub">Quem ainda deve das emissões feitas desde {{ conf.inicio.strftime("%d/%m/%Y") }}. Agência paga em até 1 dia útil; cliente final, no prazo combinado. Abra o devedor para anexar o comprovante: a IA lê e dá a baixa.</p>
+  </div>
+  <div class="acoes">
+    {% if admin %}<a class="btn" href="/financeiro/recebidos">Recebidos e conferência</a>{% endif %}
+    <a class="btn" href="/cobrancas">Cobranças (links)</a>
+  </div>
+</div>
+
+{% if not tem_recebedor %}
+<div class="aviso alerta" role="status"><b>Falta cadastrar a conta de recebimento.</b> Sem ela a IA não tem como saber se o pagamento foi para a agência, e toda baixa fica esperando uma pessoa confirmar.
+  {% if pode_configurar %}<a href="/cobrancas/recebimento">Cadastrar em Cobranças → Contas de recebimento</a>{% else %}Peça ao Gestor ou ao Administrador para cadastrar em Cobranças → Contas de recebimento.{% endif %}</div>
+{% endif %}
+
+<div class="numeros">
+  <a class="numero destaque" href="/financeiro" style="text-decoration:none"><b>{{ resumo.a_receber|dinheiro }}</b><span>a receber</span><small>{{ resumo.titulos }} emiss{{ 'ões' if resumo.titulos != 1 else 'ão' }} de {{ resumo.devedores }} devedor{{ 'es' if resumo.devedores != 1 }}</small></a>
+  <a class="numero" href="/financeiro?ver=hoje" style="text-decoration:none"><b>{{ resumo.vence_hoje|dinheiro }}</b><span>vence hoje</span><small>{{ resumo.hoje }} emiss{{ 'ões' if resumo.hoje != 1 else 'ão' }}</small></a>
+  <a class="numero" href="/financeiro?ver=vencidos" style="text-decoration:none"><b class="{{ 'menos' if resumo.vencido }}">{{ resumo.vencido|dinheiro }}</b><span>vencido</span><small>{{ resumo.vencidos }} emiss{{ 'ões' if resumo.vencidos != 1 else 'ão' }} com o prazo passado</small></a>
+  {% if admin %}<a class="numero" href="/financeiro/recebidos" style="text-decoration:none"><b class="{{ 'mais' if recebido.total }}">{{ recebido.total|dinheiro }}</b><span>recebido em {{ mes_nome }}</span><small>{{ recebido.baixas }} baixa{{ 's' if recebido.baixas != 1 }} por comprovante{% if recebido.a_conferir %} · {{ recebido.a_conferir }} para conferir no extrato{% endif %}</small></a>{% endif %}
+</div>
+
+{% if a_confirmar %}
+<section class="cartao" style="padding:0">
+  <div class="cabeca-dest"><span>Comprovantes esperando confirmação</span><span>{{ a_confirmar|length }}</span></div>
+  <div class="rolagem"><table class="tabela">
+    <thead><tr><th>Devedor</th><th>Anexado</th><th class="num">Valor lido</th><th>O que não bateu</th><th></th></tr></thead>
+    <tbody>{% for r in a_confirmar %}
+      <tr><td><a href="{{ link(r.devedor) }}">{{ r.devedor_nome }}</a></td>
+        <td>{{ r.criado_em.strftime("%d/%m %H:%M") }}<br><small class="muted">{{ r.criado_por }}</small></td>
+        <td class="num">{{ r.valor|dinheiro if r.valor else "—" }}</td>
+        <td><small>{{ (r.pendencias or "").splitlines()[0] }}{% if (r.pendencias or "").splitlines()|length > 1 %} (+{{ (r.pendencias or "").splitlines()|length - 1 }}){% endif %}</small></td>
+        <td class="num"><a class="btn mini primario" href="/financeiro/recebimentos/{{ r.id }}">Conferir</a></td></tr>
+    {% endfor %}</tbody>
+  </table></div>
+</section>
+{% endif %}
+
+<div class="painel-filtros">
+<div class="linha-filtros"><div class="segmentos" role="group" aria-label="Quem deve">
+  {% for chave, nome in (("", "Todos"), ("agencias", "Agências"), ("clientes", "Clientes finais"), ("hoje", "Vence hoje"), ("vencidos", "Vencidos")) %}
+  <a href="{{ url_filtro(request, ver=chave) }}" class="{{ 'ativo' if ver == chave }}">{{ nome }}</a>
+  {% endfor %}
+</div></div>
+<form class="filtros" method="get" action="/financeiro">
+  <input type="hidden" name="ver" value="{{ ver }}">
+  <input type="search" name="q" value="{{ q }}" placeholder="Nome ou localizador..." style="max-width:300px" aria-label="Buscar devedor">
+  <button class="btn">Buscar</button>
+  {% if q %}<a href="/financeiro?ver={{ ver }}">Limpar</a>{% endif %}
+</form>
+</div>
+
+{% if devedores %}
+<div class="rolagem">
+<table class="tabela fin-devedores">
+  <thead><tr><th>Quem deve</th><th class="num">Emissões</th><th class="num">Pendente</th><th class="num">Vencido</th><th>Vencimento mais antigo</th><th></th></tr></thead>
+  <tbody>
+  {% for d in devedores %}
+    <tr>
+      <td data-rotulo="Quem deve"><a href="{{ link(d.chave) }}"><b>{{ d.nome }}</b></a><br><small class="muted">{{ d.tipo_nome }}</small></td>
+      <td class="num" data-rotulo="Emissões">{{ d.titulos|length }}</td>
+      <td class="num" data-rotulo="Pendente"><b>{{ d.pendente|dinheiro }}</b></td>
+      <td class="num" data-rotulo="Vencido">{% if d.vencido %}<b class="menos">{{ d.vencido|dinheiro }}</b>{% else %}<span class="muted">—</span>{% endif %}</td>
+      <td data-rotulo="Vencimento">{{ d.mais_antigo.strftime("%d/%m/%Y") if d.mais_antigo else "—" }}
+        {% if d.atraso %}<br><span class="etiqueta falha">{{ d.atraso }} dia{{ 's' if d.atraso != 1 }} de atraso</span>{% elif d.vence_hoje %}<br><span class="etiqueta revisar">vence hoje</span>{% endif %}</td>
+      <td class="num"><a class="btn mini" href="{{ link(d.chave) }}">Abrir e dar baixa</a></td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% else %}
+<div class="vazio"><b>{% if q or ver %}Ninguém com esses filtros{% else %}Ninguém devendo{% endif %}</b>
+  {% if q or ver %}<a href="/financeiro">Ver todos</a>{% else %}Todas as emissões desde {{ conf.inicio.strftime("%d/%m/%Y") }} estão pagas.{% endif %}</div>
+{% endif %}
+
+<details class="cartao" id="conferencia">
+  <summary><b>Conferência de {{ fora.ano }}</b> · {{ fora.emissoes }} emiss{{ 'ões' if fora.emissoes != 1 else 'ão' }} antes de {{ fora.inicio.strftime("%d/%m/%Y") }}, {{ fora.valor|dinheiro }}</summary>
+  <p class="muted pequeno" style="margin:.6rem 0">As emissões de antes do início do Financeiro não entram como dívida: o MVO não tem registro de quais foram pagas. Elas ficam aqui como "não conferidas" até serem cruzadas com o extrato do banco.</p>
+  {% if fora.meses %}
+  <div class="rolagem"><table class="tabela">
+    <thead><tr><th>Mês</th><th class="num">Emissões</th><th class="num">Valor vendido</th><th>Situação</th></tr></thead>
+    <tbody>{% for m in fora.meses %}<tr><td>{{ meses[m.mes - 1]|capitalize }}</td><td class="num">{{ m.emissoes }}</td><td class="num">{{ m.valor|dinheiro }}</td><td><span class="etiqueta">não conferida</span></td></tr>{% endfor %}</tbody>
+  </table></div>
+  {% else %}<p class="muted">Não há emissões de {{ fora.ano }} antes do início.</p>{% endif %}
+</details>
+
+{% if admin %}
+<details class="cartao" id="regras">
+  <summary><b>Regras</b> · início em {{ conf.inicio.strftime("%d/%m/%Y") }}</summary>
+  <form method="post" action="/financeiro/config" class="linha-form" style="margin-top:.8rem;display:flex;gap:.6rem;align-items:end;flex-wrap:wrap">
+    <label style="margin:0">Contam como a receber as emissões a partir de
+      <input type="date" name="inicio" value="{{ conf.inicio.isoformat() }}" max="{{ hoje.isoformat() }}" required></label>
+    <button class="btn">Salvar</button>
+  </form>
+  <ul class="muted pequeno" style="margin:.8rem 0 0;padding-left:1.1rem">
+    <li>Vencimento sem data combinada: 1 dia útil depois da emissão. Dá para mudar em cada emissão, na tela do devedor.</li>
+    <li>Baixa automática só quando: quem recebeu é uma conta de recebimento cadastrada; o valor fecha com uma emissão ou com o total em aberto; o pagamento está concluído (não é agendamento); e o identificador da transação nunca foi usado.</li>
+    <li>Fora disso, qualquer pessoa confere o comprovante e confirma. Baixa parcial vale. Só o Administrador desfaz uma baixa.</li>
+  </ul>
+</details>
+{% endif %}
+{% endblock %}

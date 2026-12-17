@@ -218,6 +218,8 @@ class Emissao(Base):
     vendedor_id: Mapped[int | None] = mapped_column(Integer, index=True)
     vendedor_nome: Mapped[str | None] = mapped_column(String(120))  # um ou mais nomes, separados por vírgula
     vendedor_ids: Mapped[str | None] = mapped_column(String(120))  # ids de todos que venderam ("3,5")
+    # Financeiro (17/12): até quando o cliente ou a agência paga. Vazio = 1 dia útil depois da emissão
+    vencimento_pagamento: Mapped[date | None] = mapped_column(Date)
     metodo_pagamento: Mapped[str | None] = mapped_column(String(30))  # PIX, boleto, cartão...
     conta_recebedora: Mapped[str | None] = mapped_column(String(80))
     taxa_cartao: Mapped[float | None] = mapped_column(Float)  # custo da maquininha/parcelamento
@@ -1411,3 +1413,78 @@ class ContatoTitular(Base):
     def nome_canal(self) -> str:
         return CANAIS_CONTATO.get(self.canal, self.canal)
 
+
+
+# ---------------------------------------------------------------- financeiro: a receber — 17/12/2026
+
+STATUS_RECEBIMENTO = {"conferir": "Esperando confirmação", "ativo": "Baixado", "estornado": "Desfeito",
+                      "descartado": "Descartado"}
+ORIGENS_RECEBIMENTO = {"auto": "baixa automática (IA)", "confirmada": "confirmada por uma pessoa"}
+
+
+class Recebimento(Base):
+    """Um pagamento recebido de uma agência ou de um cliente final, sempre com o comprovante anexado (print, foto
+    ou PDF). A IA lê o comprovante; se os quatro critérios batem, a baixa é automática; se não, fica "conferir"
+    até uma pessoa confirmar. O valor é repartido entre as emissões em `itens` (pode ser parcial)."""
+
+    __tablename__ = "recebimentos"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    devedor: Mapped[str] = mapped_column(String(180), index=True)   # "a:12" (agência) ou "c:nome sem acento"
+    devedor_nome: Mapped[str] = mapped_column(String(160), default="")
+    valor: Mapped[float] = mapped_column(Float, default=0.0)        # o valor do comprovante
+    data: Mapped[date | None] = mapped_column(Date, index=True)     # o dia do pagamento
+    forma: Mapped[str] = mapped_column(String(30), default="PIX")
+    conta: Mapped[str | None] = mapped_column(String(80))           # a conta de recebimento reconhecida
+    arquivo: Mapped[bytes] = mapped_column(LargeBinary, deferred=True)
+    mime: Mapped[str] = mapped_column(String(40), default="image/jpeg")
+    impressao: Mapped[str] = mapped_column(String(64), index=True)  # SHA-256: o mesmo arquivo não vale duas vezes
+    id_transacao: Mapped[str | None] = mapped_column(String(80), index=True)  # o identificador do PIX (E2E)
+    lido: Mapped[str] = mapped_column(Text, default="{}")           # JSON do que a IA leu
+    pendencias: Mapped[str | None] = mapped_column(Text)            # os critérios que não bateram (um por linha)
+    status: Mapped[str] = mapped_column(String(12), default="conferir", index=True)  # ver STATUS_RECEBIMENTO
+    origem: Mapped[str | None] = mapped_column(String(12))          # ver ORIGENS_RECEBIMENTO
+    emissoes_marcadas: Mapped[str | None] = mapped_column(String(400))  # ids escolhidos por quem anexou ("3,5")
+    criado_por: Mapped[str | None] = mapped_column(String(120))
+    criado_em: Mapped[datetime] = mapped_column(DateTime, default=agora, index=True)
+    baixado_por: Mapped[str | None] = mapped_column(String(120))
+    baixado_em: Mapped[datetime | None] = mapped_column(DateTime, index=True)
+    conferido_por: Mapped[str | None] = mapped_column(String(120))  # o Administrador viu o dinheiro no extrato
+    conferido_em: Mapped[datetime | None] = mapped_column(DateTime)
+    estornado_por: Mapped[str | None] = mapped_column(String(120))
+    estornado_em: Mapped[datetime | None] = mapped_column(DateTime)
+    motivo_estorno: Mapped[str | None] = mapped_column(Text)
+
+    itens: Mapped[list["RecebimentoItem"]] = relationship(back_populates="recebimento", cascade="all, delete-orphan",
+                                                          order_by="RecebimentoItem.id")
+
+    @property
+    def aplicado(self) -> float:
+        return round(sum(i.valor for i in self.itens), 2)
+
+    @property
+    def sobra(self) -> float:
+        """A parte do comprovante que não quitou nenhuma emissão (pagou a mais)."""
+        return round(max(self.valor - self.aplicado, 0), 2)
+
+    @property
+    def situacao(self) -> str:
+        return STATUS_RECEBIMENTO.get(self.status, self.status)
+
+    @property
+    def numero(self) -> str:
+        return f"{self.id:05d}" if self.id else ""
+
+
+class RecebimentoItem(Base):
+    """A parte de um recebimento que quita (toda ou em parte) uma emissão."""
+
+    __tablename__ = "recebimento_itens"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    recebimento_id: Mapped[int] = mapped_column(ForeignKey("recebimentos.id", ondelete="CASCADE"), index=True)
+    emissao_id: Mapped[int] = mapped_column(ForeignKey("emissoes.id", ondelete="CASCADE"), index=True)
+    valor: Mapped[float] = mapped_column(Float, default=0.0)
+
+    recebimento: Mapped[Recebimento] = relationship(back_populates="itens")
+    emissao: Mapped["Emissao"] = relationship()

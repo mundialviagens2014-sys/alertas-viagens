@@ -1,0 +1,108 @@
+{% extends "base.html" %}
+{% block titulo %}{{ devedor.nome }} · A receber{% endblock %}
+{% block conteudo %}
+<div class="topo">
+  <div>
+    <p class="sub" style="margin:0"><a href="/financeiro">← A receber</a></p>
+    <h1>{{ devedor.nome }}</h1>
+    <p class="sub">{{ devedor.tipo_nome }} · {{ abertos|length }} emiss{{ 'ões' if abertos|length != 1 else 'ão' }} em aberto</p>
+  </div>
+</div>
+
+<div class="numeros">
+  <div class="numero destaque"><b>{{ devedor.pendente|dinheiro }}</b><span>pendente</span><small>{{ abertos|length }} emiss{{ 'ões' if abertos|length != 1 else 'ão' }}</small></div>
+  <div class="numero"><b>{{ devedor.vence_hoje|dinheiro }}</b><span>vence hoje</span></div>
+  <div class="numero"><b class="{{ 'menos' if devedor.vencido }}">{{ devedor.vencido|dinheiro }}</b><span>vencido</span>{% if devedor.atraso %}<small>{{ devedor.atraso }} dia{{ 's' if devedor.atraso != 1 }} de atraso</small>{% endif %}</div>
+  {% if credito %}<div class="numero"><b class="mais">{{ credito|dinheiro }}</b><span>pago a mais</span><small>sobra de comprovante, sem emissão para abater</small></div>{% endif %}
+</div>
+
+{% if abertos %}
+<section class="cartao fin-baixa">
+  <h2 style="margin-top:0">Dar baixa com o comprovante</h2>
+  <p class="muted pequeno" style="margin-top:0">Anexe o print, a foto ou o PDF do pagamento. A IA lê o valor, a data, quem pagou, quem recebeu e o identificador. Se tudo bater, a baixa é feita na hora; se não, você confere e confirma. Valor menor que o total vira baixa parcial.</p>
+  {% if not tem_recebedor %}<p class="aviso alerta">Sem conta de recebimento cadastrada, toda baixa pede confirmação.</p>{% endif %}
+  <form method="post" action="/financeiro/comprovante" enctype="multipart/form-data" id="form-baixa">
+    <input type="hidden" name="d" value="{{ d }}">
+    <div class="fin-anexo">
+      <label class="fin-arquivo">
+        <input type="file" name="comprovante" accept="image/*,application/pdf" data-tipos="print, foto ou PDF · até 8 MB" required>
+      </label>
+      <button class="btn primario">Ler e dar baixa</button>
+    </div>
+    <p class="muted pequeno" style="margin:.5rem 0 0">Este comprovante paga as emissões marcadas abaixo (todas, se você não mexer).</p>
+  </form>
+</section>
+
+<div class="rolagem">
+<table class="tabela fin-titulos">
+  <thead><tr><th><input type="checkbox" checked aria-label="Marcar todas" data-marcar-todas></th><th>Emissão</th><th>Data</th><th class="num">Total</th><th class="num">Pago</th><th class="num">Falta</th><th>Vencimento</th><th>Situação</th></tr></thead>
+  <tbody>
+  {% for t in abertos %}{% set e = t.emissao %}
+    <tr>
+      <td><input type="checkbox" name="emissao" value="{{ e.id }}" form="form-baixa" checked aria-label="Este comprovante paga a emissão {{ e.localizador or e.id }}"></td>
+      <td data-rotulo="Emissão"><a href="/emissoes/{{ e.id }}">{{ e.localizador or ("nº " ~ e.id) }}</a> · {{ e.rota or "—" }}
+        <br><small class="muted">{{ e.qtd_passageiros or 1 }} passageiro{{ 's' if (e.qtd_passageiros or 1) != 1 }}{% if e.companhia %} · {{ e.companhia }}{% endif %}{% if e.agente %} · agente {{ e.agente }}{% endif %}{% if t.cobranca %} · <a href="/cobrancas/{{ t.cobranca.id }}">cobrança {{ t.cobranca.numero }}</a>{% endif %}</small></td>
+      <td data-rotulo="Data">{{ e.data_emissao.strftime("%d/%m/%Y") }}</td>
+      <td class="num" data-rotulo="Total">{{ t.total|dinheiro }}</td>
+      <td class="num" data-rotulo="Pago">{{ t.pago|dinheiro if t.pago else "—" }}</td>
+      <td class="num" data-rotulo="Falta"><b>{{ t.falta|dinheiro }}</b></td>
+      <td data-rotulo="Vencimento">
+        <details class="fin-venc">
+          <summary>{{ t.vencimento.strftime("%d/%m/%Y") }}{% if not e.vencimento_pagamento %} <small class="muted">padrão</small>{% endif %}</summary>
+          <form method="post" action="/financeiro/emissoes/{{ e.id }}/vencimento">
+            <input type="hidden" name="d" value="{{ d }}">
+            <label style="margin:0">Prazo combinado<input type="date" name="vencimento" value="{{ (e.vencimento_pagamento or t.vencimento).isoformat() }}" min="{{ e.data_emissao.date().isoformat() }}"></label>
+            <button class="btn mini">Salvar</button>
+            <small class="muted">Em branco volta ao padrão ({{ padrao(e).strftime("%d/%m") }}).</small>
+          </form>
+        </details>
+      </td>
+      <td data-rotulo="Situação"><span class="etiqueta {{ 'falha' if t.situacao == 'vencida' else ('revisar' if t.situacao == 'parcial' else '') }}">{{ t.situacao_nome }}</span>{% if t.atraso %}<br><small class="menos">{{ t.atraso }} dia{{ 's' if t.atraso != 1 }}</small>{% endif %}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+  <tfoot><tr><td></td><td colspan="4"><b>Total em aberto</b></td><td class="num"><b>{{ devedor.pendente|dinheiro }}</b></td><td colspan="2"></td></tr></tfoot>
+</table>
+</div>
+{% else %}
+<div class="vazio"><b>Nada em aberto</b>Todas as emissões de {{ devedor.nome }} estão pagas.</div>
+{% endif %}
+
+{% if recebimentos %}
+<section class="cartao" style="padding:0">
+  <div class="cabeca-dest"><span>Comprovantes deste devedor</span><span>{{ recebimentos|length }}</span></div>
+  <div class="rolagem"><table class="tabela">
+    <thead><tr><th>Nº</th><th>Pagamento</th><th class="num">Valor</th><th>Abateu</th><th>Situação</th><th></th></tr></thead>
+    <tbody>{% for r in recebimentos %}
+      <tr>
+        <td><a href="/financeiro/recebimentos/{{ r.id }}">{{ r.numero }}</a></td>
+        <td>{{ r.data.strftime("%d/%m/%Y") if r.data else "—" }}<br><small class="muted">anexado por {{ r.criado_por }} em {{ r.criado_em.strftime("%d/%m %H:%M") }}</small></td>
+        <td class="num">{{ r.valor|dinheiro if r.valor else "—" }}</td>
+        <td><small>{% for i in r.itens %}{{ i.emissao.localizador or ("nº " ~ i.emissao_id) }} {{ i.valor|dinheiro }}{{ " · " if not loop.last }}{% endfor %}{% if r.status == "ativo" and r.sobra >= 0.01 %} · sobra {{ r.sobra|dinheiro }}{% endif %}</small></td>
+        <td><span class="etiqueta {{ 'revisar' if r.status == 'conferir' else ('falha' if r.status in ('estornado', 'descartado') else 'ok') }}">{{ r.situacao }}</span>{% if r.status == "ativo" %}<br><small class="muted">{{ "automática" if r.origem == "auto" else "confirmada por " ~ r.baixado_por }}</small>{% endif %}</td>
+        <td class="num"><a class="btn mini" href="/financeiro/recebimentos/{{ r.id }}">{{ "Conferir" if r.status == "conferir" else "Ver" }}</a></td>
+      </tr>
+    {% endfor %}</tbody>
+  </table></div>
+</section>
+{% endif %}
+
+{% if pagos %}
+<details class="cartao">
+  <summary><b>Emissões já pagas</b> · {{ pagos|length }}</summary>
+  <div class="rolagem"><table class="tabela" style="margin-top:.6rem">
+    <thead><tr><th>Emissão</th><th>Data</th><th class="num">Total</th><th>Como</th></tr></thead>
+    <tbody>{% for t in pagos|reverse %}<tr><td><a href="/emissoes/{{ t.emissao.id }}">{{ t.emissao.localizador or ("nº " ~ t.emissao.id) }}</a> · {{ t.emissao.rota or "—" }}</td><td>{{ t.emissao.data_emissao.strftime("%d/%m/%Y") }}</td><td class="num">{{ t.total|dinheiro }}</td><td><small class="muted">{% if t.pela_cobranca %}cobrança {{ t.cobranca.numero }} marcada como paga{% else %}comprovante{% endif %}</small></td></tr>{% endfor %}</tbody>
+  </table></div>
+</details>
+{% endif %}
+
+<script>
+(function () {
+  var todas = document.querySelector('[data-marcar-todas]');
+  if (todas) todas.addEventListener('change', function () {
+    document.querySelectorAll('.fin-titulos input[name="emissao"]').forEach(function (c) { c.checked = todas.checked; });
+  });
+})();
+</script>
+{% endblock %}

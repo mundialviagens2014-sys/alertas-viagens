@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block titulo %}Recebidos · A receber{% endblock %}
+{% block conteudo %}
+<div class="topo">
+  <div>
+    <p class="sub" style="margin:0"><a href="/financeiro">← A receber</a></p>
+    <h1>Recebidos em {{ mes_nome }}</h1>
+    <p class="sub">As baixas por comprovante, para conferir uma a uma no extrato do banco. A IA só lê o que está escrito no comprovante: quem garante que o dinheiro caiu é esta conferência.</p>
+  </div>
+  <div class="acoes"><a class="btn" href="/financeiro/recebidos?mes={{ mes_anterior }}">← Mês anterior</a>{% if mes_seguinte %}<a class="btn" href="/financeiro/recebidos?mes={{ mes_seguinte }}">Mês seguinte →</a>{% endif %}</div>
+</div>
+
+<div class="numeros">
+  <div class="numero destaque"><b>{{ recebido.total|dinheiro }}</b><span>recebido no mês</span></div>
+  <div class="numero"><b>{{ recebido.comprovantes|dinheiro }}</b><span>por comprovante</span><small>{{ recebido.baixas }} baixa{{ 's' if recebido.baixas != 1 }}</small></div>
+  <div class="numero"><b>{{ recebido.cobrancas|dinheiro }}</b><span>cobranças marcadas como pagas</span><small>sem comprovante anexado</small></div>
+  <div class="numero"><b class="{{ 'menos' if recebido.a_conferir }}">{{ recebido.a_conferir }}</b><span>para conferir no extrato</span></div>
+</div>
+
+{% if recs %}
+<div class="rolagem">
+<table class="tabela">
+  <thead><tr><th>Nº</th><th>Pagamento</th><th>De quem</th><th class="num">Valor</th><th>Baixa</th><th>Extrato</th></tr></thead>
+  <tbody>
+  {% for r in recs %}
+    <tr>
+      <td><a href="/financeiro/recebimentos/{{ r.id }}">{{ r.numero }}</a></td>
+      <td>{{ r.data.strftime("%d/%m/%Y") }}<br><small class="muted" style="overflow-wrap:anywhere">{{ r.id_transacao or "sem identificador" }}</small></td>
+      <td><a href="{{ link(r.devedor) }}">{{ r.devedor_nome }}</a>{% if r.conta %}<br><small class="muted">conta {{ r.conta }}</small>{% endif %}</td>
+      <td class="num">{{ r.valor|dinheiro }}</td>
+      <td>{% if r.status == "estornado" %}<span class="etiqueta falha">desfeita</span>{% elif r.origem == "auto" %}<span class="etiqueta ok">automática</span>{% else %}<span class="etiqueta revisar">confirmada</span><br><small class="muted">{{ r.baixado_por }}</small>{% endif %}</td>
+      <td>{% if r.status == "ativo" %}
+        <form method="post" action="/financeiro/recebimentos/{{ r.id }}/extrato">
+          <input type="hidden" name="volta" value="/financeiro/recebidos?mes={{ mes_iso }}"><input type="hidden" name="conferido" value="{{ '0' if r.conferido_em else '1' }}">
+          {% if r.conferido_em %}<span class="etiqueta ok">conferido</span> <button class="pt-link" style="background:none;border:0;padding:0;cursor:pointer;color:inherit;text-decoration:underline"><small>desmarcar</small></button>
+          {% else %}<button class="btn mini">Conferi no extrato</button>{% endif %}
+        </form>{% endif %}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% else %}
+<div class="vazio"><b>Nenhuma baixa por comprovante neste mês</b></div>
+{% endif %}
+{% endblock %}

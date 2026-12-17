@@ -292,7 +292,7 @@
   document.querySelectorAll('input[type=file]:not([hidden])').forEach((campo) => {
     if (campo.closest('.area-arquivo')) return;
     const area = document.createElement('div'); area.className = 'area-arquivo';
-    const tipos = (campo.accept || '').split(',').map((t) => t.trim().replace(/^image\//, '.').replace('jpeg', 'jpg')).filter(Boolean).join(', ');
+    const tipos = campo.dataset.tipos || (campo.accept || '').split(',').map((t) => t.trim().replace(/^image\//, '.').replace('jpeg', 'jpg')).filter(Boolean).join(', ');
     area.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4m0 0-4 4m4-4 4 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M5 14v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>'
       + '<span class="area-texto"><b>Clique para escolher</b> ou arraste o arquivo aqui</span>'
       + (tipos ? '<small class="area-tipos">' + tipos + '</small>' : '') + '<span class="area-nome" hidden></span>';

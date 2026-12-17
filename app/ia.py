@@ -249,8 +249,10 @@ def _partes_claude(partes: list[dict]) -> list[dict]:
     blocos = []
     for p in partes:
         if "inline_data" in p:
-            blocos.append({"type": "image", "source": {"type": "base64", "media_type": p["inline_data"]["mime_type"],
-                                                       "data": p["inline_data"]["data"]}})
+            # PDF (comprovante do Financeiro) vai como documento; o resto é imagem
+            tipo = "document" if p["inline_data"]["mime_type"] == "application/pdf" else "image"
+            blocos.append({"type": tipo, "source": {"type": "base64", "media_type": p["inline_data"]["mime_type"],
+                                                    "data": p["inline_data"]["data"]}})
         elif p.get("text"):
             blocos.append({"type": "text", "text": p["text"]})
     return blocos

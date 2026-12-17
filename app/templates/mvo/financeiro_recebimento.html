@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+{% block titulo %}Recebimento {{ rec.numero }}{% endblock %}
+{% block conteudo %}
+<div class="topo">
+  <div>
+    <p class="sub" style="margin:0"><a href="{{ voltar_para }}">← {{ rec.devedor_nome }}</a></p>
+    <h1>Recebimento {{ rec.numero }}</h1>
+    <p class="sub">{{ rec.situacao }} · anexado por {{ rec.criado_por }} em {{ rec.criado_em.strftime("%d/%m/%Y %H:%M") }}</p>
+  </div>
+</div>
+
+<div class="fin-rec">
+  <section class="cartao fin-rec-arquivo">
+    <h2 style="margin-top:0">Comprovante</h2>
+    {% if rec.mime == "application/pdf" %}
+      <p><a class="btn" href="/financeiro/recebimentos/{{ rec.id }}/arquivo" target="_blank" rel="noopener">Abrir o PDF ↗</a></p>
+    {% else %}
+      <a href="/financeiro/recebimentos/{{ rec.id }}/arquivo" target="_blank" rel="noopener"><img src="/financeiro/recebimentos/{{ rec.id }}/arquivo" alt="Comprovante anexado" loading="lazy"></a>
+    {% endif %}
+  </section>
+
+  <div class="fin-rec-lado">
+    <section class="cartao">
+      <h2 style="margin-top:0">O que a IA leu</h2>
+      {% if lido.lido %}
+      <dl class="fin-lido">
+        <dt>Valor</dt><dd>{{ lido.valor|dinheiro if lido.valor else "não leu" }}</dd>
+        <dt>Data</dt><dd>{{ rec.data.strftime("%d/%m/%Y") if rec.data else "não leu" }}{% if lido.hora %} às {{ lido.hora }}{% endif %}</dd>
+        <dt>Quem pagou</dt><dd>{{ lido.pagador or "não leu" }}{% if lido.pagador_documento %} <small class="muted">{{ lido.pagador_documento }}</small>{% endif %}</dd>
+        <dt>Quem recebeu</dt><dd>{{ lido.recebedor or "não leu" }}{% if lido.recebedor_banco %} <small class="muted">{{ lido.recebedor_banco }}</small>{% endif %}
+          {% if rec.conta %}<br><span class="etiqueta ok">conta {{ rec.conta }}</span>{% else %}<br><span class="etiqueta falha">não é conta cadastrada</span>{% endif %}</dd>
+        <dt>Pagamento</dt><dd>{% if lido.agendamento %}<span class="etiqueta falha">agendamento</span>{% elif lido.concluido %}<span class="etiqueta ok">concluído</span>{% else %}<span class="etiqueta revisar">não diz que concluiu</span>{% endif %}</dd>
+        <dt>Identificador</dt><dd style="overflow-wrap:anywhere">{{ rec.id_transacao or "não leu" }}</dd>
+      </dl>
+      {% else %}<p class="muted">A IA não leu este comprovante. Confira o arquivo e preencha o valor e a data.</p>{% endif %}
+    </section>
+
+    {% if rec.status == "conferir" %}
+    <section class="cartao">
+      <h2 style="margin-top:0">Confira antes de confirmar</h2>
+      <ul class="fin-pendencias">{% for p in pendencias %}<li>{{ p }}</li>{% endfor %}</ul>
+      <form method="post" action="/financeiro/recebimentos/{{ rec.id }}/confirmar">
+        <div style="display:flex;gap:.6rem;flex-wrap:wrap">
+          <label style="margin:0;flex:1 1 9rem">Valor do comprovante (R$)<input name="valor" inputmode="decimal" required value="{{ ('%.2f'|format(rec.valor))|replace('.', ',') if rec.valor else '' }}"></label>
+          <label style="margin:0;flex:1 1 9rem">Data do pagamento<input type="date" name="data" required max="{{ hoje.isoformat() }}" value="{{ rec.data.isoformat() if rec.data else '' }}"></label>
+        </div>
+        <p class="muted pequeno" style="margin:.8rem 0 .3rem">Abate destas emissões, da que vence primeiro para a última (em aberto: {{ total_aberto|dinheiro }}). Valor menor é baixa parcial.</p>
+        <div class="fin-escolha">
+          {% for t in abertos %}
+          <label><input type="checkbox" name="emissao" value="{{ t.emissao.id }}" {{ 'checked' if t.emissao.id in marcadas }}>
+            <span>{{ t.emissao.localizador or ("nº " ~ t.emissao.id) }} · {{ t.emissao.rota or "—" }} <small class="muted">vence {{ t.vencimento.strftime("%d/%m") }}</small></span><b>{{ t.falta|dinheiro }}</b></label>
+          {% endfor %}
+        </div>
+        <div style="display:flex;gap:.6rem;flex-wrap:wrap;margin-top:.9rem">
+          <button class="btn primario">Confirmar a baixa</button>
+          <button class="btn" formaction="/financeiro/recebimentos/{{ rec.id }}/descartar" formnovalidate>Descartar o comprovante</button>
+        </div>
+      </form>
+    </section>
+    {% else %}
+    <section class="cartao">
+      <h2 style="margin-top:0">{{ "Baixa" if rec.status == "ativo" else rec.situacao }}</h2>
+      <dl class="fin-lido">
+        <dt>Valor</dt><dd>{{ rec.valor|dinheiro }}</dd>
+        <dt>Como</dt><dd>{% if rec.origem == "auto" %}automática: os quatro critérios bateram{% elif rec.origem %}confirmada por {{ rec.baixado_por }}{% else %}—{% endif %}{% if rec.baixado_em %} em {{ rec.baixado_em.strftime("%d/%m/%Y %H:%M") }}{% endif %}</dd>
+        <dt>Abateu</dt><dd>{% for i in rec.itens %}<a href="/emissoes/{{ i.emissao_id }}">{{ i.emissao.localizador or ("nº " ~ i.emissao_id) }}</a> {{ i.valor|dinheiro }}{{ " · " if not loop.last }}{% else %}—{% endfor %}{% if rec.sobra >= 0.01 and rec.status == "ativo" %}<br><small>sobra {{ rec.sobra|dinheiro }}</small>{% endif %}</dd>
+        {% if pendencias and rec.origem == "confirmada" %}<dt>Não tinha batido</dt><dd><small>{{ pendencias|join(" ") }}</small></dd>{% endif %}
+        {% if rec.conferido_em %}<dt>Extrato</dt><dd>conferido por {{ rec.conferido_por }} em {{ rec.conferido_em.strftime("%d/%m/%Y") }}</dd>{% endif %}
+        {% if rec.status == "estornado" %}<dt>Desfeita</dt><dd>por {{ rec.estornado_por }} em {{ rec.estornado_em.strftime("%d/%m/%Y %H:%M") }}: {{ rec.motivo_estorno }}</dd>{% endif %}
+      </dl>
+      {% if admin and rec.status == "ativo" %}
+      <form method="post" action="/financeiro/recebimentos/{{ rec.id }}/extrato" style="margin-top:.8rem">
+        <input type="hidden" name="volta" value="/financeiro/recebimentos/{{ rec.id }}"><input type="hidden" name="conferido" value="{{ '0' if rec.conferido_em else '1' }}">
+        <button class="btn">{{ "Desmarcar a conferência no extrato" if rec.conferido_em else "Conferi no extrato do banco" }}</button>
+      </form>
+      <details style="margin-top:.8rem"><summary>Desfazer esta baixa</summary>
+        <form method="post" action="/financeiro/recebimentos/{{ rec.id }}/desfazer" style="margin-top:.5rem">
+          <label style="margin:0">Motivo<input name="motivo" required minlength="5" maxlength="500" placeholder="Ex.: o dinheiro não caiu na conta"></label>
+          <button class="btn perigo" style="margin-top:.5rem">Desfazer: as emissões voltam a dever</button>
+        </form>
+      </details>
+      {% endif %}
+    </section>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}
