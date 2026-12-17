@@ -17,7 +17,7 @@ from fastapi.testclient import TestClient
 
 from app.main import app
 from app.models import Usuario
-from app.models_mvo import Colaborador, ContaPrograma, RegistroAcesso
+from app.models_mvo import Colaborador, ContaPrograma, PerfilComputador, RegistroAcesso
 from app.mvo import computador
 from app.servicos import gerar_hash_senha
 
@@ -202,15 +202,33 @@ def test_configurar_gera_script_e_abrir_manda_com_passe(db, site, tmp_path):
     site.post("/configuracoes/computador", data={"acao": "endereco", "endereco": "pc.mundialviagens.com"})
     assert computador.endereco(db) == "https://pc.mundialviagens.com"
 
-    r = site.get("/computador/abrir?quadro=1", follow_redirects=False)
+    r = site.get("/computador/abrir?quadro=1", follow_redirects=False)  # sem conta escolhida: volta para escolher
+    assert r.status_code == 303 and r.headers["location"] == "/computador"
+    r = site.post("/computador/perfis", data={"nome": "  LATAM   login X "}, follow_redirects=False)
+    perfil = db.query(PerfilComputador).one()
+    assert perfil.nome == "LATAM login X" and r.headers["location"] == f"/computador?perfil={perfil.id}"
+    assert site.post("/computador/perfis", data={"nome": "latam login x"}).status_code == 200  # não duplica
+    assert db.query(PerfilComputador).count() == 1
+    tela = site.get(f"/computador?perfil={perfil.id}").text
+    assert "Conta: LATAM login X" in tela and f'data-perfil="{perfil.id}"' in tela
+    r = site.get(f"/computador/abrir?quadro=1&perfil={perfil.id}", follow_redirects=False)
     destino = urlsplit(r.headers["location"])
     assert r.status_code == 303 and destino.netloc == "pc.mundialviagens.com" and destino.path == "/mvo-entrar"
     passe = parse_qs(destino.query)["passe"][0]
     dados = porteiro.conferir(seg, "passe", passe)
     assert dados["n"] == "Administrador" or dados["u"]
+    assert dados["c"] == perfil.id and dados["cn"] == "LATAM login X"  # o navegador desta conta
     assert 0 < dados["exp"] - time.time() <= computador.PASSE_SEGUNDOS
     registro = db.query(RegistroAcesso).filter_by(acao="computador_aberto").one()
-    assert registro.detalhe == "dentro do MVO"
+    assert registro.detalhe == "conta LATAM login X · dentro do MVO"
+    db.refresh(perfil)
+    assert perfil.usado_em and perfil.usado_por
+    site.post(f"/computador/perfis/{perfil.id}/renomear", data={"nome": "LATAM · Maria"})
+    db.refresh(perfil)
+    assert perfil.nome == "LATAM · Maria"
+    # sem conta no link: abre a última que a pessoa usou
+    r = site.get("/computador/abrir", follow_redirects=False)
+    assert porteiro.conferir(seg, "passe", parse_qs(urlsplit(r.headers["location"]).query)["passe"][0])["c"] == perfil.id
 
     site.post("/configuracoes/computador", data={"acao": "apagar"})
     assert not computador.pronto(db) and computador.segredo(db) is None
@@ -295,7 +313,12 @@ def test_permissoes_e_atalhos(db, site):
         tela = emissor.get(f"/computador?conta={conta.id}").text
         assert "Bia Lima · LATAM Pass" in tela and "data-pc-abrir" in tela
         assert "Primeira vez neste computador" not in tela  # na nuvem não tem certificado para instalar
-        assert emissor.get("/computador/abrir", follow_redirects=False).status_code == 303
+        assert emissor.get("/computador/abrir", follow_redirects=False).headers["location"] == "/computador"
+        emissor.post("/computador/perfis", data={"nome": "Bia Lima · LATAM Pass", "conta": str(conta.id)})
+        perfil = db.query(PerfilComputador).filter_by(conta_id=conta.id).one()  # qualquer colaborador cria
+        assert f'data-perfil="{perfil.id}"' in emissor.get(f"/computador?conta={conta.id}").text  # a da conta
+        assert emissor.get(f"/computador/abrir?perfil={perfil.id}",
+                           follow_redirects=False).headers["location"].startswith("https://")
         assert emissor.get("/configuracoes/computador").status_code == 403
         assert emissor.get("/configuracoes/computador/inicializacao.sh").status_code == 403
     assert 'href="/computador"' in site.get("/manager").text
@@ -600,7 +623,11 @@ def test_mac_com_acesso_de_fora(db, site, monkeypatch):
     assert 'data-dentro=""' in site.get("/computador", headers={"cf-connecting-ip": "2804:14c::1"}).text
 
     # abrir: pela internet quando a página escolheu, ou quando claramente não está na agência
+    perfil = computador.criar_perfil(db, "LATAM · login X", "Administrador")
+    db.commit()
+
     def destino(caminho, headers=None):
+        caminho += ("&" if "?" in caminho else "?") + f"perfil={perfil.id}"
         r = site.get(caminho, headers=headers or {}, follow_redirects=False)
         assert r.status_code == 303
         partes = urlsplit(r.headers["location"])
@@ -612,7 +639,8 @@ def test_mac_com_acesso_de_fora(db, site, monkeypatch):
     assert destino("/computador/abrir", {"cf-connecting-ip": "177.10.20.30"}) == FORA
     assert destino("/computador/abrir", agencia) == "https://192.168.1.108:8443"
     detalhes = {r.detalhe for r in db.query(RegistroAcesso).filter_by(acao="computador_aberto")}
-    assert "dentro do MVO · de fora da agência" in detalhes and "em aba nova" in detalhes
+    assert "conta LATAM · login X · dentro do MVO · de fora da agência" in detalhes
+    assert "conta LATAM · login X · em aba nova" in detalhes
 
     # a configuração mostra o endereço de fora e já deixa a opção marcada para o próximo comando
     config = site.get("/configuracoes/computador").text

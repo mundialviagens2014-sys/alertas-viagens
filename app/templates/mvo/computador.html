@@ -76,17 +76,57 @@
 </div>
 {% endif %}
 
-<div class="cartao pc-cartao" data-pc data-modo="{{ modo }}" data-endereco="{{ endereco }}" data-fora="{{ fora or '' }}"
+<div class="cartao pc-contas">
+  <div class="pc-contas-cabeca">
+    <div>
+      <p class="pc-rotulo">Qual conta abrir?</p>
+      <p class="ajuda">Cada conta tem o próprio navegador e fica com o login salvo. Qualquer computador da agência abre
+        qualquer conta e a encontra como ficou. Se duas pessoas abrirem a mesma conta, as duas veem a mesma tela.</p>
+    </div>
+  </div>
+  {% if perfis %}
+  <div class="pc-contas-lista" role="list">
+    {% for p in perfis %}
+    <a role="listitem" class="pc-conta-item {{ 'ativo' if perfil and perfil.id == p.id }}" href="/computador?perfil={{ p.id }}"
+       {% if perfil and perfil.id == p.id %}aria-current="true"{% endif %}>
+      <strong>{{ p.nome }}</strong>
+      <span class="muted pequeno">{% if p.usado_em %}aberta por {{ p.usado_por }} em {{ p.usado_em.strftime('%d/%m %H:%M') }}{% else %}criada por {{ p.criado_por }}{% endif %}</span>
+    </a>
+    {% endfor %}
+  </div>
+  {% else %}
+  <p class="muted">Nenhuma conta ainda. Crie a primeira abaixo (ex.: “LATAM · login X”).</p>
+  {% endif %}
+  <div class="pc-contas-acoes">
+    <form method="post" action="/computador/perfis" class="campo-junto">
+      <input type="text" name="nome" maxlength="80" required placeholder="Nova conta (ex.: Smiles · Maria)"
+             value="{{ nome_sugerido if conta and not perfil else '' }}" aria-label="Nome da nova conta">
+      {% if conta and not perfil %}<input type="hidden" name="conta" value="{{ conta.id }}">{% endif %}
+      <button class="btn">Criar conta</button>
+    </form>
+    {% if perfil %}
+    <details class="pc-renomear">
+      <summary class="muted pequeno">Renomear “{{ perfil.nome }}”</summary>
+      <form method="post" action="/computador/perfis/{{ perfil.id }}/renomear" class="campo-junto">
+        <input type="text" name="nome" maxlength="80" required value="{{ perfil.nome }}" aria-label="Novo nome">
+        <button class="btn mini">Salvar</button>
+      </form>
+    </details>
+    {% endif %}
+  </div>
+</div>
+
+<div class="cartao pc-cartao" data-pc data-perfil="{{ perfil.id if perfil else '' }}" data-modo="{{ modo }}" data-endereco="{{ endereco }}" data-fora="{{ fora or '' }}"
      data-dentro="{{ dentro }}">
   <div class="pc-barra">
     <div class="pc-barra-texto">
-      <strong>Navegador da agência</strong>
+      <strong>{{ 'Conta: ' ~ perfil.nome if perfil else 'Escolha uma conta acima' }}</strong>
       <span class="muted pequeno" data-pc-rotulo>{{ endereco|replace('https://', '') }} · {{ 'Mac da agência' if modo == 'agencia' else 'nuvem' }}</span>
     </div>
     <div class="acoes">
       <span class="etiqueta off" data-pc-aqui>conferindo este computador…</span>
       <button type="button" class="btn primario pc-so-grande" data-pc-abrir disabled>Abrir aqui</button>
-      <a class="btn" href="/computador/abrir" target="_blank" rel="noopener" data-pc-nova>Abrir em aba nova ↗</a>
+      {% if perfil %}<a class="btn" href="/computador/abrir?perfil={{ perfil.id }}" target="_blank" rel="noopener" data-pc-nova>Abrir em aba nova ↗</a>{% endif %}
       <button type="button" class="btn pc-so-grande" data-pc-cheia hidden>Tela cheia</button>
     </div>
   </div>
@@ -129,8 +169,8 @@
             allow="clipboard-read *; clipboard-write *; fullscreen *; keyboard-map *; local-network-access; local-network"></iframe>
   </div>
   <ul class="pc-dicas">
-    <li><b>Este computador é só seu.</b> Outra pessoa que abrir o computador virtual pelo MVO entra no dela, com os próprios logins.
-      Quem fecha a tela libera a máquina: o computador desliga depois de 30 minutos sem uso e volta como estava na próxima entrada.</li>
+    <li><b>Uma conta, um navegador.</b> Entre no login da conta uma vez: ele fica salvo para todos. Para outra conta, escolha
+      ou crie outra lá em cima. A conta sem ninguém usando desliga depois de 30 minutos e volta como estava na próxima vez.</li>
     <li><b>Na primeira entrada</b> numa conta, marque “não pedir a verificação neste navegador” (ou “lembrar este
       dispositivo”). Nas próximas, a companhia não pede mais o código.</li>
     <li><b>Bilhete sem print:</b> abra a reserva no site da companhia (ex.: <i>Minhas viagens</i>) e clique no botão laranja
@@ -164,6 +204,7 @@
         rotulo = document.querySelector('[data-pc-rotulo]'), novaAba = document.querySelector('[data-pc-nova]'),
         rede = document.querySelector('[data-pc-rede]'), redeAviso = document.querySelector('[data-pc-rede-aviso]');
   let caminho = '';  // 'lan' (rede da agência) ou 'fora' (internet)
+  const perfilQs = caixa && caixa.dataset.perfil ? '&perfil=' + caixa.dataset.perfil : '';  // a conta escolhida
 
   const checar = (base, limite) => {
     const parar = new AbortController(), relogio = setTimeout(() => parar.abort(), limite);
@@ -185,8 +226,8 @@
     aqui.textContent = !agencia ? 'pronto neste computador' : fora ? 'pronto · pela internet' : 'pronto · rede da agência';
     if (agencia) rotulo.textContent = (fora ? caixa.dataset.fora : caixa.dataset.endereco).replace('https://', '') +
       (fora ? ' · de fora da agência, pela internet' : ' · rede da agência');
-    novaAba.href = '/computador/abrir?onde=' + onde;
-    if (abrir) abrir.disabled = false;
+    if (novaAba) novaAba.href = '/computador/abrir?onde=' + onde + perfilQs;
+    if (abrir) abrir.disabled = !perfilQs;
     primeira.hidden = true;
     // pela internet, mas talvez na agência: oferece a rede local (mais rápida)
     if (rede) rede.hidden = !(fora && caixa.dataset.dentro !== 'nao');
@@ -262,7 +303,7 @@
   if (abrir && tela) abrir.addEventListener('click', () => {
     pedirColar();
     tela.hidden = false;
-    quadro.src = '/computador/abrir?quadro=1&onde=' + (caminho || 'lan');
+    quadro.src = '/computador/abrir?quadro=1&onde=' + (caminho || 'lan') + perfilQs;
     abrir.textContent = 'Recarregar';
     if (cheia) cheia.hidden = false;
     tela.scrollIntoView({ behavior: 'smooth', block: 'start' });

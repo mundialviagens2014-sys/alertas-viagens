@@ -2,7 +2,7 @@
 
 O MVO não alcança o Mac (ele fica dentro da rede da agência). Por isso, a cada 15 segundos este programa pergunta ao
 MVO (POST /api/computador/pedido, assinado com o segredo da máquina) se alguém pediu para reiniciar. Se pediu, reinicia
-os computadores ligados (um por pessoa, mvo-pc-u<id>, criados pelo gerente; os logins ficam em navegadores/ e
+os computadores ligados (um por conta, mvo-pc-c<id>, criados pelo gerente; os logins ficam em navegadores/ e
 continuam) e conta ao MVO na pergunta seguinte. Os desligados não precisam: ligam do zero na próxima entrada.
 
 É o único contêiner com acesso ao Docker, e não recebe conexão de ninguém: só pergunta. A única coisa que ele faz no
@@ -22,7 +22,7 @@ import urllib.request
 from urllib.parse import quote
 
 SOCKET_DOCKER = "/var/run/docker.sock"
-ROTULO_COMPUTADOR = "mvo-pc.usuario"  # o rótulo que o gerente põe no computador de cada pessoa
+ROTULO_COMPUTADOR = "mvo-pc.conta"  # o rótulo que o gerente põe no computador de cada conta
 INTERVALO = 15
 
 

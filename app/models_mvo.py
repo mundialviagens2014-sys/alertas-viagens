@@ -1407,3 +1407,19 @@ class ContatoTitular(Base):
     def nome_canal(self) -> str:
         return CANAIS_CONTATO.get(self.canal, self.canal)
 
+
+
+class PerfilComputador(Base):
+    """Uma conta no computador virtual (ex.: "LATAM · login X"): cada uma tem o próprio navegador no Mac
+    (vm/gerente.py, mvo-pc-c<id>), com a sessão e os cookies guardados. Qualquer colaborador cria e abre qualquer
+    conta; duas pessoas na mesma conta dividem a tela."""
+
+    __tablename__ = "perfis_computador"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    nome: Mapped[str] = mapped_column(String(80), unique=True)
+    conta_id: Mapped[int | None] = mapped_column(ForeignKey("contas_programa.id", ondelete="SET NULL"), index=True)
+    criado_por: Mapped[str | None] = mapped_column(String(120))
+    criado_em: Mapped[datetime] = mapped_column(DateTime, default=agora)
+    usado_por: Mapped[str | None] = mapped_column(String(120))
+    usado_em: Mapped[datetime | None] = mapped_column(DateTime, index=True)

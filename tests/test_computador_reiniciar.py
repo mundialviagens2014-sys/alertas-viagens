@@ -82,7 +82,7 @@ def test_reiniciador_reinicia_os_computadores_ligados(monkeypatch):
 
     def falso(metodo, caminho, tempo=90):
         chamadas.append((metodo, caminho))
-        if metodo == "GET" and "mvo-pc.usuario" in unquote(caminho):
+        if metodo == "GET" and "mvo-pc.conta" in unquote(caminho):
             return 200, json.dumps([{"Id": "u7"}, {"Id": "u9"}]).encode()
         if metodo == "GET":
             return 200, b"[]"  # o navegador único da versão anterior já não existe

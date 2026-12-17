@@ -1,8 +1,9 @@
-"""Gerente dos computadores virtuais do MVO: um navegador (Chromium) para cada pessoa.
+"""Gerente dos computadores virtuais do MVO: um navegador (Chromium) para cada CONTA.
 
-Na nuvem e no Mac da agência, cada pessoa que entra pelo MVO ganha o próprio computador: um contêiner
-`mvo-pc-u<id do usuário>` com o perfil dela em <PASTA>/navegadores/u<id> (logins, favoritos, downloads). Assim,
-duas pessoas nunca disputam a mesma tela.
+As contas (ex.: "LATAM · login X") são criadas por qualquer colaborador no MVO. Cada uma ganha o próprio computador:
+um contêiner `mvo-pc-c<id da conta>` com o perfil em <PASTA>/navegadores/c<id> (sessão, cookies, "lembrar este
+dispositivo", downloads). Qualquer PC da empresa abre qualquer conta e a encontra como ficou; duas pessoas na mesma
+conta ao mesmo tempo dividem a mesma tela. (Os ids que chegam aqui, no parâmetro "u", são os das contas.)
 
 - O porteiro pergunta aqui (GET /garantir?u=7) antes de abrir a tela: se o computador da pessoa não existe, o gerente
   cria; se está desligado, liga. Responde "pronto", "ligando", "lotado" ou "erro".
@@ -35,7 +36,8 @@ from urllib.parse import parse_qs, quote, urlsplit
 
 SOCKET_DOCKER = "/var/run/docker.sock"
 PORTA_TELA = 3000  # onde a imagem da linuxserver serve a tela (Selkies)
-ROTULO = "mvo-pc.usuario"
+ROTULO = "mvo-pc.conta"
+ROTULO_ANTIGO = "mvo-pc.usuario"  # a versão de um computador por pessoa (17/12): o gerente apaga esses contêineres
 UID = GID = 1000
 MEMORIA_POR_COMPUTADOR = 3 << 30  # limite de cada computador (o Chromium com várias abas)
 GB_POR_COMPUTADOR = 2.5  # para o padrão do MAXIMO: quanto cada um usa de fato, com folga para o sistema
@@ -174,7 +176,11 @@ class Config:
 
 
 def nome_do_computador(usuario: int) -> str:
-    return f"mvo-pc-u{usuario}"
+    return f"mvo-pc-c{usuario}"
+
+
+def pasta_do_computador(cfg: "Config", usuario: int) -> str:
+    return f"{cfg.navegadores}/c{usuario}"
 
 
 def usuario_valido(texto) -> int | None:
@@ -206,7 +212,7 @@ def especificacao(cfg: Config, usuario: int, rede: str) -> dict:
         # sem os rótulos do docker compose: senão o "up --remove-orphans" da atualização apagaria os computadores
         "Labels": {ROTULO: str(usuario)},
         "HostConfig": {
-            "Binds": [f"{cfg.navegadores}/u{usuario}:/config",
+            "Binds": [f"{pasta_do_computador(cfg, usuario)}:/config",
                       f"{cfg.pasta}/chromium-politicas.json:/etc/chromium/policies/managed/mvo.json:ro",
                       f"{cfg.pasta}/extensao:/extensao:ro"],
             "ShmSize": 1 << 30,
@@ -280,7 +286,7 @@ class Gerente:
             return {"estado": "ligando", "nome": nome}
         if self.ligados() >= self.cfg.maximo:
             return {"estado": "lotado", "nome": nome, "maximo": self.cfg.maximo}
-        if self.disco_cheio and not os.path.isdir(f"{self.cfg.navegadores}/u{usuario}"):
+        if self.disco_cheio and not os.path.isdir(pasta_do_computador(self.cfg, usuario)):
             return {"estado": "cheio", "nome": nome, "limite_gb": self.cfg.limite_gb}
         erro = self.erros.pop(usuario, None)
         if erro:
@@ -292,8 +298,14 @@ class Gerente:
         threading.Thread(target=self._preparar, args=(usuario,), daemon=True).start()
         return {"estado": "ligando", "nome": nome}
 
-    def parar(self, usuario: int) -> None:
+    def parar(self, usuario: int, so_se_vazio: bool = False, espera: float = 5) -> None:
+        """Desliga o computador. so_se_vazio: só se ninguém mais estiver na tela (a conta pode estar aberta em outro PC);
+        espera alguns segundos para a conexão de quem saiu fechar."""
         nome = nome_do_computador(usuario)
+        if so_se_vazio:
+            time.sleep(espera)
+            if conexoes_da_tela(self._tcp(nome))[1]:
+                return
         info = self.docker.inspecionar(nome)
         if info and info.get("State", {}).get("Running"):
             self.docker.pedir("POST", f"/containers/{quote(nome)}/stop?t=10", tempo=40, aceitar=(304, 404))
@@ -346,7 +358,7 @@ class Gerente:
 
     def _perfil(self, usuario: int) -> None:
         """A pasta da pessoa. Na primeira vez, começa como cópia do navegador compartilhado (logins já salvos)."""
-        destino = f"{self.cfg.navegadores}/u{usuario}"
+        destino = pasta_do_computador(self.cfg, usuario)
         if os.path.isdir(destino):
             return
         os.makedirs(self.cfg.navegadores, exist_ok=True)
@@ -399,6 +411,15 @@ class Gerente:
             return self.docker.executar(nome, ["sh", "-c", "cat /proc/net/tcp /proc/net/tcp6 2>/dev/null"])
         except (ErroDocker, OSError):
             return ""
+
+    def apagar_antigos(self) -> None:
+        """Apaga os contêineres e as redes da versão de um computador por pessoa (os perfis ficam guardados)."""
+        filtro = quote(json.dumps({"label": [ROTULO_ANTIGO]}))
+        for item in self.docker.pedir("GET", f"/containers/json?all=1&filters={filtro}") or []:
+            self.docker.pedir("DELETE", f"/containers/{item['Id']}?force=1", aceitar=(404,))
+            _anotar(f"apaguei o computador antigo {item.get('Names', [item['Id']])[0]}")
+        for rede in self.docker.pedir("GET", f"/networks?filters={filtro}") or []:
+            self.docker.pedir("DELETE", f"/networks/{rede['Id']}", aceitar=(403, 404, 409))
 
     # --------------------------------------------- desligar quem não está usando
 
@@ -476,7 +497,7 @@ def _perfis(pasta: str) -> list[tuple[int, str]]:
     except OSError:
         return []
     return [(int(n[1:]), os.path.join(pasta, n)) for n in nomes
-            if n.startswith("u") and n[1:].isdigit() and os.path.isdir(os.path.join(pasta, n))]
+            if n.startswith("c") and n[1:].isdigit() and os.path.isdir(os.path.join(pasta, n))]
 
 
 def apagar_caches(pasta: str, ligados: set[int]) -> int:
@@ -559,7 +580,7 @@ class Atendente(BaseHTTPRequestHandler):
             if url.path == "/garantir":
                 return self._json(200, gerente.garantir(usuario))
             if url.path == "/parar":
-                gerente.parar(usuario)
+                gerente.parar(usuario, so_se_vazio=(consulta.get("vazio") or [""])[0] == "1")
                 return self._json(200, {"estado": "parado"})
             self._json(404, {"erro": "não encontrado"})
         except (BrokenPipeError, ConnectionResetError):
@@ -584,6 +605,10 @@ def main() -> None:
     _anotar(f"gerente no ar na porta {porta} · até {cfg.maximo} computadores ligados · desliga após "
             f"{cfg.ocioso // 60} min sem uso · "
             f"{f'teto de {cfg.limite_gb} GB (memória e disco)' if cfg.limite_gb else 'sem teto de disco'} · {cfg.imagem}")
+    try:
+        gerente.apagar_antigos()
+    except Exception as erro:  # noqa: BLE001
+        _anotar(f"não consegui apagar os computadores antigos: {erro}")
     threading.Thread(target=gerente.vigiar_sempre, args=(threading.Event(),), daemon=True).start()
     Servidor(("0.0.0.0", porta), gerente).serve_forever()
 

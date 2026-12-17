@@ -340,21 +340,71 @@ def extensao_autorizada(db: Session, chave: str | None) -> bool:
 # ---------------------------------------------------------------- entrar
 
 
-def passe(db: Session, usuario) -> str:
+def passe(db: Session, usuario, perfil=None) -> str:
+    """perfil: a conta do computador virtual (PerfilComputador) que vai abrir: cada uma tem o próprio navegador."""
     seg = segredo(db)
     if not seg:
         raise ValueError("Computador virtual sem segredo: gere o script em Configurações → Computador virtual.")
-    return assinar(seg, "passe", {"u": usuario.id, "n": (usuario.nome or "")[:60],
-                                  "exp": int(time.time()) + PASSE_SEGUNDOS, "j": secrets.token_hex(8)})
+    dados = {"u": usuario.id, "n": (usuario.nome or "")[:60],
+             "exp": int(time.time()) + PASSE_SEGUNDOS, "j": secrets.token_hex(8)}
+    if perfil is not None:
+        dados.update({"c": perfil.id, "cn": (perfil.nome or "")[:80]})
+    return assinar(seg, "passe", dados)
 
 
-def url_entrada(db: Session, usuario, fora: bool = False) -> str:
+def url_entrada(db: Session, usuario, fora: bool = False, perfil=None) -> str:
     """O link de entrada com o passe: pela rede da agência ou, com fora=True (e o acesso de fora ligado), pela
     internet."""
     end = (endereco_fora(db) if fora else None) or endereco(db)
     if not end:
         raise ValueError("Computador virtual sem endereço.")
-    return f"{end}/mvo-entrar?passe={passe(db, usuario)}"
+    return f"{end}/mvo-entrar?passe={passe(db, usuario, perfil)}"
+
+
+# ---------------------------------------------------------------- contas do computador virtual (um navegador cada)
+
+
+def nome_perfil(texto: str | None) -> str:
+    nome = " ".join(str(texto or "").split())[:80]
+    if len(nome) < 2:
+        raise ValueError("Dê um nome à conta (ex.: LATAM · login X).")
+    return nome
+
+
+def perfis(db: Session) -> list:
+    from ..models_mvo import PerfilComputador
+
+    return db.query(PerfilComputador).order_by(PerfilComputador.usado_em.desc().nullslast(),
+                                               PerfilComputador.nome).all()
+
+
+def criar_perfil(db: Session, nome: str, quem: str, conta_id: int | None = None):
+    from ..models_mvo import PerfilComputador
+
+    nome = nome_perfil(nome)
+    existente = db.query(PerfilComputador).filter(PerfilComputador.nome.ilike(nome)).first()
+    if existente:
+        return existente
+    perfil = PerfilComputador(nome=nome, criado_por=(quem or "")[:120], conta_id=conta_id)
+    db.add(perfil)
+    db.flush()
+    return perfil
+
+
+def renomear_perfil(db: Session, perfil, nome: str) -> None:
+    from ..models_mvo import PerfilComputador
+
+    nome = nome_perfil(nome)
+    outro = db.query(PerfilComputador).filter(PerfilComputador.nome.ilike(nome),
+                                              PerfilComputador.id != perfil.id).first()
+    if outro:
+        raise ValueError(f"Já existe uma conta chamada “{outro.nome}”.")
+    perfil.nome = nome
+
+
+def marcar_uso(perfil, quem: str) -> None:
+    perfil.usado_por = (quem or "")[:120]
+    perfil.usado_em = datetime.now()
 
 
 # ---------------------------------------------------------------- script de inicialização (cloud-init)
