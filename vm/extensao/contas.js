@@ -69,9 +69,13 @@
     .aviso { overflow-wrap: anywhere; margin: 10px 12px 0; padding: 10px 12px; border-radius: 10px; font-size: 13px; background: #e4ecf8; color: #12326a; }
     .aviso.erro { background: #fde7e4; color: #b42318; } .aviso.bom { background: #dff3e7; color: #0f6b38; }
     .vazio { overflow-wrap: anywhere; padding: 20px 8px; text-align: center; color: #5a6782; font-size: 13px; }
+    .rapido { position: fixed; left: 16px; bottom: 70px; max-width: min(360px, calc(100vw - 32px)); padding: 10px 14px;
+      border-radius: 12px; background: #0f6b38; color: #fff; font-size: 13px; box-shadow: 0 10px 28px -8px rgba(0,0,0,.5); }
+    .rapido[hidden] { display: none; }
     @media (max-width: 360px) { .campo { grid-template-columns: minmax(0, 1fr) auto; } .campo span:first-child { grid-column: 1 / -1; } .botao { left: 8px; bottom: 8px; padding: 9px 12px; } }
     @media (prefers-reduced-motion: reduce) { .painel { transition: none; } }
   </style>
+  <div class="rapido" role="status" hidden></div>
   <button class="botao" type="button" hidden>Contas MVO <b>…</b></button>
   <section class="painel" aria-label="Contas do MVO" role="dialog">
     <div class="topo"><h2><span data-titulo>Contas</span><button class="fechar" type="button" aria-label="Fechar">×</button></h2>
@@ -102,6 +106,9 @@
     avisoEl.hidden = !texto;
   };
   const chaveAtual = () => "mvo-atual:" + (dados && dados.programa);
+  // conta que está entrando (login e senha digitados): quando o site mostrar que entrou, o acesso é salvo sozinho
+  const chavePendente = () => "mvo-pendente:" + (dados && dados.programa);
+  const PENDENTE_MS = 30 * 60 * 1000;
   const textoDias = (d) => (d === null || d === undefined) ? ["nunca acessada", "nunca"]
     : d <= 0 ? ["expirou", "fim"] : [d === 1 ? "1 dia" : d + " dias", d <= 3 ? "pouco" : "ok"];
 
@@ -143,8 +150,8 @@
     const texto = document.createElement("div");
     texto.className = "info";
     texto.textContent = conta.dias > 0 ? `Você tem ${dias} de acesso (acesso salvo em ${conta.acesso_em}).`
-      : "Depois de entrar no site com esta conta, clique em Salvar acesso: os outros entram sem o código e o prazo de "
-        + `${dados.dias_acesso} dias começa.`;
+      : "Depois de entrar no site com esta conta, o acesso é salvo sozinho (ou clique em Salvar acesso): os outros "
+        + `entram sem o código e o prazo de ${dados.dias_acesso} dias começa.`;
     const acoes = document.createElement("div");
     acoes.className = "acoes";
     const salvar = document.createElement("button");
@@ -217,6 +224,60 @@
     atual = { id: conta.id, titular: conta.titular };
     await chrome.storage.local.set({ [chaveAtual()]: atual });
   };
+  const marcarPendente = async (conta) => {
+    await guardarAtual(conta);
+    await chrome.storage.local.set({ [chavePendente()]: { id: conta.id, desde: Date.now() } });
+    vigiarEntrada();
+  };
+
+  // quem digita o login de uma conta do MVO (com ou sem o menu) e manda entrar: a conta fica pendente
+  const normal = (v) => String(v || "").toLowerCase().replace(/[^a-z0-9@]/g, "");
+  const digitos = (v) => String(v || "").replace(/\D/g, "");
+  const contaDoLogin = (valor) => {
+    const n = normal(valor), d = digitos(valor);
+    if (!dados || n.length < 4) return null;
+    return dados.contas.find(c => [c.login, c.email, c.numero].some(x => x && (normal(x) === n
+      || (d.length >= 6 && digitos(x) === d && !/[a-z]/i.test(String(valor)))))) || null;
+  };
+  const conferirLoginDigitado = () => {
+    if (!dados || !document.querySelector('input[type="password"]')) return;
+    for (const e of document.querySelectorAll("input")) {
+      if (e.type === "password" || e.type === "hidden" || !e.value) continue;
+      const conta = contaDoLogin(e.value);
+      if (conta) { marcarPendente(conta).then(() => { desenharAtual(); desenhar(); }); return; }
+    }
+  };
+  document.addEventListener("submit", conferirLoginDigitado, true);
+  document.addEventListener("click", (e) => { if (e.target.closest && e.target.closest("button, [role=button], input[type=submit], a"))
+    conferirLoginDigitado(); }, true);
+  document.addEventListener("keydown", (e) => { if (e.key === "Enter") conferirLoginDigitado(); }, true);
+
+  // parece que entrou: sem campo de senha na tela e com "Sair", "Olá, …", "Meus pontos"…
+  const pareceLogado = () => {
+    if ([...document.querySelectorAll('input[type="password"]')].some(visivel)) return false;
+    const texto = (document.body && document.body.innerText || "").slice(0, 200000);
+    return /\b(sair|logout|log out|sign out|cerrar sesi[oó]n|terminar sess[aã]o|encerrar sess[aã]o)\b/i.test(texto)
+      || /\bol[áa],?\s+\p{Lu}/u.test(texto) || /\b(meus pontos|minhas milhas|meu saldo|saldo de (pontos|milhas))\b/i.test(texto);
+  };
+  let vigia = null;
+  async function vigiarEntrada() {
+    if (vigia || !dados) return;
+    const conferir = async () => {
+      const pendente = (await chrome.storage.local.get(chavePendente()))[chavePendente()];
+      if (!pendente || Date.now() - pendente.desde > PENDENTE_MS) {
+        clearInterval(vigia); vigia = null;
+        if (pendente) await chrome.storage.local.remove(chavePendente());
+        return;
+      }
+      if (Date.now() - pendente.desde < 4000 || !pareceLogado()) return;
+      const conta = dados.contas.find(c => c.id === pendente.id);
+      clearInterval(vigia); vigia = null;
+      await chrome.storage.local.remove(chavePendente());
+      if (conta) await salvarAcesso(conta, null, true);
+    };
+    vigia = setInterval(conferir, 3000);
+    conferir();
+  }
 
   async function entrarNaConta(conta, el) {
     el.disabled = true;
@@ -233,11 +294,11 @@
         setTimeout(() => location.reload(), 600);
         return;
       }
-      await guardarAtual(conta);
+      await marcarPendente(conta);
       const preencheu = preencherLogin(conta);
       if (!preencheu) await copiar(conta.login || conta.senha, conta.login ? "Login" : "Senha");
       aviso((preencheu ? "Login e senha preenchidos." : "Abra a tela de login do site: o login foi copiado.")
-        + " Depois de entrar (e digitar o código, se pedir), clique em Salvar acesso aqui em cima.");
+        + " Depois de entrar (e digitar o código, se pedir), o acesso é salvo sozinho para os outros.");
       desenharAtual(); desenhar();
     } catch (erro) {
       aviso(erro.message, "erro");
@@ -246,8 +307,8 @@
     }
   }
 
-  async function salvarAcesso(conta, el) {
-    el.disabled = true;
+  async function salvarAcesso(conta, el, automatico) {
+    if (el) el.disabled = true;
     try {
       const itens = {};
       try {
@@ -258,12 +319,16 @@
       } catch (e) { /* sem localStorage */ }
       const r = await pedir({ tipo: "salvar", id: conta.id, dominios: dados.dominios,
                               local: { origem: location.origin, itens } });
-      aviso(`Acesso salvo: ${conta.titular}. Você tem ${r.dias} dias de acesso; os outros entram sem o código.`, "bom");
+      aviso(`Acesso salvo${automatico ? " sozinho" : ""}: ${conta.titular}. Você tem ${r.dias} dias de acesso; `
+        + "os outros entram sem o código.", "bom");
+      if (automatico) mostrarAvisoRapido(`MVO: acesso de ${conta.titular} salvo para todos (${r.dias} dias).`);
       await carregar();
     } catch (erro) {
-      aviso(erro.message, "erro");
+      aviso((automatico ? "Não consegui salvar o acesso sozinho: " : "") + erro.message
+        + (automatico ? " Clique em Salvar acesso." : ""), "erro");
+      if (automatico) painel.classList.add("aberto");
     } finally {
-      el.disabled = false;
+      if (el) el.disabled = false;
     }
   }
 
@@ -287,6 +352,7 @@
     atual = (await chrome.storage.local.get(chaveAtual()))[chaveAtual()] || null;
     desenharAtual();
     desenhar();
+    vigiarEntrada();
     return true;
   }
 
@@ -313,6 +379,12 @@
       avisoEl.appendChild(deNovo);
     }
   }
+
+  const mostrarAvisoRapido = (texto) => {
+    const t = raiz.querySelector(".rapido");
+    t.textContent = texto; t.hidden = false;
+    clearTimeout(t._fim); t._fim = setTimeout(() => { t.hidden = true; }, 6000);
+  };
 
   botao.addEventListener("click", () => { painel.classList.toggle("aberto"); if (painel.classList.contains("aberto")) busca.focus(); });
   $(".fechar").addEventListener("click", () => painel.classList.remove("aberto"));
