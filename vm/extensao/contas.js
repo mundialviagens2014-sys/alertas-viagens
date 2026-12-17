@@ -25,21 +25,21 @@
   raiz.innerHTML = `
   <style>
     :host { all: initial; }
-    * { box-sizing: border-box; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+    * { box-sizing: border-box; min-width: 0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
     .botao { position: fixed; left: 16px; bottom: 16px; display: flex; align-items: center; gap: 8px; padding: 11px 16px;
       border: 0; border-radius: 999px; background: #0b1f4b; color: #fff; font: 700 14px/1 inherit; cursor: pointer;
       box-shadow: 0 10px 28px -8px rgba(0,0,0,.55); }
     .botao:hover { background: #1b468f; }
     .botao b { min-width: 22px; padding: 3px 7px; border-radius: 999px; background: #ff914d; color: #0b1f4b; font-size: 12px; text-align: center; }
-    .painel { position: fixed; top: 0; right: 0; bottom: 0; width: min(420px, 100vw); display: flex; flex-direction: column;
+    .painel { position: fixed; top: 0; right: 0; bottom: 0; width: min(420px, 100vw); max-width: 100vw; overflow: hidden; display: flex; flex-direction: column;
       background: #f2f5f9; color: #13234a; box-shadow: -18px 0 40px -18px rgba(0,0,0,.5); transform: translateX(105%);
       transition: transform .22s cubic-bezier(.23,1,.32,1); }
     .painel.aberto { transform: none; }
     .topo { padding: 16px 16px 12px; background: #0b1f4b; color: #fff; }
     .topo h2 { margin: 0; font-size: 17px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-    .topo p { margin: 4px 0 0; font-size: 12.5px; color: #c2d2ea; }
-    .fechar { border: 0; background: transparent; color: #fff; font-size: 22px; cursor: pointer; line-height: 1; padding: 2px 6px; }
-    .atual { margin: 12px 12px 0; padding: 12px; border-radius: 12px; background: #fff; border: 1px solid #e0e6ef; font-size: 13px; }
+    .topo p { margin: 4px 0 0; font-size: 12.5px; color: #c2d2ea; overflow-wrap: anywhere; }
+    .fechar { flex: none; border: 0; background: transparent; color: #fff; font-size: 22px; cursor: pointer; line-height: 1; padding: 2px 6px; }
+    .atual { margin: 12px 12px 0; padding: 12px; border-radius: 12px; background: #fff; border: 1px solid #e0e6ef; font-size: 13px; overflow-wrap: anywhere; }
     .atual strong { display: block; font-size: 14px; color: #0b1f4b; }
     .atual .acoes { margin-top: 8px; display: flex; gap: 8px; flex-wrap: wrap; }
     .busca { padding: 12px 12px 0; display: grid; gap: 8px; }
@@ -48,26 +48,28 @@
     .filtros { display: flex; gap: 6px; flex-wrap: wrap; }
     .filtros button { padding: 6px 10px; border: 1px solid #c6d1e0; border-radius: 999px; background: #fff; color: #13234a; font-size: 12.5px; cursor: pointer; }
     .filtros button[aria-pressed="true"] { background: #1b468f; border-color: #1b468f; color: #fff; }
-    .lista { flex: 1; overflow: auto; padding: 10px 12px 16px; display: grid; gap: 8px; align-content: start; }
-    .conta { padding: 12px; border-radius: 12px; background: #fff; border: 1px solid #e0e6ef; display: grid; gap: 6px; }
+    .lista { flex: 1; overflow-y: auto; overflow-x: hidden; padding: 10px 12px 16px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; align-content: start; }
+    .conta { padding: 12px; border-radius: 12px; background: #fff; border: 1px solid #e0e6ef; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
     .conta.em-uso { border-color: #1b468f; box-shadow: inset 3px 0 0 #ff914d; }
     .linha { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-    .nome { font-weight: 700; font-size: 14px; color: #0b1f4b; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .nome { flex: 1; font-weight: 700; font-size: 14px; color: #0b1f4b; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .dias { flex: none; padding: 3px 8px; border-radius: 999px; font-size: 12px; font-weight: 700; }
     .dias.ok { background: #dff3e7; color: #0f6b38; } .dias.pouco { background: #fff4d6; color: #9a6700; }
     .dias.fim { background: #fde7e4; color: #b42318; } .dias.nunca { background: #e8edf5; color: #5a6782; }
-    .campo { display: grid; grid-template-columns: 52px 1fr auto; align-items: center; gap: 6px; font-size: 13px; }
+    .campo { display: grid; grid-template-columns: 52px minmax(0, 1fr) auto; align-items: center; gap: 6px; font-size: 13px; }
     .campo span:first-child { color: #5a6782; font-size: 11.5px; text-transform: uppercase; letter-spacing: .04em; }
-    .campo code { font: 13px/1.3 ui-monospace, Menlo, Consolas, monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .mini { padding: 4px 9px; border: 1px solid #c6d1e0; border-radius: 8px; background: #fff; color: #13234a; font-size: 12px; cursor: pointer; }
+    .campo code { display: block; font: 13px/1.3 ui-monospace, Menlo, Consolas, monospace; overflow-wrap: anywhere; }
+    .campo > span:last-child { display: flex; gap: 4px; }
+    .mini { flex: none; white-space: nowrap; padding: 4px 9px; border: 1px solid #c6d1e0; border-radius: 8px; background: #fff; color: #13234a; font-size: 12px; cursor: pointer; }
     .mini:hover { border-color: #1b468f; }
-    .entrar, .salvar { padding: 9px 12px; border: 0; border-radius: 10px; background: #1b468f; color: #fff; font-weight: 700; font-size: 13px; cursor: pointer; }
+    .entrar, .salvar { max-width: 100%; white-space: normal; text-align: center; padding: 9px 12px; border: 0; border-radius: 10px; background: #1b468f; color: #fff; font-weight: 700; font-size: 13px; cursor: pointer; }
     .salvar { background: #ff914d; color: #0b1f4b; }
     .entrar:disabled, .salvar:disabled { opacity: .6; cursor: default; }
-    .info { font-size: 12px; color: #5a6782; }
-    .aviso { margin: 10px 12px 0; padding: 10px 12px; border-radius: 10px; font-size: 13px; background: #e4ecf8; color: #12326a; }
+    .info { font-size: 12px; color: #5a6782; overflow-wrap: anywhere; }
+    .aviso { overflow-wrap: anywhere; margin: 10px 12px 0; padding: 10px 12px; border-radius: 10px; font-size: 13px; background: #e4ecf8; color: #12326a; }
     .aviso.erro { background: #fde7e4; color: #b42318; } .aviso.bom { background: #dff3e7; color: #0f6b38; }
-    .vazio { padding: 20px 8px; text-align: center; color: #5a6782; font-size: 13px; }
+    .vazio { overflow-wrap: anywhere; padding: 20px 8px; text-align: center; color: #5a6782; font-size: 13px; }
+    @media (max-width: 360px) { .campo { grid-template-columns: minmax(0, 1fr) auto; } .campo span:first-child { grid-column: 1 / -1; } .botao { left: 8px; bottom: 8px; padding: 9px 12px; } }
     @media (prefers-reduced-motion: reduce) { .painel { transition: none; } }
   </style>
   <button class="botao" type="button" hidden>Contas MVO <b>…</b></button>
