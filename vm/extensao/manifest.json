@@ -19,7 +19,7 @@
     }
   },
   "background": {
-    "service_worker": "fundo.js"
+    "service_worker": "fundo-2.js"
   },
   "permissions": [
     "activeTab",

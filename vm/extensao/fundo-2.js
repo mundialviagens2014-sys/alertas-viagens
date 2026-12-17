@@ -1,3 +1,6 @@
+// ATENÇÃO: este arquivo muda de nome a cada versão que mexe nele (fundo-2.js, fundo-3.js…): o Chrome guarda o
+// service worker antigo no perfil e, com o mesmo nome, continua rodando a versão velha (17/12: "Receiving end does
+// not exist" no menu Contas). Troque também no manifest.json e nos dois instalar.sh.
 // Enviar reserva ao MVO: no computador virtual, quem está com a reserva aberta no site da companhia clica no botão
 // da extensão. O texto da página vai para o MVO, que lê com a IA e deixa o bilhete pronto em Bilhetes.
 // Não clica em nada no site e não passa por captcha: só lê a página que a pessoa abriu.

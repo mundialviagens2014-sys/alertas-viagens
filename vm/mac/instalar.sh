@@ -107,7 +107,7 @@ baixar vm/porteiro.py porteiro.py
 baixar vm/gerente.py gerente.py
 baixar vm/chromium-politicas.json chromium-politicas.json
 # a extensão "Enviar reserva ao MVO" (o config.json, com a chave desta máquina, quem grava é o porteiro)
-for arquivo in manifest.json fundo.js icone.png contas.js; do
+for arquivo in manifest.json fundo-2.js icone.png contas.js; do
   baixar "vm/extensao/$arquivo" "extensao/$arquivo"
 done
 baixar vm/mac/docker-compose.yml docker-compose.yml

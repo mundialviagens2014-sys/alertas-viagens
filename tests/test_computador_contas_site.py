@@ -108,5 +108,8 @@ def test_extensao_tem_o_menu_nos_sites_dos_programas():
     assert "https://*.latamairlines.com/*" in script["matches"] and "https://*.voeazul.com.br/*" in script["matches"]
     for d in {d for _, _, ds in contas_site.SITES for d in ds}:  # todo site do MVO tem o menu
         assert f"https://*.{d}/*" in script["matches"], d
-    fundo = (VM / "extensao" / "fundo.js").read_text(encoding="utf-8")
+    # o service worker muda de nome a cada versão: com o nome antigo, o Chrome seguia com o fundo.js velho do perfil
+    servico = manifesto["background"]["service_worker"]
+    assert servico != "fundo.js" and servico in (VM / "mac" / "instalar.sh").read_text(encoding="utf-8")
+    fundo = (VM / "extensao" / servico).read_text(encoding="utf-8")
     assert "/api/computador/contas" in fundo and "chrome.cookies.set" in fundo

@@ -2,13 +2,18 @@
 // Mostra as contas do programa que têm login e senha no MVO, com busca e filtro, na ordem de quem tem menos dias de
 // acesso. "Entrar": com acesso salvo, o navegador entra com a sessão de quem entrou antes (sem o código); sem acesso
 // salvo, preenche o login e a senha e, depois de entrar, a pessoa clica em "Salvar acesso" (o prazo de 20 dias começa
-// e os outros passam a entrar sem o código). Quem fala com o MVO e mexe nos cookies é o fundo.js.
+// e os outros passam a entrar sem o código). Quem fala com o MVO e mexe nos cookies é o fundo-N.js (service worker).
 (() => {
   if (window.top !== window || document.getElementById("mvo-contas")) return;
 
   const pedir = (pedido) => new Promise((ok, falha) => {
     chrome.runtime.sendMessage(pedido, (r) => {
-      if (chrome.runtime.lastError) return falha(new Error(chrome.runtime.lastError.message));
+      if (chrome.runtime.lastError) {
+        const msg = chrome.runtime.lastError.message || "";
+        return falha(new Error(/Receiving end|establish connection/i.test(msg)
+          ? "A extensão do MVO está desatualizada neste navegador. Peça para reiniciar o computador virtual (Configurações → Computador virtual → Reiniciar)."
+          : msg));
+      }
       return r && r.ok ? ok(r.dados) : falha(new Error((r && r.erro) || "Sem resposta da extensão."));
     });
   });

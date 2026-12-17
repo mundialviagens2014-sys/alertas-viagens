@@ -453,7 +453,7 @@ def test_extensao_nos_arquivos_da_maquina():
         assert "./extensao:/extensao" in compose["porteiro"]["volumes"]
     for instalador in ("instalar.sh", "mac/instalar.sh"):
         texto = (vm / instalador).read_text(encoding="utf-8")
-        assert "manifest.json fundo.js icone.png" in texto and "config.json" not in texto.split("for arquivo in manifest")[1][:80]
+        assert "manifest.json fundo-2.js icone.png" in texto and "config.json" not in texto.split("for arquivo in manifest")[1][:80]
     assert "--load-extension=/extensao" in (vm / "gerente.py").read_text(encoding="utf-8")
 
 
