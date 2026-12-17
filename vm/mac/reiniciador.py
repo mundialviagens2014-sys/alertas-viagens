@@ -2,11 +2,11 @@
 
 O MVO não alcança o Mac (ele fica dentro da rede da agência). Por isso, a cada 15 segundos este programa pergunta ao
 MVO (POST /api/computador/pedido, assinado com o segredo da máquina) se alguém pediu para reiniciar. Se pediu, reinicia
-só o contêiner do navegador (os logins salvos ficam na pasta navegador/ e continuam) e conta ao MVO na pergunta
-seguinte.
+os computadores ligados (um por pessoa, mvo-pc-u<id>, criados pelo gerente; os logins ficam em navegadores/ e
+continuam) e conta ao MVO na pergunta seguinte. Os desligados não precisam: ligam do zero na próxima entrada.
 
 É o único contêiner com acesso ao Docker, e não recebe conexão de ninguém: só pergunta. A única coisa que ele faz no
-Docker é reiniciar o navegador deste projeto. Só usa a biblioteca padrão do Python (imagem python:alpine).
+Docker é reiniciar os navegadores deste projeto. Só usa a biblioteca padrão do Python (imagem python:alpine).
 """
 from __future__ import annotations
 
@@ -22,6 +22,7 @@ import urllib.request
 from urllib.parse import quote
 
 SOCKET_DOCKER = "/var/run/docker.sock"
+ROTULO_COMPUTADOR = "mvo-pc.usuario"  # o rótulo que o gerente põe no computador de cada pessoa
 INTERVALO = 15
 
 
@@ -53,15 +54,16 @@ def docker(metodo: str, caminho: str, tempo: float = 90) -> tuple[int, bytes]:
 
 
 def reiniciar_navegador(projeto: str, servico: str = "navegador") -> str:
-    """Reinicia o contêiner do navegador deste projeto. Devolve "" se deu certo, ou o erro."""
-    filtro = quote(json.dumps({"label": [f"com.docker.compose.project={projeto}",
-                                         f"com.docker.compose.service={servico}"]}))
-    status, corpo = docker("GET", f"/containers/json?all=1&filters={filtro}")
-    if status != 200:
-        return f"Docker respondeu {status} ao procurar o navegador"
-    conteineres = json.loads(corpo or b"[]")
-    if not conteineres:
-        return "não achei o contêiner do navegador"
+    """Reinicia os computadores ligados (um por pessoa) e, se ainda existir, o navegador único da versão anterior.
+    Devolve "" se deu certo, ou o erro. Ninguém usando (todos desligados) também é certo."""
+    conteineres = []
+    filtros = [{"label": [ROTULO_COMPUTADOR], "status": ["running"]},
+               {"label": [f"com.docker.compose.project={projeto}", f"com.docker.compose.service={servico}"]}]
+    for filtro in filtros:
+        status, corpo = docker("GET", f"/containers/json?all=1&filters={quote(json.dumps(filtro))}")
+        if status != 200:
+            return f"Docker respondeu {status} ao procurar os navegadores"
+        conteineres += json.loads(corpo or b"[]")
     for c in conteineres:
         status, corpo = docker("POST", f"/containers/{c['Id']}/restart?t=10")
         if status >= 400:

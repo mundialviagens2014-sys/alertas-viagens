@@ -87,19 +87,24 @@ gravar_env IP_LAN "$IP_LAN"
 PORTA_LAN="${PORTA_LAN:-8443}"
 case "$PORTA_LAN" in ''|*[!0-9]*) PORTA_LAN=8443 ;; esac
 gravar_env PORTA_LAN "$PORTA_LAN"
+gravar_env PASTA "$PASTA"   # o gerente monta o perfil de cada pessoa por este caminho do Mac
+LIMITE_GB="${LIMITE_GB:-30}"
+case "$LIMITE_GB" in ''|*[!0-9]*) LIMITE_GB=30 ;; esac
+gravar_env LIMITE_GB "$LIMITE_GB"   # teto de memória e de disco dos computadores virtuais
 ENDERECO="https://$IP_LAN"
 if [ "$PORTA_LAN" != 443 ]; then ENDERECO="$ENDERECO:$PORTA_LAN"; fi
 echo "Endereço na rede da agência: $ENDERECO"
 relatar instalando "Começou a instalar no Mac"
 
 ETAPA="baixar os arquivos do MVO"
-mkdir -p robo/perfil-chrome navegador/Downloads extensao caddy/dados caddy/config raiz
+mkdir -p robo/perfil-chrome navegador navegadores extensao caddy/dados caddy/config raiz
 baixar() {
   curl -fsSL --retry 5 --retry-delay 5 "$RAW/$1" -o "$2.novo"
   mv "$2.novo" "$2"
   chmod 644 "$2"
 }
 baixar vm/porteiro.py porteiro.py
+baixar vm/gerente.py gerente.py
 baixar vm/chromium-politicas.json chromium-politicas.json
 # a extensão "Enviar reserva ao MVO" (o config.json, com a chave desta máquina, quem grava é o porteiro)
 for arquivo in manifest.json fundo.js icone.png; do
@@ -143,6 +148,7 @@ export COMPOSE_PROFILES="$PERFIS" TUNEL   # vale o que foi escolhido agora, não
 
 ETAPA="baixar e ligar (na primeira vez leva alguns minutos)"
 docker compose pull --ignore-buildable -q
+docker pull -q lscr.io/linuxserver/chromium:latest >/dev/null   # a imagem dos computadores (o gerente não baixa)
 docker compose up -d --build --remove-orphans
 if [ "${FORA:-}" != "1" ]; then   # sem acesso de fora: o túnel (se estava ligado) para, e o MVO esquece o endereço
   docker compose --profile fora rm -sf tunel >/dev/null 2>&1 || true

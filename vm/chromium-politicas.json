@@ -19,5 +19,6 @@
   "PromotionalTabsEnabled": false,
   "PrivacySandboxPromptEnabled": false,
   "DownloadDirectory": "/config/Downloads",
-  "PromptForDownloadLocation": false
+  "PromptForDownloadLocation": false,
+  "DiskCacheSize": 209715200
 }

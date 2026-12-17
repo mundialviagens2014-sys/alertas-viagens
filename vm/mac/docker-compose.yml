@@ -5,43 +5,27 @@
 name: mvo-pc
 
 services:
-  # o navegador: Chromium numa tela que abre pelo navegador de quem está no MVO (Selkies, da linuxserver.io)
-  navegador:
-    image: lscr.io/linuxserver/chromium:latest
+  # o gerente: um computador (Chromium numa tela que abre pelo navegador, Selkies da linuxserver.io) para cada
+  # pessoa, com o perfil em navegadores/u<id>. Ele cria e liga cada um quando a pessoa entra pelo MVO e desliga depois
+  # de 30 min sem uso. LIMITE_GB: teto de memória e de disco (padrão 30). As pastas aparecem com o mesmo caminho do Mac
+  # (PASTA) porque é o Docker do Mac que monta o perfil de cada computador.
+  gerente:
+    image: python:3.12-alpine
+    command: ["python", "-u", "/gerente/gerente.py"]
     environment:
-      PUID: "1000"
-      PGID: "1000"
-      TZ: America/Sao_Paulo
-      LC_ALL: pt_BR.UTF-8
-      TITLE: Computador virtual · MVO
-      # --load-extension: o botão "Enviar reserva ao MVO" (pasta extensao/, configurada pelo porteiro)
-      CHROME_CLI: --lang=pt-BR --no-first-run --no-default-browser-check --load-extension=/extensao
-      # sem terminal, sem sudo e com o Chromium reaberto sozinho se alguém fechar
-      HARDEN_DESKTOP: "true"
-      HARDEN_OPENBOX: "true"
-      # baixar e mandar arquivos pelo painel lateral (Arquivos = a pasta Downloads do Chromium)
-      SELKIES_FILE_TRANSFERS: upload,download
-      SELKIES_UI_SIDEBAR_SHOW_FILES: "true"
-      FILE_MANAGER_PATH: /config/Downloads
-      # copiar e colar entre o computador de quem usa e a tela, nos dois sentidos, sozinho a cada cópia, e a caixa
-      # "Clipboard" no painel lateral; travado ("|locked") para ninguém desligar sem querer. SELKIES_CLIPBOARD_ENABLED é
-      # o nome antigo da mesma opção (versões antigas da imagem).
-      SELKIES_ENABLE_CLIPBOARD: "true|locked"
-      SELKIES_CLIPBOARD_ENABLED: "true"
-      SELKIES_CLIPBOARD_SEAMLESS: "true|locked"
-      SELKIES_ENABLE_BINARY_CLIPBOARD: "true"
-      SELKIES_UI_SIDEBAR_SHOW_CLIPBOARD: "true"
-      SELKIES_ENABLE_SHARED: "false"
-      SELKIES_AUDIO_ENABLED: "false"
-      NO_GAMEPAD: "true"
-      SELKIES_FRAMERATE: 30,8-60
-      # quem pode mostrar a tela dentro da página: a própria máquina e o MVO
-      SELKIES_FRAME_ANCESTORS: "'self',${MVO_ORIGENS}"
+      IMAGEM: lscr.io/linuxserver/chromium:latest
+      PASTA: ${PASTA}
+      PROJETO: mvo-pc
+      MVO_ORIGENS: ${MVO_ORIGENS}
+      MAXIMO: ${MAXIMO:-}
+      OCIOSO_MINUTOS: ${OCIOSO_MINUTOS:-30}
+      LIMITE_GB: ${LIMITE_GB:-30}
     volumes:
-      - ./navegador:/config
-      - ./chromium-politicas.json:/etc/chromium/policies/managed/mvo.json:ro
-      - ./extensao:/extensao:ro
-    shm_size: 1gb
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./navegadores:${PASTA}/navegadores
+      # o navegador compartilhado da versão anterior: o perfil de cada pessoa começa como cópia dele (logins salvos)
+      - ./navegador:${PASTA}/navegador:ro
+      - ./gerente.py:/gerente/gerente.py:ro
     restart: unless-stopped
 
   # o porteiro: só deixa entrar quem chega pelo MVO e avisa o MVO do endereço atual (veja porteiro.py)
@@ -60,16 +44,18 @@ services:
       CERTIFICADO_ARQUIVO: /raiz/raiz.crt
       VERSAO: ${REF:-}
       EXTENSAO: /extensao
-      # os arquivos baixados na tela vão também para o PC de quem está usando (o porteiro só lê esta pasta)
-      DOWNLOADS: /downloads
+      GERENTE: http://gerente:9200
+      # os arquivos baixados na tela vão também para o PC de quem está usando (o porteiro só lê; cada pessoa recebe
+      # só os da pasta dela, navegadores/u<id>/Downloads)
+      DOWNLOADS: /navegadores
     volumes:
       - ./porteiro.py:/porteiro/porteiro.py:ro
       - ./extensao:/extensao
-      - ./navegador/Downloads:/downloads:ro
+      - ./navegadores:/navegadores:ro
       - ./raiz/raiz.crt:/raiz/raiz.crt:ro
     restart: unless-stopped
 
-  # o reiniciador: atende o botão "Reiniciar" do MVO (pergunta ao MVO a cada 15 s; veja reiniciador.py). É o único com
+  # o reiniciador: atende o botão "Reiniciar" do MVO (reinicia os computadores ligados) (pergunta ao MVO a cada 15 s; veja reiniciador.py). É o único com
   # acesso ao Docker, e não recebe conexão de ninguém.
   reiniciador:
     image: python:3.12-alpine
@@ -99,7 +85,7 @@ services:
       - ./caddy/config:/config
     depends_on:
       - porteiro
-      - navegador
+      - gerente
     restart: unless-stopped
 
   # acesso de fora da agência: túnel grátis da Cloudflare, sem conta (Quick Tunnel). Ganha um endereço

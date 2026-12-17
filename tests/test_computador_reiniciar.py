@@ -2,6 +2,7 @@
 pergunta, reinicia o navegador e conta que fez."""
 import importlib.util
 import json
+from urllib.parse import unquote
 import time
 from pathlib import Path
 
@@ -76,22 +77,27 @@ def test_pergunta_sem_assinatura_ou_velha_e_recusada(db, site):
     assert _perguntar(site, "pc_outro" + "y" * 40).status_code == 403
 
 
-def test_reiniciador_reinicia_so_o_navegador_do_projeto(monkeypatch):
+def test_reiniciador_reinicia_os_computadores_ligados(monkeypatch):
     chamadas = []
 
     def falso(metodo, caminho, tempo=90):
         chamadas.append((metodo, caminho))
+        if metodo == "GET" and "mvo-pc.usuario" in unquote(caminho):
+            return 200, json.dumps([{"Id": "u7"}, {"Id": "u9"}]).encode()
         if metodo == "GET":
-            return 200, json.dumps([{"Id": "abc123"}]).encode()
+            return 200, b"[]"  # o navegador único da versão anterior já não existe
         return 204, b""
 
     monkeypatch.setattr(reiniciador, "docker", falso)
     assert reiniciador.reiniciar_navegador("mvo-pc") == ""
-    assert "com.docker.compose.service%3Dnavegador" in chamadas[0][1].replace("=", "%3D")
-    assert chamadas[1] == ("POST", "/containers/abc123/restart?t=10")
+    assert '"running"' in unquote(chamadas[0][1])  # só os ligados
+    assert ("POST", "/containers/u7/restart?t=10") in chamadas and ("POST", "/containers/u9/restart?t=10") in chamadas
 
+    # ninguém usando: nada a reiniciar, e não é erro
     monkeypatch.setattr(reiniciador, "docker", lambda m, c, tempo=90: (200, b"[]"))
-    assert "não achei" in reiniciador.reiniciar_navegador("mvo-pc")
+    assert reiniciador.reiniciar_navegador("mvo-pc") == ""
+    monkeypatch.setattr(reiniciador, "docker", lambda m, c, tempo=90: (500, b""))
+    assert "500" in reiniciador.reiniciar_navegador("mvo-pc")
 
 
 def test_mac_instala_o_reiniciador():

@@ -321,5 +321,135 @@ def test_arquivos_da_nuvem_um_computador_por_pessoa():
     assert "reverse_proxy {http.request.header.X-Mvo-Navegador}:3000" in rota
     instalador = (VM / "instalar.sh").read_text(encoding="utf-8")
     assert "gerente.py" in instalador and "docker pull -q lscr.io/linuxserver/chromium:latest" in instalador
-    # o Mac continua com um navegador só
-    assert "navegador" in yaml.safe_load((VM / "mac" / "docker-compose.yml").read_text(encoding="utf-8"))["services"]
+    # o Mac também: um computador por pessoa, com teto de 30 GB
+    mac = yaml.safe_load((VM / "mac" / "docker-compose.yml").read_text(encoding="utf-8"))["services"]
+    assert "navegador" not in mac and "gerente" in mac
+    assert mac["gerente"]["environment"]["LIMITE_GB"] == "${LIMITE_GB:-30}"
+    assert mac["porteiro"]["environment"]["GERENTE"] == "http://gerente:9200"
+
+
+# ---------------------------------------------------------------- Mac: teto de 30 GB (memória e disco)
+
+
+def test_teto_de_30_gb_limita_os_computadores_ligados(tmp_path):
+    meminfo = tmp_path / "meminfo"
+    meminfo.write_text("MemTotal:       67108864 kB\n")  # 64 GB: pela memória caberiam 25
+    cfg = gerente.Config({"LIMITE_GB": "30"})
+    assert cfg.limite_gb == 30 and cfg.maximo <= 10  # cada um pode usar até 3 GB: 30 / 3
+    assert gerente.Config({"LIMITE_GB": "30", "MAXIMO": "4"}).maximo == 4  # MAXIMO menor vale
+    assert gerente.Config({"LIMITE_GB": "30", "MAXIMO": "40"}).maximo == 10
+    assert gerente.Config({}).limite_gb == 0  # na nuvem: sem teto
+    assert gerente.Config({"LIMITE_GB": "abc"}).limite_gb == 0
+
+
+def _arquivo(caminho: Path, tamanho: int, idade: float = 0, agora: float = 0) -> None:
+    import os
+
+    caminho.parent.mkdir(parents=True, exist_ok=True)
+    caminho.write_bytes(b"x" * tamanho)
+    if idade:
+        os.utime(caminho, (agora - idade, agora - idade))
+
+
+def test_disco_cheio_limpa_cache_e_downloads_antigos(ger, monkeypatch, tmp_path):
+    import os
+
+    monkeypatch.setattr(gerente, "GB", 1000)  # no teste, "1 GB" = 1000 bytes
+    ger.cfg.limite_gb = 10  # 10.000 bytes
+    agora = time.time()
+    ger.relogio = lambda: agora
+    base = tmp_path / "navegadores"
+    _arquivo(base / "u7" / ".config" / "chromium" / "Default" / "Cookies", 1000)
+    _arquivo(base / "u7" / ".config" / "chromium" / "Default" / "Cache" / "data_1", 4000)
+    _arquivo(base / "u8" / ".config" / "chromium" / "Default" / "Cache" / "data_1", 3000)  # u8 está ligado
+    _arquivo(base / "u7" / "Downloads" / "velho.pdf", 3000, idade=86400 * 3, agora=agora)
+    _arquivo(base / "u8" / "Downloads" / "medio.pdf", 2000, idade=86400, agora=agora)
+    _arquivo(base / "u8" / "Downloads" / "agora.pdf", 2000)  # acabou de baixar: nunca sai
+    ger.docker.conteineres["mvo-pc-u8"] = {"Running": True, "Labels": {"mvo-pc.usuario": "8"}, "Image": "x"}
+
+    ger.cuidar_do_disco()  # 15.000 > 10.000: cache do u7 (desligado) sai, depois o download mais antigo
+    assert not (base / "u7" / ".config" / "chromium" / "Default" / "Cache").exists()
+    assert (base / "u8" / ".config" / "chromium" / "Default" / "Cache" / "data_1").exists()  # ligado: fica
+    assert not (base / "u7" / "Downloads" / "velho.pdf").exists()
+    assert (base / "u8" / "Downloads" / "medio.pdf").exists() and (base / "u8" / "Downloads" / "agora.pdf").exists()
+    assert (base / "u7" / ".config" / "chromium" / "Default" / "Cookies").exists()  # login nunca sai
+    assert ger.disco_usado == 8000 and not ger.disco_cheio
+
+    # nada mais para apagar e ainda passa do limite: ninguém novo ganha computador; quem já tem continua
+    _arquivo(base / "u8" / "perfil-grande", 5000)
+    ger.cuidar_do_disco()
+    assert ger.disco_cheio
+    assert ger.garantir(9) == {"estado": "cheio", "nome": "mvo-pc-u9", "limite_gb": 10}
+    assert ger.garantir(7)["estado"] != "cheio"
+    os.remove(base / "u8" / "perfil-grande")
+    ger.cuidar_do_disco()
+    assert not ger.disco_cheio
+
+
+def test_perfil_novo_nao_copia_o_cache(ger, monkeypatch, tmp_path):
+    _preparar_ja(ger, monkeypatch)
+    _arquivo(tmp_path / "navegador" / ".config" / "chromium" / "Default" / "Cache" / "data_1", 100)
+    _arquivo(tmp_path / "navegador" / ".config" / "chromium" / "Default" / "Code Cache" / "js", 100)
+    ger.garantir(7)
+    perfil = tmp_path / "navegadores" / "u7" / ".config" / "chromium" / "Default"
+    assert (perfil / "Cookies").exists() and not (perfil / "Cache").exists() and not (perfil / "Code Cache").exists()
+
+
+def test_porteiro_avisa_disco_cheio_e_entrega_downloads_so_da_pessoa(tmp_path):
+    base = tmp_path / "navegadores"
+    _arquivo(base / "u3" / "Downloads" / "bilhete-ana.pdf", 10, idade=5, agora=time.time())
+    _arquivo(base / "u4" / "Downloads" / "bilhete-bia.pdf", 10, idade=5, agora=time.time())
+
+    class GerenteCheio(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):
+            corpo = json.dumps({"estado": "cheio", "limite_gb": 30}).encode()
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(corpo)))
+            self.end_headers()
+            self.wfile.write(corpo)
+
+    falso = ThreadingHTTPServer(("127.0.0.1", 0), GerenteCheio)
+    threading.Thread(target=falso.serve_forever, daemon=True).start()
+    cfg = porteiro.Config(segredo=SEGREDO, mvo_url="https://mvo.exemplo.com.br", origens=["https://mvo.exemplo.com.br"],
+                          gerente=f"http://127.0.0.1:{falso.server_address[1]}", downloads=str(base))
+    servidor = porteiro.Servidor(("127.0.0.1", 0), cfg)
+    threading.Thread(target=servidor.serve_forever, daemon=True).start()
+
+    def pedir(caminho, usuario):
+        sessao = porteiro.assinar(SEGREDO, "sessao", {"u": usuario, "n": "X", "exp": time.time() + 60})
+        conexao = http.client.HTTPConnection("127.0.0.1", servidor.server_address[1], timeout=5)
+        conexao.request("GET", caminho, headers={"Cookie": f"{porteiro.COOKIE}={sessao}"})
+        resposta = conexao.getresponse()
+        return resposta, resposta.read().decode(errors="replace")
+
+    _, corpo = pedir("/mvo-conferir", 3)
+    assert "Sem espaço para um computador novo" in corpo and "30 GB" in corpo
+
+    _, corpo = pedir("/mvo-baixados?desde=0", 3)
+    nomes = [a["nome"] for a in json.loads(corpo)["arquivos"]]
+    assert nomes == ["bilhete-ana.pdf"]
+    r, _ = pedir("/mvo-baixar?nome=bilhete-bia.pdf", 3)  # o arquivo da outra pessoa não sai
+    assert r.status == 404
+    r, corpo = pedir("/mvo-baixar?nome=bilhete-ana.pdf", 3)
+    assert r.status == 200 and corpo == "x" * 10
+    _, corpo = pedir("/mvo-baixados?desde=0", 5)  # quem ainda não baixou nada: continua olhando
+    assert json.loads(corpo)["ligado"] is True and json.loads(corpo)["arquivos"] == []
+    servidor.shutdown()
+    falso.shutdown()
+
+
+def test_mac_manda_cada_sessao_ao_computador_da_pessoa():
+    caddy = (VM / "mac" / "Caddyfile").read_text(encoding="utf-8")
+    rota = caddy.split("route {", 1)[1]
+    assert rota.index("request_header -X-Mvo-Navegador") < rota.index("forward_auth") < rota.index("reverse_proxy")
+    assert "reverse_proxy {http.request.header.X-Mvo-Navegador}:3000" in rota
+    assert "navegador:3000" not in caddy.replace("X-Mvo-Navegador}:3000", "")
+    assert "handle_errors 502 503 504" in caddy
+    instalador = (VM / "mac" / "instalar.sh").read_text(encoding="utf-8")
+    assert "baixar vm/gerente.py gerente.py" in instalador and 'gravar_env PASTA "$PASTA"' in instalador
+    assert "LIMITE_GB:-30" in instalador and "docker pull -q lscr.io/linuxserver/chromium:latest" in instalador
+    politicas = json.loads((VM / "chromium-politicas.json").read_text(encoding="utf-8"))
+    assert politicas["DiskCacheSize"] == 200 * 1024 * 1024

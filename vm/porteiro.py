@@ -20,7 +20,7 @@ rede da agência, o certificado que os computadores da equipe instalam uma vez.
 
 Na nuvem, cada pessoa tem o próprio computador (vm/gerente.py liga um navegador por usuário do MVO): o porteiro diz
 ao Caddy para qual deles mandar a sessão (X-Mvo-Navegador) e, enquanto o computador liga, mostra "Preparando".
-Sem GERENTE (no Mac da agência), é um navegador só para todos, como antes.
+No Mac da agência também (desde que o comando do Mac liga o gerente). Sem GERENTE, é um navegador só para todos.
 
 No Mac, o acesso de fora da agência (opcional) é um túnel grátis da Cloudflare, sem conta: ele ganha um endereço
 …trycloudflare.com cada vez que liga. O porteiro pergunta ao túnel qual é o endereço e avisa o MVO assim que muda.
@@ -401,11 +401,14 @@ class Porteiro(BaseHTTPRequestHandler):
         self._responder(200, guardado["js"] or COLAR_JS, tipo="text/javascript; charset=utf-8")
 
     # --------------------------------------------- arquivos baixados na tela → PC de quem usa
-    def _pasta_downloads(self) -> str:
-        """A pasta Downloads da tela, se esta máquina entrega os arquivos (no Mac; na nuvem, cada pessoa tem a dela e
-        ainda não entrega)."""
+    def _pasta_downloads(self, sessao: dict | None) -> str:
+        """A pasta Downloads da tela, se esta máquina entrega os arquivos (só no Mac). Com um computador por pessoa,
+        DOWNLOADS é a pasta dos perfis e cada pessoa só recebe os da pasta dela (u<id>/Downloads)."""
         pasta = self.cfg.downloads
-        return pasta if pasta and not self.cfg.gerente and os.path.isdir(pasta) else ""
+        if pasta and self.cfg.gerente:
+            usuario = self._usuario(sessao or {})
+            pasta = os.path.join(pasta, f"u{usuario}", "Downloads") if usuario else ""
+        return pasta if pasta and os.path.isdir(pasta) else ""
 
     def _arquivo(self, pasta: str, nome: str) -> str | None:
         """O caminho do arquivo `nome`, direto na pasta (nunca fora dela, nem em subpastas)."""
@@ -419,11 +422,13 @@ class Porteiro(BaseHTTPRequestHandler):
     def _baixados(self, consulta: dict) -> None:
         """Os arquivos que terminaram de baixar na tela depois de `desde` (segundos) e ainda não foram para nenhum PC.
         Sem `desde`: só a hora de agora (o script começa a olhar dali em diante)."""
-        if not self._sessao():
+        sessao = self._sessao()
+        if not sessao:
             return self._responder(401, b"{}", tipo="application/json")
-        pasta = self._pasta_downloads()
+        pasta = self._pasta_downloads(sessao)
         agora = time.time()
-        dados: dict = {"ligado": bool(pasta), "agora": agora, "arquivos": []}
+        dados: dict = {"ligado": bool(pasta or (self.cfg.downloads and self.cfg.gerente)), "agora": agora,
+                       "arquivos": []}
         try:
             desde = float((consulta.get("desde") or [""])[0])
         except ValueError:
@@ -442,7 +447,7 @@ class Porteiro(BaseHTTPRequestHandler):
                     info = item.stat(follow_symlinks=False)
                 except OSError:
                     continue
-                if desde < info.st_mtime <= agora - BAIXADO_PARADO and (nome, info.st_mtime_ns) not in entregues:
+                if desde < info.st_mtime <= agora - BAIXADO_PARADO and (item.path, info.st_mtime_ns) not in entregues:
                     dados["arquivos"].append({"nome": nome, "tamanho": info.st_size, "quando": info.st_mtime})
             dados["arquivos"].sort(key=lambda a: a["quando"])
             dados["arquivos"] = dados["arquivos"][:20]
@@ -453,7 +458,7 @@ class Porteiro(BaseHTTPRequestHandler):
         sessao = self._sessao()
         if not sessao:
             return self._responder(401, b"Sem acesso. Entre pelo MVO.", tipo="text/plain; charset=utf-8")
-        pasta = self._pasta_downloads()
+        pasta = self._pasta_downloads(sessao)
         caminho = self._arquivo(pasta, (consulta.get("nome") or [""])[0]) if pasta else None
         if not caminho:
             return self._responder(404, b"Arquivo n\xc3\xa3o encontrado.", tipo="text/plain; charset=utf-8")
@@ -464,7 +469,7 @@ class Porteiro(BaseHTTPRequestHandler):
             return self._responder(404, b"Arquivo n\xc3\xa3o encontrado.", tipo="text/plain; charset=utf-8")
         with arquivo:
             info = os.fstat(arquivo.fileno())
-            chave = (nome, info.st_mtime_ns)
+            chave = (caminho, info.st_mtime_ns)
             with self.server.trava_entregues:  # type: ignore[attr-defined]
                 entregues = self.server.entregues  # type: ignore[attr-defined]
                 if chave in entregues:
@@ -574,6 +579,12 @@ class Porteiro(BaseHTTPRequestHandler):
                 "Todos os computadores estão em uso",
                 f"A máquina comporta {maximo} computadores ligados ao mesmo tempo. Quem fecha a tela libera o seu "
                 "em até 30 minutos. Esta página tenta de novo sozinha.", recarregar=30))
+        if estado == "cheio":
+            return self._responder(200, _pagina(
+                "Sem espaço para um computador novo",
+                f"Os computadores virtuais já usam o limite de {resultado.get('limite_gb')} GB do disco. Avise quem "
+                "configura o MVO: dá para apagar downloads antigos ou aumentar o limite. Esta página tenta de novo "
+                "sozinha.", recarregar=60))
         self._anotar(f"computador do usuário {usuario} não ligou: {resultado.get('erro', '')}")
         self._responder(200, _pagina("O seu computador não ligou",
                                      "Tente de novo em alguns segundos. Se continuar, avise quem configura o MVO.",

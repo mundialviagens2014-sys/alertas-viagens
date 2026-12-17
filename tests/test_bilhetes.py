@@ -447,8 +447,7 @@ def test_extensao_nos_arquivos_da_maquina():
     assert manifesto["manifest_version"] == 3 and set(manifesto["permissions"]) == {"activeTab", "scripting"}
     assert (vm / "extensao" / "icone.png").exists() and not (vm / "extensao" / "config.json").exists()
     mac = yaml.safe_load((vm / "mac" / "docker-compose.yml").read_text(encoding="utf-8"))["services"]
-    assert "--load-extension=/extensao" in mac["navegador"]["environment"]["CHROME_CLI"]
-    assert "./extensao:/extensao:ro" in mac["navegador"]["volumes"]
+    assert "navegador" not in mac  # no Mac também é o gerente que cria os navegadores (com a extensão, abaixo)
     for compose in (mac, yaml.safe_load((vm / "docker-compose.yml").read_text(encoding="utf-8"))["services"]):
         assert compose["porteiro"]["environment"]["EXTENSAO"] == "/extensao"
         assert "./extensao:/extensao" in compose["porteiro"]["volumes"]

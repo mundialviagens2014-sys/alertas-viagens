@@ -842,8 +842,8 @@ def test_arquivo_baixado_na_tela_vai_para_o_pc_de_quem_usa(tmp_path):
 
 def test_mac_entrega_os_downloads_ao_porteiro():
     compose = (VM / "mac" / "docker-compose.yml").read_text(encoding="utf-8")
-    assert "./navegador/Downloads:/downloads:ro" in compose and "DOWNLOADS: /downloads" in compose
-    assert "navegador/Downloads" in (VM / "mac" / "instalar.sh").read_text(encoding="utf-8")
+    assert "./navegadores:/navegadores:ro" in compose and "DOWNLOADS: /navegadores" in compose
+    assert "navegadores" in (VM / "mac" / "instalar.sh").read_text(encoding="utf-8")
     for arquivo in (VM / "Caddyfile", VM / "mac" / "Caddyfile"):
         assert "/mvo-baixados /mvo-baixar" in arquivo.read_text(encoding="utf-8")
     script = (VM.parent / "app" / "static" / "computador-colar.js").read_text(encoding="utf-8")

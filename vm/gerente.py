@@ -1,7 +1,7 @@
 """Gerente dos computadores virtuais do MVO: um navegador (Chromium) para cada pessoa.
 
-Na máquina da nuvem, cada pessoa que entra pelo MVO ganha o próprio computador: um contêiner
-`mvo-pc-u<id do usuário>` com o perfil dela em /opt/mvo-pc/navegadores/u<id> (logins, favoritos, downloads). Assim,
+Na nuvem e no Mac da agência, cada pessoa que entra pelo MVO ganha o próprio computador: um contêiner
+`mvo-pc-u<id do usuário>` com o perfil dela em <PASTA>/navegadores/u<id> (logins, favoritos, downloads). Assim,
 duas pessoas nunca disputam a mesma tela.
 
 - O porteiro pergunta aqui (GET /garantir?u=7) antes de abrir a tela: se o computador da pessoa não existe, o gerente
@@ -13,6 +13,10 @@ duas pessoas nunca disputam a mesma tela.
 - Quem fecha a tela libera a máquina: sem ninguém conectado por OCIOSO_MINUTOS, o computador é desligado (o perfil
   fica guardado e volta na próxima entrada).
 - Cabem MAXIMO computadores ligados ao mesmo tempo (padrão: um para cada 2,5 GB de memória da máquina).
+- LIMITE_GB (no Mac: 30) é o teto de memória E de disco: no máximo LIMITE_GB / 3 computadores ligados (cada um pode
+  usar até 3 GB) e no máximo LIMITE_GB de perfis guardados. Passou do limite de disco, o gerente apaga o cache dos
+  computadores desligados e depois os downloads mais antigos; se ainda assim não couber, ninguém novo ganha computador
+  (quem já tem continua entrando) até liberar espaço.
 
 Fala com o Docker pelo socket (/var/run/docker.sock) e só atende dentro da rede do Docker (sem porta para fora).
 Só usa a biblioteca padrão do Python: roda na imagem python:alpine sem instalar nada.
@@ -35,6 +39,11 @@ ROTULO = "mvo-pc.usuario"
 UID = GID = 1000
 MEMORIA_POR_COMPUTADOR = 3 << 30  # limite de cada computador (o Chromium com várias abas)
 GB_POR_COMPUTADOR = 2.5  # para o padrão do MAXIMO: quanto cada um usa de fato, com folga para o sistema
+GB = 1 << 30
+MEDIR_DISCO_SEGUNDOS = 600  # de quanto em quanto tempo o gerente mede (e limpa, se preciso) os perfis guardados
+# o que o Chromium refaz sozinho: não vai na cópia do perfil novo e é o primeiro a sair quando o disco enche
+PASTAS_DE_CACHE = ("Cache", "Code Cache", "GPUCache", "CacheStorage", "ScriptCache", "GrShaderCache",
+                   "ShaderCache", "GraphiteDawnCache", "DawnCache", "component_crx_cache", "Crashpad", ".cache")
 
 
 # ---------------------------------------------------------------- Docker (API pelo socket)
@@ -149,6 +158,10 @@ class Config:
         self.origens = ",".join(o.strip().rstrip("/") for o in env.get("MVO_ORIGENS", "").split(",") if o.strip())
         self.maximo = _inteiro(env.get("MAXIMO"), maximo_padrao(memoria_da_maquina()))
         self.ocioso = _inteiro(env.get("OCIOSO_MINUTOS"), 30) * 60
+        # teto de memória e de disco (0 = sem teto, como na nuvem)
+        self.limite_gb = _inteiro(env.get("LIMITE_GB"), 0, minimo=0)
+        if self.limite_gb:
+            self.maximo = max(1, min(self.maximo, (self.limite_gb << 30) // MEMORIA_POR_COMPUTADOR))
 
     @property
     def navegadores(self) -> str:
@@ -222,6 +235,9 @@ class Gerente:
         self.preparando: set[int] = set()
         self.erros: dict[int, str] = {}
         self.ultimo_uso: dict[int, float] = {}
+        self.disco_cheio = False
+        self.disco_usado = 0  # bytes dos perfis guardados, na última medida
+        self.disco_medido = 0.0
 
     def _trava(self, usuario: int) -> threading.Lock:
         with self.trava_geral:
@@ -243,6 +259,8 @@ class Gerente:
             return {"estado": "ligando", "nome": nome}
         if self.ligados() >= self.cfg.maximo:
             return {"estado": "lotado", "nome": nome, "maximo": self.cfg.maximo}
+        if self.disco_cheio and not os.path.isdir(f"{self.cfg.navegadores}/u{usuario}"):
+            return {"estado": "cheio", "nome": nome, "limite_gb": self.cfg.limite_gb}
         erro = self.erros.pop(usuario, None)
         if erro:
             return {"estado": "erro", "nome": nome, "erro": erro}
@@ -315,7 +333,7 @@ class Gerente:
         shutil.rmtree(temporario, ignore_errors=True)
         if os.path.isdir(self.cfg.modelo) and os.listdir(self.cfg.modelo):
             shutil.copytree(self.cfg.modelo, temporario, symlinks=True,
-                            ignore=shutil.ignore_patterns("Singleton*", "*.log", "Downloads"))
+                            ignore=shutil.ignore_patterns("Singleton*", "*.log", "Downloads", *PASTAS_DE_CACHE))
         os.makedirs(temporario, exist_ok=True)
         dono = getattr(os, "lchown", None)  # o navegador roda como o usuário 1000 (no Windows dos testes, não há)
         for raiz, pastas, arquivos in os.walk(temporario) if dono else ():
@@ -381,7 +399,106 @@ class Gerente:
                 self.vigiar()
             except Exception as erro:  # noqa: BLE001 (o vigia não pode morrer)
                 _anotar(f"vigia: {erro}")
+            try:
+                if self.relogio() - self.disco_medido >= MEDIR_DISCO_SEGUNDOS:
+                    self.cuidar_do_disco()
+            except Exception as erro:  # noqa: BLE001
+                _anotar(f"disco: {erro}")
             parar.wait(intervalo)
+
+    # --------------------------------------------- teto de disco (LIMITE_GB)
+
+    def cuidar_do_disco(self) -> None:
+        """Mede os perfis guardados; passou do limite, apaga cache (dos desligados) e depois os downloads mais antigos
+        até voltar a 90% do limite. Se nem assim couber, marca "cheio": ninguém novo ganha computador."""
+        self.disco_medido = self.relogio()
+        pasta = self.cfg.navegadores
+        self.disco_usado = tamanho(pasta)
+        limite = self.cfg.limite_gb * GB
+        if not limite:
+            self.disco_cheio = False
+            return
+        if self.disco_usado > limite:
+            alvo = int(limite * 0.9)
+            ligados = {c["u"] for c in self.lista() if c["ligado"]} | set(self.preparando)
+            antes = self.disco_usado
+            self.disco_usado -= apagar_caches(pasta, ligados)
+            if self.disco_usado > alvo:
+                self.disco_usado -= apagar_downloads_antigos(pasta, self.disco_usado - alvo, self.relogio())
+            _anotar(f"disco: os perfis passaram de {self.cfg.limite_gb} GB; limpei {(antes - self.disco_usado) / GB:.1f} GB "
+                    f"(agora {self.disco_usado / GB:.1f} GB)")
+        cheio = self.disco_usado > limite
+        if cheio != self.disco_cheio:
+            _anotar("disco: cheio, ninguém novo ganha computador até liberar espaço" if cheio else "disco: voltou a caber")
+        self.disco_cheio = cheio
+
+
+def tamanho(pasta: str) -> int:
+    """Bytes de tudo dentro da pasta (sem seguir atalhos)."""
+    total = 0
+    for raiz, _, arquivos in os.walk(pasta):
+        for nome in arquivos:
+            try:
+                total += os.lstat(os.path.join(raiz, nome)).st_size
+            except OSError:
+                pass
+    return total
+
+
+def _perfis(pasta: str) -> list[tuple[int, str]]:
+    try:
+        nomes = os.listdir(pasta)
+    except OSError:
+        return []
+    return [(int(n[1:]), os.path.join(pasta, n)) for n in nomes
+            if n.startswith("u") and n[1:].isdigit() and os.path.isdir(os.path.join(pasta, n))]
+
+
+def apagar_caches(pasta: str, ligados: set[int]) -> int:
+    """Apaga as pastas de cache dos computadores desligados (o Chromium refaz). Devolve quantos bytes liberou."""
+    liberado = 0
+    for usuario, perfil in _perfis(pasta):
+        if usuario in ligados:
+            continue
+        for raiz, pastas, _ in os.walk(perfil):
+            for nome in list(pastas):
+                if nome in PASTAS_DE_CACHE:
+                    caminho = os.path.join(raiz, nome)
+                    if os.path.islink(caminho):
+                        continue
+                    liberado += tamanho(caminho)
+                    shutil.rmtree(caminho, ignore_errors=True)
+                    pastas.remove(nome)
+    return liberado
+
+
+def apagar_downloads_antigos(pasta: str, precisa: int, agora: float, idade_minima: float = 3600) -> int:
+    """Apaga os downloads mais antigos (de todos, com mais de 1 hora: quem acabou de baixar não perde) até liberar
+    `precisa` bytes. Devolve quantos bytes liberou."""
+    arquivos = []
+    for _, perfil in _perfis(pasta):
+        try:
+            itens = list(os.scandir(os.path.join(perfil, "Downloads")))
+        except OSError:
+            continue
+        for item in itens:
+            try:
+                if item.is_file(follow_symlinks=False):
+                    info = item.stat(follow_symlinks=False)
+                    if agora - info.st_mtime >= idade_minima:
+                        arquivos.append((info.st_mtime, info.st_size, item.path))
+            except OSError:
+                continue
+    liberado = 0
+    for _, bytes_, caminho in sorted(arquivos):
+        if liberado >= precisa:
+            break
+        try:
+            os.remove(caminho)
+            liberado += bytes_
+        except OSError:
+            pass
+    return liberado
 
 
 # ---------------------------------------------------------------- HTTP (só dentro da rede do Docker)
@@ -408,7 +525,9 @@ class Atendente(BaseHTTPRequestHandler):
         consulta = parse_qs(url.query)
         try:
             if url.path == "/lista":
-                return self._json(200, {"computadores": gerente.lista(), "maximo": gerente.cfg.maximo})
+                return self._json(200, {"computadores": gerente.lista(), "maximo": gerente.cfg.maximo,
+                                        "disco_gb": round(gerente.disco_usado / GB, 1),
+                                        "limite_gb": gerente.cfg.limite_gb, "cheio": gerente.disco_cheio})
             usuario = usuario_valido((consulta.get("u") or [""])[0])
             if url.path in ("/garantir", "/parar") and not usuario:
                 return self._json(400, {"estado": "erro", "erro": "usuário inválido"})
@@ -438,7 +557,8 @@ def main() -> None:
     porta = _inteiro(os.environ.get("PORTA"), 9200)
     gerente = Gerente(cfg)
     _anotar(f"gerente no ar na porta {porta} · até {cfg.maximo} computadores ligados · desliga após "
-            f"{cfg.ocioso // 60} min sem uso · {cfg.imagem}")
+            f"{cfg.ocioso // 60} min sem uso · "
+            f"{f'teto de {cfg.limite_gb} GB (memória e disco)' if cfg.limite_gb else 'sem teto de disco'} · {cfg.imagem}")
     threading.Thread(target=gerente.vigiar_sempre, args=(threading.Event(),), daemon=True).start()
     Servidor(("0.0.0.0", porta), gerente).serve_forever()
 

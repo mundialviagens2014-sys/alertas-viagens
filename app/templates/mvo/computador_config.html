@@ -14,8 +14,8 @@
 {% if endereco %}
 <form class="cartao pc-reiniciar" method="post" action="/configuracoes/computador">
   <h2>Tela preta ou travada?</h2>
-  <p class="ajuda">Reinicia o navegador do computador virtual. Os logins salvos continuam. Leva cerca de 1 minuto; depois, quem estava
-    usando abre a tela de novo.</p>
+  <p class="ajuda">Reinicia os computadores virtuais que estão ligados (um por pessoa). Os logins salvos continuam. Leva cerca de
+    1 minuto; depois, quem estava usando abre a tela de novo.</p>
   <button class="btn primario grande" name="acao" value="reiniciar" {{ 'disabled' if reinicio.pendente and reinicio.ligado }}>
     {{ 'Reiniciando…' if reinicio.pendente and reinicio.ligado else 'Reiniciar o computador virtual' }}</button>
   {% if reinicio.id %}
