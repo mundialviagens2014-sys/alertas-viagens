@@ -3271,6 +3271,22 @@ body.pt { min-height: 100vh; display: flex; flex-direction: column; background: 
   transition-delay: 0ms, 0ms, calc(var(--i, 0) * 40ms), 0ms; }
 @starting-style { .pv-cia-cartao { opacity: 0; } }
 .pv-cia-cartao:active { transform: scale(.98); }
+/* comparativo com a companhia (MVO): um cartão por companhia, "X% mais barato comprando na Mundial Viagens" */
+.pv-comparativo { display: grid; gap: .5rem; }
+.pv-cmp-cartoes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: .75rem; }
+.pv-cmp { display: grid; gap: .3rem; align-content: start; justify-items: start; padding: 1rem 1.1rem; border-radius: 12px; border: 1px solid var(--linha);
+  background: var(--papel, #fff); box-shadow: var(--sombra-xs); }
+@starting-style { .pv-cmp { opacity: 0; transform: translateY(6px); } }
+.pv-cmp { transition: opacity 220ms var(--ease-out), transform 220ms var(--ease-out); }
+.pv-cmp .pv-cia-logo { margin-bottom: .35rem; }
+.pv-cmp-titulo { margin: 0 0 .3rem; font-weight: 650; font-size: 1.02rem; line-height: 1.35; text-wrap: balance; }
+.pv-cmp.melhor .pv-cmp-titulo { color: var(--zap-escuro); }
+.pv-cmp.pior .pv-cmp-titulo { color: var(--laranja-texto); }
+.pv-cmp.igual .pv-cmp-titulo { color: var(--tinta-2); }
+.pv-cmp-linha { margin: 0; font-size: .92rem; color: var(--tinta-2); }
+.pv-cmp-linha b { color: var(--tinta); font-weight: 600; font-variant-numeric: tabular-nums; }
+.pv-cmp-nota { margin: 0; }
+@media (prefers-reduced-motion: reduce) { .pv-cmp { transition: none; } }
 .pv-cia-cartao:focus-visible { outline: 2px solid var(--laranja); outline-offset: 2px; }
 .pv-cia-nome { font: 800 1.12rem/1 "Plus Jakarta Sans", Geist, system-ui, sans-serif; letter-spacing: -.01em; color: var(--cia, var(--tinta)); }
 .pv-cia-status { display: flex; align-items: center; gap: .45rem; font-size: .86rem; color: var(--tinta-2, #5a6782); min-height: 1.2rem; }

@@ -55,6 +55,11 @@
   {% endfor %}
 </div>
 
+<section class="pv-comparativo" data-comparativo hidden aria-label="Comparativo com a companhia">
+  <div class="pv-cmp-cartoes" data-cmp-cartoes></div>
+  <p class="pv-cmp-nota muted pequeno" data-cmp-nota></p>
+</section>
+
 <div class="pv-corpo" data-corpo {{ 'hidden' if not tem_busca }}>
   <details class="pv-filtros" open data-filtros>
     <summary>Filtros</summary>
@@ -115,7 +120,8 @@
 <script>
 window.MVO_COPIAR_GLOBAL = true;
 window.BUSCA_VOOS = {aeroportos: {{ lista_aeroportos|tojson }}, nacionais: {{ nacionais|tojson }},
-  soInternacional: {{ so_internacional|tojson }}, ids: {{ ids|tojson }}, auto: {{ auto|tojson }}};
+  soInternacional: {{ so_internacional|tojson }}, ids: {{ ids|tojson }}, auto: {{ auto|tojson }},
+  comparativo: {url: "/voos/comparativo", precos: {{ comparativo|tojson }}}};
 </script>
 <script src="/static/busca-voos.js?v={{ versao }}"></script>
 {% endblock %}

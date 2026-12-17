@@ -15,7 +15,7 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from sqlalchemy.orm import Session
 
-from .. import aeroportos, voemilhas_fila
+from .. import aeroportos, comparativo, voemilhas_fila
 from .. import voemilhas as vm
 from ..database import get_db
 from ..models import Usuario
@@ -157,6 +157,7 @@ def tela_voos(request: Request, ida: str = "", volta: str = "", origem: str = ""
                   so_internacional=list(portal.SO_INTERNACIONAL),
                   lista_aeroportos=[[c, n] for c, n in aero.opcoes()], auto=auto == "1" and not sentidos,
                   ids={"ida": [b.id for b in buscas_ida], "volta": [b.id for b in buscas_volta]},
+                  comparativo=_comparativo_guardado(db, sentidos),
                   disponivel=vm.configurada(conf) and not vm.recusada(conf))
 
 
@@ -263,7 +264,10 @@ def _plano(origem: str, destino: str, ida: date, volta: date | None, passageiros
                                      "forcar": "1" if forcar else ""}})
     companhias = [{"programa": p, "companhia": portal.companhia(p), "cor": portal.COMPANHIAS.get(p, ("", ""))[1],
                    "logo": portal.logo(p), "estado": "esperando", "voos": 0, "menor": None} for p in escolhidos]
+    comparar = [{"sentido": sentido, "dados": {"origem": de, "destino": ate, "data": dia.isoformat(), "cabine": cabine}}
+                for sentido, de, ate, dia in (("ida", origem, destino, ida), ("volta", destino, origem, volta)) if dia]
     return {"id": 0, "etapas": etapas, "companhias": companhias, "endereco": "", "endereco_base": "/voos?" + urlencode({"para": para}),
+            "comparativo": comparar,
             "fila_url": "/voos/fila", "aviso": aviso, "de": _lugar(origem), "para": _lugar(destino),
             "ida": ida.strftime("%d/%m/%Y"), "volta": volta.strftime("%d/%m/%Y") if volta else "", "passageiros": pax,
             "origem": origem, "destino": destino}
@@ -336,6 +340,29 @@ def etapa(request: Request, sentido: str = Form("ida"), origem: str = Form(""), 
     return JSONResponse({**publico, "estado": "ok" if voos else "vazio", "voos": len(voos),
                          "menor": min(precos) if precos else None, "busca_id": busca.id, "html": html,
                          "cache": bool(getattr(busca, "do_cache", False)), "creditos": busca.creditos})
+
+
+@rotas.post("/voos/comparativo")
+def comparativo_da_companhia(origem: str = Form(""), destino: str = Form(""), data: str = Form(""),
+                             cabine: str = Form("economy"), db: Session = Depends(get_db),
+                             usuario: Usuario = Depends(pode_buscar)):
+    """O menor preço em dinheiro de cada companhia neste trecho e dia (Google Flights), para o comparativo "X% mais
+    barato comprando na Mundial Viagens". Uma busca do Google por sentido; a resposta guardada não gasta."""
+    dia = ler_data(data)
+    if dia is None:
+        return JSONResponse({"estado": "erro", "precos": {}}, status_code=400)
+    return JSONResponse(comparativo.consultar(db, _aeroporto(origem) or origem, _aeroporto(destino) or destino, dia, cabine))
+
+
+def _comparativo_guardado(db: Session, sentidos: list[dict]) -> dict:
+    """Para a página de uma busca já feita: só o que está guardado (abrir a página nunca gasta busca do Google)."""
+    saida = {}
+    for s in sentidos:
+        if s.get("data") and s.get("origem") and s.get("destino"):
+            precos = comparativo.guardado(db, s["origem"], s["destino"], s["data"], s.get("cabine") or "economy")
+            if precos:
+                saida[s["nome"].lower()] = precos
+    return saida
 
 
 @rotas.post("/voos/fila")

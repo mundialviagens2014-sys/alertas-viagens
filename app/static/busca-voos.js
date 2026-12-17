@@ -293,6 +293,70 @@
 
   /* ---------- a busca acontecendo: uma companhia de cada vez, os voos chegando ---------- */
   var buscando = false;
+  /* ---------- MVO: comparativo com a companhia ("X% mais barato comprando na Mundial Viagens") ---------- */
+  var CMP = CFG.comparativo || null, cmpCaixa = $('[data-comparativo]');
+  var cmpPrecos = (CMP && CMP.precos) || {}, cmpEstado = '', cmpVez = 0;
+  var porCento = function (n) { return n.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + '%'; };
+  function menorDaCasa(sentido, prog) {   /* o menor preço de venda, por pessoa, entre os voos dessa companhia */
+    var menor = null;
+    cartoesVoo(sentido).forEach(function (c) {
+      var p = parseFloat(c.dataset.preco);
+      if (c.dataset.programa === prog && !isNaN(p) && (menor == null || p < menor)) menor = p;
+    });
+    return menor;
+  }
+  function pintarComparativo() {
+    if (!CMP || !cmpCaixa) return;
+    var caixa = $('[data-cmp-cartoes]', cmpCaixa), nota = $('[data-cmp-nota]', cmpCaixa);
+    var sentidos = temVolta ? ['ida', 'volta'] : ['ida'];
+    caixa.innerHTML = '';
+    $$('.pv-cia-cartao', cartoesCia).forEach(function (b) {
+      var prog = b.dataset.programa, casa = 0, cia = 0;
+      for (var i = 0; i < sentidos.length; i++) {
+        var m = menorDaCasa(sentidos[i], prog), c = (cmpPrecos[sentidos[i]] || {})[prog];
+        if (m == null || c == null) return;   /* falta um dos dois preços: não compara */
+        casa += m; cia += c;
+      }
+      var dif = (cia - casa) / cia * 100, logo = b.querySelector('.pv-cia-logo');
+      var cartao = document.createElement('article');
+      cartao.className = 'pv-cmp ' + (dif > 0.005 ? 'melhor' : dif < -0.005 ? 'pior' : 'igual');
+      var img = document.createElement('img');
+      img.className = 'pv-cia-logo'; img.src = logo.src; img.alt = logo.alt; img.dataset.cor = logo.dataset.cor || ''; img.draggable = false;
+      var titulo = document.createElement('p');
+      titulo.className = 'pv-cmp-titulo';
+      titulo.textContent = dif > 0.005 ? porCento(dif) + ' mais barato comprando na Mundial Viagens'
+        : dif < -0.005 ? 'Na companhia está ' + porCento(-dif) + ' mais barato' : 'Mesmo preço da companhia';
+      var linha = function (rotulo, valor) {
+        var p = document.createElement('p'), bv = document.createElement('b');
+        p.className = 'pv-cmp-linha'; p.textContent = rotulo + ' '; bv.textContent = reais(valor); p.appendChild(bv);
+        return p;
+      };
+      cartao.appendChild(img); cartao.appendChild(titulo);
+      cartao.appendChild(linha('Preço Mundial Viagens:', casa)); cartao.appendChild(linha('Preço companhia:', cia));
+      caixa.appendChild(cartao);
+    });
+    var tem = caixa.children.length > 0;
+    nota.textContent = tem ? 'Menor preço de cada companhia, por pessoa' + (temVolta ? ', ida e volta somadas' : '') +
+        '. O da companhia vem do Google Flights (1 adulto, só ida' + (temVolta ? ' em cada sentido' : '') + ') e pode não ser do mesmo voo nem ter a mesma bagagem.'
+      : cmpEstado === 'sem_cota' ? 'Sem comparativo com a companhia: as buscas do Google Flights deste mês acabaram.' : '';
+    cmpCaixa.hidden = !tem && !nota.textContent;
+  }
+  function buscarComparativo(pedidos) {   /* uma consulta por sentido, ao mesmo tempo que as companhias */
+    var vez = ++cmpVez;
+    cmpPrecos = {}; cmpEstado = ''; pintarComparativo();
+    if (!CMP || !pedidos) return;
+    pedidos.forEach(function (p) {
+      fetch(CMP.url, { method: 'POST', body: new URLSearchParams(p.dados), headers: { 'x-requested-with': 'fetch' }, credentials: 'same-origin' })
+        .then(function (r) { return r.json(); })
+        .then(function (res) {
+          if (vez !== cmpVez) return;   /* já começou outra busca */
+          if (res.estado === 'ok') cmpPrecos[p.sentido] = res.precos || {}; else cmpEstado = res.estado || '';
+          pintarComparativo();
+        })
+        .catch(function () {});
+    });
+  }
+
   function textoCia(c) {
     if (c.estado === 'buscando') return 'Buscando…';
     if (c.estado === 'ok') return c.voos + (c.voos === 1 ? ' voo' : ' voos') + (c.menor != null ? ' · desde <b>' + reais(c.menor) + '</b>' : '');
@@ -327,7 +391,7 @@
     molde.innerHTML = html;
     var novos = $$('.pv-voo', molde.content);
     novos.forEach(function (c, k) { c.classList.add('chegando'); c.style.setProperty('--i', Math.min(k, 8)); listas[sentido].appendChild(c); });
-    ordenar(sentido); faixaDePreco(); aplicar();
+    ordenar(sentido); faixaDePreco(); aplicar(); pintarComparativo();
     setTimeout(function () { novos.forEach(function (c) { c.classList.remove('chegando'); }); }, 900);
   }
 
@@ -352,6 +416,7 @@
     escondidas = {}; delete fPreco.dataset.mexido; barra.hidden = true; document.body.classList.remove('com-total');
     corpo.hidden = false; mostrarSentido('ida');
     montarCias(plano.companhias);
+    buscarComparativo(plano.comparativo);
     andamento.querySelector('[data-de]').textContent = plano.origem;
     andamento.querySelector('[data-para]').textContent = plano.destino;
     andamento.classList.remove('pronto', 'saindo'); andamento.hidden = false;
@@ -373,7 +438,7 @@
       tituloAnd.textContent = voos ? 'Busca concluída · ' + voos + (voos === 1 ? ' voo encontrado' : ' voos encontrados') : 'Busca concluída · nenhum voo nesta data';
       andamento.classList.add('pronto');
       botao.disabled = false; botao.classList.remove('carregando'); botao.querySelector('span').textContent = 'Buscar voos';
-      aplicar(); escolherMaisBaratos();
+      aplicar(); escolherMaisBaratos(); pintarComparativo();
       IDS = ids;
       if (plano.endereco_base) {
         var q = new URLSearchParams(plano.endereco_base.split('?')[1] || '');
@@ -455,5 +520,5 @@
 
   atualizar();
   if (CFG.auto && form.checkValidity() && form.requestSubmit) setTimeout(function () { form.requestSubmit(); }, 50);
-  if (cartoesVoo().length || BUSCA) { faixaDePreco(); ordenar('ida'); ordenar('volta'); mostrarSentido('ida'); escolherMaisBaratos(); }
+  if (cartoesVoo().length || BUSCA) { faixaDePreco(); ordenar('ida'); ordenar('volta'); mostrarSentido('ida'); escolherMaisBaratos(); pintarComparativo(); }
 })();
