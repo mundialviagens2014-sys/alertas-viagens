@@ -330,6 +330,9 @@ def test_arquivos_da_nuvem_um_computador_por_pessoa():
     assert "navegador" not in mac and "gerente" in mac
     assert mac["gerente"]["environment"]["LIMITE_GB"] == "${LIMITE_GB:-30}"
     assert mac["porteiro"]["environment"]["GERENTE"] == "http://gerente:9200"
+    # 17/12: o comando do Mac baixava o gerente.py novo, mas o gerente seguia com o antigo
+    assert mac["gerente"]["environment"]["VERSAO"] == "${REF:-}"
+    assert servicos["gerente"]["environment"]["VERSAO"] == "${REF:-}"
 
 
 # ---------------------------------------------------------------- Mac: teto de 30 GB (memória e disco)

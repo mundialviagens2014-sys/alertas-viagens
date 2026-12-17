@@ -20,6 +20,8 @@ services:
       MAXIMO: ${MAXIMO:-}
       OCIOSO_MINUTOS: ${OCIOSO_MINUTOS:-30}
       LIMITE_GB: ${LIMITE_GB:-30}
+      # muda a cada versão: o gerente é recriado e lê o gerente.py novo (o Docker não percebe que o arquivo mudou)
+      VERSAO: ${REF:-}
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ./navegadores:${PASTA}/navegadores
