@@ -93,14 +93,17 @@ class DockerFalso:
             filtros = json.loads(parse_qs(url.query)["filters"][0])
             if "com.docker.compose.service=caddy" in filtros.get("label", []):
                 return [{"Id": "caddy1"}]
+            if "com.docker.compose.service=porteiro" in filtros.get("label", []):
+                return [{"Id": "porteiro1"}]
             return [{"Id": nome, "Labels": c["Labels"], "State": "running" if c["Running"] else "exited"}
                     for nome, c in self.conteineres.items()]
         if partes[:2] == ["containers", "create"]:
             nome = parse_qs(url.query)["name"][0]
             self.conteineres[nome] = {"Running": False, "Labels": corpo["Labels"], "Image": self.imagem, "spec": corpo}
             return {"Id": nome}
-        if partes[0] == "containers" and partes[1] == "caddy1":
-            return {"NetworkSettings": {"Networks": {r: {} for r, cs in self.redes.items() if "caddy1" in cs}}}
+        if partes[0] == "containers" and partes[1] in ("caddy1", "porteiro1"):
+            quem = partes[1]
+            return {"NetworkSettings": {"Networks": {r: {} for r, cs in self.redes.items() if quem in cs}}}
         nome = partes[1]
         if metodo == "DELETE":
             self.conteineres.pop(nome, None)
@@ -156,7 +159,8 @@ def test_gerente_cria_um_computador_por_pessoa(ger, monkeypatch, tmp_path):
     docker = ger.docker
     assert ger.garantir(7)["estado"] == "ligando"
     assert docker.conteineres["mvo-pc-u7"]["Running"]
-    assert "caddy1" in docker.redes["mvo-pc-u7"]  # só o Caddy entra na rede da pessoa
+    # na rede da pessoa entram só o Caddy (mostra a tela) e o porteiro (busca a página da tela)
+    assert docker.redes["mvo-pc-u7"] == {"caddy1", "porteiro1"}
     perfil = tmp_path / "navegadores" / "u7" / ".config" / "chromium"
     assert (perfil / "Default" / "Cookies").read_text() == "login da LATAM"  # começa com os logins compartilhados
     assert not (perfil / "SingletonLock").exists()

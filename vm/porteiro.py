@@ -513,7 +513,8 @@ class Porteiro(BaseHTTPRequestHandler):
             status, cabecalhos, corpo = erro.code, erro.headers.items(), erro.read(5_000_000)
         except (OSError, http.client.HTTPException) as erro:
             self._anotar(f"a tela não respondeu: {erro}")
-            return self._responder(502, _pagina("A tela ainda está ligando", "Tente de novo em instantes.",
+            return self._responder(502, _pagina("A tela ainda está ligando",
+                                                f"Tente de novo em instantes. (Detalhe: {str(erro)[:150]})",
                                                 "/", "Tentar de novo", alvo="_self"))
         tipo = dict((k.lower(), v) for k, v in cabecalhos).get("content-type", "")
         if status == 200 and "text/html" in tipo:
@@ -586,8 +587,10 @@ class Porteiro(BaseHTTPRequestHandler):
                 "configura o MVO: dá para apagar downloads antigos ou aumentar o limite. Esta página tenta de novo "
                 "sozinha.", recarregar=60))
         self._anotar(f"computador do usuário {usuario} não ligou: {resultado.get('erro', '')}")
+        motivo = str(resultado.get("erro") or "")[:200]
         self._responder(200, _pagina("O seu computador não ligou",
-                                     "Tente de novo em alguns segundos. Se continuar, avise quem configura o MVO.",
+                                     "Tente de novo em alguns segundos. Se continuar, avise quem configura o MVO."
+                                     + (f" Motivo: {motivo}" if motivo else ""),
                                      "/mvo-conferir", "Tentar de novo"))
 
     def _sair(self, consulta: dict) -> None:

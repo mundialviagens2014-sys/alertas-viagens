@@ -8,8 +8,8 @@ duas pessoas nunca disputam a mesma tela.
   cria; se está desligado, liga. Responde "pronto", "ligando", "lotado" ou "erro".
 - No primeiro uso, o perfil começa como cópia do navegador compartilhado da versão anterior (/opt/mvo-pc/navegador),
   se ele existir: os logins já salvos nos programas continuam valendo para todos.
-- Cada computador fica numa rede só dele (mvo-pc-u<id>), em que só o Caddy entra: um navegador não alcança a tela de
-  outra pessoa, nem o porteiro, nem este gerente.
+- Cada computador fica numa rede só dele (mvo-pc-u<id>), em que só entram o Caddy e o porteiro (que busca a página
+  da tela): um navegador não alcança a tela de outra pessoa, nem este gerente.
 - Quem fecha a tela libera a máquina: sem ninguém conectado por OCIOSO_MINUTOS, o computador é desligado (o perfil
   fica guardado e volta na próxima entrada).
 - Cabem MAXIMO computadores ligados ao mesmo tempo (padrão: um para cada 2,5 GB de memória da máquina).
@@ -353,21 +353,25 @@ class Gerente:
                 "Options": {"com.docker.network.bridge.enable_icc": "true"}}, aceitar=(409,))
         return rede
 
-    def _caddy(self) -> str | None:
+    def _servico(self, servico: str) -> str | None:
         filtro = quote(json.dumps({"label": [f"com.docker.compose.project={self.cfg.projeto}",
-                                             "com.docker.compose.service=caddy"]}))
+                                             f"com.docker.compose.service={servico}"]}))
         itens = self.docker.pedir("GET", f"/containers/json?filters={filtro}") or []
         return itens[0]["Id"] if itens else None
 
     def _ligar_caddy(self, usuario: int) -> None:
-        caddy = self._caddy()
-        if not caddy:
-            raise RuntimeError("O Caddy não está ligado.")
+        """Põe na rede do computador da pessoa quem precisa falar com ele: o Caddy (mostra a tela) e o porteiro (busca
+        a página da tela para acrescentar o script do colar). Nenhum dos dois navega: o navegador não ganha nada."""
         rede = nome_do_computador(usuario)
-        info = self.docker.pedir("GET", f"/containers/{caddy}/json")
-        if rede in (info.get("NetworkSettings", {}).get("Networks") or {}):
-            return
-        self.docker.pedir("POST", f"/networks/{quote(rede)}/connect", {"Container": caddy}, aceitar=(403, 409))
+        for servico in ("caddy", "porteiro"):
+            conteiner = self._servico(servico)
+            if not conteiner:
+                raise RuntimeError(f"O {servico} não está ligado.")
+            info = self.docker.pedir("GET", f"/containers/{conteiner}/json")
+            if rede in (info.get("NetworkSettings", {}).get("Networks") or {}):
+                continue
+            self.docker.pedir("POST", f"/networks/{quote(rede)}/connect", {"Container": conteiner},
+                              aceitar=(403, 409))
 
     def _tcp(self, nome: str) -> str:
         try:
