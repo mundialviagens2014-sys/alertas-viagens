@@ -107,6 +107,10 @@ class ContaPrograma(Base):
     email_programa: Mapped[str | None] = mapped_column(String(160))  # e-mail cadastrado no programa
     codigo_conta: Mapped[str | None] = mapped_column(String(60))
     token_cripto: Mapped[str | None] = mapped_column(Text)  # token para conciliação (com criptografia)
+    # computador virtual: a sessão do site do programa (cookies e localStorage, com criptografia) salva por quem
+    # entrou, para qualquer pessoa entrar de novo sem o código; e quando foi salva (o prazo de acesso conta daí)
+    sessao_cripto: Mapped[str | None] = mapped_column(Text)
+    acesso_em: Mapped[datetime | None] = mapped_column(DateTime)
     # calculados
     saldo: Mapped[int] = mapped_column(Integer, default=0)
     saldo_futuro: Mapped[int] = mapped_column(Integer, default=0)  # lançamentos com data de efetivação futura

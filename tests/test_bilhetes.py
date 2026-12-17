@@ -444,7 +444,7 @@ def test_extensao_nos_arquivos_da_maquina():
     yaml = pytest.importorskip("yaml")
     vm = Path(__file__).resolve().parents[1] / "vm"
     manifesto = json.loads((vm / "extensao" / "manifest.json").read_text(encoding="utf-8"))
-    assert manifesto["manifest_version"] == 3 and set(manifesto["permissions"]) == {"activeTab", "scripting"}
+    assert manifesto["manifest_version"] == 3 and set(manifesto["permissions"]) == {"activeTab", "scripting", "cookies", "storage"}
     assert (vm / "extensao" / "icone.png").exists() and not (vm / "extensao" / "config.json").exists()
     mac = yaml.safe_load((vm / "mac" / "docker-compose.yml").read_text(encoding="utf-8"))["services"]
     assert "navegador" not in mac  # no Mac também é o gerente que cria os navegadores (com a extensão, abaixo)

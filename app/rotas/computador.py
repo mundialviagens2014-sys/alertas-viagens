@@ -184,3 +184,74 @@ async def relato(request: Request, db: Session = Depends(get_db)):
         return JSONResponse({"erro": "relato recusado"}, status_code=403)
     db.commit()
     return {"ok": True}
+
+
+# ---------------------------------------------------------------- menu "Contas" nos sites dos programas (extensão)
+
+
+def _extensao_ok(request: Request, db: Session) -> bool:
+    return computador.extensao_autorizada(db, request.headers.get("x-mvo-chave"))
+
+
+SEM_CHAVE = {"erro": "Chave do computador virtual inválida. Reinstale pelo MVO."}
+
+
+@rotas.get("/api/computador/contas")
+def contas_do_site(request: Request, site: str = "", db: Session = Depends(get_db)):
+    """As contas com login e senha do programa do site aberto (ex.: smiles.com.br → Smiles)."""
+    from ..mvo import contas_site
+
+    if not _extensao_ok(request, db):
+        return JSONResponse(SEM_CHAVE, status_code=403)
+    dados = contas_site.contas_do_site(db, site)
+    if dados["programa"]:
+        registrar(db, None, "computador_contas", "computador",
+                  f"menu Contas no site {site[:80]} ({len(dados['contas'])} contas {dados['programa']})", ip_de(request))
+        db.commit()
+    return JSONResponse(dados, headers=SEM_CACHE)
+
+
+@rotas.get("/api/computador/contas/{conta_id}/sessao")
+def sessao_da_conta(conta_id: int, request: Request, site: str = "", db: Session = Depends(get_db)):
+    """A sessão salva da conta, para o navegador entrar sem o código."""
+    from ..mvo import contas_site
+
+    if not _extensao_ok(request, db):
+        return JSONResponse(SEM_CHAVE, status_code=403)
+    conta = contas_site.conta_do_site(db, conta_id, site)
+    sessao = contas_site.ler_sessao(conta) if conta else None
+    if not sessao:
+        return JSONResponse({"erro": "Esta conta ainda não tem acesso salvo."}, status_code=404)
+    registrar(db, None, "computador_conta", f"conta:{conta.id}",
+              f"entrou com o acesso salvo ({conta.programa} · {conta.colaborador.nome})", ip_de(request))
+    db.commit()
+    return JSONResponse({**sessao, "dias": contas_site.dias_restantes(conta)}, headers=SEM_CACHE)
+
+
+@rotas.post("/api/computador/contas/{conta_id}/sessao")
+async def salvar_sessao_da_conta(conta_id: int, request: Request, db: Session = Depends(get_db)):
+    """Quem entrou na conta salva o acesso: a sessão vai para a conta e o prazo (20 dias) começa."""
+    from ..mvo import contas_site
+
+    if not _extensao_ok(request, db):
+        return JSONResponse(SEM_CHAVE, status_code=403)
+    tamanho = request.headers.get("content-length", "")
+    if not tamanho.isdigit() or int(tamanho) > 600_000:
+        return JSONResponse({"erro": "Sessão grande demais."}, status_code=413)
+    try:
+        corpo = await request.json()
+    except ValueError:
+        corpo = None
+    if not isinstance(corpo, dict):
+        return JSONResponse({"erro": "Pedido inválido."}, status_code=400)
+    conta = contas_site.conta_do_site(db, conta_id, str(corpo.get("site") or ""))
+    if not conta:
+        return JSONResponse({"erro": "Esta conta não é do site aberto."}, status_code=404)
+    try:
+        dias = contas_site.salvar_sessao(conta, corpo)
+    except ValueError as erro:
+        return JSONResponse({"erro": str(erro)}, status_code=400)
+    registrar(db, None, "computador_conta", f"conta:{conta.id}",
+              f"salvou o acesso ({conta.programa} · {conta.colaborador.nome}): {dias} dias", ip_de(request))
+    db.commit()
+    return {"ok": True, "dias": dias}

@@ -584,6 +584,12 @@ def main() -> None:
     _anotar(f"gerente no ar na porta {porta} · até {cfg.maximo} computadores ligados · desliga após "
             f"{cfg.ocioso // 60} min sem uso · "
             f"{f'teto de {cfg.limite_gb} GB (memória e disco)' if cfg.limite_gb else 'sem teto de disco'} · {cfg.imagem}")
+    try:  # os navegadores por conta de uma versão de teste (17/12): saem da memória (os perfis ficam no disco)
+        filtro = quote(json.dumps({"label": ["mvo-pc.conta"]}))
+        for item in gerente.docker.pedir("GET", f"/containers/json?all=1&filters={filtro}") or []:
+            gerente.docker.pedir("DELETE", f"/containers/{item['Id']}?force=1", aceitar=(404,))
+    except Exception as erro:  # noqa: BLE001
+        _anotar(f"não consegui apagar os navegadores antigos: {erro}")
     threading.Thread(target=gerente.vigiar_sempre, args=(threading.Event(),), daemon=True).start()
     Servidor(("0.0.0.0", porta), gerente).serve_forever()
 

@@ -68,3 +68,73 @@ chrome.action.onClicked.addListener(async (aba) => {
     await aviso(aba.id, "Não consegui falar com o MVO. Confira a internet e tente de novo.", false);
   }
 });
+
+// ---------------------------------------------------------------- menu "Contas" (contas.js, nos sites dos programas)
+// O contas.js roda na página da companhia e pede aqui o que precisa do MVO e dos cookies: a página não alcança o MVO
+// (outro endereço) nem os cookies protegidos (HttpOnly) do próprio site.
+
+async function mvo(cfg, caminho, opcoes = {}) {
+  const resposta = await fetch(cfg.url + caminho, {
+    ...opcoes,
+    headers: { "Content-Type": "application/json", "X-Mvo-Chave": cfg.chave, ...(opcoes.headers || {}) },
+  });
+  const dados = await resposta.json().catch(() => ({}));
+  if (!resposta.ok) throw new Error(dados.erro || `O MVO respondeu ${resposta.status}.`);
+  return dados;
+}
+
+// todos os cookies dos domínios do programa (ex.: smiles.com.br e voegol.com.br)
+async function cookiesDe(dominios) {
+  const vistos = new Map();
+  for (const dominio of dominios) {
+    for (const c of await chrome.cookies.getAll({ domain: dominio })) {
+      vistos.set(`${c.domain}|${c.path}|${c.name}|${c.storeId}`, c);
+    }
+  }
+  return [...vistos.values()];
+}
+
+function urlDoCookie(c) {
+  return `${c.secure ? "https" : "http"}://${c.domain.replace(/^\./, "")}${c.path || "/"}`;
+}
+
+async function trocarCookies(dominios, novos) {
+  for (const c of await cookiesDe(dominios)) {
+    await chrome.cookies.remove({ url: urlDoCookie(c), name: c.name, storeId: c.storeId }).catch(() => {});
+  }
+  let postos = 0;
+  for (const c of novos) {
+    const cookie = { url: urlDoCookie(c), name: c.name, value: c.value, path: c.path || "/", secure: !!c.secure,
+                     httpOnly: !!c.httpOnly };
+    if (!c.hostOnly) cookie.domain = c.domain;
+    if (c.sameSite && c.sameSite !== "unspecified") cookie.sameSite = c.sameSite;
+    if (!c.session && c.expirationDate) cookie.expirationDate = c.expirationDate;
+    if (await chrome.cookies.set(cookie).catch(() => null)) postos += 1;
+  }
+  return postos;
+}
+
+chrome.runtime.onMessage.addListener((pedido, remetente, responder) => {
+  (async () => {
+    const cfg = await configuracao();
+    if (!cfg.url || !cfg.chave) throw new Error("Extensão sem configuração: reinstale o computador virtual pelo MVO.");
+    const site = new URL(remetente.url || remetente.tab.url).hostname;
+    if (pedido.tipo === "contas") {
+      return mvo(cfg, `/api/computador/contas?site=${encodeURIComponent(site)}`);
+    }
+    if (pedido.tipo === "entrar") {  // a sessão salva da conta: troca os cookies do site pelos dela
+      const sessao = await mvo(cfg, `/api/computador/contas/${pedido.id}/sessao?site=${encodeURIComponent(site)}`);
+      const postos = await trocarCookies(pedido.dominios, sessao.cookies || []);
+      return { postos, local: sessao.local || {}, dias: sessao.dias };
+    }
+    if (pedido.tipo === "salvar") {  // quem entrou salva o acesso para os outros (e o prazo começa)
+      const cookies = (await cookiesDe(pedido.dominios)).map(c => ({
+        name: c.name, value: c.value, domain: c.domain, path: c.path, secure: c.secure, httpOnly: c.httpOnly,
+        hostOnly: c.hostOnly, session: c.session, sameSite: c.sameSite, expirationDate: c.expirationDate }));
+      return mvo(cfg, `/api/computador/contas/${pedido.id}/sessao`, {
+        method: "POST", body: JSON.stringify({ site, cookies, local: pedido.local || {} }) });
+    }
+    throw new Error("Pedido desconhecido.");
+  })().then(dados => responder({ ok: true, dados }), erro => responder({ ok: false, erro: String(erro.message || erro) }));
+  return true;  // responde depois (assíncrono)
+});

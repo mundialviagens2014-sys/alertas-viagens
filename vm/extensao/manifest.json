@@ -1,12 +1,67 @@
 {
   "manifest_version": 3,
-  "name": "Enviar reserva ao MVO",
-  "version": "1.0.0",
-  "description": "Manda a reserva aberta nesta aba (LATAM, GOL, Azul…) para o MVO gerar o bilhete.",
-  "icons": {"48": "icone.png", "128": "icone.png"},
-  "action": {"default_title": "Enviar reserva ao MVO (Alt+Shift+M)", "default_icon": "icone.png"},
-  "commands": {"_execute_action": {"suggested_key": {"default": "Alt+Shift+M"}}},
-  "background": {"service_worker": "fundo.js"},
-  "permissions": ["activeTab", "scripting"],
-  "host_permissions": ["https://*/*"]
+  "name": "MVO no computador virtual",
+  "version": "1.1.0",
+  "description": "Contas dos programas (login, senha e acesso salvo) nos sites das companhias, e o envio da reserva ao MVO.",
+  "icons": {
+    "48": "icone.png",
+    "128": "icone.png"
+  },
+  "action": {
+    "default_title": "Enviar reserva ao MVO (Alt+Shift+M)",
+    "default_icon": "icone.png"
+  },
+  "commands": {
+    "_execute_action": {
+      "suggested_key": {
+        "default": "Alt+Shift+M"
+      }
+    }
+  },
+  "background": {
+    "service_worker": "fundo.js"
+  },
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "cookies",
+    "storage"
+  ],
+  "host_permissions": [
+    "https://*/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "https://*.smiles.com.br/*",
+        "https://*.voegol.com.br/*",
+        "https://*.latam.com/*",
+        "https://*.latamairlines.com/*",
+        "https://*.voeazul.com.br/*",
+        "https://*.tudoazul.com/*",
+        "https://*.azulfidelidade.com.br/*",
+        "https://*.flytap.com/*",
+        "https://*.aa.com/*",
+        "https://*.iberia.com/*",
+        "https://*.livelo.com.br/*",
+        "https://*.esfera.com.vc/*",
+        "https://smiles.com.br/*",
+        "https://voegol.com.br/*",
+        "https://latam.com/*",
+        "https://latamairlines.com/*",
+        "https://voeazul.com.br/*",
+        "https://tudoazul.com/*",
+        "https://azulfidelidade.com.br/*",
+        "https://flytap.com/*",
+        "https://aa.com/*",
+        "https://iberia.com/*",
+        "https://livelo.com.br/*",
+        "https://esfera.com.vc/*"
+      ],
+      "js": [
+        "contas.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
 }
