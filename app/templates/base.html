@@ -289,23 +289,46 @@
     });
   });
   // Campos de arquivo: viram uma área tracejada (clicar ou arrastar) que mostra o nome do arquivo escolhido
+  const textoArquivo = '<b>Clique para escolher</b> ou arraste o arquivo aqui';
+  const textoColar = '<b>Clique para escolher</b>, arraste o arquivo ou <b>cole o print (Ctrl+V)</b>';
   document.querySelectorAll('input[type=file]:not([hidden])').forEach((campo) => {
     if (campo.closest('.area-arquivo')) return;
     const area = document.createElement('div'); area.className = 'area-arquivo';
     const tipos = campo.dataset.tipos || (campo.accept || '').split(',').map((t) => t.trim().replace(/^image\//, '.').replace('jpeg', 'jpg')).filter(Boolean).join(', ');
     area.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4m0 0-4 4m4-4 4 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M5 14v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>'
-      + '<span class="area-texto"><b>Clique para escolher</b> ou arraste o arquivo aqui</span>'
+      + '<span class="area-texto">' + (campo.hasAttribute('data-colar') ? textoColar : textoArquivo) + '</span>'
       + (tipos ? '<small class="area-tipos">' + tipos + '</small>' : '') + '<span class="area-nome" hidden></span>';
     campo.before(area); area.append(campo);
     const nome = area.querySelector('.area-nome'); const texto = area.querySelector('.area-texto');
     campo.addEventListener('change', () => {
       const f = campo.files && campo.files[0];
-      texto.innerHTML = f ? '<b>Arquivo escolhido</b> · clique ou arraste outro para trocar' : '<b>Clique para escolher</b> ou arraste o arquivo aqui';
+      texto.innerHTML = f ? '<b>Arquivo escolhido</b> · ' + (campo.hasAttribute('data-colar') ? 'clique, arraste ou cole outro para trocar' : 'clique ou arraste outro para trocar')
+        : (campo.hasAttribute('data-colar') ? textoColar : textoArquivo);
       area.classList.toggle('escolhido', !!f); nome.hidden = !f;
       nome.textContent = f ? f.name + ' · ' + (f.size > 1048576 ? (f.size / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(f.size / 1024)) + ' KB') : '';
     });
     ['dragenter', 'dragover'].forEach((t) => area.addEventListener(t, () => area.classList.add('arrastando')));
     ['dragleave', 'drop'].forEach((t) => area.addEventListener(t, () => area.classList.remove('arrastando')));
+  });
+  // Campos com data-colar: o print copiado (Win+Shift+S, PrtSc, "Copiar imagem") vai para o campo com Ctrl+V
+  const camposColar = [...document.querySelectorAll('input[type=file][data-colar]')];
+  if (camposColar.length) document.addEventListener('paste', (e) => {
+    if (e.target.closest && e.target.closest('input:not([type=file]), textarea, [contenteditable=""], [contenteditable=true]')) return;
+    const aceita = (campo, f) => (campo.accept || '').split(',').map((t) => t.trim()).filter(Boolean)
+      .some((t) => t === f.type || (t.endsWith('/*') && f.type.startsWith(t.slice(0, -1))) || (t.startsWith('.') && f.name.toLowerCase().endsWith(t))) || !campo.accept;
+    let arquivos = [...((e.clipboardData || {}).files || [])];
+    if (!arquivos.length) return;
+    const campo = camposColar.find((c) => c.offsetParent !== null && !c.disabled && aceita(c, arquivos[0]));
+    if (!campo) return;
+    e.preventDefault();
+    let f = arquivos[0];
+    if (f.type.startsWith('image/') && /^image\.\w+$/i.test(f.name || 'image.png')) {   // print colado chega como image.png
+      const agora = new Date(), dois = (n) => String(n).padStart(2, '0');
+      f = new File([f], 'print-' + agora.getFullYear() + dois(agora.getMonth() + 1) + dois(agora.getDate()) + '-' + dois(agora.getHours()) + dois(agora.getMinutes()) + dois(agora.getSeconds()) + '.' + (f.type.split('/')[1] || 'png').replace('jpeg', 'jpg'), { type: f.type });
+    }
+    const dt = new DataTransfer(); dt.items.add(f); campo.files = dt.files;
+    campo.dispatchEvent(new Event('change', { bubbles: true }));
+    campo.closest('.area-arquivo')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   });
   // Navegadores sem pré-carregamento (Firefox, Safari): ao parar o mouse num link interno, já baixa a página seguinte
   if (!(HTMLScriptElement.supports && HTMLScriptElement.supports('speculationrules'))) {
