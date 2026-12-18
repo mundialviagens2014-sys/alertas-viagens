@@ -1480,6 +1480,21 @@ class Recebimento(Base):
         return f"{self.id:05d}" if self.id else ""
 
 
+class PixStone(Base):
+    """Um Pix recebido na conta Stone, do arquivo diário da API de Conciliação (chega na manhã seguinte). Serve para
+    conferir os comprovantes: o identificador (E2E) do comprovante tem que estar aqui, com o mesmo valor."""
+    __tablename__ = "pix_stone"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    e2e: Mapped[str] = mapped_column(String(40), unique=True, index=True)
+    dia: Mapped[date] = mapped_column(Date, index=True)          # o dia do arquivo (data de referência)
+    centavos: Mapped[int] = mapped_column(Integer, default=0)    # valor pago
+    cancelado: Mapped[int] = mapped_column(Integer, default=0)   # devolvido / cancelado, em centavos
+    horario: Mapped[str | None] = mapped_column(String(40))
+    pagador: Mapped[str | None] = mapped_column(String(160))
+    criado_em: Mapped[datetime] = mapped_column(DateTime, default=agora)
+
+
 class RecebimentoItem(Base):
     """A parte de um recebimento que quita (toda ou em parte) uma emissão."""
 

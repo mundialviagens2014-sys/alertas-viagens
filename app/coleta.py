@@ -230,6 +230,17 @@ def telegram_vendas_intervalo() -> int:
     return INTERVALO_SEGUNDOS
 
 
+def _stone_arquivos() -> int:
+    """Pede à Stone o arquivo de Pix dos dias que ainda não chegaram (a Stone gera depois das 3h); o aviso com o link
+    chega no webhook e os comprovantes que esperavam são conferidos."""
+    from .mvo import stone_arquivo
+
+    with SessionLocal() as db:
+        pedidos = stone_arquivo.pedir_pendentes(db)
+        db.commit()
+    return len(pedidos)
+
+
 def iniciar_agendador():
     """Agenda as coletas dentro do processo do site (COLETA_AUTOMATICA=true)."""
     from apscheduler.schedulers.background import BackgroundScheduler
@@ -260,6 +271,8 @@ def iniciar_agendador():
     agendador.add_job(_instagram, "interval", minutes=5, id="instagram", max_instances=1, coalesce=True)
     # pontos com data futura (ex.: bônus que cai no dia 15) entram no saldo na data
     agendador.add_job(_atualizar_saldos_do_dia, "cron", hour=0, minute=5, id="saldos", max_instances=1, coalesce=True)
+    # Pix da Stone (API de Conciliação): o arquivo do dia anterior fica pronto depois das 3h; tenta de hora em hora
+    agendador.add_job(_stone_arquivos, "cron", hour="3-12", minute=20, id="stone_pix", max_instances=1, coalesce=True)
     agendador.start()
     global _agendador
     _agendador = agendador

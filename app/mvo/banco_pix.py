@@ -14,6 +14,8 @@ Inter (conta PJ): Internet Banking → Soluções para sua empresa → Nova inte
 certificado (.crt) + chave (.key) + Client ID + Client Secret. Autorização OAuth com certificado (mTLS).
 Stone (conta PJ): aplicação no portal de Open Banking da Stone, com a chave PÚBLICA que o MVO gera aqui; a Stone dá o
 Client ID. Autorização: JWT assinado com a chave privada (RS256, client_assertion), realm "stone_bank".
+Stone pelo arquivo do dia ("stone_arquivo", app/mvo/stone_arquivo.py): chave da API de Conciliação do Portal Stone;
+a confirmação chega na manhã seguinte (até lá o comprovante fica "aguardando").
 """
 from __future__ import annotations
 
@@ -43,7 +45,7 @@ STONE_BASE = "https://api.openbank.stone.com.br"
 STONE_TOKEN = "https://accounts.openbank.stone.com.br/auth/realms/stone_bank/protocol/openid-connect/token"
 STONE_AUD = "https://accounts.openbank.stone.com.br/auth/realms/stone_bank"
 
-BANCOS = {"inter": "Banco Inter", "stone": "Stone"}
+BANCOS = {"inter": "Banco Inter", "stone": "Stone", "stone_arquivo": "Stone"}
 CAMPOS = {"inter": ("client_id", "segredo", "certificado", "chave", "conta", "recebedor", "testado_em", "teste"),
           "stone": ("client_id", "chave", "publica", "conta", "recebedor", "testado_em", "teste")}
 AVISO_FALSO = ("Pode ser comprovante falso, Pix devolvido ou pagamento para outra conta: confira no extrato antes de "
@@ -56,12 +58,12 @@ class ErroBanco(Exception):
 
 @dataclass
 class Conferencia:
-    situacao: str            # confirmado | nao_encontrado | divergente | erro | sem_banco
+    situacao: str            # confirmado | nao_encontrado | divergente | aguardando | erro | sem_banco
     texto: str = ""
     valor: float | None = None
     horario: str | None = None
     pagador: str | None = None
-    banco: str = ""          # inter | stone
+    banco: str = ""          # inter | stone | stone_arquivo
 
     @property
     def confirmado(self) -> bool:
@@ -79,6 +81,9 @@ def _chave_config(qual: str) -> str:
 
 
 def ler_config(db: Session, qual: str = "inter") -> dict:
+    if qual == "stone_arquivo":
+        from . import stone_arquivo
+        return stone_arquivo.ler_config(db)
     try:
         bruto = json.loads(ler_estado(db, _chave_config(qual)) or "{}")
     except ValueError:
@@ -89,6 +94,9 @@ def ler_config(db: Session, qual: str = "inter") -> dict:
 def configurado(db: Session, qual: str | None = None) -> bool:
     if qual is None:
         return any(configurado(db, q) for q in BANCOS)
+    if qual == "stone_arquivo":
+        from . import stone_arquivo
+        return stone_arquivo.configurado(db)
     c = ler_config(db, qual)
     if qual == "inter":
         return bool(c["client_id"] and c["segredo"] and c["certificado"] and c["chave"])
@@ -164,6 +172,9 @@ def gerar_chave_stone(db: Session) -> str:
 
 
 def desligar(db: Session, qual: str = "inter") -> None:
+    if qual == "stone_arquivo":
+        from . import stone_arquivo
+        return stone_arquivo.desligar(db)
     _tokens.pop(f"{qual}:{ler_config(db, qual)['client_id']}", None)
     gravar_estado(db, _chave_config(qual), "{}")
 
@@ -364,7 +375,7 @@ def qual_conferir(db: Session, lido: dict, conta: str | None) -> list[str]:
     escrito = _liso(r.banco) if r else ""
     livres = [q for q in bancos if not ler_config(db, q)["recebedor"]]
     if escrito:
-        return [q for q in livres if q in escrito]
+        return [q for q in livres if q.split("_")[0] in escrito]
     return livres
 
 
@@ -375,7 +386,7 @@ def deve_conferir(db: Session, lido: dict, conta: str | None) -> bool:
 def conferir_em(db: Session, bancos: list[str], e2e: str | None, valor: float | None, dia: date | None) -> Conferencia:
     """Pergunta a cada banco da lista; vale o primeiro que achar o Pix. Ninguém achou: o pior resultado."""
     resultados = [conferir(db, e2e, valor, dia, qual=q) for q in bancos]
-    for situacao in ("confirmado", "divergente", "nao_encontrado", "erro"):
+    for situacao in ("confirmado", "divergente", "aguardando", "nao_encontrado", "erro"):
         achados = [r for r in resultados if r.situacao == situacao]
         if not achados:
             continue
@@ -399,6 +410,9 @@ def conferir(db: Session, e2e: str | None, valor: float | None, dia: date | None
     if not re.fullmatch(r"[A-Z][A-Z0-9]{31}", alvo):
         return Conferencia("erro", "O identificador do Pix lido no comprovante não está completo (são 32 letras e "
                                    "números, começando com E): não deu para perguntar ao banco.", banco=qual)
+    if qual == "stone_arquivo":
+        from . import stone_arquivo
+        return stone_arquivo.conferir(db, alvo, valor, dia)
 
     def achar_inter(cliente: _Cliente) -> dict | None:
         r = cliente.get(f"/pix/v2/pix/{alvo}")

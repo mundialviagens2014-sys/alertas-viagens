@@ -6,7 +6,8 @@ import re
 from datetime import date, datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import HTMLResponse, Response
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import HTMLResponse, JSONResponse, Response
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
@@ -18,7 +19,7 @@ from ..models import Cliente, Usuario, novo_token
 from ..models_mvo import (FORMAS_RECEBIMENTO, STATUS_COBRANCA, TIPOS_COBRANCA, Agencia, Cobranca, CobrancaItem,
                           Emissao)
 from ..mvo import cobrancas as cb
-from ..mvo import banco_pix, pix
+from ..mvo import banco_pix, pix, stone_arquivo
 from ..mvo.contas import ErroMVO, registrar
 from ..mvo.emissoes import opcoes_contas_recebedoras, pode_abrir as pode_abrir_emissao, so_as_visiveis
 from ..permissoes import pode
@@ -116,7 +117,8 @@ def tela_recebimento(request: Request, db: Session = Depends(get_db), usuario: U
     return render(request, "mvo/cobranca_recebimento.html", usuario, pagina="cobrancas", config=config,
                   tipos_chave=pix.TIPOS_CHAVE, vazias=max(1, 3 - len(config["recebedores"])), exemplo=exemplo,
                   whatsapp=whatsapp_agencia(db), inter=banco_pix.ler_config(db), inter_ligado=banco_pix.configurado(db, "inter"),
-                  stone=banco_pix.ler_config(db, "stone"), stone_ligado=banco_pix.configurado(db, "stone"))
+                  stone=banco_pix.ler_config(db, "stone"), stone_ligado=banco_pix.configurado(db, "stone"),
+                  stone_arq=stone_arquivo.ler_config(db), stone_arq_ligado=stone_arquivo.configurado(db))
 
 
 async def _texto_do_arquivo(form, campo: str) -> str:
@@ -182,6 +184,82 @@ async def salvar_stone(request: Request, db: Session = Depends(get_db), usuario:
         db.commit()
         avisar(request, str(erro), "erro")
     return voltar("/cobrancas/recebimento#stone")
+
+
+@rotas.post("/cobrancas/recebimento/stone-arquivo")
+async def salvar_stone_arquivo(request: Request, db: Session = Depends(get_db),
+                               usuario: Usuario = Depends(pode_configurar)):
+    """Stone pela API de Conciliação: a chave do Portal Stone e o CNPJ. Salvar cadastra o aviso (webhook) e já pede o
+    arquivo de ontem."""
+    form = await request.form()
+    acao = str(form.get("acao") or "")
+    destino = "/cobrancas/recebimento#stone-arquivo"
+    if acao == "desligar":
+        stone_arquivo.desligar(db)
+        registrar(db, usuario, "financeiro_banco_config", "banco:stone_arquivo", "Stone (arquivo) desligada",
+                  ip_de(request))
+        db.commit()
+        avisar(request, "Stone desligada: os comprovantes da Stone não são mais conferidos.", "alerta")
+        return voltar(destino)
+    try:
+        if acao == "pedir":
+            if not stone_arquivo.configurado(db):
+                raise stone_arquivo.ErroStone("Salve a chave e o CNPJ primeiro.")
+            ontem = date.today() - timedelta(days=1)
+            await run_in_threadpool(stone_arquivo.pedir_arquivo, db, ontem)
+            db.commit()
+            avisar(request, f"Pedido o arquivo dos Pix de {ontem:%d/%m}: a Stone manda em até 30 minutos e o MVO "
+                            "confere sozinho os comprovantes que esperavam.")
+            return voltar(destino)
+        stone_arquivo.gravar(db, str(form.get("chave") or ""), str(form.get("documento") or ""),
+                             str(form.get("recebedor") or ""))
+        db.commit()
+        if not stone_arquivo.configurado(db):
+            avisar(request, "Salvo. Falta a chave ou o CNPJ para ligar a Stone.", "alerta")
+            return voltar(destino)
+        try:
+            # em outra thread: a Stone testa o aviso na mesma hora, e o MVO precisa estar livre para responder
+            await run_in_threadpool(stone_arquivo.cadastrar_aviso, db, endereco_site(request))
+            ontem = date.today() - timedelta(days=1)
+            await run_in_threadpool(stone_arquivo.pedir_arquivo, db, ontem)
+            texto = (f"Stone ligada: aviso cadastrado e pedido o arquivo dos Pix de {ontem:%d/%m} (chega em até 30 "
+                     "minutos). Daqui em diante, todo dia depois das 3h o MVO confere os comprovantes do dia anterior.")
+        except stone_arquivo.ErroStone as erro:
+            texto = f"Falhou: {erro}"
+        c = stone_arquivo.ler_config(db)
+        c["testado_em"], c["teste"] = datetime.now().strftime("%d/%m/%Y %H:%M"), texto[:300]
+        stone_arquivo._gravar(db, c)
+        registrar(db, usuario, "financeiro_banco_config", "banco:stone_arquivo", "Stone (arquivo) configurada",
+                  ip_de(request))
+        db.commit()
+        avisar(request, texto, "erro" if texto.startswith("Falhou") else "ok")
+    except stone_arquivo.ErroStone as erro:
+        db.commit()
+        avisar(request, str(erro), "erro")
+    return voltar(destino)
+
+
+@rotas.post("/api/stone/pix/{token}")
+async def aviso_stone(token: str, request: Request, db: Session = Depends(get_db)):
+    """O webhook da Stone (sem login; o endereço tem o segredo deste MVO). Responde na hora (a Stone espera 3 a 5 s) e
+    baixa o arquivo em segundo plano."""
+    c = stone_arquivo.ler_config(db)
+    if not stone_arquivo.configurado(db) or not stone_arquivo.token_confere(c, token):
+        return JSONResponse({"erro": "não encontrado"}, status_code=404)
+    tamanho = request.headers.get("content-length", "")
+    if tamanho.isdigit() and int(tamanho) > 20000:
+        return JSONResponse({"erro": "grande demais"}, status_code=413)
+    try:
+        dados = await request.json()
+    except ValueError:
+        return JSONResponse({"erro": "json inválido"}, status_code=400)
+    try:
+        aviso = stone_arquivo.ler_aviso(db, dados)
+    except stone_arquivo.ErroStone as erro:
+        return JSONResponse({"erro": str(erro)}, status_code=400)
+    if aviso is not None:
+        stone_arquivo.processar_em_fundo(*aviso)
+    return {"ok": True}
 
 
 @rotas.post("/cobrancas/recebimento")

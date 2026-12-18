@@ -82,8 +82,41 @@
   </form>
 </section>
 
+<section class="cartao" id="stone-arquivo" style="margin-top:1.25rem">
+  <h2>Conferir os Pix da Stone (no dia seguinte) {% if stone_arq_ligado %}<span class="etiqueta">ligado</span>{% else %}<span class="etiqueta revisar">desligado</span>{% endif %}</h2>
+  <p class="ajuda" style="margin-top:0">Com a chave da <b>API de Conciliação</b> da Stone, o MVO confere os comprovantes dos Pix que caem na conta Stone. A Stone só entrega os Pix do dia <b>na manhã seguinte (depois das 3h)</b>: até lá o comprovante fica “aguardando a Stone” e depois vira confirmado ou não encontrado, sozinho.</p>
+  <details{% if not stone_arq_ligado %} open{% endif %}><summary>Como ligar (uma vez)</summary>
+    <ol class="ajuda">
+      <li>No <b>Portal Stone</b> (conta.stone.com.br), com o login do titular: <b>Perfil → Chaves de Autenticação → Criar chave</b> → local de integração <b>“API de Conciliação Stone”</b>.</li>
+      <li>Copie a chave criada e cole abaixo, com o <b>CNPJ</b> da conta Stone.</li>
+      <li>Clique em <b>Salvar e ligar</b>: o MVO cadastra o aviso na Stone e já pede o arquivo de ontem.</li>
+    </ol>
+  </details>
+  <form method="post" action="/cobrancas/recebimento/stone-arquivo">
+    <div class="campos">
+      <div><label for="stone-arq-chave">Chave da API de Conciliação</label><input id="stone-arq-chave" name="chave" type="password" autocomplete="new-password" spellcheck="false" placeholder="{{ '•••••••• (guardada; em branco mantém)' if stone_arq.chave else 'cole a chave do Portal Stone' }}"></div>
+      <div><label for="stone-arq-doc">CNPJ da conta Stone</label><input id="stone-arq-doc" name="documento" value="{{ stone_arq.documento }}" inputmode="numeric" placeholder="só números"></div>
+      <div><label for="stone-arq-recebedor">Qual conta de recebimento é a da Stone</label>
+        <select id="stone-arq-recebedor" name="recebedor"><option value="">As que dizem “Stone” no banco</option>
+          {% for r in config.recebedores %}<option value="{{ r.nome }}" {{ 'selected' if stone_arq.recebedor == r.nome }}>{{ r.nome }}{% if r.banco %} · {{ r.banco }}{% endif %}</option>{% endfor %}
+        </select></div>
+    </div>
+    {% if stone_arq.testado_em %}<p class="aviso {{ 'alerta' if stone_arq.teste.startswith('Falhou') else 'ok' }}">Último teste ({{ stone_arq.testado_em }}): {{ stone_arq.teste }}</p>{% endif %}
+    {% if stone_arq.dias %}
+    <details style="margin:.5rem 0"><summary>Arquivos da Stone (últimos dias)</summary>
+      <ul class="ajuda">{% for dia, d in stone_arq.dias|dictsort|reverse %}{% if loop.index <= 10 %}
+        <li>{{ dia[8:10] }}/{{ dia[5:7] }}: {{ {"recebido": "recebido", "pedido": "pedido, esperando a Stone", "esperando": "na fila", "erro": "falhou"}.get(d.s, d.s) }}{% if d.n is defined %} ({{ d.n }} Pix){% endif %}{% if d.erro %}: {{ d.erro }}{% endif %} · {{ d.em }}</li>
+      {% endif %}{% endfor %}</ul>
+    </details>
+    {% endif %}
+    <div class="acoes"><button class="btn primario">Salvar e ligar</button>
+      {% if stone_arq_ligado %}<button class="btn" name="acao" value="pedir" formnovalidate>Pedir o arquivo de ontem agora</button>
+      <button class="btn perigo" name="acao" value="desligar" formnovalidate>Desligar</button>{% endif %}</div>
+  </form>
+</section>
+
 <section class="cartao" id="stone" style="margin-top:1.25rem">
-  <h2>Conferir os Pix no banco (Stone) {% if stone_ligado %}<span class="etiqueta">ligado</span>{% else %}<span class="etiqueta revisar">desligado</span>{% endif %}</h2>
+  <h2>Conferir os Pix da Stone na hora (API Open Banking) {% if stone_ligado %}<span class="etiqueta">ligado</span>{% else %}<span class="etiqueta revisar">desligado</span>{% endif %}</h2>
   <p class="ajuda" style="margin-top:0">O mesmo que o Inter, para os Pix que caem na conta <b>Stone</b> (conta PJ). A Stone libera o acesso à API pelo portal de Open Banking dela: se não aparecer a opção, peça ao atendimento da Stone o acesso à “API Open Banking” da conta.</p>
   <details{% if not stone_ligado %} open{% endif %}><summary>Como ligar a Stone (uma vez)</summary>
     <ol class="ajuda">
