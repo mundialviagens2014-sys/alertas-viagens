@@ -46,7 +46,7 @@
   {% for c in estados %}
   <button type="button" class="pv-cia-cartao ht-prov-cartao" data-programa="{{ c.provedor }}" data-estado="{{ c.estado }}" aria-pressed="true">
     <span class="ht-prov-topo"><img class="pv-cia-logo" src="{{ c.logo }}?v={{ versao }}" alt="" data-cor="{{ c.cor }}" draggable="false"><span class="ht-prov-nome">{{ c.nome }}</span></span>
-    <span class="pv-cia-status"><span class="pt-giro" aria-hidden="true"></span><span data-status>{% if c.estado == "ok" %}{{ c.hoteis }} hote{{ 'l' if c.hoteis == 1 else 'is' }}{% if c.menor %} · desde <b>{{ c.menor|pontos }} pts</b>{% endif %}{% else %}Sem hotel nessas datas{% endif %}</span></span>
+    <span class="pv-cia-status"><span class="pt-giro" aria-hidden="true"></span><span data-status>{% if c.estado == "ok" %}{{ c.hoteis }} hote{{ 'l' if c.hoteis == 1 else 'is' }}{% if c.menor %} · desde <b>{{ c.menor|pontos }} pts</b>{% endif %}{% elif c.estado == "erro" %}Voltou vazio, com demora: falha do provedor (nada cobrado){% else %}Sem hotel nessas datas{% endif %}</span></span>
   </button>
   {% endfor %}
 </div>

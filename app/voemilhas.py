@@ -481,14 +481,32 @@ def _chave(tipo: str, parametros: dict) -> str:
 
 
 def _guardada(db: Session, tipo: str, chave: str, minutos: int) -> BuscaVoeMilhas | None:
-    """A mesma busca feita há pouco e que deu certo: serve de novo, sem gastar crédito."""
+    """A mesma busca feita há pouco e que deu certo: serve de novo, sem gastar crédito. Só a que trouxe resultado:
+    a vazia (ou com o provedor fora do ar) não custou nada e é consultada de novo (18/12: a Azul falhava e o MVO
+    repetia a resposta vazia por 20 minutos)."""
     if minutos <= 0:
         return None
     desde = datetime.now() - timedelta(minutes=minutos)
     return db.scalars(select(BuscaVoeMilhas).where(
         BuscaVoeMilhas.tipo == tipo, BuscaVoeMilhas.chave == chave, BuscaVoeMilhas.erro.is_(None),
-        BuscaVoeMilhas.resposta.is_not(None), BuscaVoeMilhas.criado_em >= desde)
+        BuscaVoeMilhas.resposta.is_not(None), BuscaVoeMilhas.criado_em >= desde, BuscaVoeMilhas.resultados > 0)
         .order_by(BuscaVoeMilhas.id.desc())).first()
+
+
+DEMORA_DE_FALHA_MS = 20_000
+
+
+def provedor_falhou(busca: BuscaVoeMilhas | None, provedor: str) -> bool:
+    """Voltou vazio depois de 20 s ou mais: o provedor demorou demais do lado do Voe Milhas (a Azul voltava vazia em
+    24 a 45 s; a Smiles sem hotel responde em ~1 s). A resposta não traz erro, então é a demora que separa a falha
+    de "sem hotel nessas datas" (`providers_succeeded` vem vazio nos dois casos)."""
+    if busca is None or busca.resultados:
+        return False
+    meta = resposta_de(busca).get("meta") or {}
+    pedidos = [str(p).lower() for p in meta.get("providers_requested") or parametros_de(busca).get("providers") or []]
+    ok = [str(p).lower() for p in meta.get("providers_succeeded") or []]
+    demora = _numero(meta.get("latency_ms")) or 0
+    return provedor.lower() in pedidos and provedor.lower() not in ok and demora >= DEMORA_DE_FALHA_MS
 
 
 def _conferir_teto(db: Session, conf: dict, maximo: int) -> None:

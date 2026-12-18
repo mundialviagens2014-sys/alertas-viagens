@@ -488,7 +488,9 @@ def tela_hoteis(request: Request, busca: str = "", auto: str = "", destino_id: s
             continue
         dele = [h for h in hoteis if h.provedor == prov["provedor"]]
         pontos = [h.milhas for h in dele if h.milhas]
-        estados.append({**prov, "estado": "ok" if dele else "vazio", "hoteis": len(dele), "menor": min(pontos) if pontos else None})
+        falhou = not dele and any(vm.provedor_falhou(b, prov["provedor"]) for b in buscas)
+        estados.append({**prov, "estado": "ok" if dele else ("erro" if falhou else "vazio"), "hoteis": len(dele),
+                        "menor": min(pontos) if pontos else None})
     # a tabela "como veio", para conferir campos que a tela não reconheceu
     colunas, linhas = [], []
     for b in buscas:
@@ -612,6 +614,10 @@ def etapa_hotel(request: Request, provedor: str = Form(""), destino_id: str = Fo
         return JSONResponse({**publico, "estado": "erro", "recado": str(e)})
     hoteis = vm.hoteis_cartoes(db, feita, para, pode(usuario, "custos"))
     pontos = [h.milhas for h in hoteis if h.milhas]
+    if not hoteis and vm.provedor_falhou(feita, provedor):
+        segundos = f" em {round(feita.ms / 1000)} s" if feita.ms else ""
+        return JSONResponse({**publico, "estado": "erro", "busca_id": feita.id,
+                             "recado": f"Voltou vazio do Voe Milhas{segundos}, sem erro: costuma ser falha do provedor (nada cobrado)."})
     return JSONResponse({**publico, "estado": "ok" if hoteis else "vazio", "voos": len(hoteis),
                          "menor": min(pontos) if pontos else None, "busca_id": feita.id,
                          "html": _cartoes_hoteis(usuario, hoteis, _contexto_hotel(vm.parametros_de(feita))),

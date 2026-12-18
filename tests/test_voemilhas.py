@@ -30,6 +30,7 @@ class VoeMilhasFalso:
         self.saldo, self.usados, self.com_voo, self.ip_liberado, self.falha = saldo, 0, set(com_voo), ip_liberado, falha
         self.pedidos: list[httpx.Request] = []
         self.nonces: set[str] = set()
+        self.respostas: dict = {}   # caminho → resposta fixa (para simular um provedor fora do ar)
 
     def cliente(self, **k):
         return httpx.Client(transport=httpx.MockTransport(self), **k)
@@ -93,6 +94,8 @@ class VoeMilhasFalso:
                 "programs_requested": corpo["programs"], "programs_succeeded": ok, "credits_charged": len(ok),
                 "remaining_credits": self.saldo, "total_results": len(resultados), "latency_ms": 2340},
                 "results": resultados})
+        if caminho == "/v1/hotels/search" and "/hotels/search" in self.respostas:
+            return httpx.Response(200, json=self.respostas["/hotels/search"])
         if caminho == "/v1/hotels/search":
             ok = [p for p in corpo["providers"] if p == "azul"]
             self.saldo -= len(ok)
@@ -1005,3 +1008,27 @@ def test_hotel_com_o_formato_real_da_smiles():
     assert [vm.regime(t) for t in ("All Inclusive", "Full Board", "Room only", "Half Board", "Café da manhã", "Somente hospedagem")] == [
         "All inclusive", "Pensão completa", "Somente quarto", "Meia pensão", "Café da manhã", "Somente quarto"]
     assert vm._hotel_de(dict(item, lat=0, lng=0, rating=9), "smiles").lat is None and vm._hotel_de(dict(item, rating=9), "smiles").nota == 4.5
+
+
+def test_azul_fora_do_ar_nao_vira_sem_hotel_e_nao_fica_guardada(db, equipe, falso):
+    """18/12: a Azul voltava vazia (providers_succeeded sem ela, ~29 s). A tela dizia "Sem hotel nessas datas" e a
+    resposta vazia era repetida por 20 minutos. Agora aparece como falha e a próxima busca consulta de novo."""
+    from app.models_mvo import BuscaVoeMilhas
+
+    falso.respostas["/hotels/search"] = {"success": True, "meta": {"providers_requested": ["azul"], "providers_succeeded": [],
+                                                                    "credits_charged": 0, "total_results": 0, "latency_ms": 28686},
+                                         "results": []}
+    adm, fetch = equipe["admin"], {"x-requested-with": "fetch"}
+    dados = {"provedor": "azul", "destino_id": "694", "destino_nome": "Fortaleza, Ceara, Brasil", "destino_tipo": "M",
+             "entrada": IDA.isoformat(), "saida": VOLTA.isoformat(), "adultos": "2", "criancas": "0", "para": "B2C"}
+    r = adm.post("/voos/hoteis/etapa", data=dados, headers=fetch).json()
+    assert r["estado"] == "erro" and "Voltou vazio do Voe Milhas em 29 s" in r["recado"]
+    adm.post("/voos/hoteis/etapa", data=dados, headers=fetch)
+    assert len(falso.pedidos) == 2                       # a vazia não é reaproveitada: consulta de novo
+    tela = adm.get(f"/voos/hoteis?busca={r['busca_id']}").text
+    assert 'data-programa="azul" data-estado="erro"' in tela and "falha do provedor" in tela
+    b = db.get(BuscaVoeMilhas, r["busca_id"])
+    assert vm.provedor_falhou(b, "azul") and not vm.provedor_falhou(b, "smiles")
+    # vazio rápido (a Smiles sem hotel, ~1 s) continua sendo "sem hotel nessas datas"
+    falso.respostas["/hotels/search"]["meta"]["latency_ms"] = 1252
+    assert adm.post("/voos/hoteis/etapa", data=dados, headers=fetch).json()["estado"] == "vazio"
