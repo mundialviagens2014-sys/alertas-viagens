@@ -935,6 +935,13 @@ def test_hoteis_em_milhas_provedor_por_provedor(db, equipe, falso):
     outro = adm.post("/voos/hoteis/buscar", headers=fetch,
                      data={**dados, "destino_ids": '{"azul": "2042", "smiles": "9911", "x": "1"}'}).json()
     assert [e["dados"]["destino_id"] for e in outro["etapas"]] == ["2042", "9911"]
+    # e o nome de cada um: o mais comprido ("Fortaleza, Ceara, Brasil", da Azul) ia para os dois
+    nomes = adm.post("/voos/hoteis/buscar", headers=fetch,
+                     data={**dados, "destino_nome": "Fortaleza, Ceara, Brasil", "destino_ids": '{"azul": "694", "smiles": "1131"}',
+                           "destino_nomes": '{"azul": "Fortaleza, Ceara, Brasil", "smiles": "Fortaleza"}'}).json()
+    assert [(e["dados"]["destino_id"], e["dados"]["destino_nome"]) for e in nomes["etapas"]] == [
+        ("694", "Fortaleza, Ceara, Brasil"), ("1131", "Fortaleza")]
+    assert [e["dados"]["destino_nome"] for e in outro["etapas"]] == [dados["destino_nome"]] * 2   # sem nomes: o de sempre
     # 18/12: provedor sem código próprio fica de fora (antes ia com o código do outro e voltava hotel de outra cidade)
     so_azul = adm.post("/voos/hoteis/buscar", headers=fetch, data={**dados, "destino_ids": '{"azul": "694"}'}).json()
     assert [(e["programa"], e["dados"]["destino_id"]) for e in so_azul["etapas"]] == [("azul", "694")]

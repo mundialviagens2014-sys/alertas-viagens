@@ -86,8 +86,8 @@
       destinos.forEach(function (d) {
         var chave = d.tipo === 'H' ? 'H|' + d.provedor + '|' + d.id : 'M|' + lugarDe(d);
         var g = por[chave];
-        if (!g) { g = por[chave] = { tipo: d.tipo, nome: d.nome, rotulo: (d.rotulo || '').split(' · ')[0], ids: {}, provedores: [], id: d.id }; grupos.push(g); }
-        if (d.provedor && !g.ids[d.provedor]) { g.ids[d.provedor] = d.id; g.provedores.push(d.provedor); }
+        if (!g) { g = por[chave] = { tipo: d.tipo, nome: d.nome, rotulo: (d.rotulo || '').split(' · ')[0], ids: {}, nomes: {}, provedores: [], id: d.id }; grupos.push(g); }
+        if (d.provedor && !g.ids[d.provedor]) { g.ids[d.provedor] = d.id; g.nomes[d.provedor] = d.nome; g.provedores.push(d.provedor); }
         if (d.nome.length > g.nome.length) { g.nome = d.nome; g.rotulo = (d.rotulo || '').split(' · ')[0]; }
       });
       return grupos;
@@ -96,6 +96,8 @@
     function escolher(g) {
       oculto('destino_id').value = g.id; oculto('destino_nome').value = g.nome; oculto('destino_tipo').value = g.tipo;
       oculto('destino_ids').value = Object.keys(g.ids).length ? JSON.stringify(g.ids) : '';
+      /* cada provedor vai com o nome DELE (18/12: a Smiles recebia "Fortaleza, Ceara, Brasil", que é o nome da Azul) */
+      oculto('destino_nomes').value = Object.keys(g.nomes).length ? JSON.stringify(g.nomes) : '';
       texto.value = g.nome; fechar();
       var faltam = ['azul', 'smiles'].filter(function (p) { return !g.ids[p]; });
       avisar(faltam.length && g.provedores.length ? 'Este destino só existe na ' + g.provedores.map(function (p) { return NOMES[p] || p; }).join(' e ') + ': a busca vai só nela.' : '');
@@ -137,7 +139,7 @@
     }
     texto.addEventListener('input', function () {
       if (modo() !== 'milhas') return;
-      oculto('destino_id').value = ''; oculto('destino_ids').value = '';
+      oculto('destino_id').value = ''; oculto('destino_ids').value = ''; oculto('destino_nomes').value = '';
       procurar();
     });
     texto.addEventListener('keydown', function (ev) {

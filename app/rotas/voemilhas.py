@@ -426,8 +426,8 @@ def _ids_de_destino(texto: str, padrao: str) -> str:
         return padrao
     if not isinstance(dados, dict):
         return padrao
-    limpo = {k: str(v)[:40] for k, v in dados.items() if k in vm.PROVEDORES and isinstance(v, (str, int)) and str(v).strip()}
-    return json.dumps(limpo) if limpo else padrao
+    limpo = {k: str(v).strip()[:120] for k, v in dados.items() if k in vm.PROVEDORES and isinstance(v, (str, int)) and str(v).strip()}
+    return json.dumps(limpo, ensure_ascii=False) if limpo else padrao
 
 
 def _noites(entrada: date | None, saida: date | None) -> int:
@@ -479,7 +479,7 @@ def _cartoes_hoteis(usuario: Usuario, hoteis: list, ctx: dict) -> str:
 
 @rotas.get("/voos/hoteis", response_class=HTMLResponse)
 def tela_hoteis(request: Request, busca: str = "", auto: str = "", destino_id: str = "", destino_nome: str = "",
-                destino_tipo: str = "", destino_ids: str = "", cidade: str = "", entrada: str = "", saida: str = "", adultos: Inteiro = 2,
+                destino_tipo: str = "", destino_ids: str = "", destino_nomes: str = "", cidade: str = "", entrada: str = "", saida: str = "", adultos: Inteiro = 2,
                 criancas: Inteiro = 0, provedor: list[str] = Query([]), para: str = "B2C",
                 db: Session = Depends(get_db), usuario: Usuario = Depends(pode_buscar)):
     conf = vm.configuracao(db)
@@ -516,6 +516,9 @@ def tela_hoteis(request: Request, busca: str = "", auto: str = "", destino_id: s
         "destino_tipo": p.get("destinType") or destino_tipo, "cidade": p.get("destinationName") or destino_nome or cidade,
         "destino_ids": json.dumps({x: vm.parametros_de(b).get("destinationID") for b in buscas
                                    for x in vm.parametros_de(b).get("providers") or []}) if buscas else _ids_de_destino(destino_ids, ""),
+        "destino_nomes": json.dumps({x: vm.parametros_de(b).get("destinationName") for b in buscas
+                                     for x in vm.parametros_de(b).get("providers") or [] if vm.parametros_de(b).get("destinationName")},
+                                    ensure_ascii=False) if buscas else _ids_de_destino(destino_nomes, ""),
         "entrada": f_entrada, "saida": f_saida, "adultos": p.get("adults") or max(1, min(9, adultos)),
         "criancas": p.get("children") if p else max(0, min(6, criancas)),
         "provedores": pedidos or [x for x in provedor if x in vm.PROVEDORES] or list(vm.PROVEDORES), "para": para,
@@ -541,7 +544,8 @@ def destinos_de_hotel(q: str = "", db: Session = Depends(get_db), usuario: Usuar
 
 @rotas.post("/voos/hoteis/buscar")
 def buscar_hoteis(request: Request, destino_id: str = Form(""), destino_nome: str = Form(""),
-                  destino_tipo: str = Form(""), destino_ids: str = Form(""), entrada: str = Form(""), saida: str = Form(""),
+                  destino_tipo: str = Form(""), destino_ids: str = Form(""), destino_nomes: str = Form(""),
+                  entrada: str = Form(""), saida: str = Form(""),
                   adultos: str = Form("2"), criancas: str = Form("0"), provedor: list[str] = Form([]),
                   para: str = Form("B2C"), forcar: str = Form(""), db: Session = Depends(get_db),
                   usuario: Usuario = Depends(pode_buscar)):
@@ -567,6 +571,8 @@ def buscar_hoteis(request: Request, destino_id: str = Form(""), destino_nome: st
                  "entrada": inicio.isoformat(), "saida": fim.isoformat(), "adultos": adultos, "criancas": criancas,
                  "para": para, "forcar": "1" if forcar else ""}
         por_provedor = json.loads(_ids_de_destino(destino_ids, "") or "{}")
+        # e o nome DELE: o mais comprido dos dois ia para os dois ("Fortaleza, Ceara, Brasil", da Azul, ia para a Smiles)
+        nomes = json.loads(_ids_de_destino(destino_nomes, "") or "{}")
         # 18/12: cada provedor busca só com o código DELE. Antes, o provedor sem código ia com o do outro (o 694 da
         # Azul na Smiles é Cascavel/Izumo, no Japão). Provedor sem esse destino fica de fora, com aviso.
         sem_destino = [x for x in provedores if por_provedor and x not in por_provedor]
@@ -576,7 +582,8 @@ def buscar_hoteis(request: Request, destino_id: str = Form(""), destino_nome: st
             return _recusar(request, True, f"{nomes} não tem esse destino. Escolha outra opção da lista.", "")
         etapas = [{"i": i, "programa": prov["provedor"], "companhia": prov["nome"], "url": "/voos/hoteis/etapa",
                    "dados": {**dados, "provedor": prov["provedor"],
-                             "destino_id": por_provedor.get(prov["provedor"]) or destino_id}}
+                             "destino_id": por_provedor.get(prov["provedor"]) or destino_id,
+                             "destino_nome": nomes.get(prov["provedor"]) or destino_nome}}
                   for i, prov in enumerate(x for x in provedores_de_hotel() if x["provedor"] in provedores)]
         try:
             n_adultos, n_criancas = max(1, min(9, int(adultos))), max(0, min(6, int(criancas)))

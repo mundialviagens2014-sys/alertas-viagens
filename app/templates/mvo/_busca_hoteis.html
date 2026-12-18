@@ -47,6 +47,7 @@
       <input type="hidden" name="destino_nome" value="{{ f.destino_nome or '' }}" data-so="milhas" {{ 'disabled' if modo != 'milhas' }}>
       <input type="hidden" name="destino_tipo" value="{{ f.destino_tipo or '' }}" data-so="milhas" {{ 'disabled' if modo != 'milhas' }}>
       <input type="hidden" name="destino_ids" value="{{ f.destino_ids or '' }}" data-so="milhas" {{ 'disabled' if modo != 'milhas' }}>
+      <input type="hidden" name="destino_nomes" value="{{ f.destino_nomes or '' }}" data-so="milhas" {{ 'disabled' if modo != 'milhas' }}>
       {% endif %}
       <ul class="pt-sugestoes ht-sugestoes" id="{{ hb.id }}-lista" role="listbox" hidden></ul>
     </div>
