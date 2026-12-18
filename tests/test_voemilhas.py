@@ -932,6 +932,12 @@ def test_hoteis_em_milhas_provedor_por_provedor(db, equipe, falso):
     outro = adm.post("/voos/hoteis/buscar", headers=fetch,
                      data={**dados, "destino_ids": '{"azul": "2042", "smiles": "9911", "x": "1"}'}).json()
     assert [e["dados"]["destino_id"] for e in outro["etapas"]] == ["2042", "9911"]
+    # 18/12: provedor sem código próprio fica de fora (antes ia com o código do outro e voltava hotel de outra cidade)
+    so_azul = adm.post("/voos/hoteis/buscar", headers=fetch, data={**dados, "destino_ids": '{"azul": "694"}'}).json()
+    assert [(e["programa"], e["dados"]["destino_id"]) for e in so_azul["etapas"]] == [("azul", "694")]
+    assert so_azul["sem_destino"] == ["Smiles Viagens"]
+    nenhum = adm.post("/voos/hoteis/buscar", headers=fetch, data={**dados, "provedor": ["smiles"], "destino_ids": '{"azul": "694"}'})
+    assert nenhum.status_code == 400 and "não tem esse destino" in nenhum.json()["erro"]
     assert 'name="destino_ids" value="{&#34;azul&#34;: &#34;2042&#34;, &#34;smiles&#34;: &#34;2042&#34;}"' in tela
     # recusas do plano vêm como recado, sem consultar
     r = adm.post("/voos/hoteis/buscar", data={**dados, "destino_id": ""}, headers=fetch)

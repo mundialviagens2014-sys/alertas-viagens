@@ -73,24 +73,44 @@
     /* ---------- destino: em milhas, a lista do Voe Milhas (grátis); escolher é obrigatório ---------- */
     var espera = null, pedido = 0, achados = [], ativo = -1;
     function fechar() { lista.hidden = true; texto.setAttribute('aria-expanded', 'false'); ativo = -1; }
-    function escolher(d) {
-      oculto('destino_id').value = d.id; oculto('destino_nome').value = d.nome; oculto('destino_tipo').value = d.tipo;
-      var ids = {};   /* o mesmo lugar tem um código em cada provedor (Maceió da Azul e Maceió da Smiles) */
-      achados.forEach(function (x) { if (x.provedor && x.tipo === d.tipo && x.nome === d.nome && !ids[x.provedor]) ids[x.provedor] = x.id; });
-      if (d.provedor) ids[d.provedor] = d.id;
-      oculto('destino_ids').value = Object.keys(ids).length ? JSON.stringify(ids) : '';
-      texto.value = d.nome; fechar(); avisar('');
+    /* O mesmo lugar tem um código e um nome em cada provedor: a Azul chama de "Fortaleza, Ceara, Brasil" (694) e a
+       Smiles de "Fortaleza" (1131), com o rótulo "Fortaleza, Região Nordeste, Brasil". Junta pelo nome da cidade e o
+       país. Hotel (tipo H) é de um provedor só. */
+    function liso(t) { return (t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim(); }
+    function lugarDe(d) {
+      var rot = (d.rotulo || '').split(' · ')[0].replace(' (hotel)', '').split(',');
+      return liso(d.nome.split(',')[0]) + '|' + liso(rot[rot.length - 1]);
+    }
+    function juntar(destinos) {
+      var grupos = [], por = {};
+      destinos.forEach(function (d) {
+        var chave = d.tipo === 'H' ? 'H|' + d.provedor + '|' + d.id : 'M|' + lugarDe(d);
+        var g = por[chave];
+        if (!g) { g = por[chave] = { tipo: d.tipo, nome: d.nome, rotulo: (d.rotulo || '').split(' · ')[0], ids: {}, provedores: [], id: d.id }; grupos.push(g); }
+        if (d.provedor && !g.ids[d.provedor]) { g.ids[d.provedor] = d.id; g.provedores.push(d.provedor); }
+        if (d.nome.length > g.nome.length) { g.nome = d.nome; g.rotulo = (d.rotulo || '').split(' · ')[0]; }
+      });
+      return grupos;
+    }
+    var NOMES = { azul: 'Azul', smiles: 'Smiles' };
+    function escolher(g) {
+      oculto('destino_id').value = g.id; oculto('destino_nome').value = g.nome; oculto('destino_tipo').value = g.tipo;
+      oculto('destino_ids').value = Object.keys(g.ids).length ? JSON.stringify(g.ids) : '';
+      texto.value = g.nome; fechar();
+      var faltam = ['azul', 'smiles'].filter(function (p) { return !g.ids[p]; });
+      avisar(faltam.length && g.provedores.length ? 'Este destino só existe na ' + g.provedores.map(function (p) { return NOMES[p] || p; }).join(' e ') + ': a busca vai só nela.' : '');
     }
     function linha(conteudo, classe) {
       var li = document.createElement('li'); li.className = classe || ''; li.textContent = conteudo; return li;
     }
     function mostrar(destinos) {
-      lista.innerHTML = ''; achados = destinos;
+      lista.innerHTML = ''; achados = juntar(destinos); destinos = achados;
       destinos.forEach(function (d, i) {
         var li = document.createElement('li');
         li.setAttribute('role', 'option'); li.id = lista.id + '-' + i;
         var tipo = document.createElement('b'); tipo.textContent = d.tipo === 'H' ? 'Hotel' : 'Cidade';
-        var nome = document.createElement('span'); nome.textContent = d.rotulo.replace(' (hotel)', '');
+        var nome = document.createElement('span');
+        nome.textContent = d.rotulo + (d.provedores.length ? ' · ' + d.provedores.map(function (p) { return NOMES[p] || p; }).join(' e ') : '');
         li.appendChild(tipo); li.appendChild(nome);
         li.addEventListener('mousedown', function (ev) { ev.preventDefault(); escolher(d); });
         lista.appendChild(li);
@@ -298,6 +318,14 @@
       b.innerHTML = '<span class="ht-prov-topo"><img class="pv-cia-logo" alt="" draggable="false"><span class="ht-prov-nome"></span></span><span class="pv-cia-status"><span class="pt-giro" aria-hidden="true"></span><span data-status>Na fila</span></span>';
       var img = b.querySelector('img'); img.src = c.logo; img.dataset.cor = c.cor;
       b.querySelector('.ht-prov-nome').textContent = c.companhia;
+      cartoes.appendChild(b);
+    });
+    (p.sem_destino || []).forEach(function (nome) {   /* o provedor que não tem este destino: avisa, sem buscar */
+      var b = document.createElement('div');
+      b.className = 'pv-cia-cartao ht-prov-cartao'; b.dataset.estado = 'vazio';
+      b.innerHTML = '<span class="ht-prov-topo"><span class="ht-prov-nome"></span></span><span class="pv-cia-status"></span>';
+      b.querySelector('.ht-prov-nome').textContent = nome;
+      b.querySelector('.pv-cia-status').textContent = 'Não tem este destino';
       cartoes.appendChild(b);
     });
     $('[data-de]', andamento).textContent = p.entrada_curta; $('[data-para]', andamento).textContent = p.saida_curta;

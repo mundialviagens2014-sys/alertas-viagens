@@ -553,6 +553,13 @@ def buscar_hoteis(request: Request, destino_id: str = Form(""), destino_nome: st
                  "entrada": inicio.isoformat(), "saida": fim.isoformat(), "adultos": adultos, "criancas": criancas,
                  "para": para, "forcar": "1" if forcar else ""}
         por_provedor = json.loads(_ids_de_destino(destino_ids, "") or "{}")
+        # 18/12: cada provedor busca só com o código DELE. Antes, o provedor sem código ia com o do outro (o 694 da
+        # Azul na Smiles é Cascavel/Izumo, no Japão). Provedor sem esse destino fica de fora, com aviso.
+        sem_destino = [x for x in provedores if por_provedor and x not in por_provedor]
+        provedores = [x for x in provedores if not por_provedor or x in por_provedor]
+        if not provedores:
+            nomes = " e ".join(vm.PROVEDORES[x] for x in sem_destino)
+            return _recusar(request, True, f"{nomes} não tem esse destino. Escolha outra opção da lista.", "")
         etapas = [{"i": i, "programa": prov["provedor"], "companhia": prov["nome"], "url": "/voos/hoteis/etapa",
                    "dados": {**dados, "provedor": prov["provedor"],
                              "destino_id": por_provedor.get(prov["provedor"]) or destino_id}}
@@ -568,7 +575,8 @@ def buscar_hoteis(request: Request, destino_id: str = Form(""), destino_nome: st
                              "destino": destino_nome or destino_id, "entrada": inicio.strftime("%d/%m/%Y"),
                              "saida": fim.strftime("%d/%m/%Y"), "entrada_curta": inicio.strftime("%d/%m"),
                              "saida_curta": fim.strftime("%d/%m"), "hospedes": hospedes, "noites": _noites(inicio, fim),
-                             "endereco_base": "/voos/hoteis?" + urlencode({"para": para})})
+                             "endereco_base": "/voos/hoteis?" + urlencode({"para": para}),
+                             "sem_destino": [vm.PROVEDORES[x] for x in sem_destino]})
     try:
         feita = vm.buscar_hoteis(db, destino_id=destino_id, inicio=ler_data(entrada), fim=ler_data(saida),
                                  adultos=adultos, criancas=criancas, provedores=provedor, destino_nome=destino_nome,
@@ -611,14 +619,14 @@ def etapa_hotel(request: Request, provedor: str = Form(""), destino_id: str = Fo
 
 
 @rotas.get("/voos/resposta/{busca_id}.json")
-def resposta_completa(busca_id: int, db: Session = Depends(get_db), usuario: Usuario = Depends(pode_buscar)):
-    """A resposta do Voe Milhas como veio (para conferir um campo ou mandar para o suporte)."""
+def resposta_completa(busca_id: int, ver: str = "", db: Session = Depends(get_db), usuario: Usuario = Depends(pode_buscar)):
+    """A resposta do Voe Milhas como veio (para conferir um campo ou mandar para o suporte). `ver=1`: abre na tela."""
     busca = db.get(BuscaVoeMilhas, busca_id)
     if busca is None or not busca.resposta:
         raise HTTPException(404, "A resposta desta busca não está mais guardada.")
     texto = json.dumps(vm.resposta_de(busca), ensure_ascii=False, indent=2)
     return Response(texto, media_type="application/json; charset=utf-8",
-                    headers={"Content-Disposition": f'attachment; filename="voemilhas-{busca.id}.json"',
+                    headers={"Content-Disposition": f'{"inline" if ver else "attachment"}; filename="voemilhas-{busca.id}.json"',
                              "Cache-Control": "no-store"})
 
 
