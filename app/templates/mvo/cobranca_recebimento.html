@@ -49,6 +49,39 @@
   <div class="acoes"><button class="btn primario">Salvar</button></div>
 </form>
 
+<section class="cartao" id="banco" style="margin-top:1.25rem">
+  <h2>Conferir os Pix no banco (Banco Inter) {% if inter_ligado %}<span class="etiqueta">ligado</span>{% else %}<span class="etiqueta revisar">desligado</span>{% endif %}</h2>
+  <p class="ajuda" style="margin-top:0">Com o Inter ligado, cada comprovante anexado em <b>A receber</b> é conferido no banco pelo identificador do Pix: se o Pix entrou na conta com o mesmo valor, a baixa já fica conferida; se o banco não achar, a baixa não é automática e aparece o aviso de possível comprovante falso.</p>
+  <details{% if not inter_ligado %} open{% endif %}><summary>Como pegar as credenciais no Inter (uma vez)</summary>
+    <ol class="ajuda">
+      <li>Entre no <b>Internet Banking do Inter Empresas</b> pelo computador.</li>
+      <li>Vá em <b>Soluções para sua empresa → Nova integração</b> (ou “API”).</li>
+      <li>Dê um nome (ex.: MVO) e marque só a permissão <b>Consultar Pix</b> (pix.read).</li>
+      <li>Baixe o arquivo da integração: dentro dele há o <b>certificado (.crt)</b> e a <b>chave (.key)</b>.</li>
+      <li>Copie o <b>Client ID</b> e o <b>Client Secret</b> que aparecem na integração.</li>
+      <li>Preencha abaixo e clique em <b>Salvar e testar</b>.</li>
+    </ol>
+  </details>
+  <form method="post" action="/cobrancas/recebimento/banco" enctype="multipart/form-data">
+    <div class="campos">
+      <div><label for="inter-id">Client ID</label><input id="inter-id" name="client_id" value="{{ inter.client_id }}" autocomplete="off" spellcheck="false"></div>
+      <div><label for="inter-segredo">Client Secret</label><input id="inter-segredo" name="client_secret" type="password" autocomplete="new-password" placeholder="{{ '•••••••• (guardado; em branco mantém)' if inter.segredo else '' }}"></div>
+      <div><label>Certificado (.crt)</label><input type="file" name="certificado" accept=".crt,.pem,.cer" data-tipos="{{ 'guardado · escolha outro só para trocar' if inter.certificado else '.crt do Inter' }}"></div>
+      <div><label>Chave (.key)</label><input type="file" name="chave" accept=".key,.pem" data-tipos="{{ 'guardada · escolha outra só para trocar' if inter.chave else '.key do Inter' }}"></div>
+      <div><label for="inter-conta">Conta corrente (opcional)</label><input id="inter-conta" name="conta" value="{{ inter.conta }}" inputmode="numeric" placeholder="só números">
+        <div class="ajuda">Só se a empresa tiver mais de uma conta no Inter.</div></div>
+      <div><label for="inter-recebedor">Qual conta de recebimento é a do Inter</label>
+        <select id="inter-recebedor" name="recebedor"><option value="">As que não são de outro banco</option>
+          {% for r in config.recebedores %}<option value="{{ r.nome }}" {{ 'selected' if inter.recebedor == r.nome }}>{{ r.nome }}{% if r.banco %} · {{ r.banco }}{% endif %}</option>{% endfor %}
+        </select>
+        <div class="ajuda">Comprovante de outra conta (ex.: Stone) não é perguntado ao Inter.</div></div>
+    </div>
+    {% if inter.testado_em %}<p class="aviso {{ 'alerta' if inter.teste.startswith('Falhou') else 'ok' }}">Último teste ({{ inter.testado_em }}): {{ inter.teste }}</p>{% endif %}
+    <div class="acoes"><button class="btn primario">Salvar e testar</button>
+      {% if inter_ligado %}<button class="btn perigo" name="acao" value="desligar" formnovalidate>Desligar o Inter</button>{% endif %}</div>
+  </form>
+</section>
+
 {% if exemplo %}
 <section class="cartao" style="margin-top:1.25rem">
   <h2>Confira antes de usar</h2>

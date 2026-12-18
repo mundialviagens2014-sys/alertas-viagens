@@ -18,7 +18,7 @@ from ..models import Cliente, Usuario, novo_token
 from ..models_mvo import (FORMAS_RECEBIMENTO, STATUS_COBRANCA, TIPOS_COBRANCA, Agencia, Cobranca, CobrancaItem,
                           Emissao)
 from ..mvo import cobrancas as cb
-from ..mvo import pix
+from ..mvo import banco_pix, pix
 from ..mvo.contas import ErroMVO, registrar
 from ..mvo.emissoes import opcoes_contas_recebedoras, pode_abrir as pode_abrir_emissao, so_as_visiveis
 from ..permissoes import pode
@@ -115,7 +115,41 @@ def tela_recebimento(request: Request, db: Session = Depends(get_db), usuario: U
         exemplo = pix.copia_e_cola(r.chave, r.titular, r.cidade, 1.0, "MVOTESTE")
     return render(request, "mvo/cobranca_recebimento.html", usuario, pagina="cobrancas", config=config,
                   tipos_chave=pix.TIPOS_CHAVE, vazias=max(1, 3 - len(config["recebedores"])), exemplo=exemplo,
-                  whatsapp=whatsapp_agencia(db))
+                  whatsapp=whatsapp_agencia(db), inter=banco_pix.ler_config(db), inter_ligado=banco_pix.configurado(db))
+
+
+async def _texto_do_arquivo(form, campo: str) -> str:
+    arquivo = form.get(campo)
+    if arquivo is None or not hasattr(arquivo, "read"):
+        return ""
+    dados = await arquivo.read()
+    if len(dados) > 20000:
+        raise banco_pix.ErroBanco("O arquivo do certificado ou da chave é grande demais: confira se escolheu o certo.")
+    return dados.decode("ascii", "ignore")
+
+
+@rotas.post("/cobrancas/recebimento/banco")
+async def salvar_banco(request: Request, db: Session = Depends(get_db), usuario: Usuario = Depends(pode_configurar)):
+    form = await request.form()
+    if form.get("acao") == "desligar":
+        banco_pix.desligar(db)
+        registrar(db, usuario, "financeiro_banco_config", "banco:inter", "Banco Inter desligado", ip_de(request))
+        db.commit()
+        avisar(request, "Banco Inter desligado: os comprovantes não são mais conferidos no banco.", "alerta")
+        return voltar("/cobrancas/recebimento#banco")
+    try:
+        banco_pix.gravar_config(db, str(form.get("client_id") or ""), str(form.get("client_secret") or ""),
+                                await _texto_do_arquivo(form, "certificado"), await _texto_do_arquivo(form, "chave"),
+                                str(form.get("conta") or ""), str(form.get("recebedor") or ""))
+        db.commit()
+        texto = banco_pix.testar(db) if banco_pix.configurado(db) else ""
+        registrar(db, usuario, "financeiro_banco_config", "banco:inter", "Banco Inter configurado", ip_de(request))
+        db.commit()
+        avisar(request, texto or "Salvo. Falta preencher tudo para ligar o banco.", "ok" if texto else "alerta")
+    except banco_pix.ErroBanco as erro:
+        db.commit()
+        avisar(request, str(erro), "erro")
+    return voltar("/cobrancas/recebimento#banco")
 
 
 @rotas.post("/cobrancas/recebimento")

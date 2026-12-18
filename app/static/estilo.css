@@ -3748,6 +3748,8 @@ textarea.campo-contrato { resize: none; overflow: hidden; min-height: 2.6rem; li
 .fin-lido dd { margin: 0; min-width: 0; }
 .fin-pendencias { margin: 0 0 .9rem; padding: .7rem .9rem .7rem 1.9rem; border-radius: 10px; background: var(--alerta-fundo, #fff4d6); color: var(--alerta-texto, #7a5200); font-size: .93rem; }
 .fin-pendencias li + li { margin-top: .3rem; }
+.fin-banco-nao_encontrado, .fin-banco-divergente { border-color: var(--erro, #b42318); box-shadow: inset 4px 0 0 var(--erro, #b42318); }
+.fin-banco-confirmado { box-shadow: inset 4px 0 0 var(--ok, #0f6b38); }
 .fin-escolha { display: grid; gap: .3rem; }
 .fin-escolha label { display: flex; gap: .6rem; align-items: center; margin: 0; padding: .5rem .65rem; border: 1px solid var(--linha); border-radius: 9px; font-weight: 400; }
 .fin-escolha label span { flex: 1; min-width: 0; }

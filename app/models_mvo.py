@@ -1451,6 +1451,10 @@ class Recebimento(Base):
     baixado_em: Mapped[datetime | None] = mapped_column(DateTime, index=True)
     conferido_por: Mapped[str | None] = mapped_column(String(120))  # o Administrador viu o dinheiro no extrato
     conferido_em: Mapped[datetime | None] = mapped_column(DateTime)
+    # conferência no banco (API Pix do Inter): confirmado | nao_encontrado | divergente | erro (vazio = não perguntou)
+    banco_situacao: Mapped[str | None] = mapped_column(String(20))
+    banco_texto: Mapped[str | None] = mapped_column(Text)
+    banco_em: Mapped[datetime | None] = mapped_column(DateTime)
     estornado_por: Mapped[str | None] = mapped_column(String(120))
     estornado_em: Mapped[datetime | None] = mapped_column(DateTime)
     motivo_estorno: Mapped[str | None] = mapped_column(Text)

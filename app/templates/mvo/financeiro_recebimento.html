@@ -36,6 +36,7 @@
     </section>
 
     {% if rec.status == "conferir" %}
+    {% include "mvo/_financeiro_banco.html" %}
     <section class="cartao">
       <h2 style="margin-top:0">Confira antes de confirmar</h2>
       <ul class="fin-pendencias">{% for p in pendencias %}<li>{{ p }}</li>{% endfor %}</ul>
@@ -58,6 +59,7 @@
       </form>
     </section>
     {% else %}
+    {% include "mvo/_financeiro_banco.html" %}
     <section class="cartao">
       <h2 style="margin-top:0">{{ "Baixa" if rec.status == "ativo" else rec.situacao }}</h2>
       <dl class="fin-lido">

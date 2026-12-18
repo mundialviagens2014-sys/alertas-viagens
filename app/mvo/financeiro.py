@@ -11,8 +11,10 @@ Decisões do dono (17/12/2026):
 - Baixa parcial vale: o valor é abatido das emissões, da que vence primeiro para a última.
 - "Recebido no mês" só o Administrador vê.
 
-A IA só lê o que está escrito no comprovante: não sabe se o dinheiro caiu. Por isso o Administrador tem a lista
-das baixas para conferir no extrato, e pode desfazer qualquer uma.
+A IA só lê o que está escrito no comprovante: não sabe se o dinheiro caiu. Com o Banco Inter ligado (banco_pix), o
+MVO pergunta ao banco pelo identificador do Pix: confirmado, a baixa já fica conferida no extrato; não encontrado ou
+de outro valor, vira pendência (possível comprovante falso). Sem o banco ligado, o Administrador tem a lista das
+baixas para conferir no extrato, e pode desfazer qualquer uma.
 """
 from __future__ import annotations
 
@@ -29,6 +31,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from ..models_mvo import Cobranca, CobrancaItem, Emissao, Recebimento, RecebimentoItem
 from ..servicos import gravar_estado, ler_estado
+from . import banco_pix as banco
 from . import cobrancas as cb
 from .contas import ErroMVO
 from .dias_uteis import somar_dias_uteis
@@ -459,6 +462,15 @@ def anexar(db: Session, usuario_nome: str, devedor: str, dados: bytes, mime: str
         raise ErroMVO(f"Este comprovante já foi usado (recebimento nº {repetido.numero}, de {repetido.devedor_nome}). "
                       "Anexe o comprovante deste pagamento.")
     faltas, conta = pendencias_de(db, lido, abertos, marcadas, hoje=hoje)
+    conf = None
+    if lido.get("lido") and banco.deve_conferir(db, lido, conta):
+        conf = banco.conferir(db, lido.get("id_transacao"), lido.get("valor"),
+                              date.fromisoformat(lido["data"]) if lido.get("data") else None)
+        if conf.confirmado and conta is None:   # o dinheiro está na conta do Inter: quem recebeu foi a agência
+            conta = banco.ler_config(db)["recebedor"] or "Banco Inter"
+            faltas = [f for f in faltas if not f.startswith(("Quem recebeu", "Não há conta de recebimento"))]
+        elif conf.situacao in ("nao_encontrado", "divergente", "erro"):
+            faltas.insert(0, conf.texto)
     rec = Recebimento(devedor=devedor, devedor_nome=abertos[0].devedor_nome, valor=lido.get("valor") or 0.0,
                       data=date.fromisoformat(lido["data"]) if lido.get("data") else None, conta=conta,
                       forma={"pix": "PIX", "transferencia": "Transferência", "boleto": "Boleto",
@@ -466,6 +478,8 @@ def anexar(db: Session, usuario_nome: str, devedor: str, dados: bytes, mime: str
                       arquivo=dados, mime=mime, impressao=impressao, id_transacao=lido.get("id_transacao") or None,
                       lido=json.dumps(lido, ensure_ascii=False), pendencias="\n".join(faltas) or None,
                       emissoes_marcadas=",".join(str(i) for i in marcadas)[:400] or None, criado_por=usuario_nome)
+    if conf is not None:
+        _guardar_conferencia(rec, conf)
     db.add(rec)
     db.flush()
     if not faltas:
@@ -550,6 +564,30 @@ def descartar(db: Session, rec: Recebimento, usuario_nome: str) -> None:
         raise ErroMVO("Só dá para descartar um comprovante que ainda espera confirmação.")
     rec.status, rec.estornado_por, rec.estornado_em = "descartado", usuario_nome, datetime.now()
     db.flush()
+
+
+def _guardar_conferencia(rec: Recebimento, conf: "banco.Conferencia") -> None:
+    rec.banco_situacao, rec.banco_texto, rec.banco_em = conf.situacao, conf.texto or None, datetime.now()
+    if conf.confirmado and rec.conferido_em is None:
+        rec.conferido_por, rec.conferido_em = "Banco Inter (automático)", datetime.now()
+
+
+def conferir_no_banco(db: Session, rec: Recebimento) -> "banco.Conferencia":
+    """Pergunta de novo ao Inter (o Pix pode demorar uns minutos para aparecer, ou o banco estava fora)."""
+    if not banco.configurado(db):
+        raise ErroMVO("O Banco Inter não está ligado (Cobranças → Contas de recebimento → Conferir os Pix no banco).")
+    if not rec.id_transacao:
+        raise ErroMVO("Este comprovante não tem o identificador do Pix: não dá para perguntar ao banco.")
+    conf = banco.conferir(db, rec.id_transacao, rec.valor, rec.data)
+    _guardar_conferencia(rec, conf)
+    if rec.status == "conferir" and rec.pendencias:   # tira o aviso antigo do banco das pendências
+        antigas = [p for p in rec.pendencias.split("\n") if not p.startswith(("O Banco Inter", "O Pix existe no Inter",
+                                                                             "O Pix entrou no Inter", "Não deu para conferir no banco",
+                                                                             "O identificador do Pix lido"))]
+        if conf.situacao in ("nao_encontrado", "divergente", "erro"):
+            antigas.insert(0, conf.texto)
+        rec.pendencias = "\n".join(antigas) or None
+    return conf
 
 
 def conferir_no_extrato(db: Session, rec: Recebimento, usuario_nome: str, conferido: bool = True) -> None:

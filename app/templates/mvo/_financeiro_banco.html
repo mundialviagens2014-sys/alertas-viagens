@@ -1,0 +1,18 @@
+{# conferência do Pix no Banco Inter: o resultado e o botão de perguntar de novo #}
+{% if rec.banco_situacao or (inter_ligado and rec.id_transacao and rec.status != "descartado") %}
+<section class="cartao fin-banco fin-banco-{{ rec.banco_situacao or 'nada' }}">
+  <h2 style="margin-top:0">Banco
+    {% if rec.banco_situacao == "confirmado" %}<span class="etiqueta">confirmado no Inter</span>
+    {% elif rec.banco_situacao in ("nao_encontrado", "divergente") %}<span class="etiqueta falha">{{ "não encontrado no Inter" if rec.banco_situacao == "nao_encontrado" else "não bate com o Inter" }}</span>
+    {% elif rec.banco_situacao == "erro" %}<span class="etiqueta revisar">não conferido</span>
+    {% else %}<span class="etiqueta revisar">ainda não perguntado</span>{% endif %}</h2>
+  {% if rec.banco_texto %}<p style="margin:.2rem 0">{{ rec.banco_texto }}</p>{% endif %}
+  {% if rec.banco_em %}<p class="muted pequeno" style="margin:.2rem 0">Perguntado em {{ rec.banco_em.strftime("%d/%m/%Y %H:%M") }}.</p>{% endif %}
+  {% if inter_ligado and rec.id_transacao and rec.banco_situacao != "confirmado" and rec.status in ("conferir", "ativo") %}
+  <form method="post" action="/financeiro/recebimentos/{{ rec.id }}/banco" style="margin-top:.5rem">
+    <button class="btn">Conferir no banco de novo</button>
+    <small class="muted">O Pix pode levar alguns minutos para aparecer no Inter.</small>
+  </form>
+  {% endif %}
+</section>
+{% endif %}

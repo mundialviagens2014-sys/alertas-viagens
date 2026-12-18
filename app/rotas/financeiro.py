@@ -161,7 +161,8 @@ def tela_recebimento(rec_id: int, request: Request, db: Session = Depends(get_db
     return render(request, "mvo/financeiro_recebimento.html", usuario, pagina="financeiro", rec=rec, lido=lido,
                   abertos=abertos, marcadas=marcadas or [t.emissao.id for t in abertos], hoje=hoje, admin=_admin(usuario),
                   pendencias=(rec.pendencias or "").splitlines(), voltar_para=_link(rec.devedor),
-                  descricao=cb.descricao_da_emissao, total_aberto=round(sum(t.falta for t in abertos), 2))
+                  descricao=cb.descricao_da_emissao, total_aberto=round(sum(t.falta for t in abertos), 2),
+                  inter_ligado=fin.banco.configurado(db))
 
 
 @rotas.get("/financeiro/recebimentos/{rec_id}/arquivo")
@@ -226,6 +227,21 @@ async def desfazer(rec_id: int, request: Request, db: Session = Depends(get_db),
     db.commit()
     avisar(request, "Baixa desfeita: as emissões voltaram a dever.")
     return voltar(_link(rec.devedor))
+
+
+@rotas.post("/financeiro/recebimentos/{rec_id}/banco")
+def no_banco(rec_id: int, request: Request, db: Session = Depends(get_db), usuario: Usuario = Depends(pode)):
+    rec = _recebimento(db, rec_id)
+    try:
+        conf = fin.conferir_no_banco(db, rec)
+    except ErroMVO as e:
+        avisar(request, str(e), "erro")
+        return voltar(f"/financeiro/recebimentos/{rec_id}")
+    registrar(db, usuario, "financeiro_banco", f"recebimento {rec.numero}", f"Conferência no Inter: {conf.situacao}",
+              ip_de(request))
+    db.commit()
+    avisar(request, conf.texto, "ok" if conf.confirmado else ("alerta" if conf.situacao == "erro" else "erro"))
+    return voltar(f"/financeiro/recebimentos/{rec_id}")
 
 
 @rotas.post("/financeiro/recebimentos/{rec_id}/extrato")
