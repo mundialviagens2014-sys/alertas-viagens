@@ -108,7 +108,7 @@ def test_pix_que_o_inter_nao_achou_nao_baixa_sozinho(db, base, inter):
 def test_valor_diferente_do_banco_e_pix_devolvido_viram_pendencia(db, base, inter):
     inter.pix[E2E] = {"endToEndId": E2E, "valor": "50.00"}
     rec = fin.anexar(db, "Ana", base, b"print-alterado", "image/png", _lido(), hoje=HOJE)
-    assert rec.status == "conferir" and rec.banco_situacao == "divergente" and "R$ 50.00" in rec.pendencias
+    assert rec.status == "conferir" and rec.banco_situacao == "divergente" and "R$ 50,00" in rec.pendencias
     inter.pix[E2E] = {"endToEndId": E2E, "valor": "500.00", "devolucoes": [{"valor": "500.00", "status": "DEVOLVIDO"}]}
     assert banco.conferir(db, E2E, 500, date(2026, 12, 16)).situacao == "divergente"
 

@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% block titulo %}Verificar comprovante{% endblock %}
+{% block conteudo %}
+<div class="topo">
+  <div>
+    <h1>Verificar comprovante</h1>
+    <p class="sub">Cole o print (Ctrl+V) ou escolha o arquivo: a IA lê o comprovante e o MVO pergunta ao banco se o Pix entrou mesmo na conta da agência. Só verifica — não dá baixa e não guarda o arquivo.</p>
+  </div>
+  <div class="acoes"><a class="btn" href="/financeiro">A receber</a></div>
+</div>
+
+{% if v %}
+<section class="cartao vc-resultado vc-{{ v.veredito }}" aria-live="polite" id="vc-resultado">
+  <div class="vc-veredito">
+    <span class="vc-selo" aria-hidden="true">{{ {"verdadeiro": "✓", "suspeito": "!", "aguardando": "…", "nao_conferido": "?", "ilegivel": "?"}[v.veredito] }}</span>
+    <div>
+      <h2>{{ v.titulo }}</h2>
+      <p>{{ v.explicacao }}</p>
+    </div>
+  </div>
+
+  {% if v.avisos %}
+  <ul class="vc-avisos">{% for a in v.avisos %}<li>{{ a }}</li>{% endfor %}</ul>
+  {% endif %}
+
+  {% if v.lido.lido %}
+  <div class="vc-grade">
+    <dl class="vc-dados">
+      <dt>Valor</dt><dd><b>{{ v.lido.valor|dinheiro if v.lido.valor else "não lido" }}</b>{% if v.banco and v.banco.valor and v.lido.valor and (v.banco.valor - v.lido.valor)|abs >= 0.01 %} <span class="menos">(no banco: {{ v.banco.valor|dinheiro }})</span>{% endif %}</dd>
+      <dt>Data</dt><dd>{{ v.lido.data[8:10] ~ "/" ~ v.lido.data[5:7] ~ "/" ~ v.lido.data[0:4] if v.lido.data else "não lida" }}{% if v.lido.hora %} às {{ v.lido.hora }}{% endif %}</dd>
+      <dt>Quem pagou</dt><dd>{{ v.lido.pagador or "não lido" }}{% if v.banco and v.banco.pagador and v.banco.pagador != v.lido.pagador %} <span class="muted">(no banco: {{ v.banco.pagador }})</span>{% endif %}</dd>
+      <dt>Quem recebeu</dt><dd>{{ v.lido.recebedor or "não lido" }}{% if v.conta %} · <span class="mais">conta {{ v.conta }}</span>{% endif %}</dd>
+      <dt>Tipo</dt><dd>{{ {"pix": "PIX", "transferencia": "Transferência", "boleto": "Boleto", "cartao": "Cartão"}.get(v.lido.tipo, v.lido.tipo or "não lido") }}</dd>
+      <dt>ID do Pix</dt><dd><code class="vc-id">{{ v.lido.id_transacao or "não lido" }}</code></dd>
+      {% if v.banco %}<dt>Banco</dt><dd>{{ v.banco.nome_banco }}</dd>{% endif %}
+      {% if v.usado_em %}<dt>Já usado</dt><dd><a href="/financeiro/recebimentos/{{ v.usado_em.id }}">recebimento nº {{ v.usado_em.numero }}</a></dd>{% endif %}
+    </dl>
+    {% if imagem %}<img class="vc-imagem" src="{{ imagem }}" alt="O comprovante verificado">{% endif %}
+  </div>
+  {% endif %}
+</section>
+{% endif %}
+
+<section class="cartao vc-envio" {% if v %}style="margin-top:1.25rem"{% endif %}>
+  <form method="post" action="/financeiro/verificar" enctype="multipart/form-data" id="vc-form">
+    <label class="fin-arquivo vc-arquivo">
+      <input type="file" name="comprovante" accept="image/*,application/pdf" data-tipos="print, foto ou PDF · até 8 MB" data-colar required>
+    </label>
+    <div class="acoes" style="margin-top:.75rem">
+      <button class="btn primario vc-botao" id="vc-botao"><svg class="icone" aria-hidden="true"><use href="#i-shield-check"></use></svg> <span>Verificar comprovante</span></button>
+    </div>
+  </form>
+  <p class="muted pequeno" style="margin:.6rem 0 0">
+    {% if bancos %}Bancos ligados para conferir: <b>{{ bancos|unique|join(", ") }}</b>.
+    {% else %}Nenhum banco ligado: a IA lê o comprovante, mas o banco não é consultado (ligue em Cobranças → Contas de recebimento).{% endif %}
+  </p>
+</section>
+
+
+<script>
+(function () {
+  var form = document.getElementById('vc-form'), botao = document.getElementById('vc-botao');
+  var campo = form.querySelector('input[type=file]');
+  function enviar() {
+    if (!campo.files || !campo.files.length) return;
+    botao.disabled = true; botao.classList.add('carregando');
+    botao.querySelector('span').textContent = 'Verificando… (a IA lê e o banco confere)';
+    form.submit();
+  }
+  campo.addEventListener('change', enviar);          // escolheu, arrastou ou colou: já verifica
+  form.addEventListener('submit', function (ev) { ev.preventDefault(); enviar(); });
+})();
+</script>
+{% endblock %}

@@ -342,6 +342,10 @@ def _erro_de(r: httpx.Response) -> str:
         return "sem detalhe"
 
 
+def _brl(v: float) -> str:
+    return f"{v:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+
+
 def _valor(v) -> float | None:
     try:
         return round(float(str(v).replace(",", ".")), 2)
@@ -472,14 +476,14 @@ def conferir(db: Session, e2e: str | None, valor: float | None, dia: date | None
     if pix.get("devolvido"):
         devolvido = recebido or 0.01
     if devolvido >= 0.01:
-        return Conferencia("divergente", f"O Pix entrou {no} {nome}, mas R$ {devolvido:.2f} foram devolvidos ao "
+        return Conferencia("divergente", f"O Pix entrou {no} {nome}, mas R$ {_brl(devolvido)} foram devolvidos ao "
                                          "pagador.", recebido, horario, pagador, qual)
     if valor and recebido is not None and abs(recebido - valor) >= 0.01:
-        return Conferencia("divergente", f"O Pix existe {no} {nome}, mas de R$ {recebido:.2f}, não de R$ {valor:.2f} "
+        return Conferencia("divergente", f"O Pix existe {no} {nome}, mas de R$ {_brl(recebido)}, não de R$ {_brl(valor)} "
                                          "como diz o comprovante: confira (o comprovante pode ter sido alterado).",
                            recebido, horario, pagador, qual)
     return Conferencia("confirmado", f"Confirmado {no} {nome}: o Pix entrou na conta da agência"
-                       + (f" (R$ {recebido:.2f}" + (f", {_quando(horario)}" if horario else "") + ")" if recebido else "")
+                       + (f" (R$ {_brl(recebido)}" + (f", {_quando(horario)}" if horario else "") + ")" if recebido else "")
                        + ".", recebido, horario, pagador, qual)
 
 

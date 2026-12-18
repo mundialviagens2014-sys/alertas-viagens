@@ -362,20 +362,20 @@ def reconferir_aguardando(db: Session) -> int:
 def conferir(db: Session, alvo: str, valor: float | None, dia: date | None):
     """Procura o Pix nos arquivos já recebidos. Não achou e o arquivo do dia ainda não chegou: "aguardando"."""
     from ..models_mvo import PixStone
-    from .banco_pix import AVISO_FALSO, Conferencia
+    from .banco_pix import AVISO_FALSO, Conferencia, _brl
 
     p = db.scalar(select(PixStone).where(PixStone.e2e == alvo))
     if p is not None:
         recebido = round(p.centavos / 100, 2)
         if p.cancelado:
-            return Conferencia("divergente", f"O Pix entrou na Stone, mas R$ {p.cancelado / 100:.2f} foram devolvidos "
+            return Conferencia("divergente", f"O Pix entrou na Stone, mas R$ {_brl(p.cancelado / 100)} foram devolvidos "
                                              "ao pagador.", recebido, p.horario, p.pagador, "stone_arquivo")
         if valor and abs(recebido - valor) >= 0.01:
-            return Conferencia("divergente", f"O Pix existe na Stone, mas de R$ {recebido:.2f}, não de R$ {valor:.2f} "
+            return Conferencia("divergente", f"O Pix existe na Stone, mas de R$ {_brl(recebido)}, não de R$ {_brl(valor)} "
                                              "como diz o comprovante: confira (o comprovante pode ter sido alterado).",
                                recebido, p.horario, p.pagador, "stone_arquivo")
         return Conferencia("confirmado", f"Confirmado na Stone (arquivo de {p.dia:%d/%m}): o Pix entrou na conta da "
-                                         f"agência (R$ {recebido:.2f}" + (f", de {p.pagador}" if p.pagador else "")
+                                         f"agência (R$ {_brl(recebido)}" + (f", de {p.pagador}" if p.pagador else "")
                            + ").", recebido, p.horario, p.pagador, "stone_arquivo")
     c = ler_config(db)
     base = dia or date.today()

@@ -431,6 +431,76 @@ def pendencias_de(db: Session, lido: dict, abertos: list[Titulo], marcadas: list
     return faltas, conta
 
 
+@dataclass
+class Verificacao:
+    """O resultado de "Verificar comprovante": só olha, não dá baixa nem guarda nada."""
+    veredito: str                       # verdadeiro | suspeito | aguardando | nao_conferido | ilegivel
+    titulo: str
+    explicacao: str
+    lido: dict
+    conta: str | None = None
+    banco: "banco.Conferencia | None" = None
+    avisos: list[str] = field(default_factory=list)
+    usado_em: Recebimento | None = None
+
+
+def verificar(db: Session, lido: dict, hoje: date | None = None) -> Verificacao:
+    """Lê o que a IA achou no comprovante e pergunta ao banco da conta que recebeu se o Pix entrou mesmo."""
+    hoje = hoje or date.today()
+    if not lido.get("lido"):
+        return Verificacao("ilegivel", "Não deu para ler", "A IA não conseguiu ler este arquivo. Tente um print mais "
+                           "nítido, com o comprovante inteiro.", lido)
+    avisos: list[str] = []
+    if not lido.get("e_comprovante"):
+        avisos.append("O arquivo não parece um comprovante de pagamento.")
+    if lido.get("agendamento"):
+        avisos.append("É um comprovante de AGENDAMENTO (ou em análise), não de pagamento concluído.")
+    elif not lido.get("concluido"):
+        avisos.append("O comprovante não diz que o pagamento foi concluído.")
+    conta = conta_reconhecida(db, lido)
+    if conta is None:
+        avisos.append(f"Quem recebeu ({lido.get('recebedor') or 'não identificado'}) não é uma das contas de "
+                      "recebimento da agência.")
+    dia = date.fromisoformat(lido["data"]) if lido.get("data") else None
+    if dia and dia > hoje:
+        avisos.append("A data do comprovante está no futuro.")
+    usado = None
+    if lido.get("id_transacao"):
+        usado = db.scalar(select(Recebimento).where(Recebimento.id_transacao == lido["id_transacao"],
+                                                    Recebimento.status.in_(("ativo", "conferir")))
+                          .order_by(Recebimento.id.desc()))
+    if usado is not None:
+        avisos.append(f"Este Pix já foi usado no recebimento nº {usado.numero}, de {usado.devedor_nome}.")
+    conf = None
+    bancos = banco.qual_conferir(db, lido, conta)
+    if bancos and lido.get("tipo") in ("pix", None, ""):
+        conf = banco.conferir_em(db, bancos, lido.get("id_transacao"), lido.get("valor"), dia)
+    v = Verificacao("nao_conferido", "", "", lido, conta, conf, avisos, usado)
+    situacao = conf.situacao if conf else "sem_banco"
+    if situacao in ("nao_encontrado", "divergente"):
+        v.veredito, v.titulo = "suspeito", "Não confere com o banco"
+        v.explicacao = conf.texto
+    elif situacao == "confirmado":
+        v.veredito, v.titulo = ("suspeito", "O Pix existe, mas atenção") if avisos else ("verdadeiro", "Comprovante verdadeiro")
+        v.explicacao = conf.texto
+    elif situacao == "aguardando":
+        v.veredito, v.titulo = "aguardando", "Aguardando a Stone"
+        quando = f"de {dia:%d/%m} " if dia else ""
+        v.explicacao = (f"A Stone entrega os Pix {quando}na manhã seguinte (depois das 3h) e este Pix ainda não está nos "
+                        "arquivos que chegaram. Verifique de novo amanhã cedo — ou anexe no A receber, que confere "
+                        "sozinho quando o arquivo chegar.")
+    elif avisos and (conta is None or lido.get("agendamento") or usado is not None):
+        v.veredito, v.titulo = "suspeito", "Atenção com este comprovante"
+        v.explicacao = "O banco não foi consultado, mas o comprovante tem problemas (veja abaixo)."
+    else:
+        v.titulo = "Não conferido no banco"
+        v.explicacao = (conf.texto if conf and conf.texto else
+                        "Nenhum banco ligado para a conta que recebeu" + (f" ({conta})" if conta else "")
+                        + ": confira no extrato. Para conferir sozinho, ligue o banco em Cobranças → Contas de "
+                          "recebimento.")
+    return v
+
+
 def _transacao_usada(db: Session, identificador: str, rec_id: int | None) -> bool:
     consulta = select(Recebimento.id).where(Recebimento.id_transacao == identificador, Recebimento.status == "ativo")
     if rec_id:

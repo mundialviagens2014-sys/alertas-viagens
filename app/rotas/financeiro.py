@@ -148,6 +148,35 @@ async def anexar(request: Request, db: Session = Depends(get_db), usuario: Usuar
     return voltar(f"/financeiro/recebimentos/{rec.id}")
 
 
+@rotas.get("/financeiro/verificar", response_class=HTMLResponse)
+def tela_verificar(request: Request, db: Session = Depends(get_db), usuario: Usuario = Depends(pode)):
+    from ..mvo import banco_pix
+    return render(request, "mvo/verificar_comprovante.html", usuario, pagina="verificar_comprovante", v=None,
+                  bancos=[banco_pix.BANCOS[q] for q in banco_pix.ligados(db)])
+
+
+@rotas.post("/financeiro/verificar", response_class=HTMLResponse)
+async def verificar(request: Request, db: Session = Depends(get_db), usuario: Usuario = Depends(pode)):
+    """Verificar comprovante: a IA lê e o banco confere. Não dá baixa nem guarda o arquivo."""
+    import base64
+
+    from ..mvo import banco_pix
+    form = await request.form()
+    try:
+        dados, mime, lido = await _arquivo(db, form)
+    except ErroMVO as e:
+        avisar(request, str(e), "erro")
+        return voltar("/financeiro/verificar")
+    v = fin.verificar(db, lido)
+    registrar(db, usuario, "financeiro_verificar", "comprovante",
+              f"Verificou um comprovante: {v.titulo}" + (f" (R$ {lido['valor']:.2f})" if lido.get("valor") else ""),
+              ip_de(request))
+    db.commit()
+    imagem = f"data:{mime};base64,{base64.b64encode(dados).decode()}" if mime.startswith("image/") else None
+    return render(request, "mvo/verificar_comprovante.html", usuario, pagina="verificar_comprovante", v=v,
+                  imagem=imagem, bancos=[banco_pix.BANCOS[q] for q in banco_pix.ligados(db)])
+
+
 @rotas.get("/financeiro/recebimentos/{rec_id}", response_class=HTMLResponse)
 def tela_recebimento(rec_id: int, request: Request, db: Session = Depends(get_db), usuario: Usuario = Depends(pode)):
     rec = _recebimento(db, rec_id)

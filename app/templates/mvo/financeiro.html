@@ -7,6 +7,7 @@
     <p class="sub">Quem ainda deve das emissões feitas desde {{ conf.inicio.strftime("%d/%m/%Y") }}. Agência paga em até 1 dia útil; cliente final, no prazo combinado. Abra o devedor para anexar o comprovante: a IA lê e dá a baixa.</p>
   </div>
   <div class="acoes">
+    <a class="btn primario" href="/financeiro/verificar">Verificar comprovante</a>
     {% if admin %}<a class="btn" href="/financeiro/recebidos">Recebidos e conferência</a>{% endif %}
     <a class="btn" href="/cobrancas">Cobranças (links)</a>
   </div>
