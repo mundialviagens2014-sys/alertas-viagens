@@ -90,16 +90,23 @@ def limpar():
 
 
 def test_quais_bancos_estao_ligados():
-    assert [n for n, _ in fotos.ligados(CONF)] == ["pixabay", "unsplash", "openverse", "wikimedia"]
+    assert [n for n, _ in fotos.ligados(CONF)] == ["unsplash", "pixabay", "openverse", "wikimedia"]   # Unsplash na frente
+    # 18/12: o liga/desliga de cada banco com chave; desligado, a chave fica guardada mas o banco não entra
+    assert [n for n, _ in fotos.ligados(dict(CONF, usar_pixabay="0"))] == ["unsplash", "openverse", "wikimedia"]
+    assert fotos.ligados({"unsplash": "", "usar_unsplash": "1"}) == []   # ligado sem chave não busca
+    cart = {c["nome"]: c for c in fotos.cartoes(dict(CONF, usar_pixabay="0", pexels="", usar_pexels="1"))}
+    assert [c["nome"] for c in fotos.cartoes(CONF)] == list(fotos.ORDEM)
+    assert (cart["unsplash"]["situacao"], cart["pixabay"]["situacao"], cart["pexels"]["situacao"]) == ("em uso", "desligado", "falta a chave")
+    assert cart["wikimedia"]["campo"] == "wikimedia" and cart["unsplash"]["campo"] == "usar_unsplash"
     assert fotos.ligados({"wikimedia": "0", "openverse": ""}) == []
     assert fotos.nome_bancos({"pixabay": "x", "wikimedia": "1"}) == "Pixabay e Wikimedia Commons"
-    assert fotos.nome_bancos(CONF) == "Pixabay, Unsplash, Flickr e Wikimedia Commons"
+    assert fotos.nome_bancos(CONF) == "Unsplash, Pixabay, Flickr e Wikimedia Commons"
 
 
 def test_busca_em_todos_e_mistura():
     with httpx.Client(transport=httpx.MockTransport(Bancos())) as c:
         achadas = fotos.buscar_fotos(CONF, "Fátima", quantidade=5, cliente_http=c, retrato=False)
-    assert [f["servico"] for f in achadas[:4]] == ["pixabay", "unsplash", "openverse", "wikimedia"]
+    assert [f["servico"] for f in achadas[:4]] == ["unsplash", "pixabay", "openverse", "wikimedia"]
     wiki = [f for f in achadas if f["servico"] == "wikimedia"]
     assert [(f["licenca"], f["fotografo"]) for f in wiki] == [("CC BY-SA 4.0", "Ana & Rui"), ("Public domain", "Fulano")]
     assert wiki[0]["miniatura"].endswith("/400px-Fatima.jpg")
@@ -189,3 +196,86 @@ def test_busca_de_fotos_no_editor_do_site(site, monkeypatch):
     d = site.post("/site/fotos/baixar", json={"servico": "pixabay", "foto": pix["foto"]}).json()
     assert d["imagem"].startswith("data:image/jpeg;base64,")
     assert site.post("/site/fotos/baixar", json={"servico": "pixabay", "foto": "https://evil.example.com/x.jpg"}).status_code == 400
+
+
+def test_cartoes_de_liga_e_desliga_na_tela(db, site):
+    """18/12: um cartão por banco de fotos com a chave de ligar e desligar; a chave da API continua guardada."""
+    from app.instagram.conf import configuracao
+
+    tela = site.get("/configuracoes/instagram").text
+    for campo in ("usar_unsplash", "usar_pixabay", "usar_pexels", "wikimedia", "openverse"):
+        assert f'role="switch" name="{campo}"' in tela
+    assert 'name="bancos_enviados"' in tela and "falta a chave" in tela and 'id="unsplash"' in tela
+    assert tela.index("Unsplash</b>") < tela.index("Pixabay</b>")   # o Unsplash vem primeiro
+    site.post("/configuracoes/instagram", data={"acao": "salvar_fotos", "bancos_enviados": "1", "unsplash": "chave-unsplash",
+                                                "pixabay": "chave-pix", "usar_unsplash": "1", "wikimedia": "1"})
+    db.expire_all()
+    conf = configuracao(db)
+    assert [n for n, _ in fotos.ligados(conf)] == ["unsplash", "wikimedia"]      # Pixabay tem chave, mas está desligado
+    assert conf["pixabay"] == "chave-pix" and conf["usar_pixabay"] == "0"
+    tela = site.get("/configuracoes/instagram").text
+    assert "Em uso agora: <b>Unsplash e Wikimedia Commons</b>" in tela and "chave-unsplash" not in tela
+    # religar sem colar a chave de novo: ela continua guardada
+    site.post("/configuracoes/instagram", data={"acao": "salvar_fotos", "bancos_enviados": "1", "usar_unsplash": "1",
+                                                "usar_pixabay": "1"})
+    db.expire_all()
+    assert [n for n, _ in fotos.ligados(configuracao(db))] == ["unsplash", "pixabay"]
+    # formulário antigo (sem os cartões) não desliga nada
+    site.post("/configuracoes/instagram", data={"acao": "salvar_fotos", "wikimedia": "1"})
+    db.expire_all()
+    assert [n for n, _ in fotos.ligados(configuracao(db))] == ["unsplash", "pixabay", "wikimedia"]
+
+
+def test_modal_de_pre_selecao_por_destino(db, site, monkeypatch):
+    """18/12: clicar no cartão do banco abre o modal; escolhe até 5 fotos do destino só naquele banco; o automático
+    passa a usar só elas."""
+    from app.instagram.conf import salvar
+
+    salvar(db, {"unsplash": "chave-u", "pixabay": "chave-p", "usar_pixabay": "0"})
+    db.commit()
+    banco = Bancos()
+    original = httpx.Client
+
+    def cliente(*a, **kw):
+        kw["transport"] = httpx.MockTransport(banco)
+        return original(*a, **kw)
+    monkeypatch.setattr(httpx, "Client", cliente)
+
+    tela = site.get("/configuracoes/instagram").text
+    assert 'data-abrir-banco="unsplash"' in tela and 'id="modal-pre"' in tela and "Pré-selecionar fotos por destino" in tela
+    pre = site.get("/instagram/fotos/pre", params={"lugar": "fortaleza"}).json()
+    assert (pre["chave"], pre["nome"], pre["max"], pre["fotos"]) == ("FOR", "Fortaleza", 5, [])
+    assert site.get("/instagram/fotos/pre", params={"lugar": ""}).status_code == 400
+    # busca só no banco do cartão
+    r = site.get("/instagram/fotos/buscar", params={"banco": "unsplash", "busca": "Fortaleza Brasil"}).json()
+    assert {f["servico"] for f in r["fotos"]} == {"unsplash"}
+    assert not any(p.url.host == "pixabay.com" for p in banco.pedidos)
+    desligado = site.get("/instagram/fotos/buscar", params={"banco": "pixabay", "busca": "x"})
+    assert desligado.status_code == 400 and "desligado" in desligado.json()["erro"]
+    assert "chave" in site.get("/instagram/fotos/buscar", params={"banco": "pexels", "busca": "x"}).json()["erro"]
+
+    f = r["fotos"][0]
+    dados = {"chave": "FOR", "banco": "unsplash", "foto": [f["foto"]] * 2, "id": [f["id"], "u2"],
+             "fotografo": [f["fotografo"]] * 2, "link": [f["link"]] * 2}
+    d = site.post("/instagram/fotos/pre", data=dados).json()
+    assert d["incluidas"] == 2 and len(d["fotos"]) == 2 and d["fotos"][0]["banco"] == "Unsplash"
+    assert any(p.url.host == "api.unsplash.com" and "download" in p.url.path for p in banco.pedidos)   # aviso à Unsplash
+    # endereço de fora do banco é recusado; passar de 5 também
+    ruim = site.post("/instagram/fotos/pre", data={"chave": "FOR", "banco": "unsplash", "foto": "https://evil.example.com/x.jpg"}).json()
+    assert ruim["incluidas"] == 0 and ruim["erros"]
+    muitas = site.post("/instagram/fotos/pre", data=dict(dados, foto=[f["foto"]] * 4, id=["a", "b", "c", "d"]))
+    assert muitas.status_code == 400 and "no máximo 3" in muitas.json()["erro"]
+    site.post("/instagram/fotos/pre", data=dict(dados, foto=[f["foto"]] * 3, id=["a", "b", "c"], fotografo=["x"] * 3, link=[""] * 3))
+    with pytest.raises(fotos.FotoFalhou, match="até 5"):
+        fotos.guardar(db, "FOR", "Fortaleza", _jpeg(), pre=True)
+    db.expire_all()
+    escolhidas = fotos.pre_selecionadas(db, "FOR")
+    assert len(escolhidas) == 5
+    # tirar uma pelo modal
+    d = site.post("/instagram/fotos/pre/tirar", data={"chave": "FOR", "foto_id": escolhidas[-1].id}).json()
+    assert len(d["fotos"]) == 4
+    assert site.post("/instagram/fotos/pre/tirar", data={"chave": "LIS", "foto_id": escolhidas[0].id}).status_code == 404
+    # uma foto principal fora da pré-seleção não entra no automático
+    fora = fotos.guardar(db, "FOR", "Fortaleza", _jpeg())   # vira a principal, sem pré
+    db.commit()
+    assert fotos.escolhida(db, "FOR").id == fora.id and fotos.foto_da_vez(db, "FOR").id in {x.id for x in fotos.pre_selecionadas(db, "FOR")}

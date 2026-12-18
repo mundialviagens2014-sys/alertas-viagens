@@ -661,9 +661,9 @@ def test_pre_selecao_de_fotos_e_rodizio(db):
     usadas = [posts.criar_post(db, p, "destaque", "feed", "automático", conf, automatico=True).foto_id for _ in range(4)]
     assert usadas == [a.id, b.id, a.id, b.id]
 
-    # tirar a principal passa a vez para a outra; com uma só, não há rodízio
+    # tirar a principal passa a vez para a outra; com uma só, o automático usa só ela (18/12)
     fotos.tirar_da_pre(db, b)
-    assert fotos.escolhida(db, chave).id == a.id and fotos.foto_da_vez(db, chave) is None
+    assert fotos.escolhida(db, chave).id == a.id and fotos.foto_da_vez(db, chave).id == a.id
     assert posts.criar_post(db, p, "destaque", "feed", "automático", conf, automatico=True).foto_id == a.id
 
     assert fotos.chave_do_lugar("lisboa") == ("LIS", "Lisboa", "Lisboa")

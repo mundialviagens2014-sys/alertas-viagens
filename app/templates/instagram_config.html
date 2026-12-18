@@ -115,32 +115,43 @@
   <h2>Bancos de fotos dos destinos</h2>
   <p class="ajuda" style="margin-top:0">Ligue quantos quiser: o MVO busca em todos ao mesmo tempo e mostra as fotos
     misturadas, cada uma com o nome do banco. A foto de cada destino é buscada uma vez e guardada; na tela da arte dá
-    para trocar ou enviar uma da agência. {% if banco %}Ligados agora: <b>{{ banco }}</b>.{% endif %}</p>
+    para trocar ou enviar uma da agência. {% if banco %}Em uso agora: <b>{{ banco }}</b>.{% endif %}</p>
 
-  <h3 style="margin:1rem 0 .3rem;font-size:.95rem">Pixabay <span class="pequeno muted">· grátis, sem crédito obrigatório</span></h3>
+  <input type="hidden" name="bancos_enviados" value="1">
+  <div class="bancos-fotos" data-bancos-fotos>
+    {% for b in bancos_fotos %}
+    <div class="banco-foto{{ ' falta' if b.falta_chave }}{{ ' on' if b.marcado }}">
+      <button type="button" class="banco-foto-texto" data-abrir-banco="{{ b.nome }}" data-titulo="{{ b.titulo }}" aria-haspopup="dialog">
+        <b>{{ b.titulo }}</b><small>{{ b.sobre }}</small>
+        <span class="banco-foto-situacao" data-situacao data-falta="{{ '1' if b.falta_chave else '' }}">{{ b.situacao }}</span>
+        <span class="banco-foto-escolher">Pré-selecionar fotos por destino →</span>
+      </button>
+      <label class="banco-foto-chave"><input type="checkbox" role="switch" name="{{ b.campo }}" value="1" {{ "checked" if b.marcado }} aria-label="Usar o {{ b.titulo }}">
+        <span class="chave" aria-hidden="true"></span></label>
+    </div>
+    {% endfor %}
+  </div>
+  <p class="pequeno muted" style="margin:.5rem 0 0">Arraste a chave para ligar ou desligar (salva na hora). Clique no cartão para escolher até {{ max_pre }} fotos de cada destino nesse banco: com fotos pré-selecionadas, as postagens automáticas daquele destino usam só elas, revezando. Unsplash, Pixabay e Pexels só buscam com a chave colada abaixo.</p>
+
+  <h3 style="margin:1.2rem 0 .3rem;font-size:.95rem">Chave do Unsplash {% if tem_unsplash %}<span class="etiqueta ok">guardada</span>{% else %}<span class="etiqueta revisar">falta colar</span>{% endif %}</h3>
+  <p class="ajuda" style="margin-top:0">Entre em <a href="https://unsplash.com/oauth/applications" target="_blank" rel="noopener">unsplash.com/oauth/applications</a>,
+    crie um app (“New Application”) e copie a <b>Access Key</b> (não a Secret key). No modo de teste são 50 buscas por hora. A chave fica guardada cifrada e não aparece de novo na tela.</p>
+  <div class="campo-junto largo">
+    <input id="unsplash" name="unsplash" type="password" placeholder="{{ 'guardada (cole outra para trocar)' if tem_unsplash else 'Access Key da Unsplash' }}" autocomplete="off" aria-label="Access Key da Unsplash">
+  </div>
+
+  <h3 style="margin:1.2rem 0 .3rem;font-size:.95rem">Chave do Pixabay {% if tem_pixabay %}<span class="etiqueta ok">guardada</span>{% endif %}</h3>
   <p class="ajuda" style="margin-top:0">Crie uma conta grátis, abra <a href="https://pixabay.com/api/docs/" target="_blank" rel="noopener">pixabay.com/api/docs</a>
     e copie a chave do começo da página (parâmetro <code>key</code>).</p>
   <div class="campo-junto largo">
     <input id="pixabay" name="pixabay" type="password" placeholder="{{ 'guardada (cole outra para trocar)' if tem_pixabay else 'chave do Pixabay' }}" autocomplete="off" aria-label="Chave do Pixabay">
   </div>
 
-  <h3 style="margin:1rem 0 .3rem;font-size:.95rem">Unsplash <span class="pequeno muted">· grátis, fotos muito bonitas; vai o nome do fotógrafo na legenda</span></h3>
-  <p class="ajuda" style="margin-top:0">Entre em <a href="https://unsplash.com/oauth/applications" target="_blank" rel="noopener">unsplash.com/oauth/applications</a>,
-    crie um app (“New Application”) e copie a <b>Access Key</b>. No modo de teste são 50 buscas por hora.</p>
-  <div class="campo-junto largo">
-    <input id="unsplash" name="unsplash" type="password" placeholder="{{ 'guardada (cole outra para trocar)' if tem_unsplash else 'Access Key da Unsplash' }}" autocomplete="off" aria-label="Access Key da Unsplash">
-  </div>
-
-  <h3 style="margin:1rem 0 .3rem;font-size:.95rem">Sem chave: é só ligar</h3>
-  <label class="campo-check"><input type="checkbox" name="wikimedia" value="1" {{ "checked" if conf.wikimedia == "1" }}>
-    <span><b>Wikimedia Commons</b> — milhões de fotos de cidades, igrejas e pontos turísticos (ótimo para peregrinações).</span></label>
-  <label class="campo-check"><input type="checkbox" name="openverse" value="1" {{ "checked" if conf.openverse == "1" }}>
-    <span><b>Flickr</b> (pelo Openverse) — fotos de viajantes do mundo todo.</span></label>
-  <p class="pequeno muted" style="margin:.3rem 0 0">Só entram fotos que podem ser usadas em propaganda e editadas (domínio público, CC0, CC BY, CC BY-SA).
+  <p class="pequeno muted" style="margin:.9rem 0 0">Do Flickr e da Wikimedia só entram fotos que podem ser usadas em propaganda e editadas (domínio público, CC0, CC BY, CC BY-SA).
     Quando a licença exige, o nome do autor vai sempre no fim da legenda.</p>
 
   <details class="ig-outro-banco" {{ "open" if tem_pexels and not tem_pixabay }} style="margin-top:.8rem">
-    <summary>Já tem uma chave do Pexels?</summary>
+    <summary>Chave do Pexels{% if tem_pexels %} (guardada){% endif %}</summary>
     <p class="ajuda">O Pexels parou de dar chaves novas, mas quem já tem pode usar junto com os outros.</p>
     <div class="campo-junto largo">
       <input id="pexels" name="pexels" type="password" placeholder="{{ 'guardada (cole outra para trocar)' if tem_pexels else 'chave do Pexels' }}" autocomplete="off" aria-label="Chave do Pexels">
@@ -149,10 +160,174 @@
   <label class="campo-check" style="margin-top:.8rem"><input type="checkbox" name="creditar_foto" value="1" {{ "checked" if conf.creditar_foto == "1" }}>
     Colocar o nome do fotógrafo no fim da legenda em todas as fotos (“📷 Foto: Fulano / Pixabay”)</label>
   <div class="acoes" style="justify-content:flex-start;margin-top:1rem">
-    <button class="btn primario" name="acao" value="salvar_fotos">Salvar</button>
+    <button class="btn primario" name="acao" value="salvar_fotos" data-salvar-bancos>Salvar</button>
     {% if banco %}<button class="btn" name="acao" value="testar_fotos">Testar os bancos ligados</button>{% endif %}
   </div>
 </form>
+
+<div class="modal" id="modal-pre" role="dialog" aria-modal="true" aria-labelledby="titulo-pre" hidden>
+  <div class="modal-caixa pre-caixa">
+    <div class="modal-topo"><b id="titulo-pre">Pré-selecionar fotos</b><button type="button" class="btn mini" data-fechar-pre>Fechar</button></div>
+    <form class="pre-destino" data-pre-destino>
+      <label style="margin:0;flex:1 1 14rem">Destino (o trecho "indo para…")
+        <input name="lugar" list="pre-cidades" placeholder="Ex.: Fortaleza, Lisboa, Porto de Galinhas" autocomplete="off" required></label>
+      <button class="btn primario">Abrir</button>
+    </form>
+    <datalist id="pre-cidades">{% for c in todas_cidades %}<option value="{{ c }}">{% endfor %}</datalist>
+    {% if destinos_fotos %}
+    <div class="pre-atalhos" aria-label="Destinos das promoções">
+      {% for d in destinos_fotos %}<button type="button" class="pre-atalho" data-chave="{{ d.chave }}">{{ d.nome }}{% if d.pre %} <small>{{ d.pre|length }}/{{ max_pre }}</small>{% endif %}</button>{% endfor %}
+    </div>
+    {% endif %}
+    <div data-pre-corpo hidden>
+      <h3 class="pre-titulo"><span data-pre-nome></span> <small class="muted" data-pre-conta></small></h3>
+      <p class="pequeno muted" style="margin:.1rem 0 .6rem">Só estas fotos vão nas postagens automáticas deste destino, uma de cada vez.</p>
+      <div class="pre-grade" data-pre-escolhidas></div>
+      <form class="pre-busca" data-pre-busca>
+        <input name="busca" aria-label="Buscar fotos" placeholder="Buscar">
+        <button class="btn mini">Buscar no <span data-pre-banco></span></button>
+      </form>
+      <div class="pre-grade pre-opcoes" data-pre-opcoes aria-live="polite"></div>
+      <div class="pre-rodape">
+        <span class="pequeno muted" data-pre-marcadas></span>
+        <button type="button" class="btn primario" data-pre-incluir disabled>Incluir na pré-seleção</button>
+      </div>
+    </div>
+    <p class="aviso erro" data-pre-erro role="alert" hidden></p>
+  </div>
+</div>
+
+<script>
+(function () {   /* o modal de pré-seleção: clicar num cartão abre a busca naquele banco, por destino */
+  var modal = document.getElementById('modal-pre');
+  if (!modal) return;
+  document.body.appendChild(modal);   /* fora do conteúdo: no celular fica por cima das barras de cima e de baixo */
+  var MAX = {{ max_pre }};
+  var $ = function (s) { return modal.querySelector(s); };
+  var banco = '', titulo = '', destino = null, marcadas = [], voltar = null;
+  var corpo = $('[data-pre-corpo]'), erro = $('[data-pre-erro]'), opcoes = $('[data-pre-opcoes]');
+  var botaoIncluir = $('[data-pre-incluir]');
+  function falhar(t) { erro.textContent = t || ''; erro.hidden = !t; }
+  function abrir(b, t) {
+    banco = b; titulo = t; voltar = document.activeElement;
+    $('#titulo-pre').textContent = 'Pré-selecionar fotos · ' + t;
+    $('[data-pre-banco]').textContent = t;
+    modal.hidden = false; modal.classList.add('aberto'); document.body.style.overflow = 'hidden';
+    opcoes.innerHTML = ''; marcadas = []; contar(); falhar('');
+    if (destino) carregar('/instagram/fotos/pre?chave=' + encodeURIComponent(destino.chave));
+    else $('[data-pre-destino] input').focus();
+  }
+  function fechar() {
+    modal.classList.remove('aberto'); modal.hidden = true; document.body.style.overflow = '';
+    if (voltar) voltar.focus();
+  }
+  function pedir(url, opcoesFetch) {
+    falhar('');
+    return fetch(url, Object.assign({ credentials: 'same-origin', headers: { 'x-requested-with': 'fetch' } }, opcoesFetch || {}))
+      .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.erro || 'Não deu certo.'); return j; }); });
+  }
+  function carregar(url) {
+    pedir(url).then(mostrarPre).then(function () { buscar(destino.busca); })
+      .catch(function (e) { falhar(e.message); });
+  }
+  function mostrarPre(d) {
+    destino = d; corpo.hidden = false;
+    $('[data-pre-nome]').textContent = d.nome;
+    $('[data-pre-conta]').textContent = d.fotos.length + ' de ' + d.max + ' fotos';
+    var grade = $('[data-pre-escolhidas]');
+    grade.innerHTML = '';
+    d.fotos.forEach(function (f) {
+      var c = document.createElement('figure'); c.className = 'pre-foto escolhida';
+      c.innerHTML = '<img alt="" loading="lazy"><figcaption></figcaption><button type="button" class="pre-tirar" aria-label="Tirar da pré-seleção">×</button>';
+      c.querySelector('img').src = f.mini;
+      c.querySelector('figcaption').textContent = (f.principal ? 'Principal · ' : '') + f.banco;
+      c.querySelector('button').addEventListener('click', function () {
+        var dados = new URLSearchParams({ chave: d.chave, foto_id: f.id });
+        pedir('/instagram/fotos/pre/tirar', { method: 'POST', body: dados }).then(function (n) { mostrarPre(n); contar(); })
+          .catch(function (e) { falhar(e.message); });
+      });
+      grade.appendChild(c);
+    });
+    for (var i = d.fotos.length; i < d.max; i++) {
+      var v = document.createElement('div'); v.className = 'pre-foto vaga'; v.textContent = 'vaga'; grade.appendChild(v);
+    }
+    contar();
+  }
+  function vagas() { return destino ? destino.max - destino.fotos.length : 0; }
+  function contar() {
+    var n = marcadas.length;
+    $('[data-pre-marcadas]').textContent = !destino ? '' : vagas() <= 0 ? 'Este destino já tem ' + MAX + ' fotos: tire uma para incluir outra.'
+      : n ? n + ' marcada' + (n > 1 ? 's' : '') + ' · cabem mais ' + (vagas() - n) : 'Clique nas fotos para marcar (cabem ' + vagas() + ').';
+    botaoIncluir.disabled = !n;
+    botaoIncluir.textContent = n ? 'Incluir ' + n + ' foto' + (n > 1 ? 's' : '') : 'Incluir na pré-seleção';
+  }
+  function buscar(termo) {
+    $('[data-pre-busca] input').value = termo;
+    opcoes.innerHTML = '<p class="muted pequeno">Buscando no ' + titulo + '…</p>'; marcadas = []; contar();
+    pedir('/instagram/fotos/buscar?banco=' + encodeURIComponent(banco) + '&busca=' + encodeURIComponent(termo))
+      .then(function (r) {
+        opcoes.innerHTML = '';
+        if (!r.fotos.length) { opcoes.innerHTML = '<p class="muted pequeno">Nada encontrado. Tente o nome do lugar com a cidade ou a região.</p>'; return; }
+        r.fotos.forEach(function (f) {
+          var b = document.createElement('button'); b.type = 'button'; b.className = 'pre-foto opcao';
+          b.setAttribute('aria-pressed', 'false');
+          b.innerHTML = '<img alt="" loading="lazy"><span class="pre-marca" aria-hidden="true">✓</span><small></small>';
+          b.querySelector('img').src = f.miniatura || f.foto; b.querySelector('img').alt = f.alt || '';
+          b.querySelector('small').textContent = f.fotografo || titulo;
+          b.addEventListener('click', function () {
+            var i = marcadas.indexOf(f);
+            if (i >= 0) marcadas.splice(i, 1);
+            else if (marcadas.length < vagas()) marcadas.push(f);
+            else { falhar('Cabem só mais ' + vagas() + ' foto(s) neste destino (máximo ' + MAX + ').'); return; }
+            falhar(''); b.setAttribute('aria-pressed', i >= 0 ? 'false' : 'true'); contar();
+          });
+          opcoes.appendChild(b);
+        });
+      })
+      .catch(function (e) { opcoes.innerHTML = ''; falhar(e.message); });
+  }
+  botaoIncluir.addEventListener('click', function () {
+    if (!marcadas.length) return;
+    var dados = new URLSearchParams({ chave: destino.chave, banco: banco });
+    marcadas.forEach(function (f) { dados.append('foto', f.foto); dados.append('id', f.id || ''); dados.append('fotografo', f.fotografo || ''); dados.append('link', f.link || ''); });
+    botaoIncluir.disabled = true; botaoIncluir.textContent = 'Baixando…';
+    pedir('/instagram/fotos/pre', { method: 'POST', body: dados }).then(function (d) {
+      marcadas = []; mostrarPre(d);
+      opcoes.querySelectorAll('[aria-pressed="true"]').forEach(function (b) { b.setAttribute('aria-pressed', 'false'); b.disabled = true; b.classList.add('ja'); });
+      if (d.erros && d.erros.length) falhar(d.erros[0]);
+    }).catch(function (e) { falhar(e.message); contar(); });
+  });
+  $('[data-pre-destino]').addEventListener('submit', function (e) {
+    e.preventDefault();
+    carregar('/instagram/fotos/pre?lugar=' + encodeURIComponent(this.lugar.value));
+  });
+  modal.querySelectorAll('.pre-atalho').forEach(function (b) {
+    b.addEventListener('click', function () { carregar('/instagram/fotos/pre?chave=' + encodeURIComponent(b.dataset.chave)); });
+  });
+  $('[data-pre-busca]').addEventListener('submit', function (e) { e.preventDefault(); if (destino) buscar(this.busca.value); });
+  $('[data-fechar-pre]').addEventListener('click', fechar);
+  modal.addEventListener('click', function (e) { if (e.target === modal) fechar(); });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !modal.hidden) fechar(); });
+  document.querySelectorAll('[data-abrir-banco]').forEach(function (b) {
+    b.addEventListener('click', function () { abrir(b.dataset.abrirBanco, b.dataset.titulo); });
+  });
+})();
+</script>
+
+<script>
+(function () {   /* a chave de cada banco de fotos salva na hora (sem script, vale o botão Salvar) */
+  var caixa = document.querySelector('[data-bancos-fotos]');
+  if (!caixa) return;
+  var salvar = caixa.closest('form').querySelector('[data-salvar-bancos]');
+  caixa.addEventListener('change', function (e) {
+    if (!e.target.matches('input[role="switch"]')) return;
+    var cartao = e.target.closest('.banco-foto'), s = cartao.querySelector('[data-situacao]');
+    cartao.classList.toggle('on', e.target.checked);
+    s.textContent = !e.target.checked ? 'desligado' : s.dataset.falta ? 'falta a chave' : 'em uso';
+    caixa.closest('form').requestSubmit(salvar);
+  });
+})();
+</script>
 
 <form class="cartao" id="filtros" method="post" action="/configuracoes/instagram" autocomplete="off">
   <h2>Quais promoções postar</h2>

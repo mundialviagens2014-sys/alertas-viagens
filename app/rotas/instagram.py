@@ -268,15 +268,85 @@ def tela_fotos_destino(request: Request, chave: str = "", lugar: str = "", db: S
 
 
 @rotas.get("/instagram/fotos/buscar")
-def buscar_fotos_do_destino(busca: str = "", db: Session = Depends(get_db), usuario: Usuario = Depends(pode_alertas)):
+def buscar_fotos_do_destino(busca: str = "", banco: str = "", db: Session = Depends(get_db),
+                            usuario: Usuario = Depends(pode_alertas)):
+    """Busca nos bancos ligados; com `banco`, só nele (o modal de cada cartão em Configurações → Instagram)."""
     conf = configuracao(db)
     termo = busca.strip()[:80]
     if not termo:
         return JSONResponse({"erro": "Escreva o que buscar."}, status_code=400)
     try:
+        if banco:
+            return {"busca": termo, "servico": banco, "fotos": fotos.buscar_no_banco(conf, banco, termo, quantidade=18)}
         return {"busca": termo, "servico": fotos.servico(conf)[0], "fotos": fotos.buscar_fotos(conf, termo, quantidade=18)}
     except fotos.FotoFalhou as e:
         return JSONResponse({"erro": str(e)}, status_code=400)
+
+
+def _pre_json(db: Session, chave: str, nome: str, busca: str) -> dict:
+    """A pré-seleção de um destino, para o modal de pré-seleção (Configurações → Instagram)."""
+    return {"chave": chave, "nome": nome, "busca": busca, "max": fotos.MAX_PRE, "fotos": [
+        {"id": f.id, "mini": f"/instagram/foto/{f.id}.jpg?mini=1", "banco": fotos.SERVICOS.get(f.fonte, "Foto da agência"),
+         "credito": f.credito or "", "principal": bool(f.escolhida)} for f in fotos.pre_selecionadas(db, chave)]}
+
+
+@rotas.get("/instagram/fotos/pre")
+def ver_pre_selecao(chave: str = "", lugar: str = "", db: Session = Depends(get_db),
+                    usuario: Usuario = Depends(pode_alertas)):
+    chave, nome, busca = _destino_das_fotos(db, chave, lugar)
+    if not chave:
+        return JSONResponse({"erro": "Escreva o destino (a cidade ou o lugar)."}, status_code=400)
+    return _pre_json(db, chave, nome, busca)
+
+
+@rotas.post("/instagram/fotos/pre")
+async def incluir_na_pre_selecao(request: Request, db: Session = Depends(get_db), usuario: Usuario = Depends(pode_alertas)):
+    """Inclui na pré-seleção do destino as fotos escolhidas no modal (até completar 5). Cada foto chega como
+    `foto` (endereço), `id`, `fotografo` e `link`, na mesma ordem; `banco` é o banco da busca."""
+    form = await request.form()
+    chave, nome, busca = _destino_das_fotos(db, str(form.get("chave") or ""))
+    banco = str(form.get("banco") or "")
+    if not chave:
+        return JSONResponse({"erro": "Destino inválido."}, status_code=400)
+    if banco not in fotos.SERVICOS:
+        return JSONResponse({"erro": "Banco de fotos desconhecido."}, status_code=400)
+    enderecos, ids = form.getlist("foto"), form.getlist("id")
+    autores, links = form.getlist("fotografo"), form.getlist("link")
+    if not enderecos:
+        return JSONResponse({"erro": "Escolha ao menos uma foto."}, status_code=400)
+    vagas = fotos.MAX_PRE - len(fotos.pre_selecionadas(db, chave))
+    if len(enderecos) > vagas:
+        return JSONResponse({"erro": f"{nome} já tem {fotos.MAX_PRE - vagas} de {fotos.MAX_PRE} fotos: escolha no máximo "
+                                     f"{max(vagas, 0)}."}, status_code=400)
+    incluidas, erros = 0, []
+    for i, endereco in enumerate(enderecos):
+        endereco = str(endereco)
+        if not fotos.endereco_valido(banco, endereco):
+            erros.append("Endereço de foto inválido.")
+            continue
+        pega = lambda lista: str(lista[i]) if i < len(lista) else ""   # noqa: E731
+        try:
+            fotos.baixar(db, chave, nome, {"foto": endereco, "id": pega(ids)[:40], "fotografo": pega(autores)[:120],
+                                           "link": pega(links)}, banco, pre=True)
+            incluidas += 1
+        except fotos.FotoFalhou as e:
+            erros.append(str(e))
+    db.commit()
+    saida = _pre_json(db, chave, nome, busca)
+    saida.update(incluidas=incluidas, erros=erros)
+    return saida
+
+
+@rotas.post("/instagram/fotos/pre/tirar")
+def tirar_da_pre_selecao(chave: str = Form(""), foto_id: int = Form(0), db: Session = Depends(get_db),
+                         usuario: Usuario = Depends(pode_alertas)):
+    chave, nome, busca = _destino_das_fotos(db, chave)
+    foto = db.get(FotoDestino, foto_id)
+    if not chave or foto is None or foto.chave != chave:
+        return JSONResponse({"erro": "Foto não encontrada."}, status_code=404)
+    fotos.tirar_da_pre(db, foto)
+    db.commit()
+    return _pre_json(db, chave, nome, busca)
 
 
 @rotas.post("/instagram/fotos/destino")
@@ -439,7 +509,9 @@ def tela_config(request: Request, db: Session = Depends(get_db), usuario: Usuari
                   passam=len(posts.recentes(db, conf, dias=7, limite=200)),
                   tem_token=bool(conf.get("token")), tem_pexels=bool(conf.get("pexels")),
                   tem_pixabay=bool(conf.get("pixabay")), tem_unsplash=bool(conf.get("unsplash")),
-                  banco=fotos.nome_bancos(conf),
+                  banco=fotos.nome_bancos(conf), bancos_fotos=fotos.cartoes(conf), max_pre=fotos.MAX_PRE,
+                  destinos_fotos=posts.destinos_para_fotos(db, conf)[:24],
+                  todas_cidades=sorted({aeroportos.nome_curto(c) for c in aeroportos.AEROPORTOS}, key=aeroportos.sem_acento),
                   nomes_modelos=artes.MODELOS, modelos_ligados=modelos(conf), formatos_ligados=formatos(conf),
                   tipos_ligados=tipos(conf), tipos_promocao=TIPOS_PROMOCAO, variaveis=VARIAVEIS_LEGENDA,
                   legenda_padrao=LEGENDA_PADRAO, site=endereco_site(request), site_definido=bool(settings.site_url),
@@ -449,7 +521,8 @@ def tela_config(request: Request, db: Session = Depends(get_db), usuario: Usuari
 @rotas.post("/configuracoes/instagram")
 def salvar_config(request: Request, acao: str = Form("salvar"), token: str = Form(""), pexels: str = Form(""),
                   pixabay: str = Form(""), unsplash: str = Form(""), wikimedia: str = Form(""),
-                  openverse: str = Form(""),
+                  openverse: str = Form(""), usar_pixabay: str = Form(""), usar_pexels: str = Form(""),
+                  usar_unsplash: str = Form(""), bancos_enviados: str = Form(""),
                   automatico: str = Form(""), aprovar: str = Form(""), horarios_texto: str = Form("", alias="horarios"),
                   max_por_dia: str = Form("3"), formato: list[str] = Form([]), modelo: list[str] = Form([]),
                   tipo: list[str] = Form([]), legenda: str = Form(""), legenda_padrao: str = Form(""),
@@ -489,6 +562,9 @@ def salvar_config(request: Request, acao: str = Form("salvar"), token: str = For
     if acao in ("salvar_fotos", "salvar_pexels"):
         salvar(db, {"pixabay": pixabay, "pexels": pexels, "unsplash": unsplash, "wikimedia": "1" if wikimedia else "0",
                     "openverse": "1" if openverse else "0", "creditar_foto": "1" if creditar_foto else "0"})
+        if bancos_enviados:   # os cartões de liga/desliga vieram no formulário: desmarcado = desligado
+            salvar(db, {"usar_pixabay": "1" if usar_pixabay else "0", "usar_pexels": "1" if usar_pexels else "0",
+                        "usar_unsplash": "1" if usar_unsplash else "0"})
         if acao == "salvar_fotos":
             avisar(request, f"Bancos de fotos: {fotos.nome_bancos(configuracao(db)) or 'nenhum ligado'}.")
             return voltar("/configuracoes/instagram")

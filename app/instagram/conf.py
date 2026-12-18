@@ -15,7 +15,7 @@ from .artes import FORMATOS, MODELOS
 PREFIXO = "instagram:"
 CIFRADOS = ("token", "pexels", "pixabay", "unsplash")
 CAMPOS = ("token", "api", "usuario_id", "usuario", "token_renovado_em", "pexels", "pixabay", "unsplash", "wikimedia",
-          "openverse", "automatico", "aprovar",
+          "openverse", "usar_pixabay", "usar_pexels", "usar_unsplash", "automatico", "aprovar",
           "horarios", "max_por_dia", "formatos", "modelos", "legenda", "hashtags", "chamada", "creditar_foto", "tipos",
           "proximo_modelo", "origens", "regioes", "so_reais", "viagem")
 LEGENDA_PADRAO = (
@@ -36,6 +36,8 @@ PADROES = {
     "modelos": ",".join(MODELOS), "legenda": LEGENDA_PADRAO, "chamada": "Reserve pelo WhatsApp",
     "hashtags": "#promocao #passagensaereas #viagem #ferias #mundialviagens", "creditar_foto": "1",
     "tipos": "passagem,pacote,hotel,cruzeiro",
+    # 18/12: cada banco de fotos com chave tem um liga/desliga; com a chave guardada, nasce ligado (como era antes)
+    "usar_pixabay": "1", "usar_pexels": "1", "usar_unsplash": "1",
     # quais promoções: de qualquer cidade, para qualquer destino, com o preço em reais
     "origens": "", "regioes": ",".join(aeroportos.REGIOES), "so_reais": "1", "viagem": "todas",
 }
@@ -99,7 +101,7 @@ def salvar(db: Session, dados: dict[str, str]) -> None:
         elif campo == "regioes":
             escolhidas = set(re.split(r"[,\s]+", valor))
             valor = ",".join(r for r in aeroportos.REGIOES if r in escolhidas) or PADROES["regioes"]
-        elif campo in ("wikimedia", "openverse"):
+        elif campo in ("wikimedia", "openverse", "usar_pixabay", "usar_pexels", "usar_unsplash"):
             valor = "1" if valor == "1" else "0"
         elif campo == "so_reais":
             valor = "0" if valor == "0" else "1"

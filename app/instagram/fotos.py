@@ -41,7 +41,7 @@ WIKIMEDIA_API = "https://commons.wikimedia.org/w/api.php"
 OPENVERSE_BUSCA = "https://api.openverse.org/v1/images/"
 SERVICOS = {"pixabay": "Pixabay", "pexels": "Pexels", "unsplash": "Unsplash", "wikimedia": "Wikimedia Commons",
             "openverse": "Flickr"}
-ORDEM = ("pixabay", "pexels", "unsplash", "openverse", "wikimedia")   # ordem de preferência na mistura
+ORDEM = ("unsplash", "pixabay", "pexels", "openverse", "wikimedia")   # ordem de preferência na mistura (18/12: Unsplash na frente)
 COM_CHAVE = ("pixabay", "pexels", "unsplash")    # os outros não precisam de chave: só ligar ("1")
 HOSTS = {"pixabay": ("pixabay.com", "cdn.pixabay.com"), "pexels": ("images.pexels.com",),
          "unsplash": ("images.unsplash.com",), "wikimedia": ("upload.wikimedia.org", "thumb.wikimedia.org"),
@@ -51,6 +51,7 @@ PAGINAS = {"pixabay": "https://pixabay.com/", "pexels": "https://www.pexels.com/
 AGENTE = "MVO/1.0 (sistema de agencia de viagens; busca de fotos de destinos)"   # a Wikimedia pede um nome
 _opcoes: dict[tuple[str, str], tuple[float, dict]] = {}   # licença e aviso de download de cada foto buscada
 LADO_MAX = 1600
+MAX_PRE = 5   # 18/12: até 5 fotos pré-selecionadas por destino; com elas, o automático só usa estas
 TIMEOUT = 20
 _buscas: dict[tuple, tuple[float, list[dict]]] = {}  # o Pixabay pede para guardar as buscas por 24 horas
 
@@ -106,6 +107,8 @@ def guardar(db: Session, chave: str, nome: str, dados: bytes, fonte: str = "agen
             link: str | None = None, externo_id: str | None = None, pre: bool = False) -> FotoDestino:
     """Guarda a foto e faz dela a escolhida do destino (as outras continuam guardadas, para voltar).
     `pre`: a foto entra na pré-seleção do destino e só vira a principal se o destino ainda não tiver uma."""
+    if pre:
+        checar_limite(db, chave)
     jpeg, largura, altura = reduzir(dados)
     principal = not pre or escolhida(db, chave) is None
     if principal:
@@ -143,7 +146,15 @@ def pre_selecionadas(db: Session, chave: str) -> list[FotoDestino]:
                            .order_by(FotoDestino.escolhida.desc(), FotoDestino.id)))
 
 
+def checar_limite(db: Session, chave: str, novas: int = 1) -> None:
+    """Cada destino aceita até MAX_PRE fotos pré-selecionadas."""
+    if len(pre_selecionadas(db, chave)) + novas > MAX_PRE:
+        raise FotoFalhou(f"Cada destino aceita até {MAX_PRE} fotos pré-selecionadas. Tire uma antes de incluir outra.")
+
+
 def incluir_na_pre(db: Session, foto: FotoDestino) -> None:
+    if not foto.pre:
+        checar_limite(db, foto.chave)
     foto.pre = True
     if escolhida(db, foto.chave) is None:
         foto.escolhida = True
@@ -164,6 +175,8 @@ def tirar_da_pre(db: Session, foto: FotoDestino) -> None:
 
 
 def tornar_principal(db: Session, foto: FotoDestino) -> None:
+    if not foto.pre:
+        checar_limite(db, foto.chave)
     db.execute(update(FotoDestino).where(FotoDestino.chave == foto.chave).values(escolhida=False))
     foto.escolhida = True
     foto.pre = True
@@ -172,10 +185,13 @@ def tornar_principal(db: Session, foto: FotoDestino) -> None:
 
 def foto_da_vez(db: Session, chave: str) -> FotoDestino | None:
     """Entre as pré-selecionadas do destino, a que está há mais tempo sem ir num post (a nunca usada primeiro).
-    None quando o destino tem menos de duas: aí vale a principal."""
+    Desde 18/12, com uma ou mais pré-selecionadas o automático usa só elas (mesmo que a principal seja outra).
+    None quando o destino não tem nenhuma: aí vale a principal."""
     opcoes = pre_selecionadas(db, chave)
-    if len(opcoes) < 2:
+    if not opcoes:
         return None
+    if len(opcoes) == 1:
+        return opcoes[0]
     usos = dict(db.execute(select(PostInstagram.foto_id, func.max(PostInstagram.id)).where(
         PostInstagram.foto_id.in_([f.id for f in opcoes])).group_by(PostInstagram.foto_id)).all())
     return min(opcoes, key=lambda f: (usos.get(f.id, 0), not f.escolhida, f.id))
@@ -212,7 +228,33 @@ def ligados(conf: dict | str) -> list[tuple[str, str]]:
     """[(banco, chave)] dos bancos configurados, na ordem de preferência. Wikimedia e Openverse: chave = "1"."""
     if isinstance(conf, str):  # só a chave do Pexels (jeito antigo)
         return [("pexels", conf)] if conf else []
-    return [(nome, conf[nome]) for nome in ORDEM if conf.get(nome) and (nome in COM_CHAVE or conf[nome] == "1")]
+    return [(nome, conf[nome]) for nome in ORDEM if em_uso(conf, nome)]
+
+
+def em_uso(conf: dict, nome: str) -> bool:
+    """Este banco entra nas buscas? Com chave: tem a chave e o liga/desliga não está desligado. Sem chave: ligado."""
+    if nome in COM_CHAVE:
+        return bool(conf.get(nome)) and conf.get("usar_" + nome, "1") != "0"
+    return conf.get(nome) == "1"
+
+
+def cartoes(conf: dict) -> list[dict]:
+    """Os bancos para os cartões de liga/desliga de Configurações → Instagram, na ordem de preferência."""
+    sobre = {"unsplash": "Fotos muito bonitas. Chave grátis; o nome do fotógrafo vai na legenda.",
+             "pixabay": "Chave grátis, sem crédito obrigatório.",
+             "pexels": "Só para quem já tem chave (o Pexels parou de dar chaves novas).",
+             "openverse": "Fotos de viajantes do mundo todo, pelo Openverse. Sem chave.",
+             "wikimedia": "Cidades, igrejas e pontos turísticos. Sem chave."}
+    saida = []
+    for nome in ORDEM:
+        com_chave = nome in COM_CHAVE
+        campo = "usar_" + nome if com_chave else nome
+        marcado = conf.get(campo, "1" if com_chave else "0") == "1"
+        falta = com_chave and not conf.get(nome)
+        saida.append({"nome": nome, "titulo": SERVICOS[nome], "sobre": sobre[nome], "campo": campo, "marcado": marcado,
+                      "com_chave": com_chave, "falta_chave": falta, "em_uso": em_uso(conf, nome),
+                      "situacao": "falta a chave" if falta and marcado else "em uso" if marcado else "desligado"})
+    return saida
 
 
 def servico(conf: dict | str) -> tuple[str, str]:
@@ -276,6 +318,19 @@ def buscar_fotos(conf: dict | str, busca: str, quantidade: int = 12, cliente_htt
         _opcoes[(f["servico"], f["id"])] = (agora, dict(f))
     # o aviso de download (Unsplash) leva a chave: fica só no servidor
     return [{k: v for k, v in f.items() if k != "aviso"} for f in misturadas[:limite]]
+
+
+def buscar_no_banco(conf: dict, nome: str, busca: str, quantidade: int = 18,
+                    cliente_http: httpx.Client | None = None) -> list[dict]:
+    """A busca num banco só (o modal do cartão de cada banco em Configurações → Instagram)."""
+    if nome not in SERVICOS:
+        raise FotoFalhou("Banco de fotos desconhecido.")
+    if nome in COM_CHAVE and not conf.get(nome):
+        raise FotoFalhou(f"Falta colar a chave do {SERVICOS[nome]} em Configurações → Instagram.")
+    if not em_uso(conf, nome):
+        raise FotoFalhou(f"O {SERVICOS[nome]} está desligado. Ligue a chave do cartão para buscar nele.")
+    so_ele = {nome: conf[nome]} if nome in COM_CHAVE else {nome: "1"}
+    return buscar_fotos(so_ele, busca, quantidade=quantidade, cliente_http=cliente_http)
 
 
 def zip_longest_sem_vazio(listas: list[list]) -> list[list]:
