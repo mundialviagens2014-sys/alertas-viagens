@@ -180,8 +180,8 @@ def test_pela_tela_ligar_cadastra_o_aviso_e_pede_o_arquivo(db, monkeypatch, ston
     from app.config import settings
     from app.main import app
 
-    monkeypatch.setattr(settings, "site_url", "https://mvo.teste")
-    with TestClient(app) as site:
+    monkeypatch.setattr(settings, "site_url", "https://buscas.outro-site.teste")   # o SITE_URL não é o MVO
+    with TestClient(app, base_url="https://mvo.teste") as site:
         assert site.post("/login", data={"login": "admin", "senha": "admin123"}).status_code == 200
         assert "API de Conciliação" in site.get("/cobrancas/recebimento").text
         r = site.post("/cobrancas/recebimento/stone-arquivo", data={"chave": CHAVE, "documento": "11.222.333/0001-81"},
@@ -189,8 +189,7 @@ def test_pela_tela_ligar_cadastra_o_aviso_e_pede_o_arquivo(db, monkeypatch, ston
         assert r.status_code == 303
         db.expire_all()
         token = sa.ler_config(db)["token"]
-        assert stone.webhook == {"url": f"https://mvo.teste/api/stone/pix/{token}",
-                                 "headers": json.dumps({"X-Mvo-Token": token})}
+        assert stone.webhook == {"url": f"https://mvo.teste/api/stone/pix/{token}"}
         assert any(f"/pix/{ONTEM.isoformat()}" in u for _, u in stone.pedidos)
         tela = site.get("/cobrancas/recebimento").text
         assert "Stone ligada" in tela and CHAVE not in tela and "Pedir o arquivo de ontem agora" in tela

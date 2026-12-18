@@ -186,6 +186,15 @@ async def salvar_stone(request: Request, db: Session = Depends(get_db), usuario:
     return voltar("/cobrancas/recebimento#stone")
 
 
+def _endereco_do_mvo(request: Request) -> str:
+    """O endereço por onde o Administrador abriu o MVO (é o que responde ao aviso da Stone). O SITE_URL não serve: ele
+    pode ser o endereço das páginas dos clientes, que é outro site."""
+    base = str(request.base_url).rstrip("/")
+    if base.startswith("http://") and not re.match(r"http://(localhost|127\.0\.0\.1|testserver)(:|/|$)", base):
+        base = "https://" + base[len("http://"):]
+    return base
+
+
 @rotas.post("/cobrancas/recebimento/stone-arquivo")
 async def salvar_stone_arquivo(request: Request, db: Session = Depends(get_db),
                                usuario: Usuario = Depends(pode_configurar)):
@@ -219,7 +228,7 @@ async def salvar_stone_arquivo(request: Request, db: Session = Depends(get_db),
             return voltar(destino)
         try:
             # em outra thread: a Stone testa o aviso na mesma hora, e o MVO precisa estar livre para responder
-            await run_in_threadpool(stone_arquivo.cadastrar_aviso, db, endereco_site(request))
+            await run_in_threadpool(stone_arquivo.cadastrar_aviso, db, _endereco_do_mvo(request))
             ontem = date.today() - timedelta(days=1)
             await run_in_threadpool(stone_arquivo.pedir_arquivo, db, ontem)
             texto = (f"Stone ligada: aviso cadastrado e pedido o arquivo dos Pix de {ontem:%d/%m} (chega em até 30 "

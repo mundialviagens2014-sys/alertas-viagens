@@ -116,9 +116,12 @@ def _erro_http(r: httpx.Response, o_que: str) -> ErroStone:
     try:
         corpo = r.json()
         erros = corpo.get("errors") if isinstance(corpo, dict) else None
-        detalhe = "; ".join(str(e.get("message") or "") for e in erros or [] if isinstance(e, dict))[:160]
+        detalhe = "; ".join(f"{e.get('field') or ''} {e.get('message') or ''}".strip() for e in erros or []
+                            if isinstance(e, dict))
+        detalhe = detalhe or (str(corpo.get("message") or corpo.get("title") or "") if isinstance(corpo, dict) else "")
     except ValueError:
-        detalhe = r.text[:120]
+        pass
+    detalhe = " ".join((detalhe or r.text or "").split())[:240]
     return ErroStone(f"A Stone respondeu {r.status_code} ao {o_que}" + (f" ({detalhe})" if detalhe else "") + ".")
 
 
@@ -135,7 +138,7 @@ def cadastrar_aviso(db: Session, site: str) -> str:
     url = endereco_do_aviso(site, c)
     if not url.startswith("https://"):
         raise ErroStone("O MVO precisa estar num endereço https para a Stone avisar (configure o SITE_URL).")
-    corpo = {"url": url, "headers": json.dumps({"X-Mvo-Token": c["token"]})}
+    corpo = {"url": url}   # o segredo vai no próprio endereço (os "headers" opcionais a Stone pode recusar)
     try:
         with _cliente(c) as http:
             r = http.post("/v2/webhook", json=corpo)
@@ -144,7 +147,11 @@ def cadastrar_aviso(db: Session, site: str) -> str:
     except httpx.HTTPError as falha:
         raise ErroStone(f"Sem resposta da Stone ({falha.__class__.__name__}). Tente de novo.") from falha
     if r.status_code not in (200, 201, 204):
-        raise _erro_http(r, "cadastrar o aviso")
+        erro = _erro_http(r, "cadastrar o aviso")
+        if r.status_code in (400, 404):   # a Stone testa o endereço antes de aceitar: quase sempre é ele
+            erro = ErroStone(f"{erro} A Stone testou o endereço de aviso {url} e não recebeu resposta certa: ele "
+                             "precisa ser o endereço https do MVO, aberto na internet.")
+        raise erro
     c = ler_config(db)
     c["webhook"], c["webhook_em"] = url, datetime.now().strftime("%d/%m/%Y %H:%M")
     _gravar(db, c)
