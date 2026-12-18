@@ -113,3 +113,24 @@ def test_extensao_tem_o_menu_nos_sites_dos_programas():
     assert servico != "fundo.js" and servico in (VM / "mac" / "instalar.sh").read_text(encoding="utf-8")
     fundo = (VM / "extensao" / servico).read_text(encoding="utf-8")
     assert "/api/computador/contas" in fundo and "chrome.cookies.set" in fundo
+
+
+def test_extensao_sem_camera_e_qr_do_cliente_em_todos_os_sites():
+    """18/12: sem câmera, os sites de reconhecimento facial mostram o QR Code para o cliente terminar no celular, e a
+    extensão oferece o link dele para mandar no WhatsApp."""
+    import json
+
+    manifesto = json.loads((VM / "extensao" / "manifest.json").read_text(encoding="utf-8"))
+    scripts = {tuple(s["js"]): s for s in manifesto["content_scripts"]}
+    camera = scripts[("sem-camera.js",)]
+    assert camera["world"] == "MAIN" and camera["run_at"] == "document_start" and camera["all_frames"]
+    assert camera["matches"] == ["https://*/*"]
+    qr = scripts[("jsqr.js", "qr-cliente.js")]
+    assert qr["all_frames"] and qr["matches"] == ["https://*/*"]
+    texto = (VM / "extensao" / "sem-camera.js").read_text(encoding="utf-8")
+    assert "videoinput" in texto and "NotFoundError" in texto
+    # todo arquivo da extensão é baixado pelos dois instaladores
+    arquivos = {f for s in manifesto["content_scripts"] for f in s["js"]}
+    for instalador in ("instalar.sh", "mac/instalar.sh"):
+        linha = next(x for x in (VM / instalador).read_text(encoding="utf-8").splitlines() if "for arquivo in manifest" in x)
+        assert all(f in linha for f in arquivos), (instalador, linha)

@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "MVO no computador virtual",
-  "version": "1.1.0",
-  "description": "Contas dos programas (login, senha e acesso salvo) nos sites das companhias, e o envio da reserva ao MVO.",
+  "version": "1.2.0",
+  "description": "Contas dos programas nos sites das companhias, o envio da reserva ao MVO e o link do QR Code (reconhecimento facial) para o cliente.",
   "icons": {
     "48": "icone.png",
     "128": "icone.png"
@@ -62,6 +62,30 @@
         "contas.js"
       ],
       "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://*/*"
+      ],
+      "js": [
+        "sem-camera.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": true,
+      "match_origin_as_fallback": true,
+      "world": "MAIN"
+    },
+    {
+      "matches": [
+        "https://*/*"
+      ],
+      "js": [
+        "jsqr.js",
+        "qr-cliente.js"
+      ],
+      "run_at": "document_idle",
+      "all_frames": true,
+      "match_origin_as_fallback": true
     }
   ]
 }
