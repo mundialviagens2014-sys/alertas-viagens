@@ -948,7 +948,7 @@ class Hotel:
 
 REGIMES = (   # (nome na tela, pedaços do texto que o provedor manda), na ordem em que aparecem no filtro
     ("Somente quarto", ("somente apartamento", "somente quarto", "room only", "roomonly", "sem refeicao", "sem cafe",
-                        "so hospedagem", "apenas hospedagem", "accommodation only")),
+                        "so hospedagem", "apenas hospedagem", "somente hospedagem", "accommodation only", "sem alimentacao")),
     ("Café da manhã", ("breakfast", "cafe da manha", "bed and breakfast", "cafe incluso", "com cafe")),
     ("Meia pensão", ("half board", "halfboard", "meia pensao", "cafe da manha e jantar", "cafe da manha + jantar",
                      "breakfast and dinner", "breakfast + dinner")),

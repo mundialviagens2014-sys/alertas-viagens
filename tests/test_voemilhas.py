@@ -1002,6 +1002,6 @@ def test_hotel_com_o_formato_real_da_smiles():
     assert (h.milhas, h.reais, h.taxa, h.estrelas, h.nota) == (None, 948.8, 39.48, 4, 4.6)
     assert h.regimes == ["Somente quarto", "Café da manhã", "Meia pensão"] and h.reembolsavel is True
     assert h.comodidades == ["Piscina", "Wi-Fi grátis"] and (h.lat, h.lng) == (-3.72, -38.49) and h.quarto == "Standard Twin"
-    assert [vm.regime(t) for t in ("All Inclusive", "Full Board", "Room only", "Half Board", "Café da manhã")] == [
-        "All inclusive", "Pensão completa", "Somente quarto", "Meia pensão", "Café da manhã"]
+    assert [vm.regime(t) for t in ("All Inclusive", "Full Board", "Room only", "Half Board", "Café da manhã", "Somente hospedagem")] == [
+        "All inclusive", "Pensão completa", "Somente quarto", "Meia pensão", "Café da manhã", "Somente quarto"]
     assert vm._hotel_de(dict(item, lat=0, lng=0, rating=9), "smiles").lat is None and vm._hotel_de(dict(item, rating=9), "smiles").nota == 4.5
