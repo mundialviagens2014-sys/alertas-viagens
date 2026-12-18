@@ -300,18 +300,19 @@ def ver_pre_selecao(chave: str = "", lugar: str = "", db: Session = Depends(get_
 
 
 @rotas.post("/instagram/fotos/pre")
-async def incluir_na_pre_selecao(request: Request, db: Session = Depends(get_db), usuario: Usuario = Depends(pode_alertas)):
+def incluir_na_pre_selecao(chave: str = Form(""), banco: str = Form(""), foto: list[str] = Form([]),
+                           id: list[str] = Form([]), fotografo: list[str] = Form([]), link: list[str] = Form([]),
+                           db: Session = Depends(get_db), usuario: Usuario = Depends(pode_alertas)):
     """Inclui na pré-seleção do destino as fotos escolhidas no modal (até completar 5). Cada foto chega como
-    `foto` (endereço), `id`, `fotografo` e `link`, na mesma ordem; `banco` é o banco da busca."""
-    form = await request.form()
-    chave, nome, busca = _destino_das_fotos(db, str(form.get("chave") or ""))
-    banco = str(form.get("banco") or "")
+    `foto` (endereço), `id`, `fotografo` e `link`, na mesma ordem; `banco` é o banco da busca. A tela manda uma foto
+    por pedido. A rota não é async: baixar e reduzir a foto bloqueia, e assim roda à parte sem travar o servidor
+    (antes travava todas as páginas enquanto baixava, e o servidor chegou a reiniciar)."""
+    chave, nome, busca = _destino_das_fotos(db, chave)
     if not chave:
         return JSONResponse({"erro": "Destino inválido."}, status_code=400)
     if banco not in fotos.SERVICOS:
         return JSONResponse({"erro": "Banco de fotos desconhecido."}, status_code=400)
-    enderecos, ids = form.getlist("foto"), form.getlist("id")
-    autores, links = form.getlist("fotografo"), form.getlist("link")
+    enderecos, ids, autores, links = foto, id, fotografo, link
     if not enderecos:
         return JSONResponse({"erro": "Escolha ao menos uma foto."}, status_code=400)
     vagas = fotos.MAX_PRE - len(fotos.pre_selecionadas(db, chave))

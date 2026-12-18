@@ -94,13 +94,19 @@ def abrir(foto: FotoDestino | None) -> Image.Image | None:
 def reduzir(dados: bytes) -> tuple[bytes, int, int]:
     """Qualquer imagem → JPEG de até 1600 px no lado maior (o que as artes precisam, sem pesar no banco)."""
     try:
-        img = ImageOps.exif_transpose(Image.open(io.BytesIO(dados))).convert("RGB")
+        aberta = Image.open(io.BytesIO(dados))
+        # JPEG grande: o Pillow já abre reduzido (gasta uma fração da memória; o servidor tem só 512 MB)
+        aberta.draft("RGB", (LADO_MAX, LADO_MAX))
+        img = ImageOps.exif_transpose(aberta).convert("RGB")
     except (OSError, ValueError, Image.DecompressionBombError) as e:
         raise FotoFalhou("O arquivo não é uma imagem que o sistema consiga abrir (use JPG ou PNG).") from e
     img.thumbnail((LADO_MAX, LADO_MAX), Image.LANCZOS)
     saida = io.BytesIO()
-    img.save(saida, "JPEG", quality=86, optimize=True)
-    return saida.getvalue(), img.width, img.height
+    img.save(saida, "JPEG", quality=86)
+    largura, altura = img.width, img.height
+    img.close()
+    aberta.close()
+    return saida.getvalue(), largura, altura
 
 
 def guardar(db: Session, chave: str, nome: str, dados: bytes, fonte: str = "agencia", credito: str | None = None,
@@ -396,6 +402,8 @@ def baixar(db: Session, chave: str, nome: str, opcao: dict, nome_servico: str = 
             cliente.close()
     if r.status_code != 200:
         raise FotoFalhou(f"O {rotulo} não entregou a foto ({r.status_code}).")
+    if len(r.content) > 15 * 1024 * 1024:
+        raise FotoFalhou(f"A foto do {rotulo} é grande demais. Escolha outra.")
     avisar_download(opcao, nome_servico, cliente_http)
     link = opcao.get("link") or ""
     return guardar(db, chave, nome, r.content, fonte=nome_servico, credito=credito(opcao, nome_servico),
@@ -523,7 +531,7 @@ def buscar_unsplash(chave_api: str, busca: str, quantidade: int = 12, cliente_ht
         aviso = links.get("download_location") or ""
         fotos.append({
             "id": str(f.get("id")), "servico": "unsplash",
-            "foto": f"{bruta}{'&' if '?' in bruta else '?'}w={LADO_MAX}&q=80&fm=jpg&fit=max",
+            "foto": f"{bruta}{'&' if '?' in bruta else '?'}w={LADO_MAX}&h={LADO_MAX}&q=80&fm=jpg&fit=max",
             "miniatura": urls.get("small") or urls.get("thumb") or bruta, "fotografo": (autor.get("name") or "").strip(),
             "link": (links.get("html") or "") + "?utm_source=mvo&utm_medium=referral",
             "largura": f.get("width") or 0, "altura": f.get("height") or 0, "alt": f.get("alt_description") or "",

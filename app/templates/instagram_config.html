@@ -224,7 +224,12 @@
   function pedir(url, opcoesFetch) {
     falhar('');
     return fetch(url, Object.assign({ credentials: 'same-origin', headers: { 'x-requested-with': 'fetch' } }, opcoesFetch || {}))
-      .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.erro || 'Não deu certo.'); return j; }); });
+      .then(function (r) {
+        var tipo = r.headers.get('content-type') || '';
+        if (r.redirected && /\/login/.test(r.url)) throw new Error('Sua sessão expirou. Recarregue a página e entre de novo.');
+        if (tipo.indexOf('json') < 0) throw new Error('O servidor não respondeu (' + r.status + '). Espere alguns segundos e tente de novo.');
+        return r.json().then(function (j) { if (!r.ok) throw new Error(j.erro || 'Não deu certo.'); return j; });
+      }, function () { throw new Error('Sem conexão com o MVO. Confira a internet e tente de novo.'); });
   }
   function carregar(url) {
     pedir(url).then(mostrarPre).then(function () { buscar(destino.busca); })
@@ -274,6 +279,7 @@
           b.innerHTML = '<img alt="" loading="lazy"><span class="pre-marca" aria-hidden="true">✓</span><small></small>';
           b.querySelector('img').src = f.miniatura || f.foto; b.querySelector('img').alt = f.alt || '';
           b.querySelector('small').textContent = f.fotografo || titulo;
+          f.botao = b;
           b.addEventListener('click', function () {
             var i = marcadas.indexOf(f);
             if (i >= 0) marcadas.splice(i, 1);
@@ -286,16 +292,29 @@
       })
       .catch(function (e) { opcoes.innerHTML = ''; falhar(e.message); });
   }
-  botaoIncluir.addEventListener('click', function () {
+  botaoIncluir.addEventListener('click', function () {   /* uma foto por pedido: cada uma salva assim que baixa */
     if (!marcadas.length) return;
-    var dados = new URLSearchParams({ chave: destino.chave, banco: banco });
-    marcadas.forEach(function (f) { dados.append('foto', f.foto); dados.append('id', f.id || ''); dados.append('fotografo', f.fotografo || ''); dados.append('link', f.link || ''); });
-    botaoIncluir.disabled = true; botaoIncluir.textContent = 'Baixando…';
-    pedir('/instagram/fotos/pre', { method: 'POST', body: dados }).then(function (d) {
-      marcadas = []; mostrarPre(d);
-      opcoes.querySelectorAll('[aria-pressed="true"]').forEach(function (b) { b.setAttribute('aria-pressed', 'false'); b.disabled = true; b.classList.add('ja'); });
-      if (d.erros && d.erros.length) falhar(d.erros[0]);
-    }).catch(function (e) { falhar(e.message); contar(); });
+    var fila = marcadas.slice(), total = fila.length, feitas = 0, erros = [];
+    botaoIncluir.disabled = true;
+    function proxima() {
+      if (!fila.length) {
+        marcadas = []; contar();
+        if (erros.length) falhar(erros[0]);
+        return;
+      }
+      var f = fila.shift();
+      botaoIncluir.textContent = 'Salvando ' + (feitas + 1) + ' de ' + total + '…';
+      var dados = new URLSearchParams({ chave: destino.chave, banco: banco, foto: f.foto, id: f.id || '', fotografo: f.fotografo || '', link: f.link || '' });
+      pedir('/instagram/fotos/pre', { method: 'POST', body: dados }).then(function (d) {
+        feitas++; mostrarPre(d);
+        var botao = f.botao;
+        if (botao) { botao.setAttribute('aria-pressed', 'false'); botao.disabled = true; botao.classList.add('ja'); }
+        marcadas.splice(marcadas.indexOf(f), 1);
+        if (d.erros && d.erros.length) erros.push(d.erros[0]);
+        proxima();
+      }).catch(function (e) { erros.push(e.message); marcadas = fila.length ? [f].concat(fila) : [f]; contar(); falhar(e.message); });
+    }
+    proxima();
   });
   $('[data-pre-destino]').addEventListener('submit', function (e) {
     e.preventDefault();
