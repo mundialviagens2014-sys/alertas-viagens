@@ -55,9 +55,35 @@
   <details class="pv-filtros" open data-filtros>
     <summary>Filtros</summary>
     <div class="pv-filtro">
-      <h3>Pontos</h3>
-      <input type="range" data-f-pontos min="0" max="0" step="1" value="0" aria-label="Máximo de pontos">
+      <h3>Nome do hotel</h3>
+      <input type="search" data-f-nome placeholder="Ex.: Ibis, Gran Marquise" aria-label="Buscar pelo nome do hotel">
+    </div>
+    <div class="pv-filtro">
+      <h3 data-f-faixa-titulo>Pontos</h3>
+      <input type="range" data-f-pontos min="0" max="0" step="1" value="0" aria-label="Valor máximo">
       <div class="pv-faixa"><span>Mín: <b data-f-min>—</b></span><span>Até: <b data-f-max>—</b></span></div>
+    </div>
+    <div class="pv-filtro" data-f-bloco="regime" hidden>
+      <h3>Plano de alimentação</h3>
+      <div data-f-regimes></div>
+    </div>
+    <div class="pv-filtro" data-f-bloco="cancelamento" hidden>
+      <h3>Cancelamento</h3>
+      <label class="pv-marcar"><input type="checkbox" data-f-reembolsavel><span>Só com cancelamento grátis <small data-f-n-reembolsavel></small></span></label>
+    </div>
+    <div class="pv-filtro" data-f-bloco="nota" hidden>
+      <h3>Nota dos hóspedes</h3>
+      <label class="pv-marcar"><input type="radio" name="f-nota" data-f-nota value="0" checked><span>Qualquer nota</span></label>
+      <label class="pv-marcar"><input type="radio" name="f-nota" data-f-nota value="4"><span>4 ou mais</span></label>
+      <label class="pv-marcar"><input type="radio" name="f-nota" data-f-nota value="4.5"><span>4,5 ou mais</span></label>
+    </div>
+    <div class="pv-filtro" data-f-bloco="distancia" hidden>
+      <h3>Distância do centro</h3>
+      <label class="pv-marcar"><input type="radio" name="f-dist" data-f-dist value="0" checked><span>Qualquer distância</span></label>
+      <label class="pv-marcar"><input type="radio" name="f-dist" data-f-dist value="2"><span>Até 2 km</span></label>
+      <label class="pv-marcar"><input type="radio" name="f-dist" data-f-dist value="5"><span>Até 5 km</span></label>
+      <label class="pv-marcar"><input type="radio" name="f-dist" data-f-dist value="10"><span>Até 10 km</span></label>
+      <p class="pequeno muted" style="margin:.3rem 0 0">Medida até o ponto central dos hotéis encontrados. Hotéis a mais de 60 km ficam escondidos.</p>
     </div>
     <div class="pv-filtro">
       <h3>Estrelas</h3>
@@ -66,6 +92,10 @@
       <label class="pv-marcar"><input type="checkbox" data-f-estrelas value="3" checked><span>3 estrelas</span></label>
       <label class="pv-marcar"><input type="checkbox" data-f-estrelas value="0" checked><span>Até 2 ou sem estrelas</span></label>
     </div>
+    <div class="pv-filtro" data-f-bloco="comodidades" hidden>
+      <h3>Comodidades</h3>
+      <div data-f-comodidades></div>
+    </div>
     <button type="button" class="pt-link" data-f-limpar>Limpar filtros</button>
   </details>
 
@@ -73,7 +103,7 @@
     <div class="pv-barra">
       <span class="pv-contagem" data-contagem aria-live="polite"></span>
       <label class="pv-ordem"><span class="sr-only">Ordenar</span>
-        <select data-ordem><option value="milhas">Menos pontos</option><option value="venda">Menor preço de venda</option><option value="estrelas">Mais estrelas</option><option value="nome">Nome (A–Z)</option></select></label>
+        <select data-ordem><option value="milhas">Mais barato (pontos, depois reais)</option><option value="venda">Menor preço de venda</option><option value="nota">Melhor nota</option><option value="estrelas">Mais estrelas</option><option value="distancia">Mais perto do centro</option><option value="nome">Nome (A–Z)</option></select></label>
     </div>
     <div class="pv-lista ht-lista" data-lista>{{ cartoes|safe }}</div>
     <div class="pv-vazio" data-vazio hidden><b>Nenhum hotel por aqui</b><span data-vazio-texto>Mude os filtros ou tente outras datas.</span></div>

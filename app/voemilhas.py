@@ -20,9 +20,10 @@ import ipaddress
 import json
 import logging
 import re
+import unicodedata
 import time
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 
 import httpx
@@ -920,6 +921,13 @@ class Hotel:
     valor_milhas: float | None = None
     acima_do_limite: bool = False
     custo: float | None = None
+    # 18/12: o que a resposta real traz para os filtros (Smiles): regime, cancelamento, nota, comodidades, posição
+    regimes: list = field(default_factory=list)     # ["Café da manhã", "Somente quarto"]
+    reembolsavel: bool = False                      # algum quarto com cancelamento grátis
+    nota: float | None = None                       # nota dos hóspedes, de 0 a 5
+    comodidades: list = field(default_factory=list)
+    lat: float | None = None
+    lng: float | None = None
 
     @property
     def venda(self) -> float | None:
@@ -936,6 +944,36 @@ class Hotel:
     @property
     def cor(self) -> str:
         return PROVEDOR_COR.get(self.provedor, "")
+
+
+REGIMES = (   # (nome na tela, pedaços do texto que o provedor manda), na ordem em que aparecem no filtro
+    ("Somente quarto", ("somente apartamento", "somente quarto", "room only", "roomonly", "sem refeicao", "sem cafe",
+                        "so hospedagem", "apenas hospedagem", "accommodation only")),
+    ("Café da manhã", ("breakfast", "cafe da manha", "bed and breakfast", "cafe incluso", "com cafe")),
+    ("Meia pensão", ("half board", "halfboard", "meia pensao", "cafe da manha e jantar", "cafe da manha + jantar",
+                     "breakfast and dinner", "breakfast + dinner")),
+    ("Pensão completa", ("full board", "fullboard", "pensao completa")),
+    ("All inclusive", ("all inclusive", "allinclusive", "tudo incluido", "all-inclusive")),
+)
+
+
+def regime(texto) -> str:
+    """"BreakFast", "Somente Apartamento", "Half Board" → o nome do regime na tela (o mesmo para os dois provedores)."""
+    bruto = str(texto or "").strip()
+    liso = re.sub(r"\s+", " ", unicodedata.normalize("NFKD", bruto).encode("ascii", "ignore").decode().lower())
+    # "meia pensão" e "pensão completa" contêm "café da manhã" em alguns textos: os mais completos primeiro
+    for nome, pedacos in reversed(REGIMES):
+        if any(p in liso for p in pedacos):
+            return nome
+    return bruto[:1].upper() + bruto[1:40] if bruto else ""
+
+
+def _textos(valor) -> list[str]:
+    if isinstance(valor, str):
+        return [valor] if valor.strip() else []
+    if isinstance(valor, list):
+        return [str(v).strip() for v in valor if isinstance(v, (str, int, float)) and str(v).strip()]
+    return []
 
 
 def _lista_de_hoteis(dados: dict) -> list:
@@ -966,7 +1004,10 @@ def _hotel_de(item: dict, padrao_provedor: str) -> Hotel | None:
         if escolhido:
             if not milhas and escolhido[0]:
                 milhas, taxa = escolhido[0], escolhido[1] if escolhido[1] is not None else taxa
-            quarto = escolhido[2] if isinstance(escolhido[2], str) else ""
+            # sem pontos nos quartos, o nome do quarto do próprio hotel (o mais barato) vale mais que o primeiro da lista
+            tem_nome = _campo(item, ("roomname", "roomtype"), 0)
+            quarto = "" if (not com_pontos and isinstance(tem_nome, str) and tem_nome.strip()) else (
+                escolhido[2] if isinstance(escolhido[2], str) else "")
     if not nome and not milhas:
         return None
     if not quarto:   # sem lista de quartos: o quarto ou o regime (café da manhã…) do próprio hotel
@@ -983,10 +1024,37 @@ def _hotel_de(item: dict, padrao_provedor: str) -> Hotel | None:
     if reais is not None and milhas and abs(reais - milhas) < 0.01:   # "price" era os pontos
         reais = None
     milhas_int = int(round(milhas)) if milhas and milhas > 0 else None
+    # regime e cancelamento: do hotel e de cada quarto
+    regimes, reembolsavel = [], item.get("refundable") is True
+    for texto in _textos(_campo(item, ("boardtypes", "board", "boardname", "regime", "mealplan"), 0)):
+        r = regime(texto)
+        if r and r not in regimes:
+            regimes.append(r)
+    for q in quartos if isinstance(quartos, list) else []:
+        if not isinstance(q, dict):
+            continue
+        reembolsavel = reembolsavel or q.get("refundable") is True
+        for texto in _textos(_campo(q, ("boardtypes", "board", "boardname", "regime", "mealplan"), 0)):
+            r = regime(texto)
+            if r and r not in regimes:
+                regimes.append(r)
+    ordem = [n for n, _ in REGIMES]
+    regimes.sort(key=lambda r: ordem.index(r) if r in ordem else 99)
+    nota = _valor_num(_campo(item, ("rating", "reviewscore", "score", "nota", "guestrating"), 0))
+    nota = round(nota / 2, 1) if nota and nota > 5 else (round(nota, 1) if nota and nota > 0 else None)
+    comodidades = []
+    for c in _textos(_campo(item, ("facilities", "amenities", "comodidades", "services"), 0))[:40]:
+        if c[:60] not in comodidades:
+            comodidades.append(c[:60])
+    lat, lng = _valor_num(item.get("lat") or item.get("latitude")), _valor_num(item.get("lng") or item.get("longitude"))
+    posicao_ok = lat is not None and lng is not None and -90 <= lat <= 90 and -180 <= lng <= 180 and (lat, lng) != (0, 0)
+    if not str(lugar or "").strip():
+        lugar = item.get("city") or ""
     return Hotel(chave="", nome=nome or "Hotel sem nome", provedor=provedor, milhas=milhas_int,
                  taxa=round(taxa or 0.0, 2) if taxa and taxa > 0 else 0.0, reais=reais if reais and reais > 0 else None,
                  estrelas=estrelas, foto=_url(_campo(item, _H_FOTO)), lugar=str(lugar or "").strip()[:140],
-                 quarto=quarto[:80])
+                 quarto=quarto[:80], regimes=regimes, reembolsavel=reembolsavel, nota=nota, comodidades=comodidades,
+                 lat=lat if posicao_ok else None, lng=lng if posicao_ok else None)
 
 
 def hoteis_cartoes(db: Session, busca: BuscaVoeMilhas | None, tipo_preco: str = "B2C", ver_custo: bool = False,

@@ -985,3 +985,23 @@ def test_hoteis_em_reais_com_a_chave_para_milhas(db, equipe, monkeypatch):
     assert 'name="moeda" value="reais" checked' in tela and 'name="moeda" value="milhas"' in tela
     assert 'method="get" action="/hoteis"' in tela and "Filtros e cliente" in tela and 'name="comodidade"' in tela
     assert 'name="cidade"' in tela and 'data-acao-milhas="/voos/hoteis"' in tela and "/static/busca-hoteis.js" in tela
+
+
+def test_hotel_com_o_formato_real_da_smiles():
+    """18/12: a resposta real da Smiles traz preço em reais (miles nulo), regime por quarto, cancelamento, nota,
+    comodidades e posição; tudo isso vira filtro na tela."""
+    from app import voemilhas as vm
+
+    item = {"id": "smiles-1", "provider": "smiles", "name": "Hotel Beira Mar", "stars": 4, "address": "Av. Beira Mar 1, Fortaleza BR",
+            "city": "", "lat": -3.72, "lng": -38.49, "thumb": "https://media.exemplo.com/1.jpg", "rating": 4.6,
+            "facilities": ["Piscina", "Wi-Fi grátis", "Piscina"], "roomName": "Standard Twin", "boardTypes": ["Somente Apartamento"],
+            "refundable": False, "miles": None, "milesClub": None, "taxes": 39.48, "price": 948.8, "pricePerThousand": 16,
+            "rooms": [{"name": "TWC - Quarto", "boardTypes": ["BreakFast"], "refundable": True, "miles": None, "price": 1094.4},
+                      {"name": "Suíte", "boardTypes": ["Café da manhã + jantar"], "price": 2000}]}
+    h = vm._hotel_de(item, "smiles")
+    assert (h.milhas, h.reais, h.taxa, h.estrelas, h.nota) == (None, 948.8, 39.48, 4, 4.6)
+    assert h.regimes == ["Somente quarto", "Café da manhã", "Meia pensão"] and h.reembolsavel is True
+    assert h.comodidades == ["Piscina", "Wi-Fi grátis"] and (h.lat, h.lng) == (-3.72, -38.49) and h.quarto == "Standard Twin"
+    assert [vm.regime(t) for t in ("All Inclusive", "Full Board", "Room only", "Half Board", "Café da manhã")] == [
+        "All inclusive", "Pensão completa", "Somente quarto", "Meia pensão", "Café da manhã"]
+    assert vm._hotel_de(dict(item, lat=0, lng=0, rating=9), "smiles").lat is None and vm._hotel_de(dict(item, rating=9), "smiles").nota == 4.5

@@ -216,36 +216,110 @@
   if (filtros && matchMedia('(max-width: 900px)').matches) filtros.open = false;
 
   function hoteis() { return $$('.ht-hotel', listaH); }
+  var reais = function (n) { return 'R$ ' + Math.round(n).toLocaleString('pt-BR'); };
+  var porPontos = true;   /* a faixa de valor é em pontos; sem pontos na resposta (Smiles em reais), em reais */
+  function valorDe(h) { return parseFloat(porPontos ? h.dataset.milhas : (h.dataset.venda || h.dataset.reais)); }
   function faixa() {
-    var valores = hoteis().map(function (h) { return parseFloat(h.dataset.milhas); }).filter(function (n) { return !isNaN(n); });
+    porPontos = hoteis().some(function (h) { return !isNaN(parseFloat(h.dataset.milhas)); });
+    $('[data-f-faixa-titulo]').textContent = porPontos ? 'Pontos' : 'Preço (R$)';
+    var fmt = porPontos ? pontos : reais;
+    var valores = hoteis().map(valorDe).filter(function (n) { return !isNaN(n); });
     if (!valores.length) { fPontos.disabled = true; $('[data-f-min]').textContent = '—'; $('[data-f-max]').textContent = '—'; return; }
     var min = Math.floor(Math.min.apply(null, valores)), mx = Math.ceil(Math.max.apply(null, valores));
     var noMaximo = !fPontos.dataset.mexido || parseFloat(fPontos.value) >= parseFloat(fPontos.max);
     fPontos.disabled = false; fPontos.min = min; fPontos.max = mx; fPontos.step = Math.max(1, Math.round((mx - min) / 100));
     if (noMaximo) fPontos.value = mx;
-    $('[data-f-min]').textContent = pontos(min);
-    $('[data-f-max]').textContent = pontos(fPontos.value);
+    $('[data-f-min]').textContent = fmt(min);
+    $('[data-f-max]').textContent = fmt(fPontos.value);
+  }
+
+  /* ---------- filtros que dependem do que veio: regime, cancelamento, nota, distância e comodidades ---------- */
+  var REGIMES = ['Somente quarto', 'Café da manhã', 'Meia pensão', 'Pensão completa', 'All inclusive'];
+  var centro = null;
+  function lista(h, campo) { return (h.dataset[campo] || '').split('|').filter(Boolean); }
+  function km(a, b, c, d) {
+    var r = Math.PI / 180, x = Math.sin((c - a) * r / 2), y = Math.sin((d - b) * r / 2);
+    return 12742 * Math.asin(Math.sqrt(x * x + Math.cos(a * r) * Math.cos(c * r) * y * y));
+  }
+  function mediana(v) { v = v.slice().sort(function (a, b) { return a - b; }); var m = v.length >> 1; return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2; }
+  function medirDistancias() {   /* o centro = a mediana das posições (resiste a um hotel perdido longe) */
+    var com = hoteis().filter(function (h) { return h.dataset.lat && h.dataset.lng; });
+    centro = com.length >= 3 ? [mediana(com.map(function (h) { return +h.dataset.lat; })), mediana(com.map(function (h) { return +h.dataset.lng; }))] : null;
+    hoteis().forEach(function (h) {
+      var selo = h.querySelector('[data-distancia]');
+      if (!centro || !h.dataset.lat) { delete h.dataset.km; if (selo) selo.hidden = true; return; }
+      var d = km(centro[0], centro[1], +h.dataset.lat, +h.dataset.lng);
+      h.dataset.km = d.toFixed(2);
+      if (selo) { selo.hidden = false; selo.textContent = (d < 1 ? Math.round(d * 1000) + ' m' : d.toFixed(1).replace('.', ',') + ' km') + ' do centro'; }
+    });
+  }
+  function marcados(sel) { return $$(sel + ':checked').map(function (c) { return c.value; }); }
+  function caixas(alvo, nomes, contas, sel, nomeAttr) {   /* monta as opções mantendo o que estava marcado */
+    var antes = marcados(sel), lugar = $(alvo);
+    lugar.innerHTML = '';
+    nomes.forEach(function (n) {
+      var l = document.createElement('label'); l.className = 'pv-marcar';
+      l.innerHTML = '<input type="checkbox" ' + nomeAttr + '><span></span>';
+      var c = l.querySelector('input'); c.value = n; c.checked = antes.indexOf(n) !== -1;
+      l.querySelector('span').textContent = n + ' (' + contas[n] + ')';
+      lugar.appendChild(l);
+    });
+  }
+  function montarFiltros() {
+    var todos = hoteis(), contaR = {}, contaC = {}, reemb = 0, notas = 0;
+    todos.forEach(function (h) {
+      lista(h, 'regimes').forEach(function (r) { contaR[r] = (contaR[r] || 0) + 1; });
+      lista(h, 'comodidades').forEach(function (c) { contaC[c] = (contaC[c] || 0) + 1; });
+      if (h.dataset.reembolsavel) reemb++;
+      if (h.dataset.nota) notas++;
+    });
+    var regimes = Object.keys(contaR).sort(function (a, b) { var x = REGIMES.indexOf(a), y = REGIMES.indexOf(b); return (x < 0 ? 99 : x) - (y < 0 ? 99 : y) || a.localeCompare(b); });
+    caixas('[data-f-regimes]', regimes, contaR, '[data-f-regime]', 'data-f-regime');
+    $('[data-f-bloco="regime"]').hidden = !regimes.length;
+    var comuns = Object.keys(contaC).filter(function (c) { return contaC[c] >= 2 || todos.length < 4; })
+      .sort(function (a, b) { return contaC[b] - contaC[a] || a.localeCompare(b); }).slice(0, 10);
+    caixas('[data-f-comodidades]', comuns, contaC, '[data-f-comodidade]', 'data-f-comodidade');
+    $('[data-f-bloco="comodidades"]').hidden = !comuns.length;
+    $('[data-f-bloco="cancelamento"]').hidden = !reemb;
+    $('[data-f-n-reembolsavel]').textContent = reemb ? '(' + reemb + ')' : '';
+    $('[data-f-bloco="nota"]').hidden = !notas;
+    medirDistancias();
+    $('[data-f-bloco="distancia"]').hidden = !centro;
   }
   function aplicar() {
     var limite = parseFloat(fPontos.value), noMaximo = fPontos.disabled || limite >= parseFloat(fPontos.max);
-    var estrelas = $$('[data-f-estrelas]:checked').map(function (c) { return c.value; });
-    var visiveis = 0, todos = hoteis();
+    var estrelas = marcados('[data-f-estrelas]'), regimes = marcados('[data-f-regime]'), comod = marcados('[data-f-comodidade]');
+    var soReemb = $('[data-f-reembolsavel]').checked;
+    var notaMin = parseFloat(($('[data-f-nota]:checked') || {}).value || 0), distMax = parseFloat(($('[data-f-dist]:checked') || {}).value || 0);
+    var nome = ($('[data-f-nome]').value || '').trim().toLowerCase();
+    var visiveis = 0, longe = 0, todos = hoteis();
     todos.forEach(function (h) {
-      var m = parseFloat(h.dataset.milhas), e = +h.dataset.estrelas;
+      var m = valorDe(h), e = +h.dataset.estrelas, d = parseFloat(h.dataset.km);
       var faixaE = e >= 5 ? '5' : e === 4 ? '4' : e === 3 ? '3' : '0';
-      var ok = !escondidos[h.dataset.provedor] && estrelas.indexOf(faixaE) !== -1 && (noMaximo || isNaN(m) || m <= limite);
+      var meus = lista(h, 'regimes'), tem = lista(h, 'comodidades');
+      var foraDaCidade = !isNaN(d) && d > 60;
+      if (foraDaCidade) longe++;
+      var ok = !escondidos[h.dataset.provedor] && estrelas.indexOf(faixaE) !== -1 && (noMaximo || isNaN(m) || m <= limite)
+        && (!regimes.length || regimes.some(function (r) { return meus.indexOf(r) !== -1; }))
+        && comod.every(function (c) { return tem.indexOf(c) !== -1; })
+        && (!soReemb || h.dataset.reembolsavel) && (!notaMin || parseFloat(h.dataset.nota) >= notaMin)
+        && (!distMax || (!isNaN(d) && d <= distMax)) && !foraDaCidade
+        && (!nome || h.dataset.nome.indexOf(nome) !== -1);
       h.hidden = !ok; if (ok) visiveis++;
     });
-    contagem.textContent = todos.length ? (visiveis === todos.length ? todos.length + (todos.length === 1 ? ' hotel' : ' hotéis') : visiveis + ' de ' + todos.length + ' hotéis') : '';
+    contagem.textContent = todos.length ? (visiveis === todos.length ? todos.length + (todos.length === 1 ? ' hotel' : ' hotéis') : visiveis + ' de ' + todos.length + ' hotéis') + (longe ? ' · ' + longe + ' longe do destino, escondido' + (longe > 1 ? 's' : '') : '') : '';
     vazio.hidden = visiveis > 0 || buscando;
     $('[data-vazio-texto]').textContent = todos.length ? 'Nenhum hotel com esses filtros. Mude os filtros.' : 'Nenhum provedor devolveu hotel nessas datas (nada foi cobrado). Tente outras datas.';
   }
   function chave(h) {
     var o = ordem.value;
-    if (o === 'venda') { var v = parseFloat(h.dataset.venda); return isNaN(v) ? 1e12 + (+h.dataset.milhas || 0) : v; }
+    if (o === 'venda') { var v = parseFloat(h.dataset.venda || h.dataset.reais); return isNaN(v) ? 1e12 + (+h.dataset.milhas || 0) : v; }
     if (o === 'estrelas') return -(+h.dataset.estrelas);
+    if (o === 'nota') return -(parseFloat(h.dataset.nota) || 0);
+    if (o === 'distancia') { var d = parseFloat(h.dataset.km); return isNaN(d) ? 1e9 : d; }
     if (o === 'nome') return 0;
-    var m = parseFloat(h.dataset.milhas); return isNaN(m) ? 1e12 : m;
+    var m = parseFloat(h.dataset.milhas); if (!isNaN(m)) return m;
+    var r = parseFloat(h.dataset.venda || h.dataset.reais); return isNaN(r) ? 1e12 : 1e11 + r;
   }
   function ordenar() {
     hoteis().sort(function (a, b) {
@@ -253,10 +327,14 @@
     }).forEach(function (h) { listaH.appendChild(h); });
   }
   ordem.addEventListener('change', ordenar);
-  fPontos.addEventListener('input', function () { fPontos.dataset.mexido = '1'; $('[data-f-max]').textContent = pontos(fPontos.value); aplicar(); });
+  fPontos.addEventListener('input', function () { fPontos.dataset.mexido = '1'; $('[data-f-max]').textContent = (porPontos ? pontos : reais)(fPontos.value); aplicar(); });
   filtros.addEventListener('change', aplicar);
+  $('[data-f-nome]').addEventListener('input', aplicar);
   $('[data-f-limpar]').addEventListener('click', function () {
     $$('[data-f-estrelas]').forEach(function (c) { c.checked = true; });
+    $$('[data-f-regime], [data-f-comodidade], [data-f-reembolsavel]').forEach(function (c) { c.checked = false; });
+    $$('[data-f-nota][value="0"], [data-f-dist][value="0"]').forEach(function (c) { c.checked = true; });
+    $('[data-f-nome]').value = '';
     delete fPontos.dataset.mexido; escondidos = {};
     $$('.pv-cia-cartao', cartoes).forEach(function (b) { b.setAttribute('aria-pressed', 'true'); });
     faixa(); aplicar();
@@ -297,7 +375,7 @@
     var molde = document.createElement('template'); molde.innerHTML = html;
     var novos = $$('.ht-hotel', molde.content);
     novos.forEach(function (h, k) { h.classList.add('chegando'); h.style.setProperty('--i', Math.min(k, 8)); listaH.appendChild(h); });
-    ordenar(); faixa(); aplicar();
+    montarFiltros(); ordenar(); faixa(); aplicar();
     setTimeout(function () { novos.forEach(function (h) { h.classList.remove('chegando'); }); }, 900);
   }
 
@@ -367,6 +445,6 @@
     if (!total) terminar();
   };
 
-  if (hoteis().length || (CFG.ids || []).length) { ordenar(); faixa(); aplicar(); }
+  if (hoteis().length || (CFG.ids || []).length) { montarFiltros(); ordenar(); faixa(); aplicar(); }
   if (CFG.auto && form.checkValidity() && form.requestSubmit) setTimeout(function () { form.requestSubmit(); }, 50);
 })();

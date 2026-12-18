@@ -3816,3 +3816,13 @@ textarea.campo-contrato { resize: none; overflow: hidden; min-height: 2.6rem; li
   .pre-rodape { margin-inline: -1rem; padding-inline: 1rem; }
 }
 @media (prefers-reduced-motion: reduce) { .pre-foto.opcao { transition: none; } }
+
+/* ---------- Hotéis em milhas (18/12): selos de regime, cancelamento, nota e distância no cartão ---------- */
+.ht-selos { display: flex; flex-wrap: wrap; gap: .3rem; margin-top: .35rem; }
+.ht-selo { padding: .12rem .45rem; border-radius: 6px; background: var(--neutro); color: var(--tinta-2); font-size: .72rem; font-weight: 600; line-height: 1.4; }
+.ht-selo.ok { background: var(--ok-fundo); color: var(--zap-escuro); }
+.ht-selo.nota { background: var(--azul); color: #fff; }
+.ht-selo.distancia { background: transparent; padding-inline: 0; font-weight: 500; }
+.ht-selo[hidden] { display: none; }
+.pv-filtro input[type="search"] { width: 100%; }
+.pv-marcar small { color: var(--tinta-2); font-weight: 400; }

@@ -3,7 +3,10 @@
    cada provedor. #}
 {% for h in hoteis %}
 <article class="ht-hotel" data-provedor="{{ h.provedor }}" data-milhas="{{ h.milhas or '' }}" data-venda="{{ h.venda if h.venda is not none else '' }}"
-         data-estrelas="{{ h.estrelas or 0 }}" data-nome="{{ h.nome|lower }}" data-taxa="{{ h.taxa }}">
+         data-estrelas="{{ h.estrelas or 0 }}" data-nome="{{ h.nome|lower }}" data-taxa="{{ h.taxa }}"
+         data-reais="{{ h.reais if h.reais is not none else '' }}" data-regimes="{{ h.regimes|join('|') }}"
+         data-reembolsavel="{{ '1' if h.reembolsavel else '' }}" data-nota="{{ h.nota or '' }}"
+         data-comodidades="{{ h.comodidades|join('|') }}" data-lat="{{ h.lat if h.lat is not none else '' }}" data-lng="{{ h.lng if h.lng is not none else '' }}">
   <div class="ht-foto">
     {% if h.foto %}<img src="{{ h.foto }}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">{% endif %}
     <svg aria-hidden="true"><use href="#pi-cama"/></svg>
@@ -13,6 +16,12 @@
     {% if h.estrelas %}<span class="ht-estrelas" title="{{ h.estrelas }} estrela{{ 's' if h.estrelas != 1 }}" aria-label="{{ h.estrelas }} estrelas">{% for _ in range(h.estrelas) %}<svg aria-hidden="true"><use href="#pi-estrela"/></svg>{% endfor %}</span>{% endif %}
     {% if h.lugar %}<small class="ht-lugar"><svg aria-hidden="true"><use href="#pi-pin"/></svg>{{ h.lugar }}</small>{% endif %}
     {% if h.quarto %}<small class="ht-quarto">{{ h.quarto }}</small>{% endif %}
+    {% if h.regimes or h.reembolsavel or h.nota %}<span class="ht-selos">
+      {% if h.nota %}<span class="ht-selo nota" title="Nota dos hóspedes">{{ ('%.1f'|format(h.nota))|replace('.', ',') }}</span>{% endif %}
+      {% for r in h.regimes %}<span class="ht-selo">{{ r }}</span>{% endfor %}
+      {% if h.reembolsavel %}<span class="ht-selo ok">Cancelamento grátis</span>{% endif %}
+      <span class="ht-selo distancia" data-distancia hidden></span>
+    </span>{% endif %}
     <span class="ht-prov">{% if h.cor %}<img class="pv-voo-logo" src="/static/companhias/{{ h.cor }}.png" alt="" data-cor="{{ h.cor }}" loading="lazy" draggable="false">{% endif %}<span>{{ h.nome_provedor }}</span></span>
   </div>
   <div class="ht-valores">
