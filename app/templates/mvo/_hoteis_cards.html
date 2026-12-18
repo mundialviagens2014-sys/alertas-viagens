@@ -2,9 +2,12 @@
    Lista de preços; para a equipe, custo e lucro, Contas, Copiar e Mandar para clientes. Usado na tela e na resposta de
    cada provedor. #}
 {% for h in hoteis %}
-<article class="ht-hotel" data-provedor="{{ h.provedor }}" data-milhas="{{ h.milhas or '' }}" data-venda="{{ h.venda if h.venda is not none else '' }}"
-         data-estrelas="{{ h.estrelas or 0 }}" data-nome="{{ h.nome|lower }}" data-taxa="{{ h.taxa }}"
-         data-reais="{{ h.reais if h.reais is not none else '' }}" data-regimes="{{ h.regimes|join('|') }}"
+{% set qe = h.quartos[h.quarto_escolhido] if h.quartos else none %}
+{% set v_milhas = qe.milhas if qe else h.milhas %}{% set v_taxa = qe.taxa if qe else h.taxa %}
+{% set v_venda = qe.venda if qe else h.venda %}{% set v_reais = qe.reais if qe else h.reais %}
+<article class="ht-hotel{{ ' com-quartos' if h.quartos|length > 1 }}" data-provedor="{{ h.provedor }}" data-milhas="{{ v_milhas or '' }}" data-venda="{{ v_venda if v_venda is not none else '' }}"
+         data-estrelas="{{ h.estrelas or 0 }}" data-nome="{{ h.nome|lower }}" data-taxa="{{ v_taxa }}"
+         data-reais="{{ v_reais if v_reais is not none else '' }}" data-regimes="{{ h.regimes|join('|') }}"
          data-reembolsavel="{{ '1' if h.reembolsavel else '' }}" data-nota="{{ h.nota or '' }}"
          data-comodidades="{{ h.comodidades|join('|') }}" data-lat="{{ h.lat if h.lat is not none else '' }}" data-lng="{{ h.lng if h.lng is not none else '' }}">
   <div class="ht-foto">
@@ -15,7 +18,7 @@
     <h3>{{ h.nome }}</h3>
     {% if h.estrelas %}<span class="ht-estrelas" title="{{ h.estrelas }} estrela{{ 's' if h.estrelas != 1 }}" aria-label="{{ h.estrelas }} estrelas">{% for _ in range(h.estrelas) %}<svg aria-hidden="true"><use href="#pi-estrela"/></svg>{% endfor %}</span>{% endif %}
     {% if h.lugar %}<small class="ht-lugar"><svg aria-hidden="true"><use href="#pi-pin"/></svg>{{ h.lugar }}</small>{% endif %}
-    {% if h.quarto %}<small class="ht-quarto">{{ h.quarto }}</small>{% endif %}
+    {% if qe or h.quarto %}<small class="ht-quarto" data-q-nome>{{ qe.rotulo if qe else h.quarto }}</small>{% endif %}
     {% if h.regimes or h.reembolsavel or h.nota %}<span class="ht-selos">
       {% if h.nota %}<span class="ht-selo nota" title="Nota dos hóspedes">{{ ('%.1f'|format(h.nota))|replace('.', ',') }}</span>{% endif %}
       {% for r in h.regimes %}<span class="ht-selo">{{ r }}</span>{% endfor %}
@@ -24,24 +27,53 @@
     </span>{% endif %}
     <span class="ht-prov">{% if h.cor %}<img class="pv-voo-logo" src="/static/companhias/{{ h.cor }}.png" alt="" data-cor="{{ h.cor }}" loading="lazy" draggable="false">{% endif %}<span>{{ h.nome_provedor }}</span></span>
   </div>
-  <div class="ht-valores">
-    {% if h.milhas %}<div class="pv-milhas"><b>{{ h.milhas|pontos }} pontos</b>{% if h.taxa %}<small>+ {{ h.taxa|dinheiro }} de taxas</small>{% endif %}</div>{% endif %}
+  <div class="ht-valores" data-q-valores>
+    {% if v_milhas %}<div class="pv-milhas"><b>{{ v_milhas|pontos }} pontos</b>{% if v_taxa %}<small>+ {{ v_taxa|dinheiro }} de taxas</small>{% endif %}</div>{% endif %}
     <div class="pv-preco">
-      {% if h.venda is not none %}<small>Venda{% if ctx.noites %} · {{ ctx.noites }} noite{{ 's' if ctx.noites != 1 }}{% endif %}</small><b>{{ h.venda|dinheiro }}</b>
-      {% elif h.reais is not none %}<small>Em reais</small><b>{{ h.reais|dinheiro }}</b>
-      {% else %}<small>Venda</small><b class="pv-consulta">{{ "sem preço na lista" if h.milhas else "sem preço" }}</b>{% endif %}
+      {% if v_venda is not none %}<small>Venda{% if ctx.noites %} · {{ ctx.noites }} noite{{ 's' if ctx.noites != 1 }}{% endif %}</small><b>{{ v_venda|dinheiro }}</b>
+      {% elif v_reais is not none %}<small>Em reais</small><b>{{ v_reais|dinheiro }}</b>
+      {% else %}<small>Venda</small><b class="pv-consulta">{{ "sem preço na lista" if v_milhas else "sem preço" }}</b>{% endif %}
     </div>
   </div>
+  {% if h.quartos|length > 1 %}
+  <details class="ht-quartos">
+    <summary><svg aria-hidden="true"><use href="#pi-cama"/></svg><span>Tipo de quarto</span><b data-q-resumo>{{ qe.rotulo }}</b><small>{{ h.quartos|length }} opções</small></summary>
+    <fieldset class="ht-quartos-lista">
+      <legend class="sr-only">Escolha o tipo de quarto de {{ h.nome }}</legend>
+      {% for q in h.quartos %}
+      <label class="ht-q">
+        <input type="radio" name="quarto-{{ h.chave }}" value="{{ loop.index0 }}" {{ 'checked' if loop.index0 == h.quarto_escolhido }}
+               data-rotulo="{{ q.rotulo }}" data-milhas="{{ q.milhas or '' }}" data-taxa="{{ q.taxa }}"
+               data-venda="{{ q.venda if q.venda is not none else '' }}" data-reais="{{ q.reais if q.reais is not none else '' }}"
+               data-texto="{{ cotacoes_quarto.get(h.chave ~ ':' ~ loop.index0, '') }}"
+               data-contas="{{ ('/disponibilidade?programa=' ~ (h.programa|urlencode) ~ '&pontos=' ~ (q.milhas|mil|urlencode) ~ '&passageiros=1') if h.programa and q.milhas else '' }}"
+               data-custo="{{ q.custo if q.custo is not none else '' }}" data-lucro="{{ q.lucro if q.lucro is not none else '' }}"
+               data-acima="{{ '1' if q.acima_do_limite }}">
+        <span class="ht-q-nome"><b>{{ q.nome }}</b>
+          <span class="ht-q-selos">{% if q.regime %}<span class="ht-selo">{{ q.regime }}</span>{% endif %}
+            {% if q.reembolsavel %}<span class="ht-selo ok">Cancelamento grátis{% if q.cancelar_ate %} até {{ q.cancelar_ate.strftime('%d/%m') }}{% endif %}</span>
+            {% else %}<span class="ht-selo nao">Não reembolsável</span>{% endif %}</span></span>
+        <span class="ht-q-valor">
+          {% if q.milhas %}<b>{{ q.milhas|pontos }} pts</b>{% if q.taxa %}<small>+ {{ q.taxa|dinheiro }}</small>{% endif %}{% endif %}
+          {% if q.venda is not none %}<small class="ht-q-venda">venda {{ q.venda|dinheiro }}</small>
+          {% elif q.reais is not none %}<b>{{ q.reais|dinheiro }}</b>{% endif %}
+        </span>
+      </label>
+      {% endfor %}
+    </fieldset>
+  </details>
+  {% endif %}
   <div class="pv-extras">
-    {% if ver_custo and h.milhas %}<span class="pequeno muted">{% if h.custo is not none %}custo no estoque {{ h.custo|dinheiro }}{% if h.lucro is not none %} · <b class="{{ 'mais' if h.lucro >= 0 else 'menos' }}">lucro {{ h.lucro|dinheiro }}</b>{% endif %}{% else %}sem custo no estoque {{ 'de ' ~ h.programa if h.programa }}{% endif %}</span>{% endif %}
-    {% if h.acima_do_limite %}<span class="etiqueta revisar" title="Passa do limite de pontos da Lista de preços">acima do limite</span>{% endif %}
+    {% if ver_custo and h.milhas %}<span class="pequeno muted" data-q-custo>{% if h.custo is not none %}custo no estoque {{ h.custo|dinheiro }}{% if h.lucro is not none %} · <b class="{{ 'mais' if h.lucro >= 0 else 'menos' }}">lucro {{ h.lucro|dinheiro }}</b>{% endif %}{% else %}sem custo no estoque {{ 'de ' ~ h.programa if h.programa }}{% endif %}</span>{% endif %}
+    {% if h.acima_do_limite or h.quartos|selectattr('acima_do_limite')|list %}<span class="etiqueta revisar" data-q-acima{{ ' hidden' if not (qe.acima_do_limite if qe else h.acima_do_limite) }} title="Passa do limite de pontos da Lista de preços">acima do limite</span>{% endif %}
     <span class="pv-extras-acoes">
-      {% if h.programa and h.milhas %}<a class="btn mini" href="/disponibilidade?programa={{ h.programa|urlencode }}&pontos={{ h.milhas|mil|urlencode }}&passageiros=1" title="Contas da agência com saldo para esta reserva">Contas</a>{% endif %}
-      <button type="button" class="btn mini fantasma" data-copiar="{{ cotacoes.get(h.chave, '') }}">Copiar</button>
-      {% if pode_alertas and h.venda is not none %}<form class="mandar-voo" method="post" action="/hoteis/promocao">
+      {% if h.programa and v_milhas %}<a class="btn mini" data-q-contas href="/disponibilidade?programa={{ h.programa|urlencode }}&pontos={{ v_milhas|mil|urlencode }}&passageiros=1" title="Contas da agência com saldo para esta reserva">Contas</a>{% endif %}
+      <button type="button" class="btn mini fantasma" data-copiar="{{ cotacoes_quarto.get(h.chave ~ ':' ~ h.quarto_escolhido) if qe else cotacoes.get(h.chave, '') }}" data-q-copiar>Copiar</button>
+      {% if pode_alertas and (h.venda is not none or h.quartos|selectattr('venda')|list) %}<form class="mandar-voo" method="post" action="/hoteis/promocao" data-q-mandar{{ ' hidden' if v_venda is none }}>
         <input type="hidden" name="nome" value="{{ h.nome }}"><input type="hidden" name="cidade" value="{{ ctx.destino }}">
         <input type="hidden" name="entrada" value="{{ ctx.entrada.isoformat() if ctx.entrada }}"><input type="hidden" name="saida" value="{{ ctx.saida.isoformat() if ctx.saida }}">
-        <input type="hidden" name="preco_total" value="{{ h.venda }}"><input type="hidden" name="estrelas" value="{{ h.estrelas or '' }}">
+        <input type="hidden" name="preco_total" value="{{ v_venda if v_venda is not none else '' }}" data-q-preco>
+        <input type="hidden" name="quarto" value="{{ qe.rotulo if qe else h.quarto }}" data-q-quarto><input type="hidden" name="estrelas" value="{{ h.estrelas or '' }}">
         <input type="hidden" name="adultos" value="{{ ctx.adultos }}">
         <button class="btn mini" title="Vira uma promoção de hotel (preço de venda pela Lista de preços) e você escolhe quem recebe">Mandar para clientes</button></form>{% endif %}
     </span>

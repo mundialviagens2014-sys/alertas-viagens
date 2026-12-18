@@ -1032,3 +1032,57 @@ def test_azul_fora_do_ar_nao_vira_sem_hotel_e_nao_fica_guardada(db, equipe, fals
     # vazio rápido (a Smiles sem hotel, ~1 s) continua sendo "sem hotel nessas datas"
     falso.respostas["/hotels/search"]["meta"]["latency_ms"] = 1252
     assert adm.post("/voos/hoteis/etapa", data=dados, headers=fetch).json()["estado"] == "vazio"
+
+
+def test_escolher_o_tipo_de_quarto_no_cartao_do_hotel(db, equipe, falso):
+    """18/12: "quando achar hotel quero que na parte de clicar no hotel seja possivel selecioanr o tipo do querto".
+    Cada quarto da resposta (formato real da Smiles, com repetidos) vira uma opção com regime, cancelamento e preço;
+    o escolhido muda o valor, o texto do Copiar e o que vai para Mandar para clientes."""
+    db.add(PrecoPrograma(programa="Azul Fidelidade", tipo_negocio="B2C", preco_venda=20.0, limite_pontos=0))
+    db.commit()
+    multa = {"refundable": True, "penalties": [{"name": "Multa", "price": {"currency": "BRL", "amount": 263.2}}]}
+    quartos = [
+        {"code": "1", "name": "TWC - Quarto padrão com 2 camas de solteiro", "boardTypes": ["Somente Apartamento"], "refundable": True,
+         "cancelUntil": "2027-01-14T21:00:00-03:00", "cancellationPolicies": multa, "points": 30000},
+        {"code": "1", "name": "TWC - Quarto padrão com 2 camas de solteiro", "boardTypes": ["Somente Apartamento"], "refundable": True,
+         "cancelUntil": "2027-01-14T21:00:00-03:00", "cancellationPolicies": multa, "points": 30000},       # repetido
+        {"code": "2", "name": "DBC - Quarto padrão com 1 cama de casal", "boardTypes": ["BreakFast"], "refundable": False,
+         "points": 36000},
+        {"code": "3", "name": "Suíte", "boardTypes": ["BreakFast"], "available": False, "points": 50000},      # esgotado
+    ]
+    falso.respostas["/hotels/search"] = {"success": True, "meta": {"providers_requested": ["azul"], "providers_succeeded": ["azul"],
+                                                                    "credits_charged": 1, "total_results": 1, "latency_ms": 3000},
+                                         "results": [{"name": "Hotel Beira Mar", "provider": "azul", "points": 30000, "taxes": 50,
+                                                      "roomName": "Standard Twin", "rooms": quartos}]}
+    adm, fetch = equipe["admin"], {"x-requested-with": "fetch"}
+    dados = {"provedor": "azul", "destino_id": "694", "destino_nome": "Fortaleza", "destino_tipo": "M",
+             "entrada": IDA.isoformat(), "saida": VOLTA.isoformat(), "adultos": "2", "criancas": "0", "para": "B2C"}
+    html = adm.post("/voos/hoteis/etapa", data=dados, headers=fetch).json()["html"]
+    assert 'class="ht-hotel com-quartos"' in html and "2 opções" in html and "Tipo de quarto" in html
+    assert html.count('type="radio"') == 2 and "Suíte" not in html and "TWC -" not in html
+    assert "Quarto padrão com 2 camas de solteiro · Somente quarto" in html and "Cancelamento grátis até 14/01" in html
+    assert "Não reembolsável" in html and "Café da manhã" in html
+    # venda pela Lista de preços em cada quarto: 30.000 × R$ 20 + R$ 50 = R$ 650; 36.000 → R$ 770
+    assert 'data-venda="650.0"' in html and 'data-venda="770.0"' in html and "venda R$ 770,00" in html
+    assert 'value="0" checked' in html and 'name="quarto" value="Quarto padrão com 2 camas de solteiro · Somente quarto"' in html
+    # o texto do Copiar de cada quarto leva o quarto, o cancelamento e o preço dele
+    import html as h
+    texto = h.unescape(html)
+    assert "🛏️ Quarto padrão com 1 cama de casal · Café da manhã\n❗ Não reembolsável\n💰 R$ 770,00" in texto
+    assert "🛏️ Quarto padrão com 2 camas de solteiro · Somente quarto\n✅ Cancelamento grátis até 14/01/2027\n💰 R$ 650,00" in texto
+    # o quarto escolhido vai no resumo da promoção
+    r = adm.post("/hoteis/promocao", data={"nome": "Hotel Beira Mar", "cidade": "Fortaleza", "entrada": IDA.isoformat(),
+                                           "saida": VOLTA.isoformat(), "preco_total": "770", "adultos": "2",
+                                           "quarto": "Quarto padrão com 1 cama de casal · Café da manhã"}, follow_redirects=False)
+    from app.models import Promocao
+    assert r.status_code in (302, 303) and "Café da manhã" in db.query(Promocao).order_by(Promocao.id.desc()).first().resumo
+
+
+def test_preco_do_hotel_fora_da_lista_de_quartos_entra_como_opcao():
+    from app import voemilhas as vm
+
+    item = {"name": "Hotel", "provider": "smiles", "price": 948.8, "roomName": "Standard Twin", "boardTypes": ["Somente Apartamento"],
+            "refundable": False, "rooms": [{"name": "Suíte", "boardTypes": ["BreakFast"], "price": 1094.4},
+                                           {"name": "Sem preço"}]}
+    h = vm._hotel_de(item, "smiles")
+    assert [(q.nome, q.reais, q.regime) for q in h.quartos] == [("Standard Twin", 948.8, "Somente quarto"), ("Suíte", 1094.4, "Café da manhã")]

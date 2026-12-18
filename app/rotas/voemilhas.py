@@ -434,8 +434,10 @@ def _noites(entrada: date | None, saida: date | None) -> int:
     return (saida - entrada).days if entrada and saida and saida > entrada else 0
 
 
-def _cotacao_hotel(h: vm.Hotel, destino: str, entrada: date | None, saida: date | None, adultos, criancas) -> str:
-    """O texto pronto para o cliente (botão Copiar)."""
+def _cotacao_hotel(h: vm.Hotel, destino: str, entrada: date | None, saida: date | None, adultos, criancas,
+                   quarto: vm.Quarto | None = None) -> str:
+    """O texto pronto para o cliente (botão Copiar). Com `quarto`, o tipo de quarto escolhido no cartão: o nome, o
+    regime, o cancelamento e o preço dele."""
     noites = _noites(entrada, saida)
     linhas = [f"🏨 {h.nome}" + (f" {'★' * h.estrelas}" if h.estrelas else "")]
     if destino or h.lugar:
@@ -444,10 +446,17 @@ def _cotacao_hotel(h: vm.Hotel, destino: str, entrada: date | None, saida: date 
               f"{noites} noite{'s' if noites != 1 else ''}" if noites else "",
               f"{adultos} adulto{'s' if str(adultos) != '1' else ''}",
               f"{criancas} criança{'s' if str(criancas) != '1' else ''}" if str(criancas) not in ("", "0") else "",
-              h.quarto]
+              "" if quarto else h.quarto]
     linhas.append("📅 " + " · ".join(x for x in quando if x))
-    if h.venda is not None:
-        linhas.append(f"💰 {_dinheiro(h.venda)} a hospedagem, com as taxas")
+    if quarto:
+        linhas.append("🛏️ " + quarto.rotulo)
+        if quarto.reembolsavel:
+            linhas.append("✅ Cancelamento grátis" + (f" até {quarto.cancelar_ate:%d/%m/%Y}" if quarto.cancelar_ate else ""))
+        else:
+            linhas.append("❗ Não reembolsável")
+    venda = quarto.venda if quarto else h.venda
+    if venda is not None:
+        linhas.append(f"💰 {_dinheiro(venda)} a hospedagem, com as taxas")
     linhas.append("⚠️ Valor sujeito a alteração e à disponibilidade.")
     return "\n".join(linhas)
 
@@ -462,7 +471,10 @@ def _cartoes_hoteis(usuario: Usuario, hoteis: list, ctx: dict) -> str:
     return templates.get_template("mvo/_hoteis_cards.html").render(
         hoteis=hoteis, ctx=ctx, ver_custo=pode(usuario, "custos"), pode_alertas=pode(usuario, "alertas"),
         cotacoes={h.chave: _cotacao_hotel(h, ctx["destino"], ctx["entrada"], ctx["saida"], ctx["adultos"], ctx["criancas"])
-                  for h in hoteis}) if hoteis else ""
+                  for h in hoteis},
+        cotacoes_quarto={f"{h.chave}:{i}": _cotacao_hotel(h, ctx["destino"], ctx["entrada"], ctx["saida"], ctx["adultos"],
+                                                          ctx["criancas"], q)
+                         for h in hoteis for i, q in enumerate(h.quartos)}) if hoteis else ""
 
 
 @rotas.get("/voos/hoteis", response_class=HTMLResponse)

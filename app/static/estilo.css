@@ -3826,3 +3826,39 @@ textarea.campo-contrato { resize: none; overflow: hidden; min-height: 2.6rem; li
 .ht-selo[hidden] { display: none; }
 .pv-filtro input[type="search"] { width: 100%; }
 .pv-marcar small { color: var(--tinta-2); font-weight: 400; }
+
+/* Hotéis em milhas: tipo de quarto (18/12). Tocar no hotel abre a lista; o escolhido muda valor, Copiar e Mandar. */
+.ht-hotel.com-quartos { cursor: pointer; }
+.ht-hotel.com-quartos :is(a, button, input, label, summary, form) { cursor: pointer; }
+.ht-quartos { grid-column: 1 / -1; border-radius: 10px; background: var(--neutro); cursor: default; }
+.ht-quartos > summary { display: flex; align-items: center; gap: .5rem; padding: .5rem .75rem; list-style: none; font-size: .85rem; color: var(--tinta-2); border-radius: 10px; min-height: 2.5rem; }
+.ht-quartos > summary::-webkit-details-marker { display: none; }
+.ht-quartos > summary svg { width: 1.05rem; height: 1.05rem; flex: none; color: var(--azul); }
+.ht-quartos > summary b { color: var(--tinta, #13234a); font-weight: 650; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ht-quartos > summary small { margin-left: auto; flex: none; padding: .1rem .5rem; border-radius: 999px; background: var(--papel, #fff); font-weight: 600; color: var(--azul); }
+.ht-quartos > summary small::after { content: " ▾"; display: inline-block; transition: transform 180ms var(--ease-out, ease-out); }
+.ht-quartos[open] > summary small::after { transform: rotate(180deg); }
+.ht-quartos > summary:focus-visible { outline: 2px solid var(--azul); outline-offset: 2px; }
+.ht-quartos-lista { display: grid; gap: .35rem; margin: 0; padding: 0 .5rem .5rem; border: 0; min-width: 0; }
+.ht-q { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: .65rem; padding: .55rem .7rem; border-radius: 8px;
+  background: var(--papel, #fff); border: 1px solid transparent; transition: border-color 150ms ease, box-shadow 150ms ease; }
+.ht-q:has(input:checked) { border-color: var(--azul); box-shadow: 0 0 0 1px var(--azul) inset; }
+.ht-q:has(input:focus-visible) { outline: 2px solid var(--azul); outline-offset: 2px; }
+.ht-q input { accent-color: var(--azul); width: 1.05rem; height: 1.05rem; margin: 0; }
+.ht-q-nome { display: grid; gap: .25rem; min-width: 0; }
+.ht-q-nome b { font-size: .88rem; font-weight: 600; color: var(--tinta, #13234a); line-height: 1.3; }
+.ht-q-selos { display: flex; flex-wrap: wrap; gap: .3rem; }
+.ht-selo.nao { background: var(--erro-fundo); color: var(--erro); }
+.ht-q-valor { display: grid; justify-items: end; text-align: right; gap: .05rem; font-variant-numeric: tabular-nums; }
+.ht-q-valor b { font-size: .92rem; color: var(--tinta, #13234a); white-space: nowrap; }
+.ht-q-valor small { font-size: .74rem; color: var(--tinta-2); white-space: nowrap; }
+.ht-q-valor .ht-q-venda { color: var(--azul); font-weight: 600; }
+.ht-hotel.q-mudou [data-q-valores] { animation: ht-q-pisca 360ms var(--ease-out, ease-out); }
+@keyframes ht-q-pisca { from { opacity: .35; transform: translateY(3px); } to { opacity: 1; transform: none; } }
+@media (max-width: 600px) {
+  .ht-q { grid-template-columns: auto minmax(0, 1fr); }
+  .ht-q-valor { grid-column: 2; justify-items: start; text-align: left; grid-auto-flow: column; gap: .5rem; align-items: baseline; justify-content: start; }
+  .ht-quartos > summary span { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { .ht-hotel.q-mudou [data-q-valores] { animation: none; } .ht-quartos > summary small::after { transition: none; } }
+.ht-quartos-lista > legend.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }

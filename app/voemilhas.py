@@ -923,6 +923,36 @@ def _url(valor) -> str:
 
 
 @dataclass
+class Quarto:
+    """Um tipo de quarto do hotel (18/12: o dono quer escolher o quarto ao tocar no hotel). Valores como vieram, e o
+    preço de venda pela Lista de preços quando há pontos."""
+    nome: str
+    regime: str = ""                 # "Café da manhã", "Somente quarto"…
+    reembolsavel: bool = False
+    cancelar_ate: date | None = None
+    multa: float | None = None       # multa de cancelamento (R$), quando a resposta informa
+    milhas: int | None = None
+    taxa: float = 0.0
+    reais: float | None = None
+    valor_milhas: float | None = None
+    custo: float | None = None
+    acima_do_limite: bool = False
+
+    @property
+    def venda(self) -> float | None:
+        return None if self.valor_milhas is None else round(self.valor_milhas + self.taxa, 2)
+
+    @property
+    def lucro(self) -> float | None:
+        return None if self.valor_milhas is None or self.custo is None else round(self.valor_milhas - self.custo, 2)
+
+    @property
+    def rotulo(self) -> str:
+        """"Quarto padrão com 1 cama de casal · Café da manhã", para o texto do cliente."""
+        return " · ".join(x for x in (self.nome, self.regime) if x)
+
+
+@dataclass
 class Hotel:
     chave: str
     nome: str
@@ -946,6 +976,8 @@ class Hotel:
     comodidades: list = field(default_factory=list)
     lat: float | None = None
     lng: float | None = None
+    quartos: list = field(default_factory=list)     # os tipos de quarto (Quarto), o mais barato primeiro
+    quarto_escolhido: int = 0                       # o que o cartão mostra (o mais barato)
 
     @property
     def venda(self) -> float | None:
@@ -984,6 +1016,55 @@ def regime(texto) -> str:
         if any(p in liso for p in pedacos):
             return nome
     return bruto[:1].upper() + bruto[1:40] if bruto else ""
+
+
+_SIGLA_QUARTO = re.compile(r"^[A-Z0-9]{2,5}\s+-\s+")   # "TWC - Quarto padrão…" → "Quarto padrão…"
+
+
+def _data_curta(valor) -> date | None:
+    try:
+        return date.fromisoformat(str(valor)[:10]) if valor else None
+    except ValueError:
+        return None
+
+
+def _quartos_de(quartos, taxa_do_hotel: float) -> list[Quarto]:
+    """Os tipos de quarto da resposta, sem repetidos (a Smiles manda o mesmo quarto mais de uma vez), o mais barato
+    primeiro. Quarto sem preço nenhum fica de fora."""
+    saida, vistos = [], set()
+    for q in quartos if isinstance(quartos, list) else []:
+        if not isinstance(q, dict) or q.get("available") is False:
+            continue
+        nome = str(_campo(q, ("roomname", "roomtype", "name", "nome", "description"), 0) or "").strip()
+        nome = _SIGLA_QUARTO.sub("", nome)[:90]
+        regimes = [regime(t) for t in _textos(_campo(q, ("boardtypes", "board", "boardname", "regime", "mealplan"), 0))]
+        reg = next((r for r in regimes if r), "")
+        milhas = _valor_num(_campo(q, _H_MILHAS))
+        milhas = int(round(milhas)) if milhas and milhas > 0 else None
+        taxa = _valor_num(_campo(q, _H_TAXA))
+        taxa = round(taxa, 2) if taxa and taxa > 0 else taxa_do_hotel
+        reais = _valor_num(_campo(q, _H_REAIS))
+        reais = reais if reais and reais > 0 and not (milhas and abs(reais - milhas) < 0.01) else None
+        if not milhas and reais is None:
+            continue
+        reembolsavel = q.get("refundable") is True
+        politicas = q.get("cancellationPolicies") if isinstance(q.get("cancellationPolicies"), dict) else {}
+        multa = None
+        for pen in politicas.get("penalties") or []:
+            preco = pen.get("price") if isinstance(pen, dict) else None
+            valor = _valor_num(preco.get("amount")) if isinstance(preco, dict) else _valor_num(preco)
+            if valor and valor > 0:
+                multa = round(valor, 2)
+                break
+        chave = (nome.lower(), reg, reembolsavel, milhas, reais)
+        if chave in vistos:
+            continue
+        vistos.add(chave)
+        saida.append(Quarto(nome=nome or "Quarto", regime=reg, reembolsavel=reembolsavel,
+                            cancelar_ate=_data_curta(q.get("cancelUntil")) if reembolsavel else None, multa=multa,
+                            milhas=milhas, taxa=taxa, reais=reais))
+    saida.sort(key=lambda q: (q.milhas is None, q.milhas or 0, q.reais if q.reais is not None else 0, not q.reembolsavel))
+    return saida[:40]
 
 
 def _textos(valor) -> list[str]:
@@ -1072,7 +1153,23 @@ def _hotel_de(item: dict, padrao_provedor: str) -> Hotel | None:
                  taxa=round(taxa or 0.0, 2) if taxa and taxa > 0 else 0.0, reais=reais if reais and reais > 0 else None,
                  estrelas=estrelas, foto=_url(_campo(item, _H_FOTO)), lugar=str(lugar or "").strip()[:140],
                  quarto=quarto[:80], regimes=regimes, reembolsavel=reembolsavel, nota=nota, comodidades=comodidades,
-                 lat=lat if posicao_ok else None, lng=lng if posicao_ok else None)
+                 lat=lat if posicao_ok else None, lng=lng if posicao_ok else None,
+                 quartos=_quartos_com_o_do_hotel(item, quartos, milhas_int, reais if reais and reais > 0 else None,
+                                                 round(taxa or 0.0, 2) if taxa and taxa > 0 else 0.0))
+
+
+def _quartos_com_o_do_hotel(item: dict, quartos, milhas: int | None, reais: float | None, taxa: float) -> list[Quarto]:
+    """Os tipos de quarto; se o preço do próprio hotel (o quarto que ele anuncia) não está entre eles, ele entra
+    também, para o cartão nunca mostrar um valor que não está na lista."""
+    lista = _quartos_de(quartos, taxa)
+    if not lista or not (milhas or reais):
+        return lista
+    if any((milhas and q.milhas == milhas) or (not milhas and q.reais == reais) for q in lista):
+        return lista
+    proprio = _quartos_de([{"name": item.get("roomName") or item.get("roomType") or "Quarto", "boardTypes": item.get("boardTypes"),
+                            "refundable": item.get("refundable"), "cancelUntil": item.get("cancelUntil"),
+                            "cancellationPolicies": item.get("cancellationPolicies"), "points": milhas, "price": reais}], taxa)
+    return proprio + lista
 
 
 def hoteis_cartoes(db: Session, busca: BuscaVoeMilhas | None, tipo_preco: str = "B2C", ver_custo: bool = False,
@@ -1103,17 +1200,28 @@ def hoteis_cartoes(db: Session, busca: BuscaVoeMilhas | None, tipo_preco: str = 
         h.chave = f"{busca.id}-{i}"
         nome_api = PROVEDOR_PROGRAMA.get(h.provedor)
         h.programa = programa_do_mvo(db, nome_api, nomes) if nome_api else ""
-        if h.programa and h.milhas:
+        for alvo in [h, *h.quartos]:   # o hotel (o quarto mais barato) e cada tipo de quarto
+            if not (h.programa and alvo.milhas):
+                continue
             if h.programa not in sugestoes:
                 sugestoes[h.programa] = precos.sugerir_preco(db, h.programa, 1000, agencia)
             s = sugestoes[h.programa]
             if s is not None and s.milheiro:
-                h.valor_milhas = round(h.milhas / 1000 * s.milheiro * (1 + s.markup_pct / 100) + s.markup_valor, 2)
-                h.acima_do_limite = bool(s.limite_pontos and h.milhas > s.limite_pontos)
+                alvo.valor_milhas = round(alvo.milhas / 1000 * s.milheiro * (1 + s.markup_pct / 100) + s.markup_valor, 2)
+                alvo.acima_do_limite = bool(s.limite_pontos and alvo.milhas > s.limite_pontos)
             if custos.get(h.programa):
-                h.custo = round(h.milhas / 1000 * custos[h.programa], 2)
+                alvo.custo = round(alvo.milhas / 1000 * custos[h.programa], 2)
+        h.quarto_escolhido = _quarto_do_hotel(h)
         hoteis.append(h)
     return ordenar_hoteis(hoteis)
+
+
+def _quarto_do_hotel(h: Hotel) -> int:
+    """Qual tipo de quarto é o que o cartão mostra de saída: o de mesmo preço do hotel (o mais barato)."""
+    for i, q in enumerate(h.quartos):
+        if (h.milhas and q.milhas == h.milhas) or (not h.milhas and h.reais is not None and q.reais == h.reais):
+            return i
+    return 0
 
 
 def ordenar_hoteis(hoteis: list[Hotel]) -> list[Hotel]:

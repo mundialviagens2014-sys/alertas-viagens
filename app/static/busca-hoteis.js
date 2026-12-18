@@ -203,6 +203,45 @@
 
   var forms = $$('form[data-busca-hoteis]').map(montar);
 
+  /* ---------- tipo de quarto (18/12): tocar no hotel abre os quartos; escolher um muda o valor, Copiar e Mandar ---------- */
+  /* centavos sempre (o `reais` de baixo, da faixa de valor, arredonda) */
+  var brl = function (v) { return Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }); };
+  function escolherQuarto(radio) {
+    var h = radio.closest('.ht-hotel'); if (!h) return;
+    var d = radio.dataset, milhas = parseFloat(d.milhas), taxa = parseFloat(d.taxa) || 0;
+    var venda = d.venda === '' ? NaN : parseFloat(d.venda), emReais = d.reais === '' ? NaN : parseFloat(d.reais);
+    h.dataset.milhas = d.milhas; h.dataset.venda = d.venda; h.dataset.reais = d.reais; h.dataset.taxa = d.taxa;
+    $$('[data-q-nome], [data-q-resumo]', h).forEach(function (el) { el.textContent = d.rotulo; });
+    var noites = (($('[data-q-valores] .pv-preco small', h) || {}).textContent || '').split(' · ')[1];
+    var html = '';
+    if (!isNaN(milhas)) html += '<div class="pv-milhas"><b>' + pontos(milhas) + ' pontos</b>' + (taxa ? '<small>+ ' + brl(taxa) + ' de taxas</small>' : '') + '</div>';
+    html += '<div class="pv-preco">' + (!isNaN(venda) ? '<small>Venda' + (noites ? ' · ' + noites : '') + '</small><b></b>'
+      : !isNaN(emReais) ? '<small>Em reais</small><b></b>' : '<small>Venda</small><b class="pv-consulta"></b>') + '</div>';
+    var valores = $('[data-q-valores]', h); valores.innerHTML = html;
+    $('.pv-preco b', valores).textContent = !isNaN(venda) ? brl(venda) : !isNaN(emReais) ? brl(emReais) : (isNaN(milhas) ? 'sem preço' : 'sem preço na lista');
+    var copiar = $('[data-q-copiar]', h); if (copiar && d.texto) copiar.dataset.copiar = d.texto;  /* data-texto: com data-copiar o rádio viraria um botão Copiar (base.html) */
+    var mandar = $('[data-q-mandar]', h);
+    if (mandar) { mandar.hidden = isNaN(venda); $('[data-q-preco]', mandar).value = isNaN(venda) ? '' : d.venda; $('[data-q-quarto]', mandar).value = d.rotulo; }
+    var contas = $('[data-q-contas]', h); if (contas) { contas.hidden = !d.contas; if (d.contas) contas.href = d.contas; }
+    var acima = $('[data-q-acima]', h); if (acima) acima.hidden = !d.acima;
+    var custo = $('[data-q-custo]', h);
+    if (custo && !isNaN(milhas)) {
+      custo.textContent = d.custo === '' ? 'sem custo no estoque' : 'custo no estoque ' + brl(d.custo) + (d.lucro === '' ? '' : ' · ');
+      if (d.lucro !== '') { var b = document.createElement('b'); b.className = parseFloat(d.lucro) >= 0 ? 'mais' : 'menos'; b.textContent = 'lucro ' + brl(d.lucro); custo.appendChild(b); }
+    }
+    h.classList.remove('q-mudou'); void h.offsetWidth; h.classList.add('q-mudou');
+  }
+  document.addEventListener('change', function (e) {
+    if (e.target.matches && e.target.matches('.ht-quartos input[type="radio"]')) escolherQuarto(e.target);
+  });
+  document.addEventListener('click', function (e) {   /* tocar no hotel (fora dos botões) abre ou fecha os quartos */
+    var h = e.target.closest && e.target.closest('.ht-hotel.com-quartos');
+    if (!h || e.target.closest('a, button, input, label, select, summary, form, .ht-quartos')) return;
+    if (window.getSelection && String(window.getSelection())) return;   /* estava selecionando texto */
+    var det = $('.ht-quartos', h); det.open = !det.open;
+    if (det.open) { var marcado = $('input:checked', det); if (marcado) marcado.focus({ preventScroll: true }); }
+  });
+
   /* ---------- Hotéis em milhas: a busca acontecendo e a lista ---------- */
   var raiz = $('[data-ht-resultado]');
   if (!raiz) return;

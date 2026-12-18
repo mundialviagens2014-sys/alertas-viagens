@@ -137,6 +137,7 @@ async def hotel_para_promocao(request: Request, db: Session = Depends(get_db), u
     dados = PromocaoExtraida(destino=aeroportos.resolver(cidade), preco=total or noite, data_inicio=entrada, data_fim=saida,
                              tipo="hotel", titulo=nome, lugar=cidade, confianca=1.0,
                              resumo=" · ".join(x for x in (f"{'★' * estrelas}" if estrelas else "", detalhe,
+                                                           str(form.get("quarto") or "").strip()[:120],
                                                            f"{form.get('adultos') or 2} adultos",
                                                            "preço total" if total else "preço por noite") if x),
                              link=str(form.get("site") or "")[:500] or None)
