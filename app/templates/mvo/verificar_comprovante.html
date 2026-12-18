@@ -38,6 +38,26 @@
     {% if imagem %}<img class="vc-imagem" src="{{ imagem }}" alt="O comprovante verificado">{% endif %}
   </div>
   {% endif %}
+
+  {% if v.lido.lido %}
+  <form method="post" action="/financeiro/verificar/baixa" class="vc-baixa">
+    <input type="hidden" name="token" value="{{ token }}">
+    <input type="hidden" name="arquivo" value="{{ arquivo }}">
+    <h3>Dar baixa com este comprovante</h3>
+    {% if sugestoes %}
+    <div class="vc-baixa-linha">
+      <select id="vc-devedor" name="d" required aria-label="Quem pagou">
+        <option value="">Quem pagou? Escolha o devedor</option>
+        {% for d, nota in sugestoes %}<option value="{{ d.chave }}" {{ 'selected' if d.chave == provavel }}>{{ d.nome }} · {{ d.tipo_nome }} · deve {{ d.pendente|dinheiro }}{{ ' · combina' if nota >= 2 }}</option>{% endfor %}
+      </select>
+      <button class="btn primario">Dar baixa</button>
+    </div>
+    <p class="muted pequeno" style="margin:.4rem 0 0">Igual ao A receber → devedor → “Ler e dar baixa”: se os critérios baterem, a baixa é feita na hora; se não, o comprovante fica esperando uma pessoa confirmar.{% if provavel %} O devedor já escolhido combina com o nome de quem pagou ou com o valor.{% endif %}</p>
+    {% else %}
+    <p class="muted" style="margin:0">Não há nada em aberto no A receber para dar baixa.</p>
+    {% endif %}
+  </form>
+  {% endif %}
 </section>
 {% endif %}
 

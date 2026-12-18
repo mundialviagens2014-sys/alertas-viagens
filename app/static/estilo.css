@@ -3896,3 +3896,7 @@ textarea.campo-contrato { resize: none; overflow: hidden; min-height: 2.6rem; li
   .vc-grade { grid-template-columns: minmax(0, 1fr); }
   .vc-veredito h2 { font-size: 1.25rem; }
 }
+.vc-baixa { margin-top: 1.2rem; padding-top: 1rem; border-top: 1px solid rgba(15, 30, 70, .12); }
+.vc-baixa h3 { margin: 0 0 .5rem; font-size: 1.05rem; }
+.vc-baixa-linha { display: flex; gap: .6rem; flex-wrap: wrap; align-items: center; }
+.vc-baixa-linha select { flex: 1 1 18rem; min-width: 0; }

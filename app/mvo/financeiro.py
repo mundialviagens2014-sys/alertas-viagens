@@ -501,6 +501,25 @@ def verificar(db: Session, lido: dict, hoje: date | None = None) -> Verificacao:
     return v
 
 
+def sugerir_devedores(db: Session, lido: dict, hoje: date | None = None) -> list[tuple[Devedor, int]]:
+    """Quem deve, com uma nota de quanto combina com o comprovante: o nome de quem pagou parecido com o do devedor
+    e o valor igual ao que ele deve. Os mais prováveis primeiro."""
+    devedores = agrupar(titulos(db, hoje or date.today()))
+    palavras = {p for p in re.findall(r"[a-z0-9]+", unicodedata.normalize("NFKD", lido.get("pagador") or "")
+                                      .encode("ascii", "ignore").decode().lower())
+                if len(p) >= 3 and p not in ("ltda", "eireli", "me", "epp", "s/a", "viagens", "turismo", "agencia")}
+    valor = lido.get("valor") or 0
+    notas = []
+    for d in devedores:
+        nome = set(re.findall(r"[a-z0-9]+", unicodedata.normalize("NFKD", d.nome).encode("ascii", "ignore")
+                              .decode().lower()))
+        nota = 2 * len(palavras & nome)
+        if valor and abs(d.pendente - valor) < 0.01:
+            nota += 3
+        notas.append((d, nota))
+    return sorted(notas, key=lambda x: -x[1])
+
+
 def _transacao_usada(db: Session, identificador: str, rec_id: int | None) -> bool:
     consulta = select(Recebimento.id).where(Recebimento.id_transacao == identificador, Recebimento.status == "ativo")
     if rec_id:

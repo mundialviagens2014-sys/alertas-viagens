@@ -73,3 +73,55 @@ def test_pela_tela_cola_o_print_e_ve_o_veredito(db, stone, monkeypatch):
         assert "Não confere com o banco" in r.text and "R$ 450,00" in r.text
         assert site.post("/financeiro/verificar", follow_redirects=False).status_code == 303   # sem arquivo
     assert db.query(Recebimento).count() == 0
+
+
+def test_verificar_e_dar_baixa_como_no_a_receber(db, stone, monkeypatch):
+    import re
+    from datetime import datetime
+
+    from fastapi.testclient import TestClient
+
+    from app import ia
+    from app.main import app
+    from app.models_mvo import Agencia, Emissao
+
+    agencia = Agencia(nome="Agência Sol", tipo_negocio="B2B")
+    outra = Agencia(nome="Agência Lua", tipo_negocio="B2B")
+    db.add_all([agencia, outra])
+    db.flush()
+    for a, valor, loc in ((agencia, 500, "SOL111"), (outra, 300, "LUA222")):
+        db.add(Emissao(data_emissao=datetime.combine(ONTEM - timedelta(days=3), datetime.min.time()), preco_venda=valor,
+                       agencia_id=a.id, localizador=loc, origem="FOR", destino="GRU", status="ativa"))
+    fin.salvar_configuracao(db, ONTEM - timedelta(days=30))
+    db.commit()
+    monkeypatch.setattr(ia, "configurada", lambda: True)
+    monkeypatch.setattr(ia, "cota_disponivel", lambda db: True)
+    monkeypatch.setattr(ia, "registrar_uso", lambda db: None)
+    lidas = []
+    monkeypatch.setattr(fin, "ler_comprovante", lambda dados, mime, cliente_http=None: lidas.append(1) or _lido())
+    from PIL import Image
+    png = io.BytesIO()
+    Image.new("RGB", (40, 60), "white").save(png, "PNG")
+    with TestClient(app) as site:
+        assert site.post("/login", data={"login": "admin", "senha": "admin123"}).status_code == 200
+        r = site.post("/financeiro/verificar", files={"comprovante": ("print.png", png.getvalue(), "image/png")})
+        assert "Dar baixa com este comprovante" in r.text
+        escolhido = re.search(r'<option value="([^"]+)" selected>([^<]+)', r.text)
+        assert escolhido and escolhido.group(2).startswith("Agência Sol") and "combina" in escolhido.group(2)
+        token = re.search(r'name="token" value="([^"]+)"', r.text).group(1)
+        arquivo = re.search(r'name="arquivo" value="([^"]+)"', r.text).group(1)
+        # arquivo trocado no navegador: recusa
+        assert site.post("/financeiro/verificar/baixa", data={"d": escolhido.group(1), "token": token,
+                                                              "arquivo": "AAAA"}, follow_redirects=False).status_code == 303
+        assert db.query(Recebimento).count() == 0
+        r = site.post("/financeiro/verificar/baixa", data={"d": escolhido.group(1), "token": token, "arquivo": arquivo},
+                      follow_redirects=False)
+        assert r.status_code == 303 and "/financeiro/devedor" in r.headers["location"]
+        db.expire_all()
+        rec = db.query(Recebimento).one()
+        assert rec.status == "ativo" and rec.devedor_nome == "Agência Sol" and rec.valor == 500
+        assert rec.banco_situacao == "confirmado" and rec.conferido_por == "Stone (automático)"
+        assert len(lidas) == 1                        # a IA leu uma vez só
+        # o mesmo comprovante de novo: recusa (já usado)
+        site.post("/financeiro/verificar/baixa", data={"d": escolhido.group(1), "token": token, "arquivo": arquivo})
+        assert db.query(Recebimento).count() == 1

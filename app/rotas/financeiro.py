@@ -134,6 +134,11 @@ async def anexar(request: Request, db: Session = Depends(get_db), usuario: Usuar
         db.rollback()
         avisar(request, str(e), "erro")
         return voltar(_link(devedor) if devedor else "/financeiro")
+    return _depois_de_anexar(request, db, usuario, rec, devedor)
+
+
+def _depois_de_anexar(request: Request, db: Session, usuario: Usuario, rec: Recebimento, devedor: str):
+    """O mesmo final para o comprovante anexado no devedor e no "Verificar comprovante"."""
     if rec.status == "ativo":
         registrar(db, usuario, "financeiro_baixa", f"recebimento {rec.numero}",
                   f"Baixa automática de R$ {rec.valor:.2f} de {rec.devedor_nome} (emissões "
@@ -172,9 +177,54 @@ async def verificar(request: Request, db: Session = Depends(get_db), usuario: Us
               f"Verificou um comprovante: {v.titulo}" + (f" (R$ {lido['valor']:.2f})" if lido.get("valor") else ""),
               ip_de(request))
     db.commit()
-    imagem = f"data:{mime};base64,{base64.b64encode(dados).decode()}" if mime.startswith("image/") else None
+    import hashlib
+
+    arquivo = base64.b64encode(dados).decode()
+    imagem = f"data:{mime};base64,{arquivo}" if mime.startswith("image/") else None
+    token = _assinador().dumps({"h": hashlib.sha256(dados).hexdigest(), "m": mime, "lido": lido})
+    sugestoes = fin.sugerir_devedores(db, lido) if lido.get("lido") else []
     return render(request, "mvo/verificar_comprovante.html", usuario, pagina="verificar_comprovante", v=v,
-                  imagem=imagem, bancos=[banco_pix.BANCOS[q] for q in banco_pix.ligados(db)])
+                  imagem=imagem, bancos=[banco_pix.BANCOS[q] for q in banco_pix.ligados(db)], arquivo=arquivo,
+                  token=token, sugestoes=sugestoes, provavel=sugestoes[0][0].chave if sugestoes and sugestoes[0][1] >= 2 else "")
+
+
+def _assinador():
+    from itsdangerous import URLSafeTimedSerializer
+
+    from ..config import settings
+    return URLSafeTimedSerializer(settings.secret_key, salt="verificar-comprovante")
+
+
+@rotas.post("/financeiro/verificar/baixa")
+async def verificar_e_baixar(request: Request, db: Session = Depends(get_db), usuario: Usuario = Depends(pode)):
+    """Dar baixa com o comprovante que acabou de ser verificado: o arquivo volta na página e a leitura da IA vem
+    assinada pelo MVO (não é lida de novo, nem pode ser trocada no navegador)."""
+    import base64
+    import hashlib
+
+    from itsdangerous import BadData
+
+    form = await request.form()
+    devedor = str(form.get("d") or "")
+    if not devedor:
+        avisar(request, "Escolha quem pagou para dar a baixa.", "erro")
+        return voltar("/financeiro/verificar")
+    try:
+        pacote = _assinador().loads(str(form.get("token") or ""), max_age=3 * 3600)
+        dados = base64.b64decode(str(form.get("arquivo") or ""), validate=True)
+    except (BadData, ValueError):
+        avisar(request, "A verificação expirou: cole o comprovante de novo.", "erro")
+        return voltar("/financeiro/verificar")
+    if hashlib.sha256(dados).hexdigest() != pacote.get("h") or pacote.get("m") not in fin.MIMES:
+        avisar(request, "O comprovante não é o mesmo que foi verificado: cole de novo.", "erro")
+        return voltar("/financeiro/verificar")
+    try:
+        rec = fin.anexar(db, usuario.nome, devedor, dados, pacote["m"], pacote.get("lido") or {"lido": False})
+    except ErroMVO as e:
+        db.rollback()
+        avisar(request, str(e), "erro")
+        return voltar("/financeiro/verificar")
+    return _depois_de_anexar(request, db, usuario, rec, devedor)
 
 
 @rotas.get("/financeiro/recebimentos/{rec_id}", response_class=HTMLResponse)
