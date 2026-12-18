@@ -1,24 +1,30 @@
-"""Conferir no banco se o Pix do comprovante caiu mesmo na conta da agência (API Pix do Banco Inter, conta PJ).
+"""Conferir no banco se o Pix do comprovante caiu mesmo na conta da agência (API Pix do Banco Inter e da Stone).
 
 O comprovante é só uma imagem: o que dá para saber de verdade é se o dinheiro ENTROU na conta da agência. A IA lê o
-identificador do Pix (E2E, "E" + 31 letras e números) e o MVO pergunta ao Inter: este Pix entrou? de quanto?
-- confirmado: o Inter achou o Pix com o mesmo valor → a baixa fica "conferida no extrato" pelo banco;
+identificador do Pix (E2E, "E" + 31 letras e números) e o MVO pergunta ao banco da conta: este Pix entrou? de quanto?
+- confirmado: o banco achou o Pix com o mesmo valor → a baixa fica "conferida no extrato" pelo banco;
 - nao_encontrado / divergente: vira pendência e uma pessoa confere (pode ser comprovante falso);
-- erro: o Inter não respondeu → pendência "não deu para conferir agora";
-- sem_banco: o Inter não está ligado, ou o comprovante é de outra conta de recebimento → nada muda.
+- erro: o banco não respondeu → pendência "não deu para conferir agora";
+- sem banco ligado, ou comprovante de uma conta de outro banco → nada muda.
 
-Como ligar (Administrador, uma vez): Internet Banking do Inter Empresas → Soluções para sua empresa → Nova
-integração → marcar "Consultar Pix" (pix.read) → baixar o certificado (.crt) e a chave (.key) e copiar o Client ID e
-o Client Secret → Cobranças → Contas de recebimento → Conferir os Pix no banco.
+Qual banco é perguntado: a conta de recebimento reconhecida no comprovante decide (a conta escolhida na configuração
+do banco, ou o campo "Banco" da conta). Comprovante sem conta reconhecida: pergunta aos bancos ligados.
+
+Inter (conta PJ): Internet Banking → Soluções para sua empresa → Nova integração → "Consultar Pix" (pix.read) →
+certificado (.crt) + chave (.key) + Client ID + Client Secret. Autorização OAuth com certificado (mTLS).
+Stone (conta PJ): aplicação no portal de Open Banking da Stone, com a chave PÚBLICA que o MVO gera aqui; a Stone dá o
+Client ID. Autorização: JWT assinado com a chave privada (RS256, client_assertion), realm "stone_bank".
 """
 from __future__ import annotations
 
+import base64
 import json
 import os
 import re
 import tempfile
 import time
 import unicodedata
+import uuid
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
@@ -28,12 +34,20 @@ from sqlalchemy.orm import Session
 from ..cripto import cifrar, decifrar
 from ..servicos import gravar_estado, ler_estado
 
-CHAVE_CONFIG = "financeiro:banco_inter"
-BASE = "https://cdpj.partners.bancointer.com.br"
-ESCOPO = "pix.read"
 TEMPO = 20.0
-_tokens: dict[str, tuple[str, float]] = {}   # client_id → (token, vale até)
-TRANSPORTE_TESTE: httpx.BaseTransport | None = None   # os testes trocam por um Inter de mentira
+TRANSPORTE_TESTE: httpx.BaseTransport | None = None   # os testes trocam por um banco de mentira
+_tokens: dict[str, tuple[str, float]] = {}            # banco:client_id → (token, vale até)
+
+INTER_BASE = "https://cdpj.partners.bancointer.com.br"
+STONE_BASE = "https://api.openbank.stone.com.br"
+STONE_TOKEN = "https://accounts.openbank.stone.com.br/auth/realms/stone_bank/protocol/openid-connect/token"
+STONE_AUD = "https://accounts.openbank.stone.com.br/auth/realms/stone_bank"
+
+BANCOS = {"inter": "Banco Inter", "stone": "Stone"}
+CAMPOS = {"inter": ("client_id", "segredo", "certificado", "chave", "conta", "recebedor", "testado_em", "teste"),
+          "stone": ("client_id", "chave", "publica", "conta", "recebedor", "testado_em", "teste")}
+AVISO_FALSO = ("Pode ser comprovante falso, Pix devolvido ou pagamento para outra conta: confira no extrato antes de "
+               "confirmar.")
 
 
 class ErroBanco(Exception):
@@ -47,77 +61,146 @@ class Conferencia:
     valor: float | None = None
     horario: str | None = None
     pagador: str | None = None
+    banco: str = ""          # inter | stone
 
     @property
     def confirmado(self) -> bool:
         return self.situacao == "confirmado"
 
+    @property
+    def nome_banco(self) -> str:
+        return BANCOS.get(self.banco, "banco")
+
 
 # ---------------------------------------------------------------- configuração
 
-def ler_config(db: Session) -> dict:
+def _chave_config(qual: str) -> str:
+    return f"financeiro:banco_{qual}"
+
+
+def ler_config(db: Session, qual: str = "inter") -> dict:
     try:
-        bruto = json.loads(ler_estado(db, CHAVE_CONFIG) or "{}")
+        bruto = json.loads(ler_estado(db, _chave_config(qual)) or "{}")
     except ValueError:
         bruto = {}
-    return {"client_id": str(bruto.get("client_id") or ""), "segredo": str(bruto.get("segredo") or ""),
-            "certificado": str(bruto.get("certificado") or ""), "chave": str(bruto.get("chave") or ""),
-            "conta": str(bruto.get("conta") or ""), "recebedor": str(bruto.get("recebedor") or ""),
-            "testado_em": str(bruto.get("testado_em") or ""), "teste": str(bruto.get("teste") or "")}
+    return {k: str(bruto.get(k) or "") for k in CAMPOS[qual]}
 
 
-def configurado(db: Session) -> bool:
-    c = ler_config(db)
-    return bool(c["client_id"] and c["segredo"] and c["certificado"] and c["chave"])
+def configurado(db: Session, qual: str | None = None) -> bool:
+    if qual is None:
+        return any(configurado(db, q) for q in BANCOS)
+    c = ler_config(db, qual)
+    if qual == "inter":
+        return bool(c["client_id"] and c["segredo"] and c["certificado"] and c["chave"])
+    return bool(c["client_id"] and c["chave"] and c["conta"])
 
 
-def _pem(texto: str, tipo: str) -> str:
+def ligados(db: Session) -> list[str]:
+    return [q for q in BANCOS if configurado(db, q)]
+
+
+def _pem(texto: str, tipo: str, o_que: str) -> str:
     texto = (texto or "").replace("\r\n", "\n").strip()
     if not texto:
         return ""
     if "-----BEGIN" not in texto or tipo not in texto:
-        raise ErroBanco(f"O arquivo {'do certificado (.crt)' if tipo == 'CERTIFICATE' else 'da chave (.key)'} "
-                        "não parece o que o Inter entrega. Baixe de novo na integração do Internet Banking.")
+        raise ErroBanco(f"O arquivo {o_que} não parece o que o banco entrega. Baixe de novo.")
     return texto + "\n"
+
+
+def _salvar(db: Session, qual: str, novo: dict, atual: dict) -> None:
+    if (novo["client_id"], novo.get("certificado"), novo["chave"]) != (atual["client_id"], atual.get("certificado"),
+                                                                       atual["chave"]):
+        novo["testado_em"], novo["teste"] = "", ""
+    _tokens.pop(f"{qual}:{atual['client_id']}", None)
+    gravar_estado(db, _chave_config(qual), json.dumps(novo, ensure_ascii=False))
 
 
 def gravar_config(db: Session, client_id: str, segredo: str, certificado: str, chave: str, conta: str,
                   recebedor: str) -> None:
-    """Guarda as credenciais (segredo e chave cifrados). Campo vazio = mantém o que já estava."""
-    atual = ler_config(db)
+    """Inter: guarda as credenciais (segredo e chave cifrados). Campo vazio = mantém o que já estava."""
+    atual = ler_config(db, "inter")
     novo = dict(atual)
     if client_id.strip():
         novo["client_id"] = client_id.strip()[:120]
     if segredo.strip():
         novo["segredo"] = cifrar(segredo.strip()[:200])
     if certificado.strip():
-        novo["certificado"] = _pem(certificado, "CERTIFICATE")
+        novo["certificado"] = _pem(certificado, "CERTIFICATE", "do certificado (.crt)")
     if chave.strip():
-        novo["chave"] = cifrar(_pem(chave, "PRIVATE KEY"))
+        novo["chave"] = cifrar(_pem(chave, "PRIVATE KEY", "da chave (.key)"))
     novo["conta"] = re.sub(r"\D", "", conta or "")[:20]
     novo["recebedor"] = (recebedor or "").strip()[:80]
-    if (novo["client_id"], novo["certificado"]) != (atual["client_id"], atual["certificado"]):
-        novo["testado_em"], novo["teste"] = "", ""
-    _tokens.pop(atual["client_id"], None)
-    gravar_estado(db, CHAVE_CONFIG, json.dumps(novo, ensure_ascii=False))
+    _salvar(db, "inter", novo, atual)
 
 
-def desligar(db: Session) -> None:
-    _tokens.pop(ler_config(db)["client_id"], None)
-    gravar_estado(db, CHAVE_CONFIG, "{}")
+def gravar_config_stone(db: Session, client_id: str, conta: str, recebedor: str) -> None:
+    """Stone: o Client ID que a Stone deu e o ID da conta (account_id). A chave é gerada por `gerar_chave_stone`."""
+    atual = ler_config(db, "stone")
+    novo = dict(atual)
+    if client_id.strip():
+        novo["client_id"] = client_id.strip()[:120]
+    if conta.strip():
+        novo["conta"] = re.sub(r"[^A-Za-z0-9-]", "", conta)[:60]
+    novo["recebedor"] = (recebedor or "").strip()[:80]
+    _salvar(db, "stone", novo, atual)
 
 
-# ---------------------------------------------------------------- falar com o Inter
+def gerar_chave_stone(db: Session) -> str:
+    """Gera o par de chaves RSA da aplicação na Stone: a privada fica cifrada aqui, a pública (devolvida) vai para o
+    portal da Stone."""
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import rsa
+
+    privada = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    pem_privada = privada.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                                        serialization.NoEncryption()).decode()
+    pem_publica = privada.public_key().public_bytes(serialization.Encoding.PEM,
+                                                    serialization.PublicFormat.SubjectPublicKeyInfo).decode()
+    atual = ler_config(db, "stone")
+    novo = dict(atual, chave=cifrar(pem_privada), publica=pem_publica)
+    _salvar(db, "stone", novo, atual)
+    return pem_publica
+
+
+def desligar(db: Session, qual: str = "inter") -> None:
+    _tokens.pop(f"{qual}:{ler_config(db, qual)['client_id']}", None)
+    gravar_estado(db, _chave_config(qual), "{}")
+
+
+# ---------------------------------------------------------------- falar com os bancos
+
+def _b64(dados: bytes) -> str:
+    return base64.urlsafe_b64encode(dados).rstrip(b"=").decode()
+
+
+def _jwt_stone(client_id: str, pem_privada: str) -> str:
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import padding
+
+    agora = int(time.time())
+    cabeca = {"alg": "RS256", "typ": "JWT"}
+    corpo = {"exp": agora + 900, "nbf": agora, "iat": agora, "aud": STONE_AUD, "realm": "stone_bank",
+             "sub": client_id, "clientId": client_id, "jti": uuid.uuid4().hex}
+    assinar = (_b64(json.dumps(cabeca, separators=(",", ":")).encode()) + "."
+               + _b64(json.dumps(corpo, separators=(",", ":")).encode()))
+    try:
+        chave = serialization.load_pem_private_key(pem_privada.encode(), password=None)
+    except (ValueError, TypeError) as falha:
+        raise ErroBanco("A chave da Stone guardada no MVO não abriu: gere outra e cadastre a nova no portal.") from falha
+    return assinar + "." + _b64(chave.sign(assinar.encode(), padding.PKCS1v15(), hashes.SHA256()))
+
 
 class _Cliente:
-    """httpx com o certificado do Inter (mTLS). Os arquivos do certificado existem só enquanto a conversa dura."""
+    """httpx para um banco. No Inter, com o certificado (mTLS): os arquivos existem só enquanto a conversa dura."""
 
-    def __init__(self, config: dict, transporte: httpx.BaseTransport | None = None):
-        self.config, self.transporte, self.pasta, self.http = config, transporte, None, None
+    def __init__(self, qual: str, config: dict, transporte: httpx.BaseTransport | None = None):
+        self.qual, self.config, self.transporte, self.pasta, self.http = qual, config, transporte, None, None
 
     def __enter__(self):
-        if self.transporte is not None:
-            self.http = httpx.Client(base_url=BASE, timeout=TEMPO, transport=self.transporte)
+        base = INTER_BASE if self.qual == "inter" else STONE_BASE
+        if self.transporte is not None or self.qual == "stone":
+            self.http = httpx.Client(base_url=base, timeout=TEMPO, transport=self.transporte)
             return self
         self.pasta = tempfile.mkdtemp(prefix="mvo-inter-")
         crt, key = os.path.join(self.pasta, "c.crt"), os.path.join(self.pasta, "c.key")
@@ -127,7 +210,7 @@ class _Cliente:
         with os.fdopen(fd, "w", encoding="ascii") as f:
             f.write(decifrar(self.config["chave"]) or "")
         try:
-            self.http = httpx.Client(base_url=BASE, timeout=TEMPO, cert=(crt, key))
+            self.http = httpx.Client(base_url=base, timeout=TEMPO, cert=(crt, key))
         except Exception as falha:   # certificado e chave que não combinam
             self.__exit__(None, None, None)
             raise ErroBanco(f"O certificado e a chave do Inter não abriram ({falha.__class__.__name__}). "
@@ -150,71 +233,89 @@ class _Cliente:
 
     def token(self) -> str:
         cid = self.config["client_id"]
-        guardado = _tokens.get(cid)
+        guardado = _tokens.get(f"{self.qual}:{cid}")
         if guardado and guardado[1] > time.time() + 60:
             return guardado[0]
-        r = self.http.post("/oauth/v2/token", data={
-            "client_id": cid, "client_secret": decifrar(self.config["segredo"]) or "",
-            "grant_type": "client_credentials", "scope": ESCOPO})
+        if self.qual == "inter":
+            r = self.http.post("/oauth/v2/token", data={
+                "client_id": cid, "client_secret": decifrar(self.config["segredo"]) or "",
+                "grant_type": "client_credentials", "scope": "pix.read"})
+        else:
+            r = self.http.post(STONE_TOKEN, data={
+                "client_id": cid, "grant_type": "client_credentials",
+                "client_assertion_type": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+                "client_assertion": _jwt_stone(cid, decifrar(self.config["chave"]) or "")})
+        nome = BANCOS[self.qual]
         if r.status_code in (400, 401, 403):
-            raise ErroBanco("O Inter recusou o Client ID / Client Secret (ou a integração não tem “Consultar Pix”).")
+            raise ErroBanco(f"{nome} recusou a autorização: confira o Client ID"
+                            + (" e o Client Secret (e se a integração tem “Consultar Pix”)." if self.qual == "inter"
+                               else " e se a chave pública do MVO foi cadastrada na aplicação da Stone."))
         if r.status_code >= 300:
-            raise ErroBanco(f"O Inter respondeu {r.status_code} ao pedir a autorização.")
+            raise ErroBanco(f"{nome} respondeu {r.status_code} ao pedir a autorização.")
         corpo = r.json()
-        _tokens[cid] = (corpo["access_token"], time.time() + float(corpo.get("expires_in") or 3600))
+        _tokens[f"{self.qual}:{cid}"] = (corpo["access_token"], time.time() + float(corpo.get("expires_in") or 900))
         return corpo["access_token"]
 
     def get(self, caminho: str, params: dict | None = None) -> httpx.Response:
-        cabecalhos = {"Authorization": "Bearer " + self.token()}
-        if self.config["conta"]:
-            cabecalhos["x-conta-corrente"] = self.config["conta"]
-        r = self.http.get(caminho, params=params, headers=cabecalhos)
+        def cabecalhos() -> dict:
+            c = {"Authorization": "Bearer " + self.token()}
+            if self.qual == "inter" and self.config["conta"]:
+                c["x-conta-corrente"] = self.config["conta"]
+            if self.qual == "stone":
+                c["x-stone-account-id"] = self.config["conta"]
+            return c
+
+        r = self.http.get(caminho, params=params, headers=cabecalhos())
         if r.status_code == 401:   # o token venceu antes da hora
-            _tokens.pop(self.config["client_id"], None)
-            cabecalhos["Authorization"] = "Bearer " + self.token()
-            r = self.http.get(caminho, params=params, headers=cabecalhos)
+            _tokens.pop(f"{self.qual}:{self.config['client_id']}", None)
+            r = self.http.get(caminho, params=params, headers=cabecalhos())
         return r
 
 
-def _falar(db: Session, transporte, funcao):
-    config = ler_config(db)
+def _falar(db: Session, qual: str, transporte, funcao):
     try:
-        with _Cliente(config, transporte or TRANSPORTE_TESTE) as cliente:
+        with _Cliente(qual, ler_config(db, qual), transporte or TRANSPORTE_TESTE) as cliente:
             return funcao(cliente)
     except ErroBanco:
         raise
     except httpx.HTTPError as falha:
-        raise ErroBanco(f"Sem resposta do Inter ({falha.__class__.__name__}).") from falha
-    except (ValueError, KeyError) as falha:
-        raise ErroBanco("O Inter respondeu algo inesperado.") from falha
+        raise ErroBanco(f"Sem resposta do {BANCOS[qual]} ({falha.__class__.__name__}).") from falha
+    except (ValueError, KeyError, TypeError) as falha:
+        raise ErroBanco(f"{BANCOS[qual]} respondeu algo inesperado.") from falha
 
 
-def testar(db: Session, transporte: httpx.BaseTransport | None = None) -> str:
-    """Pede a autorização e a lista de Pix recebidos de ontem para hoje. Devolve o texto para o Administrador."""
-    if not configurado(db):
-        raise ErroBanco("Preencha o Client ID, o Client Secret, o certificado e a chave.")
+def testar(db: Session, qual: str = "inter", transporte: httpx.BaseTransport | None = None) -> str:
+    """Pede a autorização e uma consulta simples. Devolve o texto para o Administrador (e guarda o resultado)."""
+    if not configurado(db, qual):
+        raise ErroBanco("Preencha o Client ID, o Client Secret, o certificado e a chave." if qual == "inter" else
+                        "Gere a chave, cadastre a pública na Stone e preencha o Client ID e o ID da conta.")
     hoje = datetime.now()
 
     def fazer(cliente: _Cliente) -> str:
-        r = cliente.get("/pix/v2/pix", {"inicio": _iso(hoje - timedelta(days=1)), "fim": _iso(hoje)})
+        if qual == "inter":
+            r = cliente.get("/pix/v2/pix", {"inicio": _iso(hoje - timedelta(days=1)), "fim": _iso(hoje)})
+            if r.status_code >= 300:
+                raise ErroBanco(f"O Inter respondeu {r.status_code} ao listar os Pix ({_erro_de(r)}).")
+            quantos = len(r.json().get("pix") or [])
+            return f"Conectado ao Inter: {quantos} Pix recebido{'s' if quantos != 1 else ''} desde ontem."
+        r = cliente.get(f"/api/v1/accounts/{cliente.config['conta']}")
         if r.status_code >= 300:
-            raise ErroBanco(f"O Inter respondeu {r.status_code} ao listar os Pix ({_erro_de(r)}).")
-        quantos = len(r.json().get("pix") or [])
-        return f"Conectado ao Inter: {quantos} Pix recebido{'s' if quantos != 1 else ''} desde ontem."
+            raise ErroBanco(f"A Stone respondeu {r.status_code} ao abrir a conta ({_erro_de(r)}): confira o ID da conta.")
+        return "Conectado à Stone: conta encontrada."
 
     try:
-        texto = _falar(db, transporte, fazer)
+        texto = _falar(db, qual, transporte, fazer)
     except ErroBanco as erro:
-        _gravar_teste(db, f"Falhou: {erro}")
+        _gravar_teste(db, qual, f"Falhou: {erro}")
         raise
-    _gravar_teste(db, texto)
+    _gravar_teste(db, qual, texto)
     return texto
 
 
-def _gravar_teste(db: Session, texto: str) -> None:
-    c = ler_config(db)
+def _gravar_teste(db: Session, qual: str, texto: str) -> None:
+    c = ler_config(db, qual)
     c["testado_em"], c["teste"] = datetime.now().strftime("%d/%m/%Y %H:%M"), texto[:300]
-    gravar_estado(db, CHAVE_CONFIG, json.dumps(c, ensure_ascii=False))
+    gravar_estado(db, _chave_config(qual), json.dumps(c, ensure_ascii=False))
 
 
 def _iso(momento: datetime) -> str:
@@ -224,8 +325,9 @@ def _iso(momento: datetime) -> str:
 def _erro_de(r: httpx.Response) -> str:
     try:
         corpo = r.json()
-        return str(corpo.get("detail") or corpo.get("title") or corpo.get("message") or "")[:160] or "sem detalhe"
-    except ValueError:
+        return str(corpo.get("detail") or corpo.get("title") or corpo.get("message") or corpo.get("type") or "")[:160] \
+            or "sem detalhe"
+    except (ValueError, AttributeError):
         return "sem detalhe"
 
 
@@ -247,33 +349,58 @@ def _e2e(texto: str | None) -> str:
 
 # ---------------------------------------------------------------- conferir um comprovante
 
-def deve_conferir(db: Session, lido: dict, conta: str | None) -> bool:
-    """Confere no Inter quando ele está ligado e o comprovante é da conta do Inter (ou de nenhuma conta conhecida:
-    aí o banco tira a dúvida). Comprovante de OUTRA conta de recebimento cadastrada não é perguntado ao Inter."""
-    if not configurado(db):
-        return False
-    if conta is None:
-        return True
-    alvo = ler_config(db)["recebedor"]
-    if alvo:
-        return conta == alvo
-    from . import cobrancas as cb   # sem conta marcada: as contas que não dizem ser de outro banco
+def qual_conferir(db: Session, lido: dict, conta: str | None) -> list[str]:
+    """Os bancos ligados a perguntar por este comprovante. A conta de recebimento reconhecida decide: a escolhida na
+    configuração do banco, ou o banco escrito na conta. Sem conta reconhecida: todos os ligados (o banco tira a
+    dúvida). Conta de um banco que não está ligado: nenhum."""
+    bancos = ligados(db)
+    if not bancos or conta is None:
+        return bancos
+    for q in bancos:
+        if ler_config(db, q)["recebedor"] == conta:
+            return [q]
+    from . import cobrancas as cb
     r = next((r for r in cb.ler_config(db)["recebedores"] if r.nome == conta), None)
-    return r is None or not _liso(r.banco) or "inter" in _liso(r.banco)
+    escrito = _liso(r.banco) if r else ""
+    livres = [q for q in bancos if not ler_config(db, q)["recebedor"]]
+    if escrito:
+        return [q for q in livres if q in escrito]
+    return livres
+
+
+def deve_conferir(db: Session, lido: dict, conta: str | None) -> bool:
+    return bool(qual_conferir(db, lido, conta))
+
+
+def conferir_em(db: Session, bancos: list[str], e2e: str | None, valor: float | None, dia: date | None) -> Conferencia:
+    """Pergunta a cada banco da lista; vale o primeiro que achar o Pix. Ninguém achou: o pior resultado."""
+    resultados = [conferir(db, e2e, valor, dia, qual=q) for q in bancos]
+    for situacao in ("confirmado", "divergente", "nao_encontrado", "erro"):
+        achados = [r for r in resultados if r.situacao == situacao]
+        if not achados:
+            continue
+        if situacao == "nao_encontrado" and len(achados) > 1:
+            nomes = " nem a ".join(BANCOS[r.banco] for r in achados)
+            return Conferencia("nao_encontrado", f"Nem o {nomes} encontraram este Pix (ID {_e2e(e2e)}) na conta da "
+                                                 f"agência. {AVISO_FALSO}", banco=achados[0].banco)
+        return achados[0]
+    return Conferencia("sem_banco")
 
 
 def conferir(db: Session, e2e: str | None, valor: float | None, dia: date | None,
-             transporte: httpx.BaseTransport | None = None) -> Conferencia:
-    """Procura o Pix no Inter pelo identificador; se não achar direto, procura na lista do dia (o identificador lido
-    pela IA pode ter vindo com espaço ou traço)."""
-    if not configurado(db):
-        return Conferencia("sem_banco")
+             transporte: httpx.BaseTransport | None = None, qual: str = "inter") -> Conferencia:
+    """Procura o Pix no banco pelo identificador; se não achar direto, procura na lista (o identificador lido pela
+    IA pode ter vindo com espaço ou traço)."""
+    if not configurado(db, qual):
+        return Conferencia("sem_banco", banco=qual)
+    nome = BANCOS[qual]
+    no = "na" if qual == "stone" else "no"
     alvo = _e2e(e2e)
     if not re.fullmatch(r"[A-Z][A-Z0-9]{31}", alvo):
         return Conferencia("erro", "O identificador do Pix lido no comprovante não está completo (são 32 letras e "
-                                   "números, começando com E): não deu para perguntar ao banco.")
+                                   "números, começando com E): não deu para perguntar ao banco.", banco=qual)
 
-    def achar(cliente: _Cliente) -> dict | None:
+    def achar_inter(cliente: _Cliente) -> dict | None:
         r = cliente.get(f"/pix/v2/pix/{alvo}")
         if r.status_code == 200:
             return r.json()
@@ -291,29 +418,55 @@ def conferir(db: Session, e2e: str | None, valor: float | None, dia: date | None
                 return pix
         return None
 
+    def achar_stone(cliente: _Cliente) -> dict | None:
+        # API padrão do Pix (Bacen): GET /api/v1/pix/{e2e}, valor em reais (texto)
+        r = cliente.get(f"/api/v1/pix/{alvo}")
+        if r.status_code == 200:
+            return r.json()
+        if r.status_code not in (404, 400):
+            raise ErroBanco(f"A Stone respondeu {r.status_code} ({_erro_de(r)}).")
+        # API da Stone: os Pix da conta filtrados pelo identificador, valor em centavos
+        r = cliente.get(f"/api/v1/pix/{cliente.config['conta']}/pix_payments", {"end_to_end_ids": alvo})
+        if r.status_code == 404:
+            return None
+        if r.status_code >= 300:
+            raise ErroBanco(f"A Stone respondeu {r.status_code} ao listar os Pix ({_erro_de(r)}).")
+        corpo = r.json()
+        itens = corpo.get("data") if isinstance(corpo, dict) else corpo
+        for p in itens or []:
+            if _e2e(p.get("end_to_end_id")) != alvo or "inbound" not in str(p.get("operation_type") or "inbound"):
+                continue
+            centavos = p.get("amount")
+            return {"endToEndId": alvo, "valor": (centavos / 100) if isinstance(centavos, (int, float)) else None,
+                    "horario": p.get("settled_at") or p.get("created_at"),
+                    "pagador": {"nome": p["payer"].get("name")} if isinstance(p.get("payer"), dict) else None,
+                    "devolvido": str(p.get("status") or "").upper() == "REFUNDED"}
+        return None
+
     try:
-        pix = _falar(db, transporte, achar)
+        pix = _falar(db, qual, transporte, achar_inter if qual == "inter" else achar_stone)
     except ErroBanco as erro:
-        return Conferencia("erro", f"Não deu para conferir no banco agora: {erro}")
+        return Conferencia("erro", f"Não deu para conferir no banco agora: {erro}", banco=qual)
     if pix is None:
-        return Conferencia("nao_encontrado", f"O Banco Inter NÃO encontrou este Pix (ID {alvo}) na conta da agência. "
-                                             "Pode ser comprovante falso, Pix devolvido ou pagamento para outra conta: "
-                                             "confira no extrato antes de confirmar.")
+        return Conferencia("nao_encontrado", f"{'A' if qual == 'stone' else 'O'} {nome} NÃO encontrou este Pix "
+                                             f"(ID {alvo}) na conta da agência. {AVISO_FALSO}", banco=qual)
     recebido = _valor(pix.get("valor"))
     pagador = (pix.get("pagador") or {}).get("nome") if isinstance(pix.get("pagador"), dict) else None
     horario = str(pix.get("horario") or "")[:25] or None
     devolvido = sum(_valor(d.get("valor")) or 0 for d in (pix.get("devolucoes") or [])
                     if str(d.get("status") or "").upper() in ("DEVOLVIDO", "EM_PROCESSAMENTO"))
+    if pix.get("devolvido"):
+        devolvido = recebido or 0.01
     if devolvido >= 0.01:
-        return Conferencia("divergente", f"O Pix entrou no Inter, mas R$ {devolvido:.2f} foram devolvidos ao pagador.",
-                           recebido, horario, pagador)
+        return Conferencia("divergente", f"O Pix entrou {no} {nome}, mas R$ {devolvido:.2f} foram devolvidos ao "
+                                         "pagador.", recebido, horario, pagador, qual)
     if valor and recebido is not None and abs(recebido - valor) >= 0.01:
-        return Conferencia("divergente", f"O Pix existe no Inter, mas de R$ {recebido:.2f}, não de R$ {valor:.2f} como "
-                                         "diz o comprovante: confira (o comprovante pode ter sido alterado).",
-                           recebido, horario, pagador)
-    return Conferencia("confirmado", "Confirmado no Banco Inter: o Pix entrou na conta da agência"
+        return Conferencia("divergente", f"O Pix existe {no} {nome}, mas de R$ {recebido:.2f}, não de R$ {valor:.2f} "
+                                         "como diz o comprovante: confira (o comprovante pode ter sido alterado).",
+                           recebido, horario, pagador, qual)
+    return Conferencia("confirmado", f"Confirmado {no} {nome}: o Pix entrou na conta da agência"
                        + (f" (R$ {recebido:.2f}" + (f", {_quando(horario)}" if horario else "") + ")" if recebido else "")
-                       + ".", recebido, horario, pagador)
+                       + ".", recebido, horario, pagador, qual)
 
 
 def _quando(horario: str) -> str:

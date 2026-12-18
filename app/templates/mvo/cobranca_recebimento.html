@@ -71,7 +71,7 @@
       <div><label for="inter-conta">Conta corrente (opcional)</label><input id="inter-conta" name="conta" value="{{ inter.conta }}" inputmode="numeric" placeholder="só números">
         <div class="ajuda">Só se a empresa tiver mais de uma conta no Inter.</div></div>
       <div><label for="inter-recebedor">Qual conta de recebimento é a do Inter</label>
-        <select id="inter-recebedor" name="recebedor"><option value="">As que não são de outro banco</option>
+        <select id="inter-recebedor" name="recebedor"><option value="">As que dizem “Inter” no banco (ou nenhum banco)</option>
           {% for r in config.recebedores %}<option value="{{ r.nome }}" {{ 'selected' if inter.recebedor == r.nome }}>{{ r.nome }}{% if r.banco %} · {{ r.banco }}{% endif %}</option>{% endfor %}
         </select>
         <div class="ajuda">Comprovante de outra conta (ex.: Stone) não é perguntado ao Inter.</div></div>
@@ -79,6 +79,40 @@
     {% if inter.testado_em %}<p class="aviso {{ 'alerta' if inter.teste.startswith('Falhou') else 'ok' }}">Último teste ({{ inter.testado_em }}): {{ inter.teste }}</p>{% endif %}
     <div class="acoes"><button class="btn primario">Salvar e testar</button>
       {% if inter_ligado %}<button class="btn perigo" name="acao" value="desligar" formnovalidate>Desligar o Inter</button>{% endif %}</div>
+  </form>
+</section>
+
+<section class="cartao" id="stone" style="margin-top:1.25rem">
+  <h2>Conferir os Pix no banco (Stone) {% if stone_ligado %}<span class="etiqueta">ligado</span>{% else %}<span class="etiqueta revisar">desligado</span>{% endif %}</h2>
+  <p class="ajuda" style="margin-top:0">O mesmo que o Inter, para os Pix que caem na conta <b>Stone</b> (conta PJ). A Stone libera o acesso à API pelo portal de Open Banking dela: se não aparecer a opção, peça ao atendimento da Stone o acesso à “API Open Banking” da conta.</p>
+  <details{% if not stone_ligado %} open{% endif %}><summary>Como ligar a Stone (uma vez)</summary>
+    <ol class="ajuda">
+      <li>Clique em <b>Gerar a chave do MVO</b> aqui embaixo e copie a <b>chave pública</b> que aparecer.</li>
+      <li>No portal de Open Banking da Stone, crie uma <b>aplicação</b> (ex.: MVO) com permissão de <b>consultar Pix / extrato</b> e cole a chave pública.</li>
+      <li>A Stone mostra o <b>Client ID</b> da aplicação: cole abaixo.</li>
+      <li>Cole também o <b>ID da conta</b> (account id) que aparece no portal, e clique em <b>Salvar e testar</b>.</li>
+    </ol>
+  </details>
+  <form method="post" action="/cobrancas/recebimento/stone">
+    {% if stone.publica %}
+    <label for="stone-publica">Chave pública do MVO (cole no portal da Stone)</label>
+    <textarea id="stone-publica" readonly style="min-height:120px; font-family:ui-monospace,Consolas,monospace; font-size:.8rem">{{ stone.publica }}</textarea>
+    <div class="acoes" style="margin:.4rem 0 1rem"><button class="btn" type="button" data-copiar="{{ stone.publica }}">Copiar a chave pública</button>
+      <button class="btn" name="acao" value="gerar" formnovalidate data-confirmar="Gerar outra chave? A atual para de funcionar e você precisa cadastrar a nova no portal da Stone.">Gerar outra chave</button></div>
+    {% else %}
+    <div class="acoes" style="margin-bottom:1rem"><button class="btn primario" name="acao" value="gerar" formnovalidate>Gerar a chave do MVO</button></div>
+    {% endif %}
+    <div class="campos">
+      <div><label for="stone-id">Client ID</label><input id="stone-id" name="client_id" value="{{ stone.client_id }}" autocomplete="off" spellcheck="false"></div>
+      <div><label for="stone-conta">ID da conta (account id)</label><input id="stone-conta" name="conta" value="{{ stone.conta }}" autocomplete="off" spellcheck="false" placeholder="ex.: 3fa85f64-5717-4562-b3fc-2c963f66afa6"></div>
+      <div><label for="stone-recebedor">Qual conta de recebimento é a da Stone</label>
+        <select id="stone-recebedor" name="recebedor"><option value="">As que dizem “Stone” no banco</option>
+          {% for r in config.recebedores %}<option value="{{ r.nome }}" {{ 'selected' if stone.recebedor == r.nome }}>{{ r.nome }}{% if r.banco %} · {{ r.banco }}{% endif %}</option>{% endfor %}
+        </select></div>
+    </div>
+    {% if stone.testado_em %}<p class="aviso {{ 'alerta' if stone.teste.startswith('Falhou') else 'ok' }}">Último teste ({{ stone.testado_em }}): {{ stone.teste }}</p>{% endif %}
+    <div class="acoes"><button class="btn primario">Salvar e testar</button>
+      {% if stone_ligado %}<button class="btn perigo" name="acao" value="desligar" formnovalidate>Desligar a Stone</button>{% endif %}</div>
   </form>
 </section>
 

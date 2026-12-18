@@ -162,7 +162,7 @@ def tela_recebimento(rec_id: int, request: Request, db: Session = Depends(get_db
                   abertos=abertos, marcadas=marcadas or [t.emissao.id for t in abertos], hoje=hoje, admin=_admin(usuario),
                   pendencias=(rec.pendencias or "").splitlines(), voltar_para=_link(rec.devedor),
                   descricao=cb.descricao_da_emissao, total_aberto=round(sum(t.falta for t in abertos), 2),
-                  inter_ligado=fin.banco.configurado(db))
+                  inter_ligado=fin.banco.configurado(db))   # algum banco ligado
 
 
 @rotas.get("/financeiro/recebimentos/{rec_id}/arquivo")

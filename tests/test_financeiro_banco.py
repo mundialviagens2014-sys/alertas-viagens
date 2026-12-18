@@ -119,7 +119,7 @@ def test_achado_na_lista_do_dia_e_banco_fora_do_ar(db, base, inter, monkeypatch)
     monkeypatch.setattr(banco, "TRANSPORTE_TESTE", httpx.MockTransport(InterDeMentira(falhar=True)))
     banco._tokens.clear()
     conf = banco.conferir(db, E2E, 500, date(2026, 12, 16))
-    assert conf.situacao == "erro" and "Sem resposta do Inter" in conf.texto
+    assert conf.situacao == "erro" and "Sem resposta do Banco Inter" in conf.texto
     assert banco.conferir(db, "E123", 500, None).situacao == "erro"   # ID incompleto: nem pergunta
 
 
@@ -169,10 +169,115 @@ def test_pelas_telas_configurar_o_inter_e_conferir_de_novo(db, base, monkeypatch
         rec = fin.anexar(db, "Ana", base, b"print-tela", "image/png", _lido(), hoje=HOJE)
         db.commit()
         pagina = site.get(f"/financeiro/recebimentos/{rec.id}").text
-        assert "não encontrado no Inter" in pagina and "Conferir no banco de novo" in pagina
+        assert "não encontrado no banco" in pagina and "Conferir no banco de novo" in pagina
         falso.pix[E2E] = {"endToEndId": E2E, "valor": "500.00"}
         assert site.post(f"/financeiro/recebimentos/{rec.id}/banco", follow_redirects=False).status_code == 303
-        assert "confirmado no Inter" in site.get(f"/financeiro/recebimentos/{rec.id}").text
+        assert "confirmado no banco" in site.get(f"/financeiro/recebimentos/{rec.id}").text
         site.post("/cobrancas/recebimento/banco", data={"acao": "desligar"})
         db.expire_all()
         assert not banco.configurado(db)
+
+
+# ---------------------------------------------------------------- Stone
+
+class StoneDeMentira:
+    def __init__(self, publica_pem=None):
+        self.publica_pem, self.pix, self.lista, self.pedidos = publica_pem, {}, [], []
+
+    def __call__(self, pedido: httpx.Request) -> httpx.Response:
+        self.pedidos.append((pedido.url.host, pedido.url.path, dict(pedido.url.params)))
+        if pedido.url.host == "accounts.openbank.stone.com.br":
+            from urllib.parse import parse_qs
+            corpo = {k: v[0] for k, v in parse_qs(pedido.content.decode()).items()}
+            assert corpo["client_assertion_type"] == "urn:ietf:params:oauth:client-assertion-type:jwt-bearer"
+            assert self._jwt_ok(corpo["client_assertion"], corpo["client_id"])
+            return httpx.Response(200, json={"access_token": "tok-stone", "expires_in": 900})
+        assert pedido.headers["Authorization"] == "Bearer tok-stone" and pedido.headers["x-stone-account-id"] == "conta-1"
+        if pedido.url.path == "/api/v1/accounts/conta-1":
+            return httpx.Response(200, json={"id": "conta-1"})
+        if pedido.url.path.startswith("/api/v1/pix/E"):
+            e2e = pedido.url.path.rsplit("/", 1)[1]
+            return httpx.Response(200, json=self.pix[e2e]) if e2e in self.pix else httpx.Response(404, json={})
+        if pedido.url.path == "/api/v1/pix/conta-1/pix_payments":
+            return httpx.Response(200, json={"data": self.lista})
+        return httpx.Response(404, json={})
+
+    def _jwt_ok(self, token: str, client_id: str) -> bool:
+        import base64
+
+        from cryptography.hazmat.primitives import hashes, serialization
+        from cryptography.hazmat.primitives.asymmetric import padding
+
+        def b64(p):
+            return base64.urlsafe_b64decode(p + "=" * (-len(p) % 4))
+        cabeca, corpo, assinatura = token.split(".")
+        claims = json.loads(b64(corpo))
+        assert json.loads(b64(cabeca))["alg"] == "RS256"
+        assert claims["aud"] == banco.STONE_AUD and claims["realm"] == "stone_bank"
+        assert claims["sub"] == claims["clientId"] == client_id and claims["exp"] > claims["iat"]
+        chave = serialization.load_pem_public_key(self.publica_pem.encode())
+        chave.verify(b64(assinatura), f"{cabeca}.{corpo}".encode(), padding.PKCS1v15(), hashes.SHA256())
+        return True
+
+
+@pytest.fixture()
+def stone(db, monkeypatch):
+    banco._tokens.clear()
+    publica = banco.gerar_chave_stone(db)
+    banco.gravar_config_stone(db, "app-mvo", "conta-1", "")
+    falso = StoneDeMentira(publica)
+    monkeypatch.setattr(banco, "TRANSPORTE_TESTE", httpx.MockTransport(falso))
+    db.commit()
+    return falso
+
+
+def test_stone_chave_gerada_jwt_assinado_e_teste(db, stone):
+    c = banco.ler_config(db, "stone")
+    assert c["publica"].startswith("-----BEGIN PUBLIC KEY-----") and "PRIVATE" not in c["chave"]
+    assert banco.configurado(db, "stone") and banco.ligados(db) == ["stone"]
+    assert banco.testar(db, "stone") == "Conectado à Stone: conta encontrada."
+
+
+def test_stone_confirma_pela_api_padrao_e_pela_lista_em_centavos(db, stone):
+    stone.pix[E2E] = {"endToEndId": E2E, "valor": "500.00", "horario": "2026-12-16T13:31:00Z"}
+    conf = banco.conferir(db, E2E, 500, date(2026, 12, 16), qual="stone")
+    assert conf.confirmado and conf.texto.startswith("Confirmado na Stone")
+    stone.pix.clear()
+    stone.lista = [{"end_to_end_id": E2E, "amount": 50000, "operation_type": "inbound_pix_payment",
+                    "status": "SETTLED", "settled_at": "2026-12-16T13:31:00Z"}]
+    assert banco.conferir(db, E2E, 500, date(2026, 12, 16), qual="stone").confirmado
+    stone.lista[0]["status"] = "REFUNDED"
+    assert banco.conferir(db, E2E, 500, date(2026, 12, 16), qual="stone").situacao == "divergente"
+    stone.lista = []
+    conf = banco.conferir(db, E2E, 500, date(2026, 12, 16), qual="stone")
+    assert conf.situacao == "nao_encontrado" and conf.texto.startswith("A Stone NÃO encontrou")
+
+
+def test_comprovante_da_conta_stone_vai_para_a_stone(db, base, stone):
+    cb.gravar_config(db, [{"nome": "Principal", "tipo": "cnpj", "chave": "11.222.333/0001-81",
+                           "titular": "Mundial Turismo LTDA", "cidade": "Crateus", "banco": "Stone"}], "", 2)
+    stone.pix[E2E] = {"endToEndId": E2E, "valor": "500.00"}
+    rec = fin.anexar(db, "Ana", base, b"print-stone", "image/png", _lido(), hoje=HOJE)
+    assert rec.status == "ativo" and rec.banco_situacao == "confirmado"
+    assert rec.conferido_por == "Stone (automático)"
+    assert banco.qual_conferir(db, _lido(), "Principal") == ["stone"]
+
+
+def test_tela_da_stone_gera_a_chave_e_mostra_a_publica(db, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    banco._tokens.clear()
+    monkeypatch.setattr(banco, "TRANSPORTE_TESTE", httpx.MockTransport(InterDeMentira(falhar=True)))
+    with TestClient(app) as site:
+        assert site.post("/login", data={"login": "admin", "senha": "admin123"}).status_code == 200
+        assert "Gerar a chave do MVO" in site.get("/cobrancas/recebimento").text
+        assert site.post("/cobrancas/recebimento/stone", data={"acao": "gerar"}, follow_redirects=False).status_code == 303
+        tela = site.get("/cobrancas/recebimento").text
+        assert "BEGIN PUBLIC KEY" in tela and "PRIVATE KEY" not in tela and "Copiar a chave pública" in tela
+        r = site.post("/cobrancas/recebimento/stone", data={"client_id": "app", "conta": "conta-1"}, follow_redirects=False)
+        assert r.status_code == 303   # tenta testar: sem a Stone de verdade, mostra o erro sem quebrar
+        site.post("/cobrancas/recebimento/stone", data={"acao": "desligar"})
+        db.expire_all()
+        assert not banco.configurado(db, "stone")

@@ -115,7 +115,8 @@ def tela_recebimento(request: Request, db: Session = Depends(get_db), usuario: U
         exemplo = pix.copia_e_cola(r.chave, r.titular, r.cidade, 1.0, "MVOTESTE")
     return render(request, "mvo/cobranca_recebimento.html", usuario, pagina="cobrancas", config=config,
                   tipos_chave=pix.TIPOS_CHAVE, vazias=max(1, 3 - len(config["recebedores"])), exemplo=exemplo,
-                  whatsapp=whatsapp_agencia(db), inter=banco_pix.ler_config(db), inter_ligado=banco_pix.configurado(db))
+                  whatsapp=whatsapp_agencia(db), inter=banco_pix.ler_config(db), inter_ligado=banco_pix.configurado(db, "inter"),
+                  stone=banco_pix.ler_config(db, "stone"), stone_ligado=banco_pix.configurado(db, "stone"))
 
 
 async def _texto_do_arquivo(form, campo: str) -> str:
@@ -132,7 +133,7 @@ async def _texto_do_arquivo(form, campo: str) -> str:
 async def salvar_banco(request: Request, db: Session = Depends(get_db), usuario: Usuario = Depends(pode_configurar)):
     form = await request.form()
     if form.get("acao") == "desligar":
-        banco_pix.desligar(db)
+        banco_pix.desligar(db, "inter")
         registrar(db, usuario, "financeiro_banco_config", "banco:inter", "Banco Inter desligado", ip_de(request))
         db.commit()
         avisar(request, "Banco Inter desligado: os comprovantes não são mais conferidos no banco.", "alerta")
@@ -142,7 +143,7 @@ async def salvar_banco(request: Request, db: Session = Depends(get_db), usuario:
                                 await _texto_do_arquivo(form, "certificado"), await _texto_do_arquivo(form, "chave"),
                                 str(form.get("conta") or ""), str(form.get("recebedor") or ""))
         db.commit()
-        texto = banco_pix.testar(db) if banco_pix.configurado(db) else ""
+        texto = banco_pix.testar(db, "inter") if banco_pix.configurado(db, "inter") else ""
         registrar(db, usuario, "financeiro_banco_config", "banco:inter", "Banco Inter configurado", ip_de(request))
         db.commit()
         avisar(request, texto or "Salvo. Falta preencher tudo para ligar o banco.", "ok" if texto else "alerta")
@@ -150,6 +151,37 @@ async def salvar_banco(request: Request, db: Session = Depends(get_db), usuario:
         db.commit()
         avisar(request, str(erro), "erro")
     return voltar("/cobrancas/recebimento#banco")
+
+
+@rotas.post("/cobrancas/recebimento/stone")
+async def salvar_stone(request: Request, db: Session = Depends(get_db), usuario: Usuario = Depends(pode_configurar)):
+    form = await request.form()
+    acao = str(form.get("acao") or "")
+    if acao == "desligar":
+        banco_pix.desligar(db, "stone")
+        registrar(db, usuario, "financeiro_banco_config", "banco:stone", "Stone desligada", ip_de(request))
+        db.commit()
+        avisar(request, "Stone desligada: os comprovantes da Stone não são mais conferidos no banco.", "alerta")
+        return voltar("/cobrancas/recebimento#stone")
+    if acao == "gerar":
+        banco_pix.gerar_chave_stone(db)
+        registrar(db, usuario, "financeiro_banco_config", "banco:stone", "Chave da Stone gerada", ip_de(request))
+        db.commit()
+        avisar(request, "Chave gerada. Copie a chave pública abaixo e cadastre na aplicação do portal da Stone.")
+        return voltar("/cobrancas/recebimento#stone")
+    try:
+        banco_pix.gravar_config_stone(db, str(form.get("client_id") or ""), str(form.get("conta") or ""),
+                                      str(form.get("recebedor") or ""))
+        db.commit()
+        texto = banco_pix.testar(db, "stone") if banco_pix.configurado(db, "stone") else ""
+        registrar(db, usuario, "financeiro_banco_config", "banco:stone", "Stone configurada", ip_de(request))
+        db.commit()
+        avisar(request, texto or "Salvo. Falta a chave, o Client ID ou o ID da conta para ligar a Stone.",
+               "ok" if texto else "alerta")
+    except banco_pix.ErroBanco as erro:
+        db.commit()
+        avisar(request, str(erro), "erro")
+    return voltar("/cobrancas/recebimento#stone")
 
 
 @rotas.post("/cobrancas/recebimento")
