@@ -26,10 +26,10 @@ import unicodedata
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 
-from sqlalchemy import extract, func, select
+from sqlalchemy import extract, func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
-from ..models_mvo import Cobranca, CobrancaItem, Emissao, Recebimento, RecebimentoItem
+from ..models_mvo import Cobranca, CobrancaItem, ConferenciaEmissao, Emissao, Recebimento, RecebimentoItem
 from ..servicos import gravar_estado, ler_estado
 from . import banco_pix as banco
 from . import cobrancas as cb
@@ -131,7 +131,10 @@ def titulos(db: Session, hoje: date | None = None, devedor: str | None = None, s
     inicio = configuracao(db)["inicio"]
     consulta = (select(Emissao).options(selectinload(Emissao.agencia), selectinload(Emissao.cliente),
                                         selectinload(Emissao.passageiros))
-                .where(Emissao.status == "ativa", Emissao.data_emissao >= datetime.combine(inicio, datetime.min.time())))
+                .where(Emissao.status == "ativa", or_(
+                    Emissao.data_emissao >= datetime.combine(inicio, datetime.min.time()),
+                    # de antes do início, as que a conferência do ano mandou para A receber (não achadas no extrato)
+                    Emissao.id.in_(select(ConferenciaEmissao.emissao_id).where(ConferenciaEmissao.situacao == "a_receber")))))
     if ids is not None:
         consulta = consulta.where(Emissao.id.in_(ids or [0]))
     if devedor and devedor.startswith("a:"):
@@ -251,21 +254,27 @@ def creditos(db: Session, devedor: str) -> float:
 
 
 def fora_do_periodo(db: Session) -> dict:
-    """As emissões do ano anteriores ao início do Financeiro, por mês: não contam como dívida; ficam para a
-    conferência do ano (cruzar com o extrato do banco)."""
+    """As emissões do ano anteriores ao início do Financeiro, por mês: não contam como dívida (a não ser as que a
+    conferência do ano mandou para A receber); a situação de cada uma está na conferência (/financeiro/conferencia)."""
     inicio = configuracao(db)["inicio"]
     comeco = datetime(inicio.year, 1, 1)
     meses: dict[int, dict] = {}
+    situacoes = dict(db.execute(select(ConferenciaEmissao.emissao_id, ConferenciaEmissao.situacao)).all())
+    conferidas = 0
     for e in db.scalars(select(Emissao).where(Emissao.status == "ativa", Emissao.data_emissao >= comeco,
                                               Emissao.data_emissao < datetime.combine(inicio, datetime.min.time()))):
         if e.total < 0.01:
             continue
-        m = meses.setdefault(e.data_emissao.month, {"mes": e.data_emissao.month, "emissoes": 0, "valor": 0.0})
+        m = meses.setdefault(e.data_emissao.month, {"mes": e.data_emissao.month, "emissoes": 0, "valor": 0.0,
+                                                     "conferidas": 0})
         m["emissoes"] += 1
         m["valor"] = round(m["valor"] + e.total, 2)
+        if situacoes.get(e.id) in ("encontrada", "paga_manual", "a_receber"):
+            m["conferidas"] += 1
+            conferidas += 1
     linhas = [meses[m] for m in sorted(meses)]
     return {"ano": inicio.year, "inicio": inicio, "meses": linhas, "emissoes": sum(m["emissoes"] for m in linhas),
-            "valor": round(sum(m["valor"] for m in linhas), 2)}
+            "valor": round(sum(m["valor"] for m in linhas), 2), "conferidas": conferidas}
 
 
 def mudar_vencimento(db: Session, emissao: Emissao, dia: date | None) -> None:

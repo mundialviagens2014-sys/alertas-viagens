@@ -1,0 +1,163 @@
+{% extends "base.html" %}
+{% block titulo %}Conferência do ano · A receber{% endblock %}
+{% block conteudo %}
+{% set t = p.totais %}
+<div class="topo">
+  <div>
+    <p class="sub" style="margin:0"><a href="/financeiro">← A receber</a></p>
+    <h1>Conferência de {{ p.inicio.year }}</h1>
+    <p class="sub">As emissões de {{ p.inicio.strftime("%d/%m") }} a {{ p.fim.strftime("%d/%m/%Y") }} cruzadas com o extrato do banco, por valor, data e nome de quem pagou. O que o MVO não achar fica para você decidir.</p>
+  </div>
+  {% if p.tem_extrato %}<div class="acoes"><a class="btn" href="/financeiro/conferencia/planilha.xlsx">Baixar a planilha</a></div>{% endif %}
+</div>
+
+<section class="cartao cf-envio" id="extratos">
+  <form method="post" action="/financeiro/conferencia/extrato" enctype="multipart/form-data">
+    <div class="cabeca-dest"><span>{{ "Mandar mais extratos" if p.extratos else "Mandar o extrato" }}</span>{% if p.extratos %}<span>{{ p.extratos|length }} arquivo{{ 's' if p.extratos|length != 1 }}</span>{% endif %}</div>
+    <p class="muted pequeno" style="margin:.4rem 0 .7rem">Na Stone: Extrato → escolha o período (pode ser o ano todo ou mês a mês) → Exportar → <b>OFX</b>. Pode mandar vários arquivos de uma vez, de contas diferentes. O mesmo lançamento em dois arquivos conta uma vez só.</p>
+    <div class="fin-anexo">
+      <label class="fin-arquivo">
+        <input type="file" name="extrato" accept=".ofx,.OFX,application/x-ofx,application/ofx,text/plain" multiple data-tipos="arquivos OFX · até 15 MB cada" required>
+      </label>
+      <button class="btn primario">Importar e cruzar</button>
+    </div>
+  </form>
+  {% if p.extratos %}
+  <div class="rolagem"><table class="tabela cf-extratos">
+    <thead><tr><th>Conta</th><th>Período</th><th class="num">Entradas</th><th>Importado</th><th></th></tr></thead>
+    <tbody>{% for x in p.extratos %}
+      <tr><td><b>{{ x.conta }}</b><br><small class="muted">{{ x.arquivo_nome }}</small></td>
+        <td>{% if x.inicio and x.fim %}{{ x.inicio.strftime("%d/%m/%Y") }} a {{ x.fim.strftime("%d/%m/%Y") }}{% else %}—{% endif %}</td>
+        <td class="num">{{ x.entradas }}{% if x.repetidas %}<br><small class="muted">+{{ x.repetidas }} repetida{{ 's' if x.repetidas != 1 }}</small>{% endif %}</td>
+        <td>{{ x.criado_em.strftime("%d/%m %H:%M") }}<br><small class="muted">{{ x.criado_por }}</small></td>
+        <td class="num"><form method="post" action="/financeiro/conferencia/extrato/{{ x.id }}/apagar"><button class="btn mini" data-confirmar="Tirar o extrato {{ x.arquivo_nome }}? As entradas que só ele trouxe saem e o cruzamento é refeito.">Tirar</button></form></td></tr>
+    {% endfor %}</tbody>
+  </table></div>
+  {% endif %}
+</section>
+
+<div class="numeros cf-numeros">
+  <div class="numero destaque"><b>{{ p.conferidas }}<small> de {{ p.emissoes }}</small></b><span>emissões conferidas</span>
+    <div class="cf-barra" role="img" aria-label="{{ p.conferidas }} de {{ p.emissoes }} conferidas"><i style="width:{{ (100 * p.conferidas / p.emissoes)|round(1) if p.emissoes else 0 }}%"></i></div></div>
+  <div class="numero"><b class="cf-ok">{{ t.encontrada.emissoes }}</b><span>encontradas no extrato</span><small>{{ t.encontrada.valor|dinheiro }}</small></div>
+  <div class="numero"><b class="{{ 'cf-atencao' if t.provavel.emissoes }}">{{ t.provavel.emissoes }}</b><span>para confirmar</span><small>só o valor bate</small></div>
+  <div class="numero"><b class="{{ 'menos' if t.nao_encontrada.emissoes }}">{{ t.nao_encontrada.emissoes }}</b><span>não encontradas</span><small>{{ t.nao_encontrada.valor|dinheiro }}</small></div>
+  <div class="numero"><b>{{ t.paga_manual.emissoes + t.a_receber.emissoes }}</b><span>decididas por você</span><small>{{ t.paga_manual.emissoes }} outro meio · {{ t.a_receber.emissoes }} A receber</small></div>
+</div>
+
+{% if not p.tem_extrato %}
+<div class="vazio"><b>Falta o extrato</b>{{ p.emissoes }} emiss{{ 'ões' if p.emissoes != 1 else 'ão' }} de {{ p.inicio.strftime("%d/%m") }} a {{ p.fim.strftime("%d/%m/%Y") }} ({{ p.valor|dinheiro }}) esperam o cruzamento. Mande o OFX da Stone e o da segunda conta acima.</div>
+{% endif %}
+
+{% if p.meses %}
+<details class="cartao" {{ 'open' if not p.tem_extrato }}>
+  <summary><b>Por mês</b> · {{ p.emissoes }} emissões, {{ p.valor|dinheiro }}</summary>
+  <div class="rolagem"><table class="tabela cf-meses">
+    <thead><tr><th>Mês</th><th class="num">Emissões</th><th class="num">Valor vendido</th><th class="num">Encontradas</th><th class="num">Para decidir</th><th class="num">Decididas</th></tr></thead>
+    <tbody>{% for m in p.meses %}
+      <tr><td><a href="/financeiro/conferencia?ver=todas&mes={{ m.mes }}">{{ meses[m.mes - 1]|capitalize }}</a></td><td class="num">{{ m.emissoes }}</td><td class="num">{{ m.valor|dinheiro }}</td>
+        <td class="num">{{ m.encontrada or "—" }}</td>
+        <td class="num">{% if m.provavel + m.nao_encontrada %}<a href="/financeiro/conferencia?mes={{ m.mes }}"><b class="menos">{{ m.provavel + m.nao_encontrada }}</b></a>{% else %}<span class="cf-ok">✓</span>{% endif %}</td>
+        <td class="num">{{ (m.paga_manual + m.a_receber) or "—" }}</td></tr>
+    {% endfor %}</tbody>
+  </table></div>
+</details>
+{% endif %}
+
+{% if p.tem_extrato %}
+<div class="painel-filtros">
+<div class="linha-filtros"><div class="segmentos cf-segmentos" role="group" aria-label="Situação">
+  {% for chave, nome in filtros.items() %}
+  {% set n = pendentes if chave == "" else (p.emissoes if chave == "todas" else (p.livres|length if chave == "entradas" else t[chave].emissoes)) %}
+  <a href="{{ url_filtro(request, ver=chave) }}" class="{{ 'ativo' if ver == chave }}">{{ nome }} <small>{{ n }}</small></a>
+  {% endfor %}
+</div></div>
+<form class="filtros" method="get" action="/financeiro/conferencia">
+  <input type="hidden" name="ver" value="{{ ver }}">
+  <select name="mes" aria-label="Mês"><option value="0">Todos os meses</option>{% for m in p.meses %}<option value="{{ m.mes }}" {{ 'selected' if mes == m.mes }}>{{ meses[m.mes - 1]|capitalize }}</option>{% endfor %}</select>
+  <input type="search" name="q" value="{{ q }}" placeholder="Devedor, localizador ou nome no extrato..." style="max-width:320px" aria-label="Buscar">
+  <button class="btn">Filtrar</button>
+  {% if q or mes %}<a href="/financeiro/conferencia?ver={{ ver }}">Limpar</a>{% endif %}
+</form>
+</div>
+
+{% macro voltar_campos(ancora) %}<input type="hidden" name="ver" value="{{ ver }}"><input type="hidden" name="mes" value="{{ mes or '' }}"><input type="hidden" name="q" value="{{ q }}"><input type="hidden" name="ancora" value="{{ ancora }}">{% endmacro %}
+
+{% if ver == "entradas" %}
+<p class="muted pequeno">Entradas do extrato que não pagam nenhuma emissão do período ({{ p.livres|length }}, {{ p.livres_valor|dinheiro }}). Repasses de cartão, transferências entre contas e pagamentos de dezembro costumam cair aqui. Marque as que não são de emissão para elas saírem das sugestões.</p>
+{% if entradas %}
+<div class="rolagem"><table class="tabela">
+  <thead><tr><th>Data</th><th>Quem pagou</th><th>Conta</th><th class="num">Valor</th><th></th></tr></thead>
+  <tbody>{% for l in entradas %}
+    <tr><td>{{ l.data.strftime("%d/%m/%Y") }}</td><td>{{ l.nome or "" }}{% if l.memo %}<br><small class="muted">{{ l.memo }}</small>{% endif %}</td><td><small>{{ l.conta }}</small></td>
+      <td class="num">{{ l.valor|dinheiro }}</td>
+      <td class="num"><form method="post" action="/financeiro/conferencia/entrada/{{ l.id }}/ignorar">{{ voltar_campos("") }}<button class="btn mini">Não é de emissão</button></form></td></tr>
+  {% endfor %}</tbody>
+</table></div>
+{% else %}<div class="vazio"><b>Nenhuma entrada sobrando</b>Todas as entradas do extrato pagam alguma emissão.</div>{% endif %}
+{% if p.ignoradas %}
+<details class="cartao"><summary><b>Marcadas como não sendo de emissão</b> · {{ p.ignoradas|length }}</summary>
+  <div class="rolagem"><table class="tabela"><tbody>{% for l in p.ignoradas %}
+    <tr><td>{{ l.data.strftime("%d/%m/%Y") }}</td><td>{{ l.nome or "" }} <small class="muted">{{ l.memo or "" }}</small></td><td class="num">{{ l.valor|dinheiro }}</td>
+      <td class="num"><form method="post" action="/financeiro/conferencia/entrada/{{ l.id }}/ignorar">{{ voltar_campos("") }}<input type="hidden" name="voltar" value="1"><button class="btn mini">Voltar para o cruzamento</button></form></td></tr>
+  {% endfor %}</tbody></table></div>
+</details>
+{% endif %}
+
+{% elif linhas %}
+<ul class="cf-lista">
+{% for ln in linhas %}
+  {% set e = ln.item.emissao %}
+  <li class="cf-item cf-{{ ln.situacao }}" id="e{{ e.id }}">
+    <div class="cf-cabeca">
+      <div class="cf-quem">
+        <b><a href="{{ link(ln.item.devedor) }}">{{ ln.item.devedor_nome }}</a></b>
+        <small class="muted">{{ ln.item.dia.strftime("%d/%m/%Y") }}{% if e.localizador %} · {{ e.localizador }}{% endif %}{% if e.origem and e.destino %} · {{ e.origem }}→{{ e.destino }}{% endif %}{% if e.companhia %} · {{ e.companhia }}{% endif %}</small>
+      </div>
+      <b class="cf-valor">{{ ln.item.total|dinheiro }}</b>
+      <span class="etiqueta cf-sit">{{ ln.situacao_nome }}</span>
+    </div>
+    {% if ln.lancamentos %}
+    <div class="cf-achado">
+      {% for l in ln.lancamentos %}<span class="cf-entrada"><b>{{ l.data.strftime("%d/%m/%Y") }}</b> · {{ l.valor|dinheiro }} · {{ l.nome or "" }}{% if l.memo %} <small class="muted">{{ l.memo }}</small>{% endif %} <small class="muted">({{ l.conta }})</small></span>{% endfor %}
+      {% if ln.conf and ln.conf.regra %}<small class="muted">{{ ln.conf.regra.split(":")[0] }}</small>{% endif %}
+    </div>
+    {% elif ln.conf and ln.conf.motivo and ln.situacao == "paga_manual" %}<div class="cf-achado"><small>Como foi pago: <b>{{ ln.conf.motivo }}</b></small></div>{% endif %}
+    {% if ln.decidida %}<small class="muted">Decidido por {{ ln.conf.decidido_por }} em {{ ln.conf.decidido_em.strftime("%d/%m %H:%M") }}</small>{% endif %}
+
+    <div class="cf-acoes">
+    {% if ln.situacao == "provavel" %}
+      <form method="post" action="/financeiro/conferencia/{{ e.id }}/confirmar">{{ voltar_campos(e.id) }}<button class="btn mini primario">É este pagamento</button></form>
+      <form method="post" action="/financeiro/conferencia/{{ e.id }}/recusar">{{ voltar_campos(e.id) }}<button class="btn mini">Não é</button></form>
+    {% elif ln.situacao == "nao_encontrada" %}
+      {% if ln.sugestoes %}
+      <form class="cf-sugestoes" method="post" action="/financeiro/conferencia/{{ e.id }}/vincular">{{ voltar_campos(e.id) }}
+        <fieldset><legend class="pequeno">Entradas parecidas no extrato (marque a que paga esta emissão)</legend>
+        {% for l in ln.sugestoes %}
+          <label class="cf-sug"><input type="checkbox" name="lancamento" value="{{ l.id }}">
+            <span><b>{{ l.data.strftime("%d/%m/%Y") }}</b> · {{ l.valor|dinheiro }}{% if (l.valor - ln.item.total)|abs < 0.005 %} <span class="ht-selo ok">valor exato</span>{% endif %}<br><small class="muted">{{ l.nome or "" }} {{ l.memo or "" }}</small></span></label>
+        {% endfor %}</fieldset>
+        <button class="btn mini primario">É esta entrada</button>
+      </form>
+      {% endif %}
+      <details class="cf-outro"><summary class="btn mini">Paga por outro meio</summary>
+        <form method="post" action="/financeiro/conferencia/{{ e.id }}/outro-meio">{{ voltar_campos(e.id) }}
+          <input name="motivo" list="cf-motivos" placeholder="Dinheiro, cartão, outra conta…" required minlength="3" maxlength="300" aria-label="Como foi pago">
+          <button class="btn mini primario">Salvar</button></form></details>
+      <form method="post" action="/financeiro/conferencia/{{ e.id }}/a-receber">{{ voltar_campos(e.id) }}<button class="btn mini" data-confirmar="Mandar para A receber? A emissão passa a aparecer como dívida vencida de {{ ln.item.devedor_nome }}.">Mandar para A receber</button></form>
+    {% elif ln.decidida %}
+      <form method="post" action="/financeiro/conferencia/{{ e.id }}/desfazer">{{ voltar_campos(e.id) }}<button class="btn mini">Desfazer</button></form>
+    {% elif ln.situacao == "encontrada" %}
+      <form method="post" action="/financeiro/conferencia/{{ e.id }}/recusar">{{ voltar_campos(e.id) }}<button class="btn mini">Não é este pagamento</button></form>
+    {% endif %}
+    </div>
+  </li>
+{% endfor %}
+</ul>
+{% if mais %}<p class="muted pequeno">Mostrando 400; use o filtro de mês para ver o resto ({{ mais }}).</p>{% endif %}
+<datalist id="cf-motivos"><option value="Dinheiro"><option value="Cartão de crédito"><option value="Pix em outra conta"><option value="Transferência em outra conta"><option value="Cortesia / sem cobrança"><option value="Compensado com crédito do cliente"></datalist>
+{% else %}
+<div class="vazio"><b>{% if ver == "" %}Nada para decidir{% else %}Nenhuma emissão aqui{% endif %}</b>{% if ver == "" %}Todas as emissões do período foram encontradas no extrato ou já decididas.{% else %}<a href="/financeiro/conferencia?ver=todas">Ver todas</a>{% endif %}</div>
+{% endif %}
+{% endif %}
+{% endblock %}

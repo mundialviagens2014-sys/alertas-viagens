@@ -7,7 +7,7 @@ import logging
 from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import HTMLResponse, Response
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from sqlalchemy.orm import Session
 
 from ..database import get_db
@@ -390,3 +390,183 @@ async def config(request: Request, db: Session = Depends(get_db), usuario: Usuar
     db.commit()
     avisar(request, "Início salvo.")
     return voltar("/financeiro#regras")
+
+
+# ---------------------------------------------------------------- conferência do ano (extrato OFX)
+
+FILTROS_CONFERENCIA = {"": "Para decidir", "provavel": "Para confirmar", "nao_encontrada": "Não encontradas",
+                       "encontrada": "Encontradas", "paga_manual": "Pagas por outro meio", "a_receber": "Mandadas para A receber",
+                       "todas": "Todas", "entradas": "Entradas sem emissão"}
+
+
+@rotas.get("/financeiro/conferencia", response_class=HTMLResponse)
+def tela_conferencia(request: Request, ver: str = "", mes: str = "", q: str = "", db: Session = Depends(get_db),
+                     usuario: Usuario = Depends(pode)):
+    """A conferência do ano (só o Administrador): as emissões de antes do início cruzadas com o extrato OFX."""
+    _so_admin(usuario)
+    mes = int(mes) if mes.strip().isdigit() else 0     # o filtro pode chegar em branco
+    from ..mvo import conferencia_ano as ca
+
+    p = ca.painel(db)
+    ver = ver if ver in FILTROS_CONFERENCIA else ""
+    linhas = p["linhas"]
+    if ver == "":
+        linhas = [ln for ln in linhas if ln.situacao in ("provavel", "nao_encontrada")]
+    elif ver not in ("todas", "entradas"):
+        linhas = [ln for ln in linhas if ln.situacao == ver]
+    if 1 <= mes <= 12:
+        linhas = [ln for ln in linhas if ln.item.dia.month == mes]
+    busca = fin._liso(q)
+    if busca:
+        linhas = [ln for ln in linhas if busca in fin._liso(ln.item.devedor_nome) or busca in fin._liso(ln.item.emissao.localizador)
+                  or busca in fin._liso(" ".join(f"{l.nome or ''} {l.memo or ''}" for l in ln.lancamentos))]
+    linhas.sort(key=lambda ln: ({"provavel": 0, "nao_encontrada": 1}.get(ln.situacao, 2), ln.item.dia, ln.item.emissao.id))
+    entradas = p["livres"]
+    if ver == "entradas":
+        if 1 <= mes <= 12:
+            entradas = [l for l in entradas if l.data.month == mes]
+        if busca:
+            entradas = [l for l in entradas if busca in fin._liso(f"{l.nome or ''} {l.memo or ''}")]
+    pendentes = p["totais"]["provavel"]["emissoes"] + p["totais"]["nao_encontrada"]["emissoes"]
+    return render(request, "mvo/financeiro_conferencia.html", usuario, pagina="financeiro", p=p, ver=ver, mes=mes, q=q,
+                  linhas=linhas[:400], mais=max(len(linhas) - 400, 0), entradas=entradas[:400], filtros=FILTROS_CONFERENCIA,
+                  meses=MESES, pendentes=pendentes, link=_link)
+
+
+def _voltar_conferencia(form) -> RedirectResponse:
+    from urllib.parse import urlencode
+
+    partes = {k: str(form.get(k)) for k in ("ver", "mes", "q") if form.get(k)}
+    ancora = f"#e{form.get('ancora')}" if str(form.get("ancora") or "").isdigit() else ""
+    return voltar("/financeiro/conferencia" + (("?" + urlencode(partes)) if partes else "") + ancora)
+
+
+@rotas.post("/financeiro/conferencia/extrato")
+async def conferencia_extrato(request: Request, db: Session = Depends(get_db), usuario: Usuario = Depends(pode)):
+    """Um ou mais arquivos OFX (uma conta por arquivo, ou vários meses da mesma conta)."""
+    _so_admin(usuario)
+    from ..mvo import conferencia_ano as ca
+
+    form = await request.form()
+    arquivos = [a for a in form.getlist("extrato") if hasattr(a, "read")]
+    if not arquivos:
+        avisar(request, "Escolha o arquivo OFX do extrato.", "erro")
+        return voltar("/financeiro/conferencia")
+    feitos, erros = [], []
+    for arquivo in arquivos[:24]:
+        nome = (getattr(arquivo, "filename", "") or "extrato.ofx")[:160]
+        try:
+            dados = await arquivo.read()
+            reg = ca.importar(db, dados, nome, usuario.nome)
+            db.commit()
+            feitos.append(reg)
+            registrar(db, usuario, "financeiro_extrato", reg.conta,
+                      f"Extrato {nome}: {reg.entradas} entradas novas, {reg.repetidas} repetidas"
+                      + (f", de {reg.inicio:%d/%m/%Y} a {reg.fim:%d/%m/%Y}" if reg.inicio and reg.fim else ""), ip_de(request))
+            db.commit()
+        except ErroMVO as e:
+            db.rollback()
+            erros.append(f"{nome}: {e}")
+        except Exception:   # arquivo estranho: não derruba os outros
+            db.rollback()
+            log.exception("Conferência: falha ao importar %s", nome)
+            erros.append(f"{nome}: não consegui ler este arquivo.")
+    if feitos:
+        p = ca.painel(db)
+        t = p["totais"]
+        avisar(request, f"{len(feitos)} extrato{'s' if len(feitos) != 1 else ''} importado{'s' if len(feitos) != 1 else ''} "
+                        f"({sum(r.entradas for r in feitos)} entradas novas). Encontradas: {t['encontrada']['emissoes']}; "
+                        f"para confirmar: {t['provavel']['emissoes']}; não encontradas: {t['nao_encontrada']['emissoes']}.")
+    for erro in erros:
+        avisar(request, erro, "erro")
+    return voltar("/financeiro/conferencia")
+
+
+@rotas.post("/financeiro/conferencia/extrato/{extrato_id}/apagar")
+def conferencia_apagar_extrato(extrato_id: int, request: Request, db: Session = Depends(get_db), usuario: Usuario = Depends(pode)):
+    _so_admin(usuario)
+    from ..models_mvo import ExtratoImportado
+    from ..mvo import conferencia_ano as ca
+
+    reg = db.get(ExtratoImportado, extrato_id)
+    if reg is None:
+        raise HTTPException(404)
+    nome, conta = reg.arquivo_nome, reg.conta
+    ca.apagar_extrato(db, reg)
+    registrar(db, usuario, "financeiro_extrato_apagar", conta, f"Extrato {nome} tirado da conferência", ip_de(request))
+    db.commit()
+    avisar(request, f"Extrato {nome} tirado. O cruzamento foi refeito.")
+    return voltar("/financeiro/conferencia#extratos")
+
+
+@rotas.post("/financeiro/conferencia/{emissao_id}/{acao}")
+async def conferencia_decidir(emissao_id: int, acao: str, request: Request, db: Session = Depends(get_db),
+                              usuario: Usuario = Depends(pode)):
+    """O que o Administrador decide sobre uma emissão: é esta entrada, não é, escolher a entrada, pago por outro
+    meio, mandar para A receber ou desfazer."""
+    _so_admin(usuario)
+    from ..mvo import conferencia_ano as ca
+
+    form = await request.form()
+    textos = {"confirmar": "Confirmada no extrato", "recusar": "Entrada sugerida recusada", "vincular": "Entrada escolhida",
+              "outro-meio": "Paga por outro meio", "a-receber": "Mandada para A receber", "desfazer": "Decisão desfeita"}
+    if acao not in textos:
+        raise HTTPException(404)
+    try:
+        if acao == "confirmar":
+            ca.confirmar(db, emissao_id, usuario.nome)
+        elif acao == "recusar":
+            ca.recusar(db, emissao_id, usuario.nome)
+        elif acao == "vincular":
+            ca.vincular(db, emissao_id, _ids(form, "lancamento"), usuario.nome)
+        elif acao == "outro-meio":
+            ca.paga_por_outro_meio(db, emissao_id, usuario.nome, str(form.get("motivo") or ""))
+        elif acao == "a-receber":
+            ca.mandar_para_a_receber(db, emissao_id, usuario.nome)
+        else:
+            ca.desfazer(db, emissao_id)
+    except ErroMVO as e:
+        db.rollback()
+        avisar(request, str(e), "erro")
+        return _voltar_conferencia(form)
+    detalhe = textos[acao] + (f": {form.get('motivo')}" if acao == "outro-meio" else "")
+    registrar(db, usuario, "financeiro_conferencia", f"emissão {emissao_id}", detalhe[:300], ip_de(request))
+    db.commit()
+    if acao == "a-receber":
+        avisar(request, "Mandada para A receber: agora aparece como dívida do devedor.")
+    else:
+        avisar(request, textos[acao] + ".")
+    return _voltar_conferencia(form)
+
+
+@rotas.post("/financeiro/conferencia/entrada/{lancamento_id}/ignorar")
+async def conferencia_ignorar(lancamento_id: int, request: Request, db: Session = Depends(get_db),
+                              usuario: Usuario = Depends(pode)):
+    """Uma entrada que não é de emissão (repasse de cartão, transferência entre contas): sai das sugestões."""
+    _so_admin(usuario)
+    from ..mvo import conferencia_ano as ca
+
+    form = await request.form()
+    ignorar = str(form.get("voltar") or "") != "1"
+    try:
+        ca.ignorar_entrada(db, lancamento_id, ignorar)
+    except ErroMVO as e:
+        db.rollback()
+        avisar(request, str(e), "erro")
+        return _voltar_conferencia(form)
+    registrar(db, usuario, "financeiro_conferencia", f"entrada {lancamento_id}",
+              "Entrada marcada como não sendo de emissão" if ignorar else "Entrada voltou para o cruzamento", ip_de(request))
+    db.commit()
+    avisar(request, "Entrada tirada das sugestões." if ignorar else "Entrada voltou para o cruzamento.")
+    return _voltar_conferencia(form)
+
+
+@rotas.get("/financeiro/conferencia/planilha.xlsx")
+def conferencia_planilha(db: Session = Depends(get_db), usuario: Usuario = Depends(pode)):
+    """A conferência inteira em planilha, para a auditoria: uma linha por emissão e as entradas sem emissão."""
+    _so_admin(usuario)
+    from ..mvo import conferencia_ano as ca
+
+    dados = ca.planilha(db)
+    return Response(dados, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": 'attachment; filename="conferencia-do-ano.xlsx"'})

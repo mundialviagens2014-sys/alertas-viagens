@@ -80,12 +80,14 @@
 {% endif %}
 
 <details class="cartao" id="conferencia">
-  <summary><b>Conferência de {{ fora.ano }}</b> · {{ fora.emissoes }} emiss{{ 'ões' if fora.emissoes != 1 else 'ão' }} antes de {{ fora.inicio.strftime("%d/%m/%Y") }}, {{ fora.valor|dinheiro }}</summary>
-  <p class="muted pequeno" style="margin:.6rem 0">As emissões de antes do início do Financeiro não entram como dívida: o MVO não tem registro de quais foram pagas. Elas ficam aqui como "não conferidas" até serem cruzadas com o extrato do banco.</p>
+  <summary><b>Conferência de {{ fora.ano }}</b> · {{ fora.conferidas }} de {{ fora.emissoes }} emiss{{ 'ões' if fora.emissoes != 1 else 'ão' }} conferida{{ 's' if fora.emissoes != 1 }} (antes de {{ fora.inicio.strftime("%d/%m/%Y") }}, {{ fora.valor|dinheiro }})</summary>
+  <p class="muted pequeno" style="margin:.6rem 0">As emissões de antes do início do Financeiro não entram como dívida. Elas são cruzadas com o extrato do banco (OFX); as que não aparecerem ficam para o Administrador decidir: paga por outro meio ou mandar para A receber.</p>
+  {% if admin %}<p><a class="btn primario" href="/financeiro/conferencia">Abrir a conferência</a></p>{% endif %}
   {% if fora.meses %}
   <div class="rolagem"><table class="tabela">
     <thead><tr><th>Mês</th><th class="num">Emissões</th><th class="num">Valor vendido</th><th>Situação</th></tr></thead>
-    <tbody>{% for m in fora.meses %}<tr><td>{{ meses[m.mes - 1]|capitalize }}</td><td class="num">{{ m.emissoes }}</td><td class="num">{{ m.valor|dinheiro }}</td><td><span class="etiqueta">não conferida</span></td></tr>{% endfor %}</tbody>
+    <tbody>{% for m in fora.meses %}<tr><td>{{ meses[m.mes - 1]|capitalize }}</td><td class="num">{{ m.emissoes }}</td><td class="num">{{ m.valor|dinheiro }}</td>
+      <td>{% if m.conferidas >= m.emissoes %}<span class="etiqueta ok">conferida</span>{% elif m.conferidas %}<span class="etiqueta">{{ m.conferidas }} de {{ m.emissoes }} conferidas</span>{% else %}<span class="etiqueta">não conferida</span>{% endif %}</td></tr>{% endfor %}</tbody>
   </table></div>
   {% else %}<p class="muted">Não há emissões de {{ fora.ano }} antes do início.</p>{% endif %}
 </details>

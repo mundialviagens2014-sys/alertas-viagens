@@ -1495,6 +1495,65 @@ class PixStone(Base):
     criado_em: Mapped[datetime] = mapped_column(DateTime, default=agora)
 
 
+class ExtratoImportado(Base):
+    """Um extrato OFX importado para a conferência do ano (19/12: Stone e uma segunda conta). O mesmo arquivo não entra
+    duas vezes; o mesmo lançamento (conta + FITID) que aparece em dois arquivos conta uma vez só."""
+    __tablename__ = "extratos_importados"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    conta: Mapped[str] = mapped_column(String(80), index=True)       # "Stone · ag 0001 · conta 123456-7"
+    banco: Mapped[str | None] = mapped_column(String(60))
+    arquivo_nome: Mapped[str] = mapped_column(String(160), default="")
+    impressao: Mapped[str] = mapped_column(String(64), unique=True, index=True)   # SHA-256 do arquivo
+    inicio: Mapped[date | None] = mapped_column(Date)
+    fim: Mapped[date | None] = mapped_column(Date)
+    entradas: Mapped[int] = mapped_column(Integer, default=0)        # créditos novos que este arquivo trouxe
+    repetidas: Mapped[int] = mapped_column(Integer, default=0)       # créditos que já tinham vindo em outro arquivo
+    criado_por: Mapped[str | None] = mapped_column(String(120))
+    criado_em: Mapped[datetime] = mapped_column(DateTime, default=agora)
+
+
+class LancamentoExtrato(Base):
+    """Uma entrada (crédito) do extrato: Pix, TED, depósito, repasse de cartão. Só os créditos são guardados."""
+    __tablename__ = "extrato_lancamentos"
+    __table_args__ = (UniqueConstraint("conta", "fitid", name="uq_extrato_lancamento"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    extrato_id: Mapped[int] = mapped_column(ForeignKey("extratos_importados.id", ondelete="CASCADE"), index=True)
+    conta: Mapped[str] = mapped_column(String(80), index=True)
+    fitid: Mapped[str] = mapped_column(String(120))
+    data: Mapped[date] = mapped_column(Date, index=True)
+    valor: Mapped[float] = mapped_column(Float, default=0.0)
+    tipo: Mapped[str | None] = mapped_column(String(20))            # TRNTYPE do OFX (CREDIT, DEP, XFER…)
+    nome: Mapped[str | None] = mapped_column(String(200))           # NAME
+    memo: Mapped[str | None] = mapped_column(String(400))           # MEMO (na Stone costuma ter quem pagou)
+    ignorado: Mapped[bool] = mapped_column(Boolean, default=False)  # o Administrador disse que não é de emissão
+
+
+SITUACOES_CONFERENCIA = {"encontrada": "Encontrada no extrato", "provavel": "Para confirmar",
+                         "nao_encontrada": "Não encontrada", "paga_manual": "Paga por outro meio",
+                         "a_receber": "Mandada para A receber"}
+
+
+class ConferenciaEmissao(Base):
+    """O resultado da conferência do ano para uma emissão de antes do início do Financeiro. `lancamentos` são os ids
+    das entradas do extrato que pagam a emissão (uma entrada pode pagar várias emissões do mesmo devedor, e uma
+    emissão pode ter sido paga em mais de uma entrada)."""
+    __tablename__ = "conferencia_emissoes"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    emissao_id: Mapped[int] = mapped_column(ForeignKey("emissoes.id", ondelete="CASCADE"), unique=True, index=True)
+    situacao: Mapped[str] = mapped_column(String(16), default="nao_encontrada", index=True)  # SITUACOES_CONFERENCIA
+    lancamentos: Mapped[str | None] = mapped_column(String(200))      # "12,15"
+    valor_extrato: Mapped[float | None] = mapped_column(Float)        # a parte das entradas que cabe a esta emissão
+    regra: Mapped[str | None] = mapped_column(String(300))            # como o MVO achou ("valor e nome batem…")
+    recusados: Mapped[str | None] = mapped_column(String(400))        # entradas que o Administrador disse que não são
+    decidido_por: Mapped[str | None] = mapped_column(String(120))     # vazio = decisão do MVO (pode mudar ao importar)
+    decidido_em: Mapped[datetime | None] = mapped_column(DateTime)
+    motivo: Mapped[str | None] = mapped_column(String(300))
+    atualizado_em: Mapped[datetime] = mapped_column(DateTime, default=agora)
+
+
 class RecebimentoItem(Base):
     """A parte de um recebimento que quita (toda ou em parte) uma emissão."""
 
