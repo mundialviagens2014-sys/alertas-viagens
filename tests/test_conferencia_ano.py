@@ -11,6 +11,13 @@ from app.mvo.contas import ErroMVO
 HOJE = date(2026, 12, 19)
 
 
+def _sit(db, emissao_id) -> str:
+    """A situação de uma emissão; sem registro, vale "não encontrada"."""
+    db.expire_all()
+    c = db.query(ConferenciaEmissao).filter_by(emissao_id=emissao_id).one_or_none()
+    return c.situacao if c else "nao_encontrada"
+
+
 def _emissao(db, total, dia, agencia=None, cliente=None, localizador=None, passageiro=None):
     e = Emissao(data_emissao=datetime.combine(dia, datetime.min.time()) + timedelta(hours=10), preco_venda=total,
                 agencia_id=agencia.id if agencia else None, cliente_nome=cliente, localizador=localizador,
@@ -88,8 +95,8 @@ def test_cruzamento_decisoes_e_a_receber(db, sol):
     assert reg.entradas == 7 and reg.repetidas == 0
     sit = {c.emissao_id: c for c in db.query(ConferenciaEmissao)}
     assert {k: v.situacao for k, v in sit.items()} == {e1.id: "encontrada", e2.id: "encontrada", e3.id: "encontrada",
-                                                       e4.id: "encontrada", e5.id: "provavel", e6.id: "nao_encontrada",
-                                                       e7.id: "encontrada"}
+                                                       e4.id: "encontrada", e5.id: "provavel", e7.id: "encontrada"}
+    assert _sit(db, e6.id) == "nao_encontrada"      # sem registro: não gasta linha no banco
     assert sit[e1.id].regra.startswith("Valor e nome batem") and sit[e2.id].regra.startswith("Num Pix só")
     assert sit[e4.id].regra.startswith("Pago em 2 entradas") and len(ca._lista(sit[e4.id].lancamentos)) == 2
     assert sit[e5.id].regra.startswith("Só o valor bate")
@@ -120,7 +127,9 @@ def test_cruzamento_decisoes_e_a_receber(db, sol):
     c1 = db.query(ConferenciaEmissao).filter_by(emissao_id=e1.id).one()
     s1 = db.query(LancamentoExtrato).filter_by(fitid="S1").one()
     assert c1.situacao == "nao_encontrada" and str(s1.id) in c1.recusados
-    linha = next(ln for ln in ca.painel(db)["linhas"] if ln.item.emissao.id == e1.id)
+    p = ca.painel(db)
+    linha = next(ln for ln in p["linhas"] if ln.item.emissao.id == e1.id)
+    ca.sugerir(p, [linha])
     assert s1.id not in [l.id for l in linha.sugestoes]
     # o Administrador escolhe outra entrada; pago por outro meio pede o motivo
     with pytest.raises(ErroMVO, match="como foi pago"):
@@ -154,12 +163,12 @@ def test_entrada_ignorada_e_tirar_extrato(db, sol):
     lanc = db.query(LancamentoExtrato).one()
     ca.ignorar_entrada(db, lanc.id)
     db.commit()
-    assert db.query(ConferenciaEmissao).filter_by(emissao_id=e.id).one().situacao == "nao_encontrada"
+    assert _sit(db, e.id) == "nao_encontrada"
     ca.ignorar_entrada(db, lanc.id, False)
     ca.apagar_extrato(db, reg)
     db.commit()
     assert db.query(LancamentoExtrato).count() == 0
-    assert db.query(ConferenciaEmissao).filter_by(emissao_id=e.id).one().situacao == "nao_encontrada"
+    assert _sit(db, e.id) == "nao_encontrada" and db.query(ConferenciaEmissao).count() == 0
 
 
 def test_pela_tela(db, sol):
@@ -193,3 +202,33 @@ def test_pela_tela(db, sol):
         planilha = site.get("/financeiro/conferencia/planilha.xlsx")
         assert planilha.status_code == 200 and planilha.content[:2] == b"PK"
         assert site.post(f"/financeiro/conferencia/{e.id}/inventada", follow_redirects=False).status_code == 404
+
+
+def test_conferencia_nao_carrega_as_emissoes_inteiras_nem_regrava_tudo(db, sol):
+    """19/12: a tela levava 20 a 40 s em produção e deixava o MVO lento. Agora lê só colunas, guarda as emissões por
+    90 s, não cria linha para "não encontrada" e só regrava o que mudou."""
+    from sqlalchemy import event
+
+    from app.database import engine
+
+    for n in range(60):
+        _emissao(db, 100 + n, date(2026, 2, 1) + timedelta(days=n), sol if n % 2 else None, cliente=f"Cliente Numero{n} Teste")
+    db.commit()
+    ca.importar(db, ofx([_trn(date(2026, 2, 2), "101.00", "PIX RECEBIDO", "P1", "AGENCIA SOL")]), "a.ofx", "Admin")
+    db.commit()
+    assert db.query(ConferenciaEmissao).count() == 1          # só a encontrada tem linha
+    consultas = []
+    ouvir = lambda conn, cursor, sql, *resto: consultas.append(sql)   # noqa: E731
+    event.listen(engine, "before_cursor_execute", ouvir)
+    try:
+        p = ca.painel(db)
+        ca.sugerir(p, p["linhas"][:150])
+        primeira = len(consultas)
+        ca.painel(db)                                         # de novo: as emissões já estão guardadas
+        ca.cruzar(db)
+        db.commit()
+    finally:
+        event.remove(engine, "before_cursor_execute", ouvir)
+    assert p["emissoes"] == 60 and primeira <= 8, consultas
+    assert not [c for c in consultas if c.lstrip().upper().startswith(("UPDATE", "INSERT"))], consultas
+    assert ca._soma(750, [(0, 300), (1, 450), (2, 750), (3, 10)], 14) == [0, 1] and ca._soma(10, [(0, 3), (1, 4)], 14) is None

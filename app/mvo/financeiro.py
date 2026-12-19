@@ -261,15 +261,18 @@ def fora_do_periodo(db: Session) -> dict:
     meses: dict[int, dict] = {}
     situacoes = dict(db.execute(select(ConferenciaEmissao.emissao_id, ConferenciaEmissao.situacao)).all())
     conferidas = 0
-    for e in db.scalars(select(Emissao).where(Emissao.status == "ativa", Emissao.data_emissao >= comeco,
-                                              Emissao.data_emissao < datetime.combine(inicio, datetime.min.time()))):
-        if e.total < 0.01:
+    # só as colunas: carregar as emissões inteiras do ano pesava em toda abertura de A receber
+    for e_id, quando, *partes in db.execute(select(Emissao.id, Emissao.data_emissao, Emissao.preco_venda, Emissao.taxa_embarque,
+                                                   Emissao.taxa_bagagem)
+                                            .where(Emissao.status == "ativa", Emissao.data_emissao >= comeco,
+                                                   Emissao.data_emissao < datetime.combine(inicio, datetime.min.time()))):
+        total = round(sum(v or 0 for v in partes), 2)
+        if total < 0.01:
             continue
-        m = meses.setdefault(e.data_emissao.month, {"mes": e.data_emissao.month, "emissoes": 0, "valor": 0.0,
-                                                     "conferidas": 0})
+        m = meses.setdefault(quando.month, {"mes": quando.month, "emissoes": 0, "valor": 0.0, "conferidas": 0})
         m["emissoes"] += 1
-        m["valor"] = round(m["valor"] + e.total, 2)
-        if situacoes.get(e.id) in ("encontrada", "paga_manual", "a_receber"):
+        m["valor"] = round(m["valor"] + total, 2)
+        if situacoes.get(e_id) in ("encontrada", "paga_manual", "a_receber"):
             m["conferidas"] += 1
             conferidas += 1
     linhas = [meses[m] for m in sorted(meses)]

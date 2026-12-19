@@ -154,7 +154,7 @@
   </li>
 {% endfor %}
 </ul>
-{% if mais %}<p class="muted pequeno">Mostrando 400; use o filtro de mês para ver o resto ({{ mais }}).</p>{% endif %}
+{% if mais %}<p class="muted pequeno">Mostrando as 150 primeiras; use o filtro de mês ou a busca para ver as outras {{ mais }}.</p>{% endif %}
 <datalist id="cf-motivos"><option value="Dinheiro"><option value="Cartão de crédito"><option value="Pix em outra conta"><option value="Transferência em outra conta"><option value="Cortesia / sem cobrança"><option value="Compensado com crédito do cliente"></datalist>
 {% else %}
 <div class="vazio"><b>{% if ver == "" %}Nada para decidir{% else %}Nenhuma emissão aqui{% endif %}</b>{% if ver == "" %}Todas as emissões do período foram encontradas no extrato ou já decididas.{% else %}<a href="/financeiro/conferencia?ver=todas">Ver todas</a>{% endif %}</div>

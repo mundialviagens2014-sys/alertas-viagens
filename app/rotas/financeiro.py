@@ -428,8 +428,10 @@ def tela_conferencia(request: Request, ver: str = "", mes: str = "", q: str = ""
         if busca:
             entradas = [l for l in entradas if busca in fin._liso(f"{l.nome or ''} {l.memo or ''}")]
     pendentes = p["totais"]["provavel"]["emissoes"] + p["totais"]["nao_encontrada"]["emissoes"]
+    mostradas = [] if ver == "entradas" else linhas[:150]
+    ca.sugerir(p, mostradas)
     return render(request, "mvo/financeiro_conferencia.html", usuario, pagina="financeiro", p=p, ver=ver, mes=mes, q=q,
-                  linhas=linhas[:400], mais=max(len(linhas) - 400, 0), entradas=entradas[:400], filtros=FILTROS_CONFERENCIA,
+                  linhas=mostradas, mais=max(len(linhas) - 150, 0), entradas=entradas[:300], filtros=FILTROS_CONFERENCIA,
                   meses=MESES, pendentes=pendentes, link=_link)
 
 

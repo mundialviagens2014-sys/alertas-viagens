@@ -25,6 +25,8 @@ def db():
     zerar_todos()  # tentativas de login e de link errado contadas por outros testes
     limpar_cache_programas()
     esquecer_contadores()  # números do menu guardados por 30 s (web.py)
+    from app.mvo import conferencia_ano
+    conferencia_ano.esquecer()  # emissões da conferência do ano guardadas por 90 s
     Base.metadata.drop_all(engine)
     init_db()
     sessao = SessionLocal()

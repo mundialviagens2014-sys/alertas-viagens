@@ -23,10 +23,10 @@ import re
 import unicodedata
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
-from itertools import combinations
+from functools import lru_cache
 
-from sqlalchemy import delete, select
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy import delete, func, select
+from sqlalchemy.orm import Session
 
 from ..models_mvo import (SITUACOES_CONFERENCIA, ConferenciaEmissao, Emissao, ExtratoImportado, LancamentoExtrato)
 from . import financeiro as fin
@@ -195,8 +195,13 @@ def _liso(texto: str | None) -> str:
     return " ".join(re.sub(r"[^a-z0-9 ]+", " ", sem.lower()).split())
 
 
-def _palavras(texto: str | None) -> set[str]:
-    return {p for p in _liso(texto).split() if len(p) >= 3 and p not in COMUNS and not p.isdigit()}
+@lru_cache(maxsize=60_000)
+def _palavras_guardadas(texto: str) -> frozenset[str]:
+    return frozenset(p for p in _liso(texto).split() if len(p) >= 3 and p not in COMUNS and not p.isdigit())
+
+
+def _palavras(texto: str | None) -> frozenset[str]:
+    return _palavras_guardadas(texto) if texto else frozenset()
 
 
 def _digitos(texto: str | None) -> str:
@@ -210,7 +215,7 @@ def _lista(texto: str | None) -> list[int]:
 @dataclass
 class Item:
     """Uma emissão do período, com o que identifica quem deve."""
-    emissao: Emissao
+    emissao: "Emi"
     devedor: str
     devedor_nome: str
     total: float
@@ -220,40 +225,31 @@ class Item:
     documentos: list[str]          # CNPJ / CPF só com dígitos
 
 
-def _nomes(e: Emissao) -> tuple[list[tuple[set[str], bool]], list[str]]:
-    pessoas, empresas, docs = [], [], []
-    if e.agencia_id and e.agencia is not None:
-        empresas += [_palavras(e.agencia.nome), _palavras(e.agencia.razao_social)]
-        if len(_digitos(e.agencia.documento)) in (11, 14):
-            docs.append(_digitos(e.agencia.documento))
-    if not e.de_agencia:
-        pessoas.append(_palavras(e.cliente_nome))
-        if e.cliente is not None:
-            pessoas.append(_palavras(e.cliente.nome))
-            if len(_digitos(e.cliente.documento)) in (11, 14):
-                docs.append(_digitos(e.cliente.documento))
-        for p in e.passageiros or []:      # quem pagou muitas vezes é o próprio passageiro
-            pessoas.append(_palavras(p.nome))
-            if len(_digitos(p.cpf)) == 11:
-                docs.append(_digitos(p.cpf))
-    return [(n, True) for n in empresas if n] + [(n, False) for n in pessoas if n], docs
+@dataclass(slots=True)
+class Lanc:
+    """Uma entrada do extrato, leve (só colunas), com as palavras e os dígitos da descrição já separados."""
+    id: int
+    data: date
+    valor: float
+    nome: str | None
+    memo: str | None
+    conta: str
+    tipo: str | None
+    ignorado: bool
+    palavras: frozenset[str]
+    digitos: str
 
 
-_TEXTO: dict[int, tuple[tuple, tuple[set[str], str]]] = {}
+def _lancs(db: Session) -> list[Lanc]:
+    L = LancamentoExtrato
+    return [Lanc(r.id, r.data, r.valor, r.nome, r.memo, r.conta, r.tipo, bool(r.ignorado),
+                 _palavras(f"{r.nome or ''} {r.memo or ''}"), _digitos(f"{r.nome or ''} {r.memo or ''}"))
+            for r in db.execute(select(L.id, L.data, L.valor, L.nome, L.memo, L.conta, L.tipo, L.ignorado).order_by(L.data, L.id))]
 
 
-def _texto_de(lanc: LancamentoExtrato) -> tuple[set[str], str]:
-    """As palavras e os dígitos da descrição da entrada (guardados: o cruzamento olha cada entrada muitas vezes)."""
-    chave = (lanc.id, lanc.nome, lanc.memo)
-    achado = _TEXTO.get(lanc.id)
-    if achado is not None and achado[0] == chave:
-        return achado[1]
-    bruto = f"{lanc.nome or ''} {lanc.memo or ''}"
-    valor = (_palavras(bruto), _digitos(bruto))
-    if len(_TEXTO) > 50_000:
-        _TEXTO.clear()
-    _TEXTO[lanc.id] = (chave, valor)
-    return valor
+def _texto_de(lanc) -> tuple[frozenset[str], str]:
+    return (lanc.palavras, lanc.digitos) if isinstance(lanc, Lanc) else \
+        (_palavras(f"{lanc.nome or ''} {lanc.memo or ''}"), _digitos(f"{lanc.nome or ''} {lanc.memo or ''}"))
 
 
 def bate_nome(item: Item, lanc: LancamentoExtrato) -> bool:
@@ -276,21 +272,84 @@ def periodo(db: Session) -> tuple[date, date]:
     return date(inicio.year, 1, 1), inicio - timedelta(days=1)
 
 
+@dataclass(slots=True)
+class Emi:
+    """Só o que a conferência usa de uma emissão. Carregar as emissões inteiras do ano (com agência, cliente e
+    passageiros) levava 20 a 40 s no servidor e deixava o MVO todo lento (19/12)."""
+    id: int
+    localizador: str | None
+    origem: str | None
+    destino: str | None
+    companhia: str | None
+
+
+_ITENS: dict = {"chave": None, "ate": 0.0, "itens": []}
+_ITENS_SEGUNDOS = 90
+
+
+def esquecer() -> None:
+    """Esvazia o que fica guardado na memória (os testes trocam de banco)."""
+    _ITENS.update(chave=None, ate=0.0, itens=[])
+    _palavras_guardadas.cache_clear()
+
+
 def _itens(db: Session) -> list[Item]:
+    """As emissões do período, leves (só colunas). Ficam guardadas por até 90 s enquanto nada muda (quantas são, a
+    última, a soma dos valores e as agências): cada decisão na tela recarrega a página, e não precisa ler tudo de novo."""
+    import time
+
+    from ..models import Cliente
+    from ..models_mvo import Agencia, EmissaoPassageiro
+
     comeco, fim = periodo(db)
+    filtro = (Emissao.status == "ativa", Emissao.data_emissao >= datetime.combine(comeco, datetime.min.time()),
+              Emissao.data_emissao < datetime.combine(fim + timedelta(days=1), datetime.min.time()))
+    total_sql = func.coalesce(Emissao.preco_venda, 0) + func.coalesce(Emissao.taxa_embarque, 0) + func.coalesce(Emissao.taxa_bagagem, 0)
+    marca = tuple(db.execute(select(func.count(Emissao.id), func.max(Emissao.id), func.sum(total_sql),
+                                    func.max(Emissao.vencimento_pagamento)).where(*filtro)).one())
+    marca += tuple(db.execute(select(func.count(Agencia.id), func.max(Agencia.id))).one()) + (comeco, fim)
+    if _ITENS["chave"] == marca and time.monotonic() < _ITENS["ate"]:
+        return _ITENS["itens"]
+    agencias = {a.id: a for a in db.execute(select(Agencia.id, Agencia.nome, Agencia.razao_social, Agencia.documento,
+                                                   Agencia.tipo_negocio)).all()}
+    passageiros: dict[int, list] = {}
+    for emissao_id, nome, cpf in db.execute(select(EmissaoPassageiro.emissao_id, EmissaoPassageiro.nome, EmissaoPassageiro.cpf)
+                                            .join(Emissao, Emissao.id == EmissaoPassageiro.emissao_id).where(*filtro)):
+        passageiros.setdefault(emissao_id, []).append((nome, cpf))
     saida = []
-    for e in db.scalars(select(Emissao).options(selectinload(Emissao.agencia), selectinload(Emissao.cliente),
-                                                selectinload(Emissao.passageiros))
-                        .where(Emissao.status == "ativa", Emissao.data_emissao >= datetime.combine(comeco, datetime.min.time()),
-                               Emissao.data_emissao < datetime.combine(fim + timedelta(days=1), datetime.min.time()))
+    for r in db.execute(select(Emissao.id, Emissao.data_emissao, Emissao.preco_venda, Emissao.taxa_embarque, Emissao.taxa_bagagem,
+                               Emissao.agencia_id, Emissao.cliente_nome, Emissao.localizador, Emissao.origem, Emissao.destino,
+                               Emissao.companhia, Emissao.vencimento_pagamento, Cliente.nome.label("cadastro"),
+                               Cliente.documento.label("cadastro_doc"))
+                        .outerjoin(Cliente, Cliente.id == Emissao.cliente_id).where(*filtro)
                         .order_by(Emissao.data_emissao, Emissao.id)):
-        total = round(e.total or 0, 2)
+        total = round(sum(v or 0 for v in (r.preco_venda, r.taxa_embarque, r.taxa_bagagem)), 2)
         if total < 0.01:
             continue
-        chave, nome, _ = fin.devedor_de(e)
-        dia = e.data_emissao.date()
-        nomes, docs = _nomes(e)
-        saida.append(Item(e, chave, nome, total, dia, max(dia, e.vencimento_pagamento or dia), nomes, docs))
+        agencia = agencias.get(r.agencia_id) if r.agencia_id else None
+        de_agencia = agencia is not None and (agencia.tipo_negocio or "B2B") != "B2C"
+        empresas, pessoas, docs = [], [], []
+        if agencia is not None:
+            empresas += [_palavras(agencia.nome), _palavras(agencia.razao_social)]
+            if len(_digitos(agencia.documento)) in (11, 14):
+                docs.append(_digitos(agencia.documento))
+        if de_agencia:       # as mesmas regras de fin.devedor_de
+            chave, nome = f"a:{agencia.id}", agencia.nome
+        else:
+            nome = (r.cliente_nome or r.cadastro or (agencia.nome if agencia is not None else "") or "").strip()
+            chave, nome = ("c:" + fin._liso(nome))[:180], nome or "Cliente sem nome"
+            pessoas += [_palavras(r.cliente_nome), _palavras(r.cadastro)]
+            if len(_digitos(r.cadastro_doc)) in (11, 14):
+                docs.append(_digitos(r.cadastro_doc))
+            for p_nome, p_cpf in passageiros.get(r.id, ()):     # quem pagou muitas vezes é o próprio passageiro
+                pessoas.append(_palavras(p_nome))
+                if len(_digitos(p_cpf)) == 11:
+                    docs.append(_digitos(p_cpf))
+        dia = r.data_emissao.date()
+        saida.append(Item(Emi(r.id, r.localizador, r.origem, r.destino, r.companhia), chave, nome, total, dia,
+                          max(dia, r.vencimento_pagamento or dia),
+                          [(n, True) for n in empresas if n] + [(n, False) for n in pessoas if n], docs))
+    _ITENS.update(chave=marca, ate=time.monotonic() + _ITENS_SEGUNDOS, itens=saida)
     return saida
 
 
@@ -305,13 +364,22 @@ def _distancia(item: Item, lanc: LancamentoExtrato) -> int:
 
 
 def _soma(alvo: float, valores: list[tuple[int, float]], tamanho_max: int) -> list[int] | None:
-    """Os índices (o menor grupo, depois os primeiros) cujos valores somam exatamente `alvo`."""
+    """Os índices (dois ou mais, o menor grupo que aparecer) cujos valores somam exatamente `alvo`. Guarda só as somas
+    que dá para alcançar sem passar do alvo, em vez de testar todas as combinações (eram até 16 mil por entrada)."""
     centavos = round(alvo * 100)
-    for n in range(2, min(tamanho_max, len(valores)) + 1):
-        for grupo in combinations(valores, n):
-            if sum(round(v * 100) for _, v in grupo) == centavos:
-                return [i for i, _ in grupo]
-    return None
+    alcance: dict[int, tuple[int, ...]] = {0: ()}
+    for i, v in valores:
+        c = round(v * 100)
+        if c <= 0 or c >= centavos:
+            continue
+        for soma, grupo in list(alcance.items()):
+            nova = soma + c
+            if nova > centavos or len(grupo) >= tamanho_max:
+                continue
+            if nova not in alcance or len(alcance[nova]) > len(grupo) + 1:
+                alcance[nova] = grupo + (i,)
+    grupo = alcance.get(centavos)
+    return list(grupo) if grupo and len(grupo) >= 2 else None
 
 
 # ---------------------------------------------------------------- o cruzamento
@@ -326,8 +394,35 @@ class Indice:
         self.lancs = sorted(lancs, key=lambda l: (l.data, l.id))
         self.datas = [l.data for l in self.lancs]
         self.por_valor: dict[int, list[LancamentoExtrato]] = {}
+        self.por_palavra: dict[str, list] = {}
+        self._datas_de: dict[str, list] = {}
+        self.com_documento: list = []
         for l in self.lancs:
             self.por_valor.setdefault(round(l.valor * 100), []).append(l)
+            palavras, digitos = _texto_de(l)
+            for palavra in palavras:
+                self.por_palavra.setdefault(palavra, []).append(l)
+            if len(digitos) >= 11:
+                self.com_documento.append(l)
+
+    def de_quem(self, item: Item) -> list:
+        """As entradas em que aparece alguma palavra do nome (ou o documento) de quem deve — as únicas que podem
+        bater pelo nome. Sem isso, cada emissão olhava todas as entradas de dois meses."""
+        de, ate = item.dia - timedelta(days=ANTES), item.ate + timedelta(days=DEPOIS)
+        achadas: dict[int, object] = {}
+        for palavra in {p for nome, _ in item.nomes for p in nome}:
+            lista = self.por_palavra.get(palavra)
+            if lista:      # cada lista está em ordem de data: só o trecho da janela da emissão
+                datas = self._datas_de.get(palavra)
+                if datas is None:
+                    datas = self._datas_de[palavra] = [l.data for l in lista]
+                for l in lista[self._esq(datas, de):self._dir(datas, ate)]:
+                    achadas[l.id] = l
+        if item.documentos:
+            for l in self.com_documento:
+                if de <= l.data <= ate:
+                    achadas[l.id] = l
+        return list(achadas.values())
 
     def na_janela(self, item: Item) -> list[LancamentoExtrato]:
         de, ate = item.dia - timedelta(days=ANTES), item.ate + timedelta(days=DEPOIS)
@@ -358,10 +453,14 @@ def _quem(lanc: LancamentoExtrato) -> str:
 def cruzar(db: Session) -> dict:
     """Refaz o que o MVO acha sozinho (as decisões do Administrador ficam). Devolve quantas de cada situação."""
     itens = _itens(db)
+    db.flush()
+    # "não encontrada" sem decisão nem recusa não precisa de linha: é o que vale para quem não tem registro
+    db.execute(delete(ConferenciaEmissao).where(ConferenciaEmissao.situacao == "nao_encontrada",
+                                                ConferenciaEmissao.decidido_por.is_(None), ConferenciaEmissao.recusados.is_(None))
+               .execution_options(synchronize_session="fetch"))
     cache = {c.emissao_id: c for c in db.scalars(select(ConferenciaEmissao))}
     ids_periodo = {i.emissao.id for i in itens}
-    lancs = db.scalars(select(LancamentoExtrato).where(LancamentoExtrato.ignorado.is_(False))
-                       .order_by(LancamentoExtrato.data, LancamentoExtrato.id)).all()
+    lancs = [l for l in _lancs(db) if not l.ignorado]
     # entradas já usadas por decisões do Administrador (não entram de novo no cruzamento)
     usado: dict[int, float] = {}
     pendentes: list[Item] = []
@@ -430,7 +529,7 @@ def cruzar(db: Session) -> dict:
     for item in pendentes:
         if item.emissao.id in resultado:
             continue
-        partes = [l for l in indice.na_janela(item) if pode(item, l) and l.valor < item.total and bate_nome(item, l)]
+        partes = [l for l in indice.de_quem(item) if l.valor < item.total and pode(item, l) and bate_nome(item, l)]
         partes.sort(key=lambda l: (_distancia(item, l), l.id))
         partes = partes[:MAX_PARTES + 4]
         grupo = _soma(item.total, [(n, l.valor) for n, l in enumerate(partes)], MAX_PARTES)
@@ -464,10 +563,16 @@ def cruzar(db: Session) -> dict:
             contagem[c.situacao] = contagem.get(c.situacao, 0) + 1
             continue
         situacao, ids, valor, regra = resultado.get(item.emissao.id, ("nao_encontrada", [], None, None))
-        c = _registro(db, item.emissao.id, cache)
-        c.situacao, c.lancamentos = situacao, ",".join(map(str, ids)) or None
-        c.valor_extrato, c.regra, c.atualizado_em = valor, regra, agora
         contagem[situacao] += 1
+        if c is None and situacao == "nao_encontrada":
+            continue
+        novo = (situacao, ",".join(map(str, ids)) or None, valor, regra)
+        if c is None:
+            c = _registro(db, item.emissao.id, cache)
+        elif (c.situacao, c.lancamentos, c.valor_extrato, c.regra) == novo:
+            continue      # nada mudou: não regrava (eram milhares de linhas regravadas a cada decisão)
+        c.situacao, c.lancamentos, c.valor_extrato, c.regra = novo
+        c.atualizado_em = agora
     # emissões que saíram do período (mudou o início, foi cancelada) e não foram decididas: saem da conferência
     for emissao_id, c in list(cache.items()):
         if emissao_id not in ids_periodo and not c.decidido_por:
@@ -539,20 +644,24 @@ def paga_por_outro_meio(db: Session, emissao_id: int, usuario_nome: str, motivo:
     if len(motivo) < 3:
         raise ErroMVO("Escreva como foi pago (dinheiro, cartão, outra conta…).")
     c = _conferencia(db, emissao_id)
+    tinha_entrada = bool(c.lancamentos)     # se soltou uma entrada, ela pode pagar outra emissão
     c.lancamentos, c.valor_extrato, c.regra = None, None, None
     _decidir(c, "paga_manual", usuario_nome, motivo[:300])
     db.flush()
-    cruzar(db)
+    if tinha_entrada:
+        cruzar(db)
     return c
 
 
 def mandar_para_a_receber(db: Session, emissao_id: int, usuario_nome: str) -> ConferenciaEmissao:
     """A emissão passa a ser dívida do devedor em A receber (vencida desde o vencimento dela)."""
     c = _conferencia(db, emissao_id)
+    tinha_entrada = bool(c.lancamentos)     # se soltou uma entrada, ela pode pagar outra emissão
     c.lancamentos, c.valor_extrato, c.regra = None, None, None
     _decidir(c, "a_receber", usuario_nome, "Não encontrada no extrato")
     db.flush()
-    cruzar(db)
+    if tinha_entrada:
+        cruzar(db)
     return c
 
 
@@ -586,9 +695,9 @@ def mandadas_para_a_receber(db: Session) -> list[int]:
 @dataclass
 class Linha:
     item: Item
-    conf: ConferenciaEmissao | None
-    lancamentos: list[LancamentoExtrato]
-    sugestoes: list[LancamentoExtrato]
+    conf: object | None            # as colunas de ConferenciaEmissao
+    lancamentos: list[Lanc]
+    sugestoes: list[Lanc]
 
     @property
     def situacao(self) -> str:
@@ -607,8 +716,10 @@ def painel(db: Session) -> dict:
     """Tudo o que a tela mostra: os extratos, os totais, os meses e as emissões com a situação de cada uma."""
     comeco, fim = periodo(db)
     itens = _itens(db)
-    confs = {c.emissao_id: c for c in db.scalars(select(ConferenciaEmissao))}
-    lancs = {l.id: l for l in db.scalars(select(LancamentoExtrato).order_by(LancamentoExtrato.data, LancamentoExtrato.id))}
+    C = ConferenciaEmissao     # só as colunas (são milhares de linhas a cada abertura da tela)
+    confs = {c.emissao_id: c for c in db.execute(select(C.emissao_id, C.situacao, C.lancamentos, C.regra, C.recusados,
+                                                         C.decidido_por, C.decidido_em, C.motivo))}
+    lancs = {l.id: l for l in _lancs(db)}
     usados: set[int] = set()
     for c in confs.values():
         if c.situacao in ("encontrada", "provavel"):
@@ -619,14 +730,7 @@ def painel(db: Session) -> dict:
     for item in itens:
         c = confs.get(item.emissao.id)
         ligados = [lancs[i] for i in _lista(c.lancamentos if c else None) if i in lancs]
-        sugestoes: list[LancamentoExtrato] = []
-        if (c is None or c.situacao == "nao_encontrada") and livres:
-            recusados = set(_lista(c.recusados if c else None))
-            perto = [l for l in indice.na_janela(item) if l.id not in recusados
-                     and (abs(l.valor - item.total) < 0.005 or bate_nome(item, l))]
-            perto.sort(key=lambda l: (not bate_nome(item, l), abs(l.valor - item.total) >= 0.005, _distancia(item, l)))
-            sugestoes = perto[:5]
-        linhas.append(Linha(item, c, ligados, sugestoes))
+        linhas.append(Linha(item, c, ligados, []))
     meses: dict[int, dict] = {}
     totais = {s: {"emissoes": 0, "valor": 0.0} for s in SITUACOES_CONFERENCIA}
     for ln in linhas:
@@ -642,7 +746,22 @@ def painel(db: Session) -> dict:
             "emissoes": len(linhas), "valor": round(sum(ln.item.total for ln in linhas), 2), "conferidas": conferidas,
             "extratos": db.scalars(select(ExtratoImportado).order_by(ExtratoImportado.conta, ExtratoImportado.inicio)).all(),
             "livres": livres, "livres_valor": round(sum(l.valor for l in livres), 2),
-            "ignoradas": [l for l in lancs.values() if l.ignorado], "tem_extrato": bool(lancs)}
+            "ignoradas": [l for l in lancs.values() if l.ignorado], "tem_extrato": bool(lancs), "indice": indice}
+
+
+def sugerir(p: dict, linhas: list[Linha]) -> None:
+    """As entradas parecidas (até 5) para as emissões não encontradas — só das linhas que a tela vai mostrar."""
+    indice = p["indice"]
+    if not indice.lancs:
+        return
+    for ln in linhas:
+        if ln.situacao != "nao_encontrada":
+            continue
+        item, recusados = ln.item, set(_lista(ln.conf.recusados if ln.conf else None))
+        perto = [l for l in indice.na_janela(item) if l.id not in recusados
+                 and (abs(l.valor - item.total) < 0.005 or bate_nome(item, l))]
+        perto.sort(key=lambda l: (not bate_nome(item, l), abs(l.valor - item.total) >= 0.005, _distancia(item, l)))
+        ln.sugestoes = perto[:5]
 
 
 def planilha(db: Session) -> bytes:
