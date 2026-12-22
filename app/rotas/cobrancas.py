@@ -298,11 +298,16 @@ async def salvar_stone_arquivo(request: Request, db: Session = Depends(get_db),
             if not stone_arquivo.configurado(db):
                 raise stone_arquivo.ErroStone("Salve a chave e o CNPJ primeiro.")
             ontem = date.today() - timedelta(days=1)
-            await run_in_threadpool(stone_arquivo.pedir_arquivo, db, ontem)
+            dia = ler_data(str(form.get("dia") or "")) or ontem     # da tela dos arquivos: pedir um dia de novo
+            if not (ontem - timedelta(days=89) <= dia <= ontem):
+                raise stone_arquivo.ErroStone("A Stone só gera o arquivo de ontem para trás, até 3 meses.")
+            await run_in_threadpool(stone_arquivo.pedir_arquivo, db, dia)
+            registrar(db, usuario, "financeiro_banco_config", "banco:stone_arquivo",
+                      f"Arquivo de Pix de {dia:%d/%m/%Y} pedido à Stone", ip_de(request))
             db.commit()
-            avisar(request, f"Pedido o arquivo dos Pix de {ontem:%d/%m}: a Stone manda em até 30 minutos e o MVO "
+            avisar(request, f"Pedido o arquivo dos Pix de {dia:%d/%m}: a Stone manda em até 30 minutos e o MVO "
                             "confere sozinho os comprovantes que esperavam.")
-            return voltar(destino)
+            return voltar(f"/cobrancas/pix-stone?dia={dia.isoformat()}" if form.get("dia") else destino)
         stone_arquivo.gravar(db, str(form.get("chave") or ""), str(form.get("documento") or ""),
                              str(form.get("recebedor") or ""))
         db.commit()

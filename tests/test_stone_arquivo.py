@@ -237,3 +237,66 @@ def test_tela_dos_arquivos_recebidos_da_stone(db):
         assert "A Stone recusou" in site.get("/cobrancas/pix-stone?dia=2026-12-20").text
         csv = site.get("/cobrancas/pix-stone?dia=2026-12-21&formato=csv")
         assert csv.headers["content-type"].startswith("text/csv") and "JOSE;120,00;20,00;E2" in csv.text
+
+
+def test_arquivo_vazio_e_pedido_de_novo_e_a_tela_explica(db, stone):
+    """22/12: "quando chega os arquivos vem vazio". O arquivo só com o cabeçalho fica marcado como vazio (não como
+    erro do MVO), é pedido mais uma vez depois das 6h, e a tela explica as causas e deixa pedir o dia de novo."""
+    from datetime import datetime, timedelta
+
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    sa.gravar(db, CHAVE, CNPJ, "")
+    db.commit()
+    hoje = date.today()
+    dia = hoje - timedelta(days=1)
+
+    def chegou_as(hora: str) -> None:
+        cfg = sa._bruto(db)
+        cfg["dias"][dia.isoformat()]["em"] = f"{hoje:%d/%m/%Y} {hora}"
+        sa._gravar(db, cfg)
+
+    assert _receber(db, stone, dia, CABECALHO + "\r\n") == 0
+    info = sa.ler_config(db)["dias"][dia.isoformat()]
+    assert info["s"] == "recebido" and info["n"] == 0 and info["b"] == 0 and info["v"] == 1 and info["cab"] == ""
+    assert sa.vazio_de(info) == "sem_movimento"
+    chegou_as("03:25")
+    as_ = lambda h, m: datetime.combine(hoje, datetime.min.time()).replace(hour=h, minute=m)   # noqa: E731
+    assert dia not in sa.pedir_pendentes(db, as_(4, 20))          # antes das 6h: ainda não
+    assert dia in sa.pedir_pendentes(db, as_(6, 20))              # depois das 6h (e 2 h depois de chegar): pede de novo
+    assert sa.ler_config(db)["dias"][dia.isoformat()]["s"] == "pedido"
+    assert _receber(db, stone, dia, CABECALHO + "\r\n") == 0
+    assert sa.ler_config(db)["dias"][dia.isoformat()]["v"] == 2
+    chegou_as("06:40")
+    assert dia not in sa.pedir_pendentes(db, as_(12, 20))         # vazio pela segunda vez: não insiste
+    db.commit()
+    with TestClient(app) as site:
+        assert site.post("/login", data={"login": "admin", "senha": "admin123"}).status_code == 200
+        tela = site.get(f"/cobrancas/pix-stone?dia={dia.isoformat()}").text
+        assert "A Stone mandou o arquivo desse dia vazio" in tela and "só o cabeçalho" in tela and "já pedido 2 vezes" in tela
+        assert f"Pedir o arquivo de {dia:%d/%m} de novo" in tela and "veio vazio" in tela
+        r = site.post("/cobrancas/recebimento/stone-arquivo", data={"acao": "pedir", "dia": dia.isoformat()}, follow_redirects=False)
+        assert r.status_code == 303 and r.headers["location"].endswith(f"/cobrancas/pix-stone?dia={dia.isoformat()}")
+        db.expire_all()
+        assert sa.ler_config(db)["dias"][dia.isoformat()]["s"] == "pedido"
+        velho = (hoje - timedelta(days=200)).isoformat()
+        site.get("/cobrancas/pix-stone")      # mostra (e gasta) o aviso do pedido de cima
+        assert "até 3 meses" in site.post("/cobrancas/recebimento/stone-arquivo", data={"acao": "pedir", "dia": velho}).text
+
+
+def test_arquivo_com_outro_separador_ou_colunas_desconhecidas(db, stone):
+    """Se a Stone mandar com vírgula, ou com nomes em maiúsculas, o MVO lê; se mudar as colunas, a tela diz que o
+    arquivo veio com linhas que ele não entendeu e mostra os nomes das colunas (em vez de "sem Pix")."""
+    virgula = "\n".join(",".join(parte.replace(",", ".") for parte in ln.split(";")) for ln in ARQUIVO.splitlines())
+    assert {x["e2e"] for x in sa.ler_csv(virgula.replace(CABECALHO.replace(";", ","), CABECALHO.replace(";", ",").upper()))} \
+        == {E2E, DEVOLVIDO}
+    sa.gravar(db, CHAVE, CNPJ, "")
+    db.commit()
+    dia = date(2026, 12, 20)
+    assert _receber(db, stone, dia, "codigo;valor;quem\r\n1;500;FULANO\r\n2;700;SICRANO\r\n") == 0
+    info = sa.ler_config(db)["dias"][dia.isoformat()]
+    assert info["b"] == 2 and info["cab"] == "codigo;valor;quem" and sa.vazio_de(info) == "nao_entendido"
+    lista = {a["dia"]: a for a in sa.arquivos(db, hoje=date(2026, 12, 22))}
+    assert lista[dia]["vazio"] == "nao_entendido" and lista[dia]["brutas"] == 2

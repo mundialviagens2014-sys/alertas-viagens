@@ -42,6 +42,7 @@ CHAVE = "financeiro:banco_stone_arquivo"
 CAMPOS = ("chave", "documento", "recebedor", "token", "webhook", "webhook_em", "testado_em", "teste", "desde")
 GUARDAR_DIAS = 45
 HORA_DO_ARQUIVO = 3   # a Stone gera o arquivo do dia depois das 3h da manhã seguinte
+HORA_SEGURA = 6       # ...mas o FAQ dela diz que só fica completo "a partir das 5h" (recomenda depois das 6h)
 
 
 class ErroStone(Exception):
@@ -174,11 +175,22 @@ def pedir_arquivo(db: Session, dia: date) -> None:
     _marcar_dia(db, dia, "pedido")
 
 
-def _marcar_dia(db: Session, dia: date, situacao: str, quantos: int | None = None, erro: str = "") -> None:
+def _marcar_dia(db: Session, dia: date, situacao: str, quantos: int | None = None, erro: str = "",
+                extra: dict | None = None) -> None:
+    """Guarda a situação do arquivo de um dia. `extra`: o que o arquivo trouxe (linhas, colunas não reconhecidas).
+    As vezes que o arquivo já chegou ("v") e o que ele trouxe da última vez continuam guardados enquanto se pede de novo."""
     bruto = _bruto(db)
     dias = bruto.get("dias") if isinstance(bruto.get("dias"), dict) else {}
-    dias[dia.isoformat()] = {"s": situacao, "em": datetime.now().strftime("%d/%m/%Y %H:%M"),
-                             **({"n": quantos} if quantos is not None else {}), **({"erro": erro[:200]} if erro else {})}
+    antes = dias.get(dia.isoformat()) if isinstance(dias.get(dia.isoformat()), dict) else {}
+    novo = {"s": situacao, "em": datetime.now().strftime("%d/%m/%Y %H:%M"),
+            **({"n": quantos} if quantos is not None else {}), **({"erro": erro[:200]} if erro else {})}
+    for campo in ("v", "b", "cab", "tam"):       # o que se sabe do último arquivo recebido
+        if campo in antes:
+            novo[campo] = antes[campo]
+    if situacao != "recebido" and "n" in antes and quantos is None:
+        novo["n"] = antes["n"]
+    novo.update(extra or {})
+    dias[dia.isoformat()] = novo
     limite = (date.today() - timedelta(days=GUARDAR_DIAS)).isoformat()
     bruto["dias"] = {k: v for k, v in sorted(dias.items()) if k >= limite}
     _gravar(db, bruto)
@@ -195,6 +207,13 @@ def querer_dia(db: Session, dia: date) -> None:
         _marcar_dia(db, dia, "esperando")
 
 
+def _ha_mais_de(estado: dict, agora: datetime, tempo: timedelta) -> bool:
+    try:
+        return agora - datetime.strptime(estado["em"], "%d/%m/%Y %H:%M") >= tempo
+    except (KeyError, ValueError):
+        return True
+
+
 def pedir_pendentes(db: Session, agora: datetime | None = None) -> list[date]:
     """A rodada da madrugada: pede os dias que ainda não chegaram (ontem e os que comprovantes esperam). Não pede de
     novo o que foi pedido há menos de 50 minutos."""
@@ -207,10 +226,20 @@ def pedir_pendentes(db: Session, agora: datetime | None = None) -> list[date]:
     dias = {inicio + timedelta(days=i) for i in range((ultimo - inicio).days + 1)}
     dias |= {date.fromisoformat(k) for k, v in c["dias"].items() if v.get("s") != "recebido"
              and date.fromisoformat(k) <= ultimo and date.fromisoformat(k) >= ultimo - timedelta(days=30)}
+    # 22/12: "quando chega os arquivos vem vazio". A Stone diz que o arquivo do dia fica completo "a partir das 5h",
+    # e o MVO pedia às 3h20: o que chegou vazio é pedido mais uma vez, depois das 6h e pelo menos 2 h depois.
+    repetir = set()
+    if agora.hour >= HORA_SEGURA:
+        for k, v in c["dias"].items():
+            d = date.fromisoformat(k)
+            if (v.get("s") == "recebido" and not v.get("n") and int(v.get("v") or 1) < 2
+                    and ultimo - timedelta(days=6) <= d <= ultimo and _ha_mais_de(v, agora, timedelta(hours=2))):
+                repetir.add(d)
+    dias |= repetir
     pedidos = []
     for dia in sorted(dias):
         estado = c["dias"].get(dia.isoformat()) or {}
-        if estado.get("s") == "recebido":
+        if estado.get("s") == "recebido" and dia not in repetir:
             continue
         if estado.get("s") == "pedido":
             try:
@@ -260,12 +289,38 @@ def _centavos(v) -> int:
         return 0
 
 
-def ler_csv(texto: str) -> list[dict]:
-    """As linhas do arquivo de Pix, juntas por identificador (o Pix e o cancelamento vêm em linhas separadas)."""
-    leitor = csv.DictReader(io.StringIO(texto.lstrip("\ufeff")), delimiter=";")
+COLUNA_E2E = "pix_transaction__e2e_id"
+
+
+def _tabela(texto: str) -> tuple[list[str], list[dict]]:
+    """O cabeçalho e as linhas do arquivo, qualquer que seja o separador (";", "," ou tab) e a caixa dos nomes."""
+    texto = texto.lstrip("\ufeff").replace("\x00", "")
+    primeira = next((ln for ln in texto.splitlines() if ln.strip()), "")
+    separador = max(";,\t|", key=primeira.count) if primeira else ";"
+    leitor = csv.reader(io.StringIO(texto), delimiter=separador)
+    cabecalho: list[str] = []
+    linhas = []
+    for campos in leitor:
+        if not any(c.strip() for c in campos):
+            continue
+        if not cabecalho:
+            cabecalho = [c.strip().strip('"').lower() for c in campos]
+            continue
+        linhas.append({cabecalho[n]: v for n, v in enumerate(campos) if n < len(cabecalho)})
+    return cabecalho, linhas
+
+
+def analisar_csv(texto: str) -> tuple[list[dict], dict]:
+    """Os Pix do arquivo (juntos por identificador: o Pix e o cancelamento vêm em linhas separadas) e o que o arquivo
+    trouxe: quantas linhas de dados e, se o MVO não achou a coluna do identificador, os nomes das colunas — para
+    separar "a Stone mandou vazio" de "o MVO não entendeu o arquivo"."""
+    cabecalho, tabela = _tabela(texto)
+    info = {"b": len(tabela)}
+    if cabecalho and COLUNA_E2E not in cabecalho:
+        info["cab"] = ";".join(cabecalho)[:300]
     por_e2e: dict[str, dict] = {}
-    for linha in leitor:
-        e2e = re.sub(r"[^A-Za-z0-9]", "", linha.get("pix_transaction__e2e_id") or "").upper()
+    for linha in tabela:
+        e2e = re.sub(r"[^A-Za-z0-9]", "", linha.get(COLUNA_E2E) or "").upper()
         if not e2e:
             continue
         p = por_e2e.setdefault(e2e, {"e2e": e2e, "centavos": 0, "cancelado": 0, "horario": None, "pagador": None})
@@ -278,7 +333,11 @@ def ler_csv(texto: str) -> list[dict]:
         p["cancelado"] = max(p["cancelado"], cancelado)
         p["horario"] = p["horario"] or (linha.get("created_at") or "").strip()[:40] or None
         p["pagador"] = p["pagador"] or (linha.get("pix_transaction__payer__name") or "").strip()[:160] or None
-    return list(por_e2e.values())
+    return list(por_e2e.values()), info
+
+
+def ler_csv(texto: str) -> list[dict]:
+    return analisar_csv(texto)[0]
 
 
 def processar_arquivo(db: Session, dia: date, url: str) -> int:
@@ -308,7 +367,11 @@ def processar_arquivo(db: Session, dia: date, url: str) -> int:
     if bruto[:2] == b"\x1f\x8b":
         import gzip
         bruto = gzip.decompress(bruto)
-    linhas = ler_csv(bruto.decode("utf-8", "replace"))
+    linhas, info = analisar_csv(bruto.decode("utf-8", "replace"))
+    info["tam"] = len(bruto)
+    info["v"] = int((ler_config(db)["dias"].get(dia.isoformat()) or {}).get("v") or 0) + 1
+    if "cab" not in info:
+        info["cab"] = ""
     existentes = {p.e2e: p for p in db.scalars(select(PixStone).where(PixStone.e2e.in_([x["e2e"] for x in linhas])))} \
         if linhas else {}
     for x in linhas:
@@ -318,7 +381,7 @@ def processar_arquivo(db: Session, dia: date, url: str) -> int:
         else:   # o cancelamento pode chegar no arquivo de outro dia: guarda o maior
             p.centavos, p.cancelado = max(p.centavos, x["centavos"]), max(p.cancelado, x["cancelado"])
             p.pagador, p.horario = p.pagador or x["pagador"], p.horario or x["horario"]
-    _marcar_dia(db, dia, "recebido", len(linhas))
+    _marcar_dia(db, dia, "recebido", len(linhas), extra=info)
     db.commit()
     reconferir_aguardando(db)
     db.commit()
@@ -362,6 +425,14 @@ def reconferir_aguardando(db: Session) -> int:
 SITUACOES_DIA = {"recebido": "recebido", "pedido": "pedido, esperando a Stone", "esperando": "na fila", "erro": "falhou"}
 
 
+def vazio_de(info: dict) -> str:
+    """Por que o arquivo de um dia não tem Pix: "sem_movimento" (a Stone mandou só o cabeçalho), "nao_entendido" (veio
+    com linhas, mas o MVO não achou os Pix nelas) ou "" (arquivo antigo, sem o registro do que trouxe)."""
+    if info.get("b") is None:
+        return ""
+    return "nao_entendido" if (info.get("b") or info.get("cab")) else "sem_movimento"
+
+
 def arquivos(db: Session, hoje: date | None = None, quantos: int = 45) -> list[dict]:
     """Os arquivos dos últimos dias, o mais novo primeiro: situação do pedido, quantos Pix e o total recebido."""
     from sqlalchemy import func
@@ -379,7 +450,9 @@ def arquivos(db: Session, hoje: date | None = None, quantos: int = 45) -> list[d
         info, (n, c, x) = dias.get(d) or {}, soma.get(d, (0, 0, 0))
         s = info.get("s") or ("recebido" if n else "")
         lista.append({"dia": d, "s": s, "situacao": SITUACOES_DIA.get(s, s or "—"), "em": info.get("em") or "",
-                      "erro": info.get("erro") or "", "n": n, "total": ((c or 0) - (x or 0)) / 100, "devolvido": (x or 0) / 100})
+                      "erro": info.get("erro") or "", "n": n, "total": ((c or 0) - (x or 0)) / 100, "devolvido": (x or 0) / 100,
+                      "vezes": int(info.get("v") or 0), "brutas": info.get("b"), "colunas": info.get("cab") or "",
+                      "vazio": vazio_de(info) if s == "recebido" and not n else ""})
     return lista
 
 

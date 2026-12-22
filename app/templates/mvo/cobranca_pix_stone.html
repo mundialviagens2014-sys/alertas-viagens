@@ -22,7 +22,7 @@
       <li><a href="?dia={{ a.dia.isoformat() }}" class="{{ 'ativo' if a.dia == escolhido }}"{% if a.dia == escolhido %} aria-current="page"{% endif %}>
         <b>{{ a.dia.strftime('%d/%m') }}</b>
         <span class="ps-sit ps-{{ a.s or 'nada' }}">{{ a.situacao }}</span>
-        <small>{% if a.n %}{{ a.n }} Pix · {{ a.total|dinheiro }}{% elif a.erro %}{{ a.erro[:60] }}{% else %}sem Pix{% endif %}</small>
+        <small>{% if a.n %}{{ a.n }} Pix · {{ a.total|dinheiro }}{% elif a.erro %}{{ a.erro[:60] }}{% elif a.vazio == "nao_entendido" %}arquivo não entendido{% elif a.s == "recebido" %}veio vazio{% else %}sem Pix{% endif %}</small>
       </a></li>
       {% endfor %}
     </ul>
@@ -53,7 +53,22 @@
     </div>
     {% else %}
     {% set a = arquivos|selectattr('dia', 'equalto', escolhido)|first %}
-    <p style="margin:0">{% if a and a.s == 'recebido' %}O arquivo desse dia chegou sem nenhum Pix.{% elif a and a.erro %}O arquivo desse dia falhou: {{ a.erro }}{% else %}O arquivo desse dia ainda não chegou{% if a %} ({{ a.situacao }}){% endif %}.{% endif %}</p>
+    {% if a and a.s == 'recebido' and a.vazio == "nao_entendido" %}
+    <p class="aviso erro" style="margin-top:0">O arquivo desse dia chegou com <b>{{ a.brutas }} linha{{ 's' if a.brutas != 1 }}</b>, mas o MVO não achou os Pix nelas: a Stone mudou o formato do arquivo. Mande esta linha para quem cuida do MVO:</p>
+    <p><code class="selecionavel" style="overflow-wrap:anywhere">{{ a.colunas or "(sem cabeçalho)" }}</code></p>
+    {% elif a and a.s == 'recebido' %}
+    <p style="margin:0 0 .6rem"><b>A Stone mandou o arquivo desse dia vazio</b>{% if a.vazio == "sem_movimento" %} (só o cabeçalho, nenhuma linha){% endif %}{% if a.em %}, recebido em {{ a.em }}{% endif %}{% if a.vezes > 1 %}, já pedido {{ a.vezes }} vezes{% endif %}.</p>
+    <ul class="ajuda" style="margin-top:0">
+      <li><b>Pedido cedo demais:</b> o arquivo só fica completo depois das 5h da manhã seguinte. O MVO pede de novo sozinho, depois das 6h, o que chegou vazio; ou use o botão abaixo.</li>
+      <li><b>CNPJ diferente:</b> o arquivo é do CNPJ cadastrado em <a href="/cobrancas/recebimento#stone-arquivo">Contas de recebimento</a>. Se os Pix caem numa conta Stone de outro CNPJ (ou de CPF), ele vem vazio.</li>
+      <li><b>Pix que a Stone não põe neste arquivo:</b> se nesse dia entraram Pix na conta (confira no extrato da Stone) e o arquivo continua vazio depois de pedir de novo, esses Pix não fazem parte do arquivo de conciliação. Aí só a Stone resolve: pergunte ao atendimento por que o “arquivo de conciliação de Pix” vem vazio.</li>
+    </ul>
+    {% elif a and a.erro %}<p style="margin:0 0 .6rem">O arquivo desse dia falhou: {{ a.erro }}</p>
+    {% else %}<p style="margin:0 0 .6rem">O arquivo desse dia ainda não chegou{% if a %} ({{ a.situacao }}){% endif %}.</p>{% endif %}
+    {% if ligado and escolhido and (not a or a.s != 'pedido') %}
+    <form method="post" action="/cobrancas/recebimento/stone-arquivo"><input type="hidden" name="acao" value="pedir"><input type="hidden" name="dia" value="{{ escolhido.isoformat() }}">
+      <button class="btn">Pedir o arquivo de {{ escolhido.strftime('%d/%m') }} de novo</button></form>
+    {% endif %}
     {% endif %}
   </section>
 </div>
