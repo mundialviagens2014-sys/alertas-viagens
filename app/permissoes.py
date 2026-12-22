@@ -14,6 +14,7 @@ PERMISSOES: dict[str, str] = {
     "custos": "Ver custos, valores pagos, preços de compra e lucro, e usar a Venda de milhas",
     "senhas": "Ver login e senha das contas dos colaboradores e usar o Computador virtual (fica registrado)",
     "configurar": "Configurações: programas e preços, grupos do Telegram, WhatsApp, mensagens, importar planilhas",
+    "robo_milhas": "Configurar o robô de venda de milhas: ligar e pausar, preços e margens, horários, grupos, regras e faixas",
     "exportar": "Exportar as listas em planilha (fica registrado quem exportou)",
     "comissoes_equipe": "Comissões, metas e emissões de toda a equipe (os outros veem só as próprias)",
     "comissoes_definir": "Definir o percentual de comissão e a meta de cada pessoa",
@@ -28,6 +29,8 @@ PERMISSOES: dict[str, str] = {
 # essa barra lateral" — o Gestor passou a ver e alterar as emissões e comissões de toda a equipe, definir
 # percentuais e metas e cuidar da Equipe (sem mexer em Administradores). O Emissor registra emissões e altera só
 # as dele, sem ver custos; o Atendente fica só com os Alertas e o CRM.
+# Em 22/12/2026: "os gestores devem poder ter acesso as configurações do robô de milhas" — o robô ganhou a permissão
+# própria `robo_milhas` (Administrador e Gestor); o resto das Configurações continua só do Administrador.
 PAPEIS: dict[str, dict] = {
     "admin": {
         "nome": "Administrador",
@@ -38,7 +41,8 @@ PAPEIS: dict[str, dict] = {
     "gestor": {
         "nome": "Gestor",
         "descricao": "Tudo o que o Administrador faz (emissões e comissões de toda a equipe, metas, Equipe e acessos), "
-                     "menos mudar as Configurações e ver os Relatórios e o resumo da barra da direita. Não cria nem "
+                     "menos mudar as Configurações (as do robô de venda de milhas ele muda) e ver os Relatórios e o resumo da "
+                     "barra da direita. Não cria nem "
                      "altera Administradores e não libera pagamento de milhas com comprovante que não bate.",
         "permissoes": set(PERMISSOES) - {"configurar", "relatorios", "pagamentos_aprovar"},
     },

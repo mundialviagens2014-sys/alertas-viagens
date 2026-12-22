@@ -2,7 +2,7 @@
 {% block titulo %}Venda de milhas{% endblock %}
 {% block conteudo %}
 {% from "_blocos.html" import blocos_organizaveis with context %}
-{% set pode_mudar = pode(usuario, "configurar") %}
+{% set pode_mudar = pode(usuario, "robo_milhas") %}
 <div class="topo">
   <div>
     <h1>Venda de milhas</h1>

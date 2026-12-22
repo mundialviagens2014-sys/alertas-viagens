@@ -29,7 +29,7 @@ from ..web import Inteiro, avisar, destino_seguro, exigir, ip_de, render, voltar
 
 rotas = APIRouter()
 pode_ver = exigir("custos")
-pode_mudar = exigir("custos", "configurar")
+pode_mudar = exigir("custos", "robo_milhas")  # 22/12: o Gestor também configura o robô
 
 
 def _voltar_ao_programa(programa: str) -> object:

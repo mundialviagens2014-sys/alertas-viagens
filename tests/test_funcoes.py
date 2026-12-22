@@ -145,6 +145,22 @@ def test_gestor_faz_tudo_menos_configurar_relatorios_e_mexer_no_administrador(db
         assert "Edu Emissor" in comissoes
         inicio = site.get("/manager").text
         assert "COL001" in inicio
+        # 22/12: "os gestores devem poder ter acesso as configurações do robô de milhas" — vê os campos liberados,
+        # o botão Salvar, e salva (ligar o robô, margem, mensagem) e cria regra
+        from app.mvo import venda_milhas as vm
+        from app.models_mvo import RegraVendaMilhas
+        robo = site.get("/venda-milhas").text
+        assert '<button class="btn primario" form="precos">Salvar</button>' in robo and 'name="margem" type="number"' in robo
+        assert 'id="margem" name="margem" type="number" step="0.1" min="0" max="300" value="' in robo
+        assert 'style="max-width:120px" disabled' not in robo
+        r = site.post("/venda-milhas/configuracao", data={"ligado": "1", "margem": "17.5", "mensagem": "Temos por {preco}"})
+        assert r.status_code == 200
+        db.expire_all()
+        conf = vm.configuracao(db)
+        assert conf["ligado"] == "1" and float(conf["margem"]) == 17.5 and conf["mensagem"] == "Temos por {preco}"
+        assert site.post("/venda-milhas/regras", data={"programa": "Smiles", "acao": "nao_responde"}).status_code == 200
+        assert db.query(RegraVendaMilhas).filter_by(programa="Smiles").count() == 1
+        assert "robô de venda de milhas" in site.get("/equipe").text      # aparece no quadro das funções
         # não configura, não vê relatórios nem o resumo da barra da direita
         for caminho in ("/programas/novo", "/relatorios", "/relatorios/dados-brutos.xlsx", "/painel-admin", "/importar-manager"):
             assert site.get(caminho).status_code == 403, caminho
