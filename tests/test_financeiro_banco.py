@@ -180,6 +180,9 @@ def test_pelas_telas_configurar_o_inter_e_conferir_de_novo(db, base, monkeypatch
 
 # ---------------------------------------------------------------- Stone
 
+banco.STONE_BITS = 2048    # nos testes, chave menor (a de 4096 demora segundos para gerar)
+
+
 class StoneDeMentira:
     def __init__(self, publica_pem=None):
         self.publica_pem, self.pix, self.lista, self.pedidos = publica_pem, {}, [], []
@@ -192,7 +195,11 @@ class StoneDeMentira:
             assert corpo["client_assertion_type"] == "urn:ietf:params:oauth:client-assertion-type:jwt-bearer"
             assert self._jwt_ok(corpo["client_assertion"], corpo["client_id"])
             return httpx.Response(200, json={"access_token": "tok-stone", "expires_in": 900})
-        assert pedido.headers["Authorization"] == "Bearer tok-stone" and pedido.headers["x-stone-account-id"] == "conta-1"
+        assert pedido.headers["Authorization"] == "Bearer tok-stone"
+        if pedido.url.path == "/api/v1/accounts":
+            return httpx.Response(200, json=[{"id": "conta-1", "owner_name": "Mundial Exemplo", "branch_code": "1",
+                                              "account_code": "123456"}])
+        assert pedido.headers["x-stone-account-id"] == "conta-1"
         if pedido.url.path == "/api/v1/accounts/conta-1":
             return httpx.Response(200, json={"id": "conta-1"})
         if pedido.url.path.startswith("/api/v1/pix/E"):
@@ -214,7 +221,7 @@ class StoneDeMentira:
         claims = json.loads(b64(corpo))
         assert json.loads(b64(cabeca))["alg"] == "RS256"
         assert claims["aud"] == banco.STONE_AUD and claims["realm"] == "stone_bank"
-        assert claims["sub"] == claims["clientId"] == client_id and claims["exp"] > claims["iat"]
+        assert claims["sub"] == claims["clientId"] == claims["iss"] == client_id and claims["exp"] > claims["iat"]
         chave = serialization.load_pem_public_key(self.publica_pem.encode())
         chave.verify(b64(assinatura), f"{cabeca}.{corpo}".encode(), padding.PKCS1v15(), hashes.SHA256())
         return True
@@ -281,3 +288,39 @@ def test_tela_da_stone_gera_a_chave_e_mostra_a_publica(db, monkeypatch):
         site.post("/cobrancas/recebimento/stone", data={"acao": "desligar"})
         db.expire_all()
         assert not banco.configurado(db, "stone")
+
+
+def test_stone_consentimento_e_contas_liberadas(db, stone):
+    """22/12: a Stone não tem portal — manda formulário e Client ID; depois o titular autoriza pelo link (vale 2 h) e
+    o MVO lista as contas liberadas para escolher o ID."""
+    import base64
+    from urllib.parse import parse_qs, urlparse
+
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    link = banco.link_consentimento_stone(db, "https://mvo.exemplo.com/")
+    partes = urlparse(link)
+    q = {k: v[0] for k, v in parse_qs(partes.query).items()}
+    assert link.startswith("https://conta.stone.com.br/consentimento?") and q["client_id"] == "app-mvo" and q["type"] == "consent"
+    corpo = json.loads(base64.urlsafe_b64decode(q["jwt"].split(".")[1] + "=="))
+    assert corpo["type"] == "consent" and corpo["aud"] == "accounts-hubid@openbank.stone.com.br"
+    assert corpo["redirect_uri"] == "https://mvo.exemplo.com/cobrancas/recebimento/stone/consentimento"
+    assert corpo["session_metadata"] and 0 < corpo["exp"] - corpo["iat"] <= 7200 and corpo["iss"] == corpo["client_id"] == "app-mvo"
+    assert banco.contas_stone(db) == [{"id": "conta-1", "nome": "Mundial Exemplo", "numero": "1 123456"}]
+    db.commit()
+    with TestClient(app) as site:
+        assert site.post("/api/stone/openbank/aviso", json={"qualquer": "coisa"}).json() == {"ok": True}   # sem login
+        assert site.get("/cobrancas/recebimento/stone/consentimento?consent_result=approved",
+                        follow_redirects=False).status_code in (302, 303, 401, 403)                         # pede login
+        assert site.post("/login", data={"login": "admin", "senha": "admin123"}).status_code == 200
+        tela = site.get("/cobrancas/recebimento").text
+        assert "/cobrancas/recebimento/stone/consentimento</code>" in tela and "/api/stone/openbank/aviso</code>" in tela
+        assert "Autorizar na Stone" in tela and 'data-usar-conta="conta-1"' in tela and "portal de Open Banking" not in tela
+        r = site.post("/cobrancas/recebimento/stone", data={"acao": "consentir"}, follow_redirects=False)
+        assert r.status_code == 303 and r.headers["location"].startswith("https://conta.stone.com.br/consentimento?")
+        volta = site.get("/cobrancas/recebimento/stone/consentimento?consent_result=approved&resource_id=abc-123&session_metadata=x")
+        assert "Consentimento aprovado" in volta.text and "aprovado em" in volta.text
+        assert "recusado na Stone" in site.get("/cobrancas/recebimento/stone/consentimento?consent_result=ignored").text
+        assert "sem dizer o resultado" in site.get("/cobrancas/recebimento/stone/consentimento").text

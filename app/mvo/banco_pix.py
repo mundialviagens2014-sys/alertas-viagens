@@ -12,8 +12,11 @@ do banco, ou o campo "Banco" da conta). Comprovante sem conta reconhecida: pergu
 
 Inter (conta PJ): Internet Banking → Soluções para sua empresa → Nova integração → "Consultar Pix" (pix.read) →
 certificado (.crt) + chave (.key) + Client ID + Client Secret. Autorização OAuth com certificado (mTLS).
-Stone (conta PJ): aplicação no portal de Open Banking da Stone, com a chave PÚBLICA que o MVO gera aqui; a Stone dá o
-Client ID. Autorização: JWT assinado com a chave privada (RS256, client_assertion), realm "stone_bank".
+Stone (conta PJ): não há portal para criar a aplicação. Pede-se ao time da Stone a "integração com a API Open Banking
+(Stone Banking API)"; eles mandam um formulário que pede a chave PÚBLICA (o MVO gera aqui, RSA 4096), a URI de
+redirect e a URI de webhooks, e devolvem o Client ID por e-mail (docs.openbank.stone.com.br, guias "Token de acesso" e
+"Consentimento", lidas em 22/12/2026). Depois o dono da conta autoriza a aplicação pelo link de consentimento (vale
+2 h). Autorização: JWT assinado com a chave privada (RS256, client_assertion), realm "stone_bank".
 Stone pelo arquivo do dia ("stone_arquivo", app/mvo/stone_arquivo.py): chave da API de Conciliação do Portal Stone;
 a confirmação chega na manhã seguinte (até lá o comprovante fica "aguardando").
 """
@@ -44,10 +47,16 @@ INTER_BASE = "https://cdpj.partners.bancointer.com.br"
 STONE_BASE = "https://api.openbank.stone.com.br"
 STONE_TOKEN = "https://accounts.openbank.stone.com.br/auth/realms/stone_bank/protocol/openid-connect/token"
 STONE_AUD = "https://accounts.openbank.stone.com.br/auth/realms/stone_bank"
+STONE_CONSENTIMENTO = "https://conta.stone.com.br/consentimento"
+STONE_AUD_CONSENTIMENTO = "accounts-hubid@openbank.stone.com.br"
+STONE_BITS = 4096       # a documentação da Stone manda gerar a chave com 4096 bits
+STONE_REDIRECT = "/cobrancas/recebimento/stone/consentimento"   # a "URI de redirect" do formulário da Stone
+STONE_WEBHOOK = "/api/stone/openbank/aviso"                     # a "URI de webhooks" do formulário
 
 BANCOS = {"inter": "Banco Inter", "stone": "Stone", "stone_arquivo": "Stone"}
 CAMPOS = {"inter": ("client_id", "segredo", "certificado", "chave", "conta", "recebedor", "testado_em", "teste"),
-          "stone": ("client_id", "chave", "publica", "conta", "recebedor", "testado_em", "teste")}
+          "stone": ("client_id", "chave", "publica", "conta", "recebedor", "testado_em", "teste", "consentimento",
+                    "contas")}
 AVISO_FALSO = ("Pode ser comprovante falso, Pix devolvido ou pagamento para outra conta: confira no extrato antes de "
                "confirmar.")
 
@@ -160,7 +169,7 @@ def gerar_chave_stone(db: Session) -> str:
     from cryptography.hazmat.primitives import serialization
     from cryptography.hazmat.primitives.asymmetric import rsa
 
-    privada = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    privada = rsa.generate_private_key(public_exponent=65537, key_size=STONE_BITS)
     pem_privada = privada.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
                                         serialization.NoEncryption()).decode()
     pem_publica = privada.public_key().public_bytes(serialization.Encoding.PEM,
@@ -169,6 +178,74 @@ def gerar_chave_stone(db: Session) -> str:
     novo = dict(atual, chave=cifrar(pem_privada), publica=pem_publica)
     _salvar(db, "stone", novo, atual)
     return pem_publica
+
+
+def link_consentimento_stone(db: Session, site: str) -> str:
+    """O endereço em que o dono da conta Stone autoriza a aplicação do MVO (vale 2 horas). `site` é o endereço do
+    MVO: a volta tem de ser a mesma "URI de redirect" informada à Stone no formulário."""
+    from urllib.parse import urlencode
+
+    c = ler_config(db, "stone")
+    if not (c["client_id"] and c["chave"]):
+        raise ErroBanco("Antes do consentimento, gere a chave e salve o Client ID que a Stone mandou.")
+    agora = int(time.time())
+    corpo = {"type": "consent", "client_id": c["client_id"], "iss": c["client_id"],
+             "redirect_uri": site.rstrip("/") + STONE_REDIRECT, "session_metadata": {"origem": "mvo"},
+             "iat": agora, "nbf": agora, "exp": agora + 2 * 3600 - 60, "jti": uuid.uuid4().hex,
+             "aud": STONE_AUD_CONSENTIMENTO}
+    jwt = _jwt_stone(c["client_id"], decifrar(c["chave"]) or "", corpo)
+    return STONE_CONSENTIMENTO + "?" + urlencode({"type": "consent", "client_id": c["client_id"], "jwt": jwt})
+
+
+RESULTADOS_CONSENTIMENTO = {"approved": "aprovado", "already_granted": "já estava aprovado", "ignored": "recusado"}
+
+
+def gravar_consentimento_stone(db: Session, resultado: str, recurso: str = "") -> str:
+    """Guarda como voltou o consentimento (aprovado, recusado…) e devolve o texto para o Administrador."""
+    nome = RESULTADOS_CONSENTIMENTO.get(resultado)
+    if nome is None:
+        raise ErroBanco("A Stone voltou sem dizer o resultado do consentimento. Tente de novo pelo botão.")
+    c = ler_config(db, "stone")
+    recurso = re.sub(r"[^A-Za-z0-9:_-]", "", recurso or "")[:80]
+    c["consentimento"] = f"{nome} em {datetime.now():%d/%m/%Y %H:%M}" + (f" (recurso {recurso})" if recurso else "")
+    gravar_estado(db, _chave_config("stone"), json.dumps(c, ensure_ascii=False))
+    return c["consentimento"]
+
+
+def contas_stone(db: Session, transporte: httpx.BaseTransport | None = None) -> list[dict]:
+    """As contas que a aplicação do MVO pode ver na Stone (depois do consentimento), para o Administrador escolher o
+    ID da conta sem precisar pedir à Stone. Guarda a lista para a tela."""
+    c = ler_config(db, "stone")
+    if not (c["client_id"] and c["chave"]):
+        raise ErroBanco("Gere a chave e salve o Client ID que a Stone mandou.")
+
+    def fazer(cliente: _Cliente) -> list[dict]:
+        r = cliente.get("/api/v1/accounts")
+        if r.status_code >= 300:
+            raise ErroBanco(f"A Stone respondeu {r.status_code} ao listar as contas ({_erro_de(r)}). Se o consentimento "
+                            "ainda não foi dado, faça primeiro o consentimento.")
+        dados = r.json()
+        lista = dados if isinstance(dados, list) else (dados.get("data") or dados.get("accounts") or [])
+        saida = []
+        for a in lista if isinstance(lista, list) else []:
+            if isinstance(a, dict) and a.get("id"):
+                saida.append({"id": str(a["id"])[:60], "nome": str(a.get("owner_name") or a.get("name") or "")[:80],
+                              "numero": " ".join(str(x) for x in (a.get("branch_code"), a.get("account_code")) if x)[:30]})
+        return saida
+
+    contas = _falar(db, "stone", transporte, fazer)
+    c = ler_config(db, "stone")
+    c["contas"] = json.dumps(contas, ensure_ascii=False)
+    gravar_estado(db, _chave_config("stone"), json.dumps(c, ensure_ascii=False))
+    return contas
+
+
+def contas_guardadas_stone(db: Session) -> list[dict]:
+    try:
+        lista = json.loads(ler_config(db, "stone")["contas"] or "[]")
+    except ValueError:
+        return []
+    return [c for c in lista if isinstance(c, dict) and c.get("id")] if isinstance(lista, list) else []
 
 
 def desligar(db: Session, qual: str = "inter") -> None:
@@ -185,20 +262,21 @@ def _b64(dados: bytes) -> str:
     return base64.urlsafe_b64encode(dados).rstrip(b"=").decode()
 
 
-def _jwt_stone(client_id: str, pem_privada: str) -> str:
+def _jwt_stone(client_id: str, pem_privada: str, corpo: dict | None = None) -> str:
+    """O JWT assinado com a chave do MVO: o da autorização (padrão) ou outro corpo (o do link de consentimento)."""
     from cryptography.hazmat.primitives import hashes, serialization
     from cryptography.hazmat.primitives.asymmetric import padding
 
     agora = int(time.time())
     cabeca = {"alg": "RS256", "typ": "JWT"}
-    corpo = {"exp": agora + 900, "nbf": agora, "iat": agora, "aud": STONE_AUD, "realm": "stone_bank",
-             "sub": client_id, "clientId": client_id, "jti": uuid.uuid4().hex}
+    corpo = corpo or {"exp": agora + 900, "nbf": agora, "iat": agora, "aud": STONE_AUD, "realm": "stone_bank",
+                      "sub": client_id, "clientId": client_id, "iss": client_id, "jti": uuid.uuid4().hex}
     assinar = (_b64(json.dumps(cabeca, separators=(",", ":")).encode()) + "."
                + _b64(json.dumps(corpo, separators=(",", ":")).encode()))
     try:
         chave = serialization.load_pem_private_key(pem_privada.encode(), password=None)
     except (ValueError, TypeError) as falha:
-        raise ErroBanco("A chave da Stone guardada no MVO não abriu: gere outra e cadastre a nova no portal.") from falha
+        raise ErroBanco("A chave da Stone guardada no MVO não abriu: gere outra e mande a nova para a Stone.") from falha
     return assinar + "." + _b64(chave.sign(assinar.encode(), padding.PKCS1v15(), hashes.SHA256()))
 
 
@@ -260,7 +338,7 @@ class _Cliente:
         if r.status_code in (400, 401, 403):
             raise ErroBanco(f"{nome} recusou a autorização: confira o Client ID"
                             + (" e o Client Secret (e se a integração tem “Consultar Pix”)." if self.qual == "inter"
-                               else " e se a chave pública do MVO foi cadastrada na aplicação da Stone."))
+                               else " e se a chave pública que a Stone cadastrou é a que está nesta tela."))
         if r.status_code >= 300:
             raise ErroBanco(f"{nome} respondeu {r.status_code} ao pedir a autorização.")
         corpo = r.json()
@@ -272,7 +350,7 @@ class _Cliente:
             c = {"Authorization": "Bearer " + self.token()}
             if self.qual == "inter" and self.config["conta"]:
                 c["x-conta-corrente"] = self.config["conta"]
-            if self.qual == "stone":
+            if self.qual == "stone" and self.config["conta"]:
                 c["x-stone-account-id"] = self.config["conta"]
             return c
 
@@ -299,7 +377,7 @@ def testar(db: Session, qual: str = "inter", transporte: httpx.BaseTransport | N
     """Pede a autorização e uma consulta simples. Devolve o texto para o Administrador (e guarda o resultado)."""
     if not configurado(db, qual):
         raise ErroBanco("Preencha o Client ID, o Client Secret, o certificado e a chave." if qual == "inter" else
-                        "Gere a chave, cadastre a pública na Stone e preencha o Client ID e o ID da conta.")
+                        "Gere a chave, mande a pública para a Stone e preencha o Client ID e o ID da conta.")
     hoje = datetime.now()
 
     def fazer(cliente: _Cliente) -> str:

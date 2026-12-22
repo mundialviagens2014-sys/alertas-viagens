@@ -7,7 +7,7 @@ from datetime import date, datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import HTMLResponse, JSONResponse, Response
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
@@ -115,6 +115,9 @@ def tela_recebimento(request: Request, db: Session = Depends(get_db), usuario: U
         r = config["recebedores"][0]
         exemplo = pix.copia_e_cola(r.chave, r.titular, r.cidade, 1.0, "MVOTESTE")
     return render(request, "mvo/cobranca_recebimento.html", usuario, pagina="cobrancas", config=config,
+                  stone_contas=banco_pix.contas_guardadas_stone(db),
+                  stone_redirect=_endereco_do_mvo(request) + banco_pix.STONE_REDIRECT,
+                  stone_webhook=_endereco_do_mvo(request) + banco_pix.STONE_WEBHOOK,
                   tipos_chave=pix.TIPOS_CHAVE, vazias=max(1, 3 - len(config["recebedores"])), exemplo=exemplo,
                   whatsapp=whatsapp_agencia(db), inter=banco_pix.ler_config(db), inter_ligado=banco_pix.configurado(db, "inter"),
                   stone=banco_pix.ler_config(db, "stone"), stone_ligado=banco_pix.configurado(db, "stone"),
@@ -192,11 +195,31 @@ async def salvar_stone(request: Request, db: Session = Depends(get_db), usuario:
         db.commit()
         avisar(request, "Stone desligada: os comprovantes da Stone não são mais conferidos no banco.", "alerta")
         return voltar("/cobrancas/recebimento#stone")
+    if acao == "consentir":   # abre a página da Stone em que o dono da conta autoriza o MVO (o link vale 2 horas)
+        try:
+            link = banco_pix.link_consentimento_stone(db, _endereco_do_mvo(request))
+        except banco_pix.ErroBanco as erro:
+            avisar(request, str(erro), "erro")
+            return voltar("/cobrancas/recebimento#stone")
+        registrar(db, usuario, "financeiro_banco_config", "banco:stone", "Consentimento da Stone pedido", ip_de(request))
+        db.commit()
+        return RedirectResponse(link, status_code=303)
+    if acao == "contas":
+        try:
+            contas = banco_pix.contas_stone(db)
+            db.commit()
+            avisar(request, f"A Stone mostrou {len(contas)} conta{'s' if len(contas) != 1 else ''}: escolha o ID abaixo e salve."
+                   if contas else "A Stone respondeu, mas sem nenhuma conta: falta o consentimento do dono da conta.",
+                   "ok" if contas else "alerta")
+        except banco_pix.ErroBanco as erro:
+            db.commit()
+            avisar(request, str(erro), "erro")
+        return voltar("/cobrancas/recebimento#stone")
     if acao == "gerar":
         banco_pix.gerar_chave_stone(db)
         registrar(db, usuario, "financeiro_banco_config", "banco:stone", "Chave da Stone gerada", ip_de(request))
         db.commit()
-        avisar(request, "Chave gerada. Copie a chave pública abaixo e cadastre na aplicação do portal da Stone.")
+        avisar(request, "Chave gerada. Copie a chave pública abaixo e mande para a Stone no formulário de integração.")
         return voltar("/cobrancas/recebimento#stone")
     try:
         banco_pix.gravar_config_stone(db, str(form.get("client_id") or ""), str(form.get("conta") or ""),
@@ -211,6 +234,39 @@ async def salvar_stone(request: Request, db: Session = Depends(get_db), usuario:
         db.commit()
         avisar(request, str(erro), "erro")
     return voltar("/cobrancas/recebimento#stone")
+
+
+@rotas.get("/cobrancas/recebimento/stone/consentimento")
+def volta_do_consentimento_stone(request: Request, consent_result: str = "", resource_id: str = "",
+                                 db: Session = Depends(get_db), usuario: Usuario = Depends(pode_configurar)):
+    """A volta da página de consentimento da Stone (a "URI de redirect" do formulário)."""
+    try:
+        texto = banco_pix.gravar_consentimento_stone(db, consent_result, resource_id)
+    except banco_pix.ErroBanco as erro:
+        avisar(request, str(erro), "erro")
+        return voltar("/cobrancas/recebimento#stone")
+    registrar(db, usuario, "financeiro_banco_config", "banco:stone", f"Consentimento da Stone: {texto}"[:300], ip_de(request))
+    db.commit()
+    if consent_result == "ignored":
+        avisar(request, "O consentimento foi recusado na Stone: sem ele o MVO não consegue ver a conta.", "alerta")
+        return voltar("/cobrancas/recebimento#stone")
+    try:      # já busca as contas liberadas, para escolher o ID
+        contas = banco_pix.contas_stone(db)
+        db.commit()
+        avisar(request, f"Consentimento {texto.split(' em ')[0]}. " + (
+            f"A Stone mostrou {len(contas)} conta{'s' if len(contas) != 1 else ''}: escolha o ID abaixo e salve." if contas
+            else "Agora preencha o ID da conta e clique em Salvar e testar."))
+    except banco_pix.ErroBanco as erro:
+        db.commit()
+        avisar(request, f"Consentimento {texto.split(' em ')[0]}, mas não deu para listar as contas: {erro}", "alerta")
+    return voltar("/cobrancas/recebimento#stone")
+
+
+@rotas.post("/api/stone/openbank/aviso")
+async def aviso_openbank_stone(request: Request):
+    """A "URI de webhooks" que o formulário da Stone pede. O MVO não usa esses avisos (vêm cifrados e ele pergunta à
+    Stone quando precisa): só responde que recebeu, sem guardar nada."""
+    return {"ok": True}
 
 
 def _endereco_do_mvo(request: Request) -> str:
