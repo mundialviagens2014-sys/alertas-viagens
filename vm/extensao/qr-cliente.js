@@ -22,9 +22,11 @@
   function lerPixels(fonte, w, h) {
     const lado = Math.min(480, Math.max(w, h));
     const k = lado / Math.max(w, h);
-    tela.width = Math.max(1, Math.round(w * k)); tela.height = Math.max(1, Math.round(h * k));
+    // margem branca em volta: o QR da Unico vem colado na borda, e sem margem o jsQR não acha o QR
+    const m = Math.round(lado * 0.1), lw = Math.max(1, Math.round(w * k)), lh = Math.max(1, Math.round(h * k));
+    tela.width = lw + 2 * m; tela.height = lh + 2 * m;
     ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, tela.width, tela.height);
-    ctx.drawImage(fonte, 0, 0, tela.width, tela.height);
+    ctx.drawImage(fonte, m, m, lw, lh);
     const img = ctx.getImageData(0, 0, tela.width, tela.height);   // imagem de outro site: lança (fica de fora)
     const r = window.jsQR && window.jsQR(img.data, img.width, img.height, { inversionAttempts: "attemptBoth" });
     return r ? r.data : "";

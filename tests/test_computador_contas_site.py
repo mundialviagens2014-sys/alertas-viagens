@@ -129,6 +129,15 @@ def test_extensao_sem_camera_e_qr_do_cliente_em_todos_os_sites():
     assert qr["all_frames"] and qr["matches"] == ["https://*/*"]
     texto = (VM / "extensao" / "sem-camera.js").read_text(encoding="utf-8")
     assert "videoinput" in texto and "NotFoundError" in texto
+    # 22/12: o reconhecimento da Smiles é da Unico, que só mostra o QR no Opera ("OPR"): nos quadros dela, e só neles,
+    # o navegador se apresenta como Opera
+    unico = scripts[("biometria-qr.js",)]
+    assert unico["world"] == "MAIN" and unico["run_at"] == "document_start" and unico["all_frames"]
+    assert set(unico["matches"]) == {"https://*.unico.app/*", "https://*.unico.io/*"}
+    opera = (VM / "extensao" / "biometria-qr.js").read_text(encoding="utf-8")
+    assert '" OPR/"' in opera and "userAgentData" in opera
+    # o QR da Unico vem sem margem branca: a leitura põe a margem
+    assert "margem" in (VM / "extensao" / "qr-cliente.js").read_text(encoding="utf-8")
     # todo arquivo da extensão é baixado pelos dois instaladores
     arquivos = {f for s in manifesto["content_scripts"] for f in s["js"]}
     for instalador in ("instalar.sh", "mac/instalar.sh"):

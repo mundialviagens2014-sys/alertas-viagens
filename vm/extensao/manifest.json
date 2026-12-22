@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "MVO no computador virtual",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "Contas dos programas nos sites das companhias, o envio da reserva ao MVO e o link do QR Code (reconhecimento facial) para o cliente.",
   "icons": {
     "48": "icone.png",
@@ -69,6 +69,19 @@
       ],
       "js": [
         "sem-camera.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": true,
+      "match_origin_as_fallback": true,
+      "world": "MAIN"
+    },
+    {
+      "matches": [
+        "https://*.unico.app/*",
+        "https://*.unico.io/*"
+      ],
+      "js": [
+        "biometria-qr.js"
       ],
       "run_at": "document_start",
       "all_frames": true,
