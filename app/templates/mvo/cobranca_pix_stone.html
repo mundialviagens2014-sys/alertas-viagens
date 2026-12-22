@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% block titulo %}Pix recebidos na Stone{% endblock %}
+{% block conteudo %}
+<div class="topo">
+  <div>
+    <h1>Pix recebidos na Stone</h1>
+    <p class="sub">Os arquivos que a Stone manda todo dia de manhã com os Pix do dia anterior. É com eles que o MVO confere os comprovantes.</p>
+  </div>
+  <div class="acoes"><a class="btn" href="/cobrancas">‹ Cobranças</a><a class="btn" href="/cobrancas/recebimento#stone-arquivo">Configurar a Stone</a></div>
+</div>
+
+{% if not arquivos %}
+<section class="cartao">
+  <p style="margin:0">{% if ligado %}Ainda não chegou nenhum arquivo da Stone. O primeiro chega na manhã seguinte ao ligar (ou use <a href="/cobrancas/recebimento#stone-arquivo">Pedir o arquivo de ontem agora</a>).{% else %}A Stone não está ligada. Ligue em <a href="/cobrancas/recebimento#stone-arquivo">Contas de recebimento → Conferir os Pix da Stone</a>.{% endif %}</p>
+</section>
+{% else %}
+<div class="ps-grade">
+  <section class="cartao ps-dias">
+    <h2>Arquivos</h2>
+    <ul>
+      {% for a in arquivos %}
+      <li><a href="?dia={{ a.dia.isoformat() }}" class="{{ 'ativo' if a.dia == escolhido }}"{% if a.dia == escolhido %} aria-current="page"{% endif %}>
+        <b>{{ a.dia.strftime('%d/%m') }}</b>
+        <span class="ps-sit ps-{{ a.s or 'nada' }}">{{ a.situacao }}</span>
+        <small>{% if a.n %}{{ a.n }} Pix · {{ a.total|dinheiro }}{% elif a.erro %}{{ a.erro[:60] }}{% else %}sem Pix{% endif %}</small>
+      </a></li>
+      {% endfor %}
+    </ul>
+  </section>
+
+  <section class="cartao ps-lista">
+    <div class="ps-cab">
+      <h2>{{ escolhido.strftime('%d/%m/%Y') }}</h2>
+      {% if pixes %}<a class="btn" href="?dia={{ escolhido.isoformat() }}&formato=csv">Baixar planilha</a>{% endif %}
+    </div>
+    {% if pixes %}
+    <p class="ajuda" style="margin-top:0">{{ pixes|length }} Pix · total {{ total|dinheiro }}{% set sem = pixes|rejectattr('recebimento')|list|length %}{% if sem %} · {{ sem }} sem comprovante no MVO{% endif %}</p>
+    <div style="overflow-x:auto">
+    <table class="tabela">
+      <thead><tr><th>Hora</th><th>Quem pagou</th><th class="num">Valor</th><th>Comprovante no MVO</th><th>Identificador</th></tr></thead>
+      <tbody>
+      {% for p in pixes %}
+      <tr>
+        <td>{{ p.hora }}</td>
+        <td>{{ p.pagador or '—' }}</td>
+        <td class="num">{{ p.valor|dinheiro }}{% if p.devolvido %}<br><small style="color:var(--erro)">devolvido {{ p.devolvido|dinheiro }}</small>{% endif %}</td>
+        <td>{% if p.recebimento %}<a href="/financeiro/recebimentos/{{ p.recebimento.id }}">{{ p.recebimento.devedor_nome }}</a>{% else %}<span class="muted">nenhum</span>{% endif %}</td>
+        <td><code class="ps-e2e" title="{{ p.e2e }}">{{ p.e2e }}</code></td>
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    </div>
+    {% else %}
+    {% set a = arquivos|selectattr('dia', 'equalto', escolhido)|first %}
+    <p style="margin:0">{% if a and a.s == 'recebido' %}O arquivo desse dia chegou sem nenhum Pix.{% elif a and a.erro %}O arquivo desse dia falhou: {{ a.erro }}{% else %}O arquivo desse dia ainda não chegou{% if a %} ({{ a.situacao }}){% endif %}.{% endif %}</p>
+    {% endif %}
+  </section>
+</div>
+{% endif %}
+{% endblock %}

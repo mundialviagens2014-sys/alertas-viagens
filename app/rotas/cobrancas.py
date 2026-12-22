@@ -121,6 +121,33 @@ def tela_recebimento(request: Request, db: Session = Depends(get_db), usuario: U
                   stone_arq=stone_arquivo.ler_config(db), stone_arq_ligado=stone_arquivo.configurado(db))
 
 
+@rotas.get("/cobrancas/pix-stone", response_class=HTMLResponse)
+def tela_pix_stone(request: Request, dia: str = "", formato: str = "", db: Session = Depends(get_db),
+                   usuario: Usuario = Depends(pode_configurar)):
+    """Os arquivos que a Stone mandou (API de Conciliação): escolhe o dia e vê cada Pix que entrou."""
+    lista = stone_arquivo.arquivos(db)
+    escolhido = ler_data(dia) if dia else None
+    if escolhido is None:
+        escolhido = next((a["dia"] for a in lista if a["n"]), lista[0]["dia"] if lista else None)
+    pixes = stone_arquivo.pix_do_dia(db, escolhido) if escolhido else []
+    if formato == "csv" and escolhido:
+        import csv
+        import io
+        saida = io.StringIO()
+        w = csv.writer(saida, delimiter=";")
+        w.writerow(["Hora", "Pagador", "Valor", "Devolvido", "Identificador (E2E)", "Comprovante no MVO"])
+        for p in pixes:
+            r = p["recebimento"]
+            w.writerow([p["hora"], p["pagador"], f"{p['valor']:.2f}".replace(".", ","),
+                        f"{p['devolvido']:.2f}".replace(".", ","), p["e2e"], r.devedor_nome if r else ""])
+        nome = f"pix-stone-{escolhido.isoformat()}.csv"
+        return Response("\ufeff" + saida.getvalue(), media_type="text/csv; charset=utf-8",
+                        headers={"Content-Disposition": f'attachment; filename="{nome}"'})
+    return render(request, "mvo/cobranca_pix_stone.html", usuario, pagina="cobrancas", arquivos=lista,
+                  escolhido=escolhido, pixes=pixes, ligado=stone_arquivo.configurado(db),
+                  total=sum(p["valor"] - p["devolvido"] for p in pixes))
+
+
 async def _texto_do_arquivo(form, campo: str) -> str:
     arquivo = form.get(campo)
     if arquivo is None or not hasattr(arquivo, "read"):

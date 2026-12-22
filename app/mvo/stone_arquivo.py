@@ -359,6 +359,56 @@ def reconferir_aguardando(db: Session) -> int:
 
 # ---------------------------------------------------------------- conferir um comprovante
 
+SITUACOES_DIA = {"recebido": "recebido", "pedido": "pedido, esperando a Stone", "esperando": "na fila", "erro": "falhou"}
+
+
+def arquivos(db: Session, hoje: date | None = None, quantos: int = 45) -> list[dict]:
+    """Os arquivos dos últimos dias, o mais novo primeiro: situação do pedido, quantos Pix e o total recebido."""
+    from sqlalchemy import func
+
+    from ..models_mvo import PixStone
+
+    hoje = hoje or date.today()
+    desde = hoje - timedelta(days=quantos)
+    soma = {d: (n, c, x) for d, n, c, x in db.execute(
+        select(PixStone.dia, func.count(PixStone.id), func.sum(PixStone.centavos), func.sum(PixStone.cancelado))
+        .where(PixStone.dia >= desde).group_by(PixStone.dia))}
+    dias = {date.fromisoformat(k): v for k, v in ler_config(db)["dias"].items() if k >= desde.isoformat()}
+    lista = []
+    for d in sorted(set(dias) | set(soma), reverse=True):
+        info, (n, c, x) = dias.get(d) or {}, soma.get(d, (0, 0, 0))
+        s = info.get("s") or ("recebido" if n else "")
+        lista.append({"dia": d, "s": s, "situacao": SITUACOES_DIA.get(s, s or "—"), "em": info.get("em") or "",
+                      "erro": info.get("erro") or "", "n": n, "total": ((c or 0) - (x or 0)) / 100, "devolvido": (x or 0) / 100})
+    return lista
+
+
+def pix_do_dia(db: Session, dia: date) -> list[dict]:
+    """Cada Pix do arquivo de um dia, com o comprovante do MVO que usou esse Pix (se algum usou)."""
+    from ..models_mvo import PixStone, Recebimento
+
+    lista = db.scalars(select(PixStone).where(PixStone.dia == dia).order_by(PixStone.horario, PixStone.id)).all()
+    usados = {}
+    if lista:
+        for r in db.scalars(select(Recebimento).where(Recebimento.id_transacao.in_([p.e2e for p in lista]))):
+            usados.setdefault(r.id_transacao, r)
+    return [{"e2e": p.e2e, "valor": p.centavos / 100, "devolvido": p.cancelado / 100, "pagador": p.pagador or "",
+             "hora": _hora(p.horario), "recebimento": usados.get(p.e2e)} for p in lista]
+
+
+def _hora(horario: str | None) -> str:
+    """O horário do arquivo vem em UTC ("2026-12-21T14:03:11Z"): mostra o de Brasília."""
+    if not horario:
+        return ""
+    try:
+        h = datetime.fromisoformat(horario.replace("Z", "+00:00"))
+    except ValueError:
+        return horario[:16]
+    if h.tzinfo is not None:
+        h = (h - timedelta(hours=3)).replace(tzinfo=None)
+    return h.strftime("%H:%M")
+
+
 def conferir(db: Session, alvo: str, valor: float | None, dia: date | None):
     """Procura o Pix nos arquivos já recebidos. Não achou e o arquivo do dia ainda não chegou: "aguardando"."""
     from ..models_mvo import PixStone

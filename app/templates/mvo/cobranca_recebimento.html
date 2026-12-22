@@ -103,6 +103,7 @@
     </div>
     {% if stone_arq.testado_em %}<p class="aviso {{ 'alerta' if stone_arq.teste.startswith('Falhou') else 'ok' }}">Último teste ({{ stone_arq.testado_em }}): {{ stone_arq.teste }}</p>{% endif %}
     {% if stone_arq.dias %}
+    <p style="margin:.5rem 0"><a class="btn" href="/cobrancas/pix-stone">Ver os arquivos recebidos da Stone</a></p>
     <details style="margin:.5rem 0"><summary>Arquivos da Stone (últimos dias)</summary>
       <ul class="ajuda">{% for dia, d in stone_arq.dias|dictsort|reverse %}{% if loop.index <= 10 %}
         <li>{{ dia[8:10] }}/{{ dia[5:7] }}: {{ {"recebido": "recebido", "pedido": "pedido, esperando a Stone", "esperando": "na fila", "erro": "falhou"}.get(d.s, d.s) }}{% if d.n is defined %} ({{ d.n }} Pix){% endif %}{% if d.erro %}: {{ d.erro }}{% endif %} · {{ d.em }}</li>

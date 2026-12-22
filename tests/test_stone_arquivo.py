@@ -205,3 +205,35 @@ def test_pela_tela_ligar_cadastra_o_aviso_e_pede_o_arquivo(db, monkeypatch, ston
         site.post("/cobrancas/recebimento/stone-arquivo", data={"acao": "desligar"})
         db.expire_all()
         assert not sa.configurado(db)
+
+
+def test_tela_dos_arquivos_recebidos_da_stone(db):
+    """22/12: em Cobranças, ver os arquivos que a Stone mandou e cada Pix de um dia (com o comprovante que o usou)."""
+    from datetime import date
+
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+    from app.models_mvo import PixStone, Recebimento
+
+    dia = date(2026, 12, 21)
+    db.add_all([PixStone(e2e="E1", dia=dia, centavos=50000, cancelado=0, horario="2026-12-21T14:03:11Z", pagador="AGENCIA SOL"),
+                PixStone(e2e="E2", dia=dia, centavos=12000, cancelado=2000, horario="2026-12-21T16:10:00Z", pagador="JOSE")])
+    db.add(Recebimento(devedor="a:1", devedor_nome="Agência Sol", valor=500, data=dia, arquivo=b"x", impressao="h1",
+                       id_transacao="E1", status="ativo"))
+    sa._marcar_dia(db, dia, "recebido", 2)
+    sa._marcar_dia(db, date(2026, 12, 20), "erro", erro="A Stone recusou")
+    db.commit()
+    lista = sa.arquivos(db, hoje=date(2026, 12, 22))
+    assert [a["dia"] for a in lista] == [dia, date(2026, 12, 20)]
+    assert lista[0]["n"] == 2 and lista[0]["total"] == 600 and lista[1]["situacao"] == "falhou"
+    with TestClient(app) as site:
+        assert site.post("/login", data={"login": "admin", "senha": "admin123"}).status_code == 200
+        assert "Pix recebidos na Stone" in site.get("/cobrancas").text
+        r = site.get("/cobrancas/pix-stone")
+        assert r.status_code == 200 and "21/12/2026" in r.text
+        assert "11:03" in r.text and "AGENCIA SOL" in r.text and "Agência Sol" in r.text and "1 sem comprovante" in r.text
+        assert "devolvido" in r.text
+        assert "A Stone recusou" in site.get("/cobrancas/pix-stone?dia=2026-12-20").text
+        csv = site.get("/cobrancas/pix-stone?dia=2026-12-21&formato=csv")
+        assert csv.headers["content-type"].startswith("text/csv") and "JOSE;120,00;20,00;E2" in csv.text
