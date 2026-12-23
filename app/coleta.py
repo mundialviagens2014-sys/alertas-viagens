@@ -251,6 +251,16 @@ def _inter_extrato() -> int:
     return novas
 
 
+def _reconferir_pix() -> int:
+    """De 15 em 15 minutos: os comprovantes das últimas 24 horas que o banco ainda não tinha achado."""
+    from .mvo import financeiro
+
+    with SessionLocal() as db:
+        achados = financeiro.reconferir_recentes(db)
+        db.commit()
+    return achados
+
+
 def iniciar_agendador():
     """Agenda as coletas dentro do processo do site (COLETA_AUTOMATICA=true)."""
     from apscheduler.schedulers.background import BackgroundScheduler
@@ -284,6 +294,7 @@ def iniciar_agendador():
     # Pix da Stone (API de Conciliação): o arquivo do dia anterior fica pronto depois das 3h; tenta de hora em hora
     agendador.add_job(_stone_arquivos, "cron", hour="3-12", minute=20, id="stone_pix", max_instances=1, coalesce=True)
     agendador.add_job(_inter_extrato, "cron", hour="6,12,18", minute=40, id="inter_extrato", max_instances=1, coalesce=True)
+    agendador.add_job(_reconferir_pix, "interval", minutes=15, id="reconferir_pix", max_instances=1, coalesce=True)
     agendador.start()
     global _agendador
     _agendador = agendador

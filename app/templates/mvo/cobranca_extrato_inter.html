@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% block titulo %}Extrato do Banco Inter{% endblock %}
+{% block conteudo %}
+<div class="topo">
+  <div>
+    <h1>Extrato do Banco Inter</h1>
+    <p class="sub">As entradas e saídas da conta, buscadas na hora pela integração. É neste extrato que o MVO procura o Pix dos comprovantes.</p>
+  </div>
+  <div class="acoes"><a class="btn" href="/cobrancas">‹ Cobranças</a><a class="btn" href="/cobrancas/recebimento#banco">Configurar o Inter</a></div>
+</div>
+
+{% if erro %}
+<section class="cartao">
+  <p class="aviso erro" style="margin:0">{{ erro }}</p>
+  {% if ligado %}<p style="margin:.8rem 0 0"><a class="btn" href="?dia={{ escolhido.isoformat() }}&atualizar=1">Tentar de novo</a></p>{% endif %}
+</section>
+{% else %}
+<div class="ps-grade">
+  <section class="cartao ps-dias">
+    <h2>Dias</h2>
+    <ul>
+      {% for a in dias %}
+      <li><a href="?dia={{ a.dia.isoformat() }}&ate={{ fim.isoformat() }}{% if ver != 'tudo' %}&ver={{ ver }}{% endif %}" class="{{ 'ativo' if a.dia == escolhido }}"{% if a.dia == escolhido %} aria-current="page"{% endif %}>
+        <b>{{ a.dia.strftime('%d/%m') }}</b>
+        <span class="ps-sit">{% if a.n %}{{ a.n }} lançamento{{ 's' if a.n != 1 }}{% else %}<span class="muted">nada</span>{% endif %}</span>
+        {% if a.n %}<small>{% if a.entradas %}entrou {{ a.entradas|dinheiro }}{% endif %}{% if a.entradas and a.saidas %} · {% endif %}{% if a.saidas %}saiu {{ a.saidas|dinheiro }}{% endif %}</small>{% endif %}
+      </a></li>
+      {% endfor %}
+    </ul>
+    <p class="ei-nav"><a href="?ate={{ antes.isoformat() }}">‹ Dias anteriores</a>{% if fim < hoje %}<a href="?ate={{ depois.isoformat() }}">Mais recentes ›</a>{% endif %}</p>
+  </section>
+
+  <section class="cartao ps-lista">
+    <div class="ps-cab">
+      <h2>{{ escolhido.strftime('%d/%m/%Y') }}</h2>
+      <div class="acoes">
+        <a class="btn" href="?dia={{ escolhido.isoformat() }}&ate={{ fim.isoformat() }}{% if ver != 'tudo' %}&ver={{ ver }}{% endif %}&atualizar=1">Atualizar</a>
+        {% if lista %}<a class="btn" href="?dia={{ escolhido.isoformat() }}&ate={{ fim.isoformat() }}&ver={{ ver }}&formato=csv">Baixar planilha</a>{% endif %}
+      </div>
+    </div>
+    <div class="segmentos ei-abas" role="group" aria-label="O que mostrar">
+      {% for chave, nome in (("tudo", "Tudo"), ("entradas", "Entradas"), ("saidas", "Saídas")) %}
+      <a href="?dia={{ escolhido.isoformat() }}&ate={{ fim.isoformat() }}{% if chave != 'tudo' %}&ver={{ chave }}{% endif %}" class="{{ 'ativo' if ver == chave }}"{% if ver == chave %} aria-current="page"{% endif %}>{{ nome }}</a>
+      {% endfor %}
+    </div>
+    {% if lista %}
+    <p class="ajuda" style="margin-top:0">{{ lista|length }} lançamento{{ 's' if lista|length != 1 }}{% if ver != "saidas" and do_dia.entradas %} · entrou {{ do_dia.entradas|dinheiro }}{% endif %}{% if ver != "entradas" and do_dia.saidas %} · saiu {{ do_dia.saidas|dinheiro }}{% endif %}</p>
+    <div style="overflow-x:auto">
+    <table class="tabela ei-tabela">
+      <thead><tr><th>Hora</th><th>Quem</th><th class="num">Valor</th><th>Comprovante no MVO</th><th>Identificador</th></tr></thead>
+      <tbody>
+      {% for m in lista %}
+      {% set r = usados.get(m.e2e) if m.e2e else none %}
+      <tr>
+        <td data-rotulo="Hora">{{ m.hora or "—" }}</td>
+        <td data-rotulo="Quem"><b>{{ m.nome or m.titulo or "—" }}</b><br><small class="muted">{{ m.tipo }}{% if m.nome and m.titulo and m.titulo|lower != m.tipo|lower %} · {{ m.titulo }}{% endif %}{% if m.descricao and m.descricao != m.titulo and not (m.nome and m.nome|lower in m.descricao|lower) %} · {{ m.descricao }}{% endif %}</small></td>
+        <td class="num {{ 'ei-entrou' if m.entrada else 'ei-saiu' }}" data-rotulo="Valor">{{ "+" if m.entrada else "−" }} {{ m.valor|dinheiro }}</td>
+        <td data-rotulo="Comprovante no MVO">{% if r %}<a href="/financeiro/recebimentos/{{ r.id }}">{{ r.devedor_nome }}</a>{% elif m.entrada %}<span class="muted">nenhum</span>{% else %}<span class="muted">—</span>{% endif %}</td>
+        <td data-rotulo="Identificador">{% if m.e2e %}<code class="ps-e2e" title="{{ m.e2e }}">{{ m.e2e }}</code>{% else %}<span class="muted">—</span>{% endif %}</td>
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    </div>
+    {% else %}
+    <p style="margin:0">{% if do_dia.n %}Nenhuma {{ "entrada" if ver == "entradas" else "saída" }} nesse dia.{% else %}O Inter não mostra nenhum lançamento nesse dia.{% endif %} Um Pix que acabou de entrar pode levar alguns minutos para aparecer: use <b>Atualizar</b>.</p>
+    {% endif %}
+  </section>
+</div>
+{% endif %}
+{% endblock %}

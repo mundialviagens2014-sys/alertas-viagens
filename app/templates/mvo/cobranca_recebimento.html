@@ -51,7 +51,8 @@
 
 <section class="cartao" id="banco" style="margin-top:1.25rem">
   <h2>Conferir os Pix no banco (Banco Inter) {% if inter_ligado %}<span class="etiqueta">ligado</span>{% else %}<span class="etiqueta revisar">desligado</span>{% endif %}</h2>
-  {% if inter_ligado and inter.escopos %}<p class="aviso ok" style="margin-top:0">Esta integração tem: {{ "consultar Pix" if "pix.read" in inter.escopos }}{{ " e " if "pix.read" in inter.escopos and "extrato.read" in inter.escopos }}{{ "extrato e saldo" if "extrato.read" in inter.escopos }}.{% if "extrato.read" in inter.escopos %} O extrato é puxado em <a href="/financeiro/conferencia#extratos">Financeiro → Conferência do ano</a>.{% endif %}</p>{% endif %}
+  {% if inter_ligado and inter.escopos %}<p class="aviso ok" style="margin-top:0">Esta integração tem: {{ "consultar Pix" if "pix.read" in inter.escopos }}{{ " e " if "pix.read" in inter.escopos and "extrato.read" in inter.escopos }}{{ "extrato e saldo" if "extrato.read" in inter.escopos }}.{% if "extrato.read" in inter.escopos %} O extrato é puxado em <a href="/financeiro/conferencia#extratos">Financeiro → Conferência do ano</a>.{% endif %}</p>
+  {% if "extrato.read" in inter.escopos %}<p style="margin:.5rem 0"><a class="btn" href="/cobrancas/extrato-inter">Ver o extrato do Inter</a></p>{% endif %}{% endif %}
   <p class="ajuda" style="margin-top:0">Com o Inter ligado, cada comprovante anexado em <b>A receber</b> é conferido no banco pelo identificador do Pix: se o Pix entrou na conta com o mesmo valor, a baixa já fica conferida; se o banco não achar, a baixa não é automática e aparece o aviso de possível comprovante falso.</p>
   <details{% if not inter_ligado %} open{% endif %}><summary>Como pegar as credenciais no Inter (uma vez)</summary>
     <ol class="ajuda">

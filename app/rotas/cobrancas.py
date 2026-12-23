@@ -151,6 +151,66 @@ def tela_pix_stone(request: Request, dia: str = "", formato: str = "", db: Sessi
                   total=sum(p["valor"] - p["devolvido"] for p in pixes))
 
 
+@rotas.get("/cobrancas/extrato-inter", response_class=HTMLResponse)
+def tela_extrato_inter(request: Request, dia: str = "", ate: str = "", ver: str = "", formato: str = "",
+                       atualizar: str = "", db: Session = Depends(get_db), usuario: Usuario = Depends(pode_configurar)):
+    """O extrato da conta do Banco Inter, direto da integração: escolhe o dia e vê cada entrada e saída."""
+    from datetime import date, timedelta
+
+    from sqlalchemy import select
+
+    from ..models_mvo import Recebimento
+
+    hoje = date.today()
+    fim = min(ler_data(ate) or hoje, hoje)
+    escolhido = ler_data(dia) if dia else None
+    if escolhido and not (fim - timedelta(days=13) <= escolhido <= fim):
+        fim = min(escolhido + timedelta(days=6), hoje)
+    inicio = fim - timedelta(days=13)
+    ver = ver if ver in ("entradas", "saidas") else "tudo"
+    erro, movimentos = "", []
+    try:
+        movimentos = banco_pix.movimentos_inter(db, inicio, fim, novo=bool(atualizar))
+    except banco_pix.ErroBanco as e:
+        erro = str(e)
+    dias = []
+    for n in range(14):
+        d = fim - timedelta(days=n)
+        do_dia = [m for m in movimentos if m["dia"] == d]
+        dias.append({"dia": d, "n": len(do_dia), "entradas": sum(m["valor"] for m in do_dia if m["entrada"]),
+                     "saidas": sum(m["valor"] for m in do_dia if not m["entrada"])})
+    if escolhido is None:
+        escolhido = next((x["dia"] for x in dias if x["n"]), fim)
+    lista = [m for m in movimentos if m["dia"] == escolhido
+             and (ver == "tudo" or m["entrada"] == (ver == "entradas"))]
+    usados: dict = {}
+    codigos = [m["e2e"] for m in lista if m["e2e"]]
+    if codigos:
+        for r in db.scalars(select(Recebimento).where(Recebimento.id_transacao.in_(codigos),
+                                                      Recebimento.status != "descartado")):
+            usados.setdefault(r.id_transacao, r)
+    if formato == "csv" and not erro:
+        import csv
+        import io
+        saida = io.StringIO()
+        w = csv.writer(saida, delimiter=";")
+        w.writerow(["Dia", "Hora", "Entrada ou saída", "Tipo", "Quem", "Descrição", "Valor", "Identificador (E2E)",
+                    "Comprovante no MVO"])
+        for m in lista:
+            r = usados.get(m["e2e"])
+            w.writerow([m["dia"].strftime("%d/%m/%Y"), m["hora"], "entrada" if m["entrada"] else "saída", m["tipo"],
+                        m["nome"], m["descricao"] or m["titulo"],
+                        ("" if m["entrada"] else "-") + f"{m['valor']:.2f}".replace(".", ","), m["e2e"],
+                        r.devedor_nome if r else ""])
+        return Response("\ufeff" + saida.getvalue(), media_type="text/csv; charset=utf-8", headers={
+            "Content-Disposition": f'attachment; filename="extrato-inter-{escolhido.isoformat()}.csv"'})
+    doc = next((x for x in dias if x["dia"] == escolhido), {"entradas": 0, "saidas": 0, "n": 0})
+    return render(request, "mvo/cobranca_extrato_inter.html", usuario, pagina="cobrancas", dias=dias,
+                  escolhido=escolhido, lista=lista, usados=usados, ver=ver, erro=erro, fim=fim, hoje=hoje,
+                  antes=(inicio - timedelta(days=1)), depois=min(fim + timedelta(days=14), hoje),
+                  do_dia=doc, ligado=banco_pix.inter_tem_extrato(db))
+
+
 async def _texto_do_arquivo(form, campo: str) -> str:
     arquivo = form.get(campo)
     if arquivo is None or not hasattr(arquivo, "read"):

@@ -10,7 +10,7 @@ from app.mvo import banco_pix as banco
 from app.mvo import conferencia_ano as ca
 from app.mvo.contas import ErroMVO
 from tests.test_conferencia_ano import _trn, ofx
-from tests.test_financeiro_banco import CRT, E2E, KEY
+from tests.test_financeiro_banco import CRT, E2E, KEY, base  # noqa: F401 — `base` é a fixture da agência devedora
 
 
 class InterSoExtrato:
@@ -33,9 +33,9 @@ class InterSoExtrato:
             p = pedido.url.params
             if self.limite is not None and p["dataInicio"] >= self.limite:
                 return httpx.Response(429)
-            assert (date.fromisoformat(p["dataFim"]) - date.fromisoformat(p["dataInicio"])).days <= 89 and p["tipoOperacao"] == "C"
+            assert (date.fromisoformat(p["dataFim"]) - date.fromisoformat(p["dataInicio"])).days <= 89 
             dentro = [t for t in self.transacoes if p["dataInicio"] <= t["dataTransacao"] <= p["dataFim"]
-                      and (p.get("tipoTransacao") in (None, t["tipoTransacao"]))]
+                      and (p.get("tipoOperacao") in (None, t["tipoOperacao"]))]
             return httpx.Response(200, json={"totalPaginas": 1, "ultimaPagina": True, "transacoes": dentro})
         if pedido.url.path == "/pix/v2/pix":
             return httpx.Response(200, json={"pix": []})
@@ -204,3 +204,69 @@ def test_pela_tela_da_conferencia(db, inter):
         assert "extrato e saldo" in site.get("/cobrancas/recebimento").text
         r = site.post("/financeiro/conferencia/inter", data={"de": "", "ate": ""}, follow_redirects=False)
         assert r.status_code == 303 and "primeiro e o último dia" in site.get("/financeiro/conferencia").text
+
+
+def _saida(dia, valor, nome, ident, e2e=""):
+    t = _pix(dia, valor, nome, ident, e2e=e2e, operacao="D")
+    t["titulo"], t["detalhes"] = "Pix enviado", {"nomeRecebedor": nome, "endToEndId": e2e}
+    return t
+
+
+def test_aviso_de_pix_feito_ha_pouco(db, inter):
+    from datetime import timezone
+
+    hoje = date.today()
+    banco.testar(db)
+    recente = f"E00416968{datetime.now(timezone.utc):%Y%m%d%H%M}ABCDEFGHIJK"
+    inter.transacoes = [_pix(hoje, "500.00", "OUTRA PESSOA", "N1", e2e="E9999999920261223100012345678901")]
+    r = banco.conferir(db, recente, 500.0, hoje)
+    assert r.situacao == "nao_encontrado" and "há menos de uma hora" in r.texto and "a cada 15 minutos" in r.texto
+    antigo = banco.conferir(db, "E0041696820261201100012345678901", 500.0, date(2026, 12, 1))
+    assert antigo.situacao == "nao_encontrado" and "há menos de uma hora" not in antigo.texto
+
+
+def test_reconferir_sozinho_o_que_o_inter_ainda_nao_mostrava(db, inter, base):  # noqa: F811
+    from app.mvo import financeiro as fin
+    from tests.test_financeiro_banco import _lido
+
+    hoje = date.today()
+    banco.testar(db)
+    rec = fin.anexar(db, "Ana", base, b"print-inter", "image/png", _lido(data=hoje.strftime("%d/%m/%Y")))
+    db.commit()
+    assert rec.banco_situacao == "nao_encontrado"
+    assert fin.reconferir_recentes(db) == 0
+    inter.transacoes = [_pix(hoje, "500.00", "AGENCIA SOL", "R1", e2e=E2E)]      # agora o extrato mostra
+    assert fin.reconferir_recentes(db) == 1
+    db.refresh(rec)
+    assert rec.banco_situacao == "confirmado"
+
+
+def test_tela_do_extrato_do_inter(db, inter):
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    hoje = date.today()
+    ontem = hoje - timedelta(days=1)
+    with TestClient(app) as site:
+        assert site.post("/login", data={"login": "admin", "senha": "admin123"}).status_code == 200
+        assert "Salvar e testar" in site.get("/cobrancas/extrato-inter").text        # sem o extrato testado: explica
+        banco.testar(db)
+        db.commit()
+        banco._extratos.clear()
+        inter.transacoes = [_pix(hoje, "500.00", "AGENCIA SOL", "V1", e2e=E2E), _saida(hoje, "80.00", "FORNECEDOR XYZ", "V2"),
+                            _pix(ontem, "120.50", "MARIA LIMA", "V3")]
+        tela = site.get("/cobrancas/extrato-inter").text
+        assert "AGENCIA SOL" in tela and "FORNECEDOR XYZ" in tela and "MARIA LIMA" not in tela
+        assert "+ R$ 500,00" in tela and "− R$ 80,00" in tela and E2E in tela and "entrou R$ 120,50" in tela
+        so_saidas = site.get(f"/cobrancas/extrato-inter?dia={hoje.isoformat()}&ver=saidas").text
+        assert "FORNECEDOR XYZ" in so_saidas and "AGENCIA SOL" not in so_saidas
+        assert "MARIA LIMA" in site.get(f"/cobrancas/extrato-inter?dia={ontem.isoformat()}").text
+        planilha = site.get(f"/cobrancas/extrato-inter?dia={hoje.isoformat()}&formato=csv")
+        assert planilha.headers["content-type"].startswith("text/csv") and "AGENCIA SOL;" in planilha.text and "-80,00" in planilha.text
+        consultas = len([1 for c, _ in inter.pedidos if c.endswith("/completo")])
+        site.get("/cobrancas/extrato-inter")                                           # guardado por 1 minuto
+        assert len([1 for c, _ in inter.pedidos if c.endswith("/completo")]) == consultas
+        site.get("/cobrancas/extrato-inter?atualizar=1")
+        assert len([1 for c, _ in inter.pedidos if c.endswith("/completo")]) == consultas + 1
+        assert "Extrato do Inter" in site.get("/cobrancas").text

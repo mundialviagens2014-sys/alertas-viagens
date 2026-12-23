@@ -696,6 +696,25 @@ def conferir_no_banco(db: Session, rec: Recebimento) -> "banco.Conferencia":
     return conf
 
 
+def reconferir_recentes(db: Session, horas: int = 24, limite: int = 6) -> int:
+    """Os comprovantes das últimas horas que o banco não achou: pergunta de novo (o extrato do Inter pode demorar uns
+    minutos para mostrar um Pix). Devolve quantos passaram a confirmados."""
+    if not banco.configurado(db):
+        return 0
+    desde = datetime.now() - timedelta(hours=horas)
+    achados = 0
+    for rec in db.scalars(select(Recebimento).where(
+            Recebimento.banco_situacao == "nao_encontrado", Recebimento.status.in_(("conferir", "ativo")),
+            Recebimento.criado_em >= desde, Recebimento.id_transacao.is_not(None))
+            .order_by(Recebimento.id.desc()).limit(limite)):
+        try:
+            achados += 1 if conferir_no_banco(db, rec).confirmado else 0
+        except ErroMVO:
+            continue
+    db.flush()
+    return achados
+
+
 def conferir_no_extrato(db: Session, rec: Recebimento, usuario_nome: str, conferido: bool = True) -> None:
     """O Administrador viu (ou desmarca que viu) este dinheiro no extrato do banco."""
     rec.conferido_por, rec.conferido_em = (usuario_nome, datetime.now()) if conferido else (None, None)

@@ -499,14 +499,15 @@ def _dia_inter(texto) -> date | None:
     return None
 
 
-def _extrato_inter(cliente: _Cliente, inicio: date, fim: date, so_pix: bool = False) -> list[dict]:
-    """As entradas (créditos) do extrato enriquecido do Inter entre dois dias (até 90 por consulta), como vêm."""
+def _extrato_inter(cliente: _Cliente, inicio: date, fim: date, operacao: str | None = "C") -> list[dict]:
+    """Os lançamentos do extrato enriquecido do Inter entre dois dias (até 90 por consulta), como vêm. `operacao`:
+    "C" só as entradas, "D" só as saídas, None tudo."""
     saida, pagina = [], 0
     while pagina < 40:
         params = {"dataInicio": inicio.isoformat(), "dataFim": fim.isoformat(), "pagina": pagina,
-                  "tamanhoPagina": INTER_PAGINA, "tipoOperacao": "C"}
-        if so_pix:
-            params["tipoTransacao"] = "PIX"
+                  "tamanhoPagina": INTER_PAGINA}
+        if operacao:
+            params["tipoOperacao"] = operacao
         r = cliente.get("/banking/v2/extrato/completo", params, escopo=INTER_EXTRATO)
         if r.status_code == 429:
             raise ErroBanco("O Inter só deixa 10 consultas de extrato por minuto: espere um minuto e tente de novo.")
@@ -514,7 +515,8 @@ def _extrato_inter(cliente: _Cliente, inicio: date, fim: date, so_pix: bool = Fa
             raise ErroBanco(f"O Inter respondeu {r.status_code} ao abrir o extrato ({_erro_de(r)}).")
         corpo = r.json()
         itens = corpo.get("transacoes") or []
-        saida += [t for t in itens if isinstance(t, dict) and str(t.get("tipoOperacao") or "C").upper() == "C"]
+        saida += [t for t in itens if isinstance(t, dict)
+                  and (not operacao or str(t.get("tipoOperacao") or operacao).upper() == operacao)]
         if corpo.get("ultimaPagina", True) or not itens or pagina + 1 >= int(corpo.get("totalPaginas") or 1):
             break
         pagina += 1
@@ -550,6 +552,87 @@ def extrato_inter(db: Session, inicio: date, fim: date, transporte: httpx.BaseTr
         raise ErroBanco("O extrato do Inter vem de 90 em 90 dias.")
     brutas = _falar(db, "inter", transporte, lambda cliente: _extrato_inter(cliente, inicio, fim))
     return [e for e in (_entrada_inter(t) for t in brutas) if e]
+
+
+def _textos(valor):
+    """Todos os textos de um lançamento, em qualquer profundidade (o identificador do Pix pode vir em mais de um campo)."""
+    if isinstance(valor, dict):
+        for v in valor.values():
+            yield from _textos(v)
+    elif isinstance(valor, list):
+        for v in valor:
+            yield from _textos(v)
+    elif isinstance(valor, str):
+        yield valor
+
+
+def _e2e_do_lancamento(t: dict) -> str:
+    d = t.get("detalhes") if isinstance(t.get("detalhes"), dict) else {}
+    direto = _e2e(d.get("endToEndId"))
+    if re.fullmatch(r"[A-Z][A-Z0-9]{31}", direto):
+        return direto
+    for texto in _textos(t):
+        achado = re.search(r"\b[ED]\d{8}\d{12}[A-Za-z0-9]{11}\b", texto)
+        if achado:
+            return achado.group(0).upper()
+    return ""
+
+
+def _hora_inter(t: dict) -> str:
+    achado = re.search(r"[T ](\d{2}:\d{2})", str(t.get("dataInclusao") or ""))
+    return achado.group(1) if achado else ""
+
+
+_extratos: dict[tuple, tuple[float, list[dict]]] = {}   # (client_id, início, fim) → (quando, movimentos), por 1 minuto
+
+
+def movimentos_inter(db: Session, inicio: date, fim: date, transporte: httpx.BaseTransport | None = None,
+                     novo: bool = False) -> list[dict]:
+    """O extrato da conta do Inter entre dois dias (até 90), entradas e saídas, do mais novo para o mais antigo. É o
+    que a tela "Extrato do Inter" mostra. Guardado por 1 minuto, para a tela não gastar as 10 consultas por minuto."""
+    if not configurado(db, "inter"):
+        raise ErroBanco("O Banco Inter não está ligado (Cobranças → Contas de recebimento).")
+    if INTER_EXTRATO not in escopos_inter(db):
+        raise ErroBanco("A integração do Inter não tem a permissão “Consultar extrato e saldo” (ou ainda não foi "
+                        "testada): em Contas de recebimento, clique em Salvar e testar no quadro do Inter.")
+    fim = min(fim, date.today())
+    inicio = max(inicio, fim - timedelta(days=INTER_JANELA))
+    chave = (ler_config(db, "inter")["client_id"], inicio, fim)
+    guardado = _extratos.get(chave)
+    if guardado and not novo and guardado[0] > time.time() - 60:
+        return guardado[1]
+    brutos = _falar(db, "inter", transporte, lambda cliente: _extrato_inter(cliente, inicio, fim, None))
+    saida = []
+    for t in brutos:
+        d = t.get("detalhes") if isinstance(t.get("detalhes"), dict) else {}
+        dia, valor = _dia_inter(t.get("dataTransacao") or t.get("dataInclusao")), _valor(t.get("valor"))
+        if dia is None or valor is None:
+            continue
+        entrada = str(t.get("tipoOperacao") or "C").upper() == "C"
+        nomes = ("nomePagador", "nomeEmpresaPagador", "nomeEmitente") if entrada else \
+                ("nomeRecebedor", "nomeEmpresaRecebedor", "nomeFavorecido", "nomeBeneficiario")
+        nome = next((str(d[k]).strip() for k in nomes if d.get(k)), "")
+        saida.append({"dia": dia, "hora": _hora_inter(t), "entrada": entrada, "valor": abs(valor),
+                      "tipo": str(t.get("tipoTransacao") or "").replace("_", " ").capitalize(),
+                      "titulo": str(t.get("titulo") or "").strip(), "nome": nome[:120],
+                      "descricao": str(t.get("descricao") or d.get("descricaoPix") or "").strip()[:200],
+                      "e2e": _e2e_do_lancamento(t)})
+    saida.sort(key=lambda m: (m["dia"], m["hora"]), reverse=True)
+    if len(_extratos) > 20:
+        _extratos.clear()
+    _extratos[chave] = (time.time(), saida)
+    return saida
+
+
+def _feito_ha_pouco(alvo: str, minutos: int = 60) -> bool:
+    """O identificador do Pix traz o dia e a hora (UTC) em que foi feito: diz se foi há menos de uma hora."""
+    try:
+        feito = datetime.strptime(alvo[9:21], "%Y%m%d%H%M")
+    except ValueError:
+        return False
+    from datetime import timezone
+    agora = datetime.now(timezone.utc).replace(tzinfo=None)
+    return timedelta(minutes=-5) <= agora - feito <= timedelta(minutes=minutos)
 
 
 def _erro_de(r: httpx.Response) -> str:
@@ -746,6 +829,9 @@ def conferir(db: Session, e2e: str | None, valor: float | None, dia: date | None
                             + ". Se for a mesma, confirme à mão.")
         elif "olhadas" in pistas:
             sem_extrato += f" (Olhei {pistas['olhadas']} entrada{'s' if pistas['olhadas'] != 1 else ''} do extrato nesses dias.)"
+        if "olhadas" in pistas and _feito_ha_pouco(alvo):
+            sem_extrato += (" O Pix foi feito há menos de uma hora e o extrato do Inter pode demorar alguns minutos: o "
+                            "MVO confere de novo sozinho a cada 15 minutos (ou clique em “Conferir no banco de novo”).")
         return Conferencia("nao_encontrado", f"{'A' if qual == 'stone' else 'O'} {nome} NÃO encontrou este Pix "
                                              f"(ID {alvo}) na conta da agência. {AVISO_FALSO}{sem_extrato}", banco=qual)
     recebido = _valor(pix.get("valor"))
