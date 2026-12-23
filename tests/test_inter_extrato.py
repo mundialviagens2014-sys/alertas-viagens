@@ -89,6 +89,29 @@ def test_comprovante_conferido_pelo_extrato(db, inter):
     assert all(p.get("tipoTransacao") == "PIX" for caminho, p in inter.pedidos[-1:] if caminho.endswith("/completo"))
 
 
+def test_pix_na_chave_que_a_api_pix_nao_lista_e_achado_no_extrato(db, inter, monkeypatch):
+    # 23/12/2026: Pix de outra conta Inter direto na chave; a API Pix respondeu 404 e a lista veio vazia, mas o
+    # extrato tinha o Pix com o mesmo identificador. O dia sai do próprio identificador quando o comprovante não tem.
+    inter.pix = True
+    banco.testar(db)
+    assert banco.ler_config(db)["escopos"] == "pix.read,extrato.read"
+    hoje = date.today()
+    e2e = "E00416968" + (datetime.now() + timedelta(hours=3)).strftime("%Y%m%d%H%M") + "VITHPGN9OE7"
+    inter.transacoes = [_pix(hoje, "300.00", "CLIENTE INTER", "T5", e2e=e2e)]
+    achado = banco.conferir(db, e2e, 300.0, None)
+    assert achado.confirmado and achado.pagador == "CLIENTE INTER", achado.texto
+    caminhos = [c for c, _ in inter.pedidos]
+    assert f"/pix/v2/pix/{e2e}" in caminhos and "/banking/v2/extrato/completo" in caminhos
+    assert banco._dia_do_e2e(e2e) == hoje
+    # com o extrato liberado e o Pix em lugar nenhum: não encontrado, sem pedir permissão
+    outro = banco.conferir(db, e2e[:-1] + "Z", 300.0, hoje)
+    assert outro.situacao == "nao_encontrado" and "Consultar extrato" not in outro.texto
+    # só com a permissão de Pix: não dá para olhar o extrato, e o aviso diz o que ligar
+    monkeypatch.setattr(banco, "escopos_inter", lambda db: ["pix.read"])
+    sem = banco.conferir(db, e2e, 300.0, None)
+    assert sem.situacao == "nao_encontrado" and "Consultar extrato" in sem.texto
+
+
 def test_puxar_o_extrato_para_a_conferencia(db, inter):
     sol = Agencia(nome="Agência Sol", razao_social="SOL VIAGENS E TURISMO LTDA", documento="12345678000190", tipo_negocio="B2B")
     db.add(sol)

@@ -581,6 +581,15 @@ def _e2e(texto: str | None) -> str:
     return re.sub(r"[^A-Za-z0-9]", "", texto or "").upper()
 
 
+def _dia_do_e2e(alvo: str) -> date | None:
+    """O dia do Pix escrito no próprio identificador: E + banco do pagador (8) + AAAAMMDDHHMM em UTC + 11. Hora do
+    Brasil (UTC-3)."""
+    try:
+        return (datetime.strptime(alvo[9:21], "%Y%m%d%H%M") - timedelta(hours=3)).date()
+    except ValueError:
+        return None
+
+
 # ---------------------------------------------------------------- conferir um comprovante
 
 def qual_conferir(db: Session, lido: dict, conta: str | None) -> list[str]:
@@ -636,31 +645,34 @@ def conferir(db: Session, e2e: str | None, valor: float | None, dia: date | None
     if qual == "stone_arquivo":
         from . import stone_arquivo
         return stone_arquivo.conferir(db, alvo, valor, dia)
+    dia_e2e = _dia_do_e2e(alvo)
 
     def achar_no_extrato_inter(cliente: _Cliente) -> dict | None:
         # integração só com o extrato: o Pix é procurado, pelo identificador, nas entradas do dia (e dos vizinhos)
         hoje = date.today()
-        meio = min(dia or hoje, hoje)
-        for t in _extrato_inter(cliente, meio - timedelta(days=1 if dia else 7), min(meio + timedelta(days=1), hoje),
-                                so_pix=True):
+        dias = [d for d in (dia, dia_e2e) if d]
+        if dias:   # o dia do comprovante e o do identificador, com um dia de folga para cada lado
+            inicio, fim = min(min(dias), hoje) - timedelta(days=1), min(max(dias) + timedelta(days=1), hoje)
+        else:
+            inicio, fim = hoje - timedelta(days=7), hoje
+        for t in _extrato_inter(cliente, inicio, fim, so_pix=True):
             d = t.get("detalhes") if isinstance(t.get("detalhes"), dict) else {}
             if _e2e(d.get("endToEndId")) == alvo:
                 return {"endToEndId": alvo, "valor": t.get("valor"), "horario": t.get("dataInclusao") or t.get("dataTransacao"),
                         "pagador": {"nome": d.get("nomePagador") or d.get("nomeEmpresaPagador")}}
         return None
 
-    def achar_inter(cliente: _Cliente) -> dict | None:
-        if INTER_PIX not in escopos:
-            return achar_no_extrato_inter(cliente)
+    def achar_na_api_pix_inter(cliente: _Cliente) -> dict | None:
         r = cliente.get(f"/pix/v2/pix/{alvo}")
         if r.status_code == 200:
             return r.json()
         if r.status_code not in (404, 400):
             raise ErroBanco(f"O Inter respondeu {r.status_code} ({_erro_de(r)}).")
-        if dia is None:
+        base = dia or dia_e2e
+        if base is None:
             return None
-        inicio = datetime.combine(dia - timedelta(days=1), datetime.min.time())
-        fim = datetime.combine(dia + timedelta(days=1), datetime.max.time().replace(microsecond=0))
+        inicio = datetime.combine(base - timedelta(days=1), datetime.min.time())
+        fim = datetime.combine(base + timedelta(days=1), datetime.max.time().replace(microsecond=0))
         r = cliente.get("/pix/v2/pix", {"inicio": _iso(inicio), "fim": _iso(fim), "paginacao.itensPorPagina": 1000})
         if r.status_code >= 300:
             raise ErroBanco(f"O Inter respondeu {r.status_code} ao listar os Pix ({_erro_de(r)}).")
@@ -668,6 +680,15 @@ def conferir(db: Session, e2e: str | None, valor: float | None, dia: date | None
             if _e2e(pix.get("endToEndId")) == alvo:
                 return pix
         return None
+
+    def achar_inter(cliente: _Cliente) -> dict | None:
+        # A API Pix do Inter nem sempre lista o Pix feito direto para a chave (sem cobrança): o extrato tem todos.
+        # 23/12/2026: Pix de outra conta Inter, recebido na chave, "não encontrado" pela API Pix e presente no extrato.
+        if INTER_PIX in escopos:
+            achado = achar_na_api_pix_inter(cliente)
+            if achado is not None or INTER_EXTRATO not in escopos:
+                return achado
+        return achar_no_extrato_inter(cliente)
 
     def achar_stone(cliente: _Cliente) -> dict | None:
         # API padrão do Pix (Bacen): GET /api/v1/pix/{e2e}, valor em reais (texto)
@@ -700,8 +721,12 @@ def conferir(db: Session, e2e: str | None, valor: float | None, dia: date | None
     except ErroBanco as erro:
         return Conferencia("erro", f"Não deu para conferir no banco agora: {erro}", banco=qual)
     if pix is None:
+        sem_extrato = (" Atenção: a integração do Inter não tem a permissão “Consultar extrato”, e a API Pix do Inter "
+                       "não lista todo Pix recebido direto na chave. Ligue essa permissão na integração (Internet "
+                       "Banking → Soluções para sua empresa) e clique em “Salvar e testar” no MVO."
+                       if qual == "inter" and INTER_EXTRATO not in escopos else "")
         return Conferencia("nao_encontrado", f"{'A' if qual == 'stone' else 'O'} {nome} NÃO encontrou este Pix "
-                                             f"(ID {alvo}) na conta da agência. {AVISO_FALSO}", banco=qual)
+                                             f"(ID {alvo}) na conta da agência. {AVISO_FALSO}{sem_extrato}", banco=qual)
     recebido = _valor(pix.get("valor"))
     pagador = (pix.get("pagador") or {}).get("nome") if isinstance(pix.get("pagador"), dict) else None
     horario = str(pix.get("horario") or "")[:25] or None
