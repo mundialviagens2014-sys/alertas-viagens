@@ -27,6 +27,7 @@
     <span class="pv-extras-acoes">
       <a class="btn mini" href="/disponibilidade?programa={{ v.programa|urlencode }}&pontos={{ v.milhas_total|mil|urlencode }}&passageiros={{ v.passageiros }}" title="Contas da agência com saldo para esta emissão">Contas</a>
       <button type="button" class="btn mini fantasma" data-copiar="{{ s.cotacoes.get(chave, '') if s else '' }}">Copiar</button>
+      <button type="button" class="btn mini" data-zap-voo title="O MVO pergunta o número e abre o WhatsApp com a mensagem pronta">WhatsApp</button>
       {% if pode_alertas %}<form class="mandar-voo" method="post" action="/voos/promocao">
         <input type="hidden" name="{{ 'volta' if sentido == 'volta' else 'ida' }}" value="{{ v.busca_id or '' }}">
         <input type="hidden" name="voo" value="{{ chave }}">

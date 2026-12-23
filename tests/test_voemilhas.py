@@ -1143,3 +1143,30 @@ def test_cartao_e_texto_do_voo_mostram_a_parada(db, equipe, falso):
     assert '<b>Brasília</b> <span class="pv-escala-cod">BSB</span> · 1h20' in tela and 'title="Parada em Brasília (BSB): 1h20 de espera"' in tela
     assert "⏱️ 4h40 de viagem · 1 parada em Brasília (1h20 de espera)" in texto
     assert "⏱️ 3h10 de viagem\n" in texto and "· direto ·" in texto          # o voo direto da Smiles
+
+
+def test_mandar_pelo_whatsapp_na_busca_de_voos(db, equipe, falso):
+    """23/12: "queria poder enviar sem ser do mesmo programa e quando apertar para enviar ele manda para o whatsapp;
+    o mvo pergunta o numero e abre o whatsapp web" (a busca de voos da Fila de envio e a de Buscar voos)."""
+    from app.models_mvo import RegistroAcesso
+
+    adm = equipe["admin"]
+    for pagina in ("/", "/voos"):
+        tela = adm.get(pagina).text
+        assert "data-zap-caixa" in tela and 'id="zap-numero" type="tel"' in tela and "Abrir o WhatsApp" in tela, pagina
+        assert '<span class="pv-longo">Mandar pelo WhatsApp</span>' in tela and "data-form-fila hidden" in tela
+        assert "pôr na Fila de envio" in tela and "busca-voos.js" in tela
+    # cada voo tem o botão WhatsApp, com o texto pronto no cartão
+    tela = adm.post("/voos/buscar", data={"origem": "FOR", "destino": "GRU", "data_ida": IDA.isoformat(), "passageiros": "1",
+                                          "cabine": "economy", "programa": ["Latam", "Smiles"], "para": "B2C"}).text
+    assert tela.count("data-zap-voo") == 2 and 'data-cotacao="✈️' in tela
+    # o que fica no Registro de acessos: quem, o resumo e só o final do número
+    r = adm.post("/voos/whatsapp", data={"final": "5585999991234", "resumo": "Azul 02:30 → 07:20 + GOL 09:10 → 12:25"})
+    assert r.json() == {"ok": True}
+    reg = db.query(RegistroAcesso).filter_by(acao="voo_whatsapp").one()
+    assert reg.alvo == "número com final 1234" and "GOL 09:10" in reg.detalhe and "99999" not in (reg.alvo + reg.detalhe)
+    assert equipe["atendente"].post("/voos/whatsapp", data={"final": "1234"}).status_code == 403
+    # o script monta a mensagem das duas pernas (de qualquer programa), abre o WhatsApp Web e confere o número
+    js = open("app/static/busca-voos.js", encoding="utf-8").read()
+    assert "https://web.whatsapp.com/send?phone=" in js and "https://api.whatsapp.com/send?phone=" in js
+    assert "function textoDoPar" in js and "Total da ida e volta" in js and "function numeroDoZap" in js

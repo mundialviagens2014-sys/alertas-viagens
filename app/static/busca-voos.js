@@ -260,14 +260,14 @@
     pedir.classList.toggle('desligado', !completos);
     if (pedir.tagName === 'A') {
       pedir.href = completos ? '/portal/pedir?' + new URLSearchParams(Object.assign({ b: BUSCA, voo: ida.dataset.chave }, volta ? { voo_volta: volta.dataset.chave } : {})) : '#';
-    } else {   /* MVO: o par escolhido vira promoção e abre "Mandar para clientes" */
+    } else {   /* MVO: o botão manda pelo WhatsApp; os campos são do "pôr na Fila de envio" (o par vira promoção) */
       var campo = function (n, v) { var c = barra.querySelector('[name="' + n + '"]'); if (c) c.value = v || ''; };
       campo('ida', ida ? ida.dataset.busca : ''); campo('voo', ida ? ida.dataset.chave : '');
       campo('volta', volta ? volta.dataset.busca : ''); campo('voo_volta', volta ? volta.dataset.chave : '');
       pedir.disabled = !completos;
     }
     var copiar = barra.querySelector('[data-copiar-par]');
-    if (copiar) copiar.dataset.copiar = [ida, volta].filter(Boolean).map(function (c) { return c.dataset.cotacao || ''; }).join('\n\n');
+    if (copiar) copiar.dataset.copiar = textoDoPar(ida, volta);
     barra.hidden = false; document.body.classList.add('com-total');
   }
   document.addEventListener('change', function (ev) {
@@ -275,7 +275,91 @@
     atualizarTotal();
     if (ev.target.name === 'escolha-ida' && temVolta && !escolhido('volta')) setTimeout(function () { mostrarSentido('volta'); }, 260);
   });
-  $('[data-pedir]').addEventListener('click', function (ev) { if (this.classList.contains('desligado')) ev.preventDefault(); });
+  $('[data-pedir]').addEventListener('click', function (ev) {
+    if (this.classList.contains('desligado')) { ev.preventDefault(); return; }
+    if (this.tagName === 'A') return;                     /* portal: segue para o pedido */
+    var ida = escolhido('ida'), volta = temVolta ? escolhido('volta') : null;
+    var mesmoPrograma = !volta || !ida || ida.dataset.programa === volta.dataset.programa;
+    abrirZap(textoDoPar(ida, volta), [ida, volta].filter(Boolean).map(function (c) { return c.dataset.resumo; }).join(' + '),
+             { fila: true, mesmoPrograma: mesmoPrograma });
+  });
+
+  /* ---------- mandar pelo WhatsApp (23/12): o MVO pergunta o número e abre o WhatsApp Web com a mensagem ---------- */
+  function textoDoPar(ida, volta) {
+    /* a ida e a volta (de qualquer programa) numa mensagem só: um aviso no fim e, com as duas, o total */
+    var AVISO_VALOR = '\u26a0\ufe0f Valor sujeito a alteração e à disponibilidade.';
+    var cartoes = [ida, volta].filter(Boolean);
+    var partes = cartoes.map(function (c) {
+      return (c.dataset.cotacao || '').split('\n').filter(function (l) { return l.trim() !== AVISO_VALOR; }).join('\n').trim();
+    }).filter(Boolean);
+    if (!partes.length) return '';
+    var texto = partes.join('\n\n');
+    if (cartoes.length === 2 && ida.dataset.total && volta.dataset.total) {
+      var pax = +(($('[data-r="passageiros"]') || {}).textContent || 1);
+      texto += '\n\n\ud83d\udcb0 Total da ida e volta' + (pax > 1 ? ' (' + pax + ' passageiros)' : '') + ': '
+        + reais(parseFloat(ida.dataset.total) + parseFloat(volta.dataset.total)) + ', com as taxas';
+    }
+    return texto + '\n' + AVISO_VALOR;
+  }
+  function numeroDoZap(valor) {
+    /* só os dígitos; DDD + número ganha o 55; devolve '' se não parece um telefone */
+    var d = String(valor || '').replace(/\D/g, '').replace(/^0+/, '');
+    if (d.length === 10 || d.length === 11) d = '55' + d;
+    return d.length >= 12 && d.length <= 15 ? d : '';
+  }
+  var caixaZap = document.querySelector('[data-zap-caixa]'), resumoZap = '';
+  function abrirZap(texto, resumo, opcoes) {
+    if (!caixaZap || !caixaZap.showModal) { try { navigator.clipboard.writeText(texto); } catch (e) {} return; }
+    opcoes = opcoes || {};
+    resumoZap = resumo || '';
+    caixaZap.querySelector('#zap-texto').value = texto;
+    var erroZap = caixaZap.querySelector('[data-zap-erro]'); erroZap.hidden = true;
+    var linha = caixaZap.querySelector('[data-zap-fila-linha]');
+    if (linha) {
+      linha.hidden = !opcoes.fila;
+      linha.querySelector('[data-zap-fila]').hidden = !opcoes.mesmoPrograma;
+      linha.querySelector('[data-zap-fila-nao]').hidden = !!opcoes.mesmoPrograma;
+    }
+    caixaZap.showModal();
+    caixaZap.querySelector('#zap-numero').focus();
+  }
+  if (caixaZap && !caixaZap.dataset.ligado) {
+    caixaZap.dataset.ligado = '1';
+    caixaZap.querySelector('[data-zap-fechar]').addEventListener('click', function () { caixaZap.close(); });
+    caixaZap.addEventListener('click', function (ev) { if (ev.target === caixaZap) caixaZap.close(); });   /* fora da caixa */
+    caixaZap.querySelector('[data-zap-form]').addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      var campoNumero = caixaZap.querySelector('#zap-numero'), erroZap = caixaZap.querySelector('[data-zap-erro]');
+      var numero = numeroDoZap(campoNumero.value), texto = caixaZap.querySelector('#zap-texto').value.trim();
+      if (!numero || !texto) {
+        erroZap.textContent = !numero ? 'Digite o número com o DDD, por exemplo (85) 99999-9999.' : 'A mensagem está vazia.';
+        erroZap.hidden = false; (numero ? caixaZap.querySelector('#zap-texto') : campoNumero).focus();
+        return;
+      }
+      /* no computador, direto no WhatsApp Web; no celular, o link que abre o aplicativo */
+      var noCelular = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+      var endereco = (noCelular ? 'https://api.whatsapp.com/send?phone=' : 'https://web.whatsapp.com/send?phone=')
+        + numero + '&text=' + encodeURIComponent(texto);
+      window.open(endereco, '_blank', 'noopener');
+      try {   /* fica no Registro de acessos quem mandou o quê (do número, só o final) */
+        fetch('/voos/whatsapp', { method: 'POST', body: new URLSearchParams({ final: numero.slice(-4), resumo: resumoZap }),
+                                  headers: { 'x-requested-with': 'fetch' }, credentials: 'same-origin', keepalive: true });
+      } catch (e) {}
+      caixaZap.close();
+    });
+    var filaZap = caixaZap.querySelector('[data-zap-fila]');
+    if (filaZap) filaZap.addEventListener('click', function () {
+      var f = document.querySelector('[data-form-fila]');
+      caixaZap.close();
+      if (f) { if (f.requestSubmit) f.requestSubmit(); else f.submit(); }
+    });
+    document.addEventListener('click', function (ev) {   /* o botão WhatsApp de cada voo (os cartões chegam depois) */
+      var b = ev.target.closest && ev.target.closest('[data-zap-voo]');
+      if (!b) return;
+      var c = b.closest('.pv-voo');
+      if (c) abrirZap(c.dataset.cotacao || '', c.dataset.resumo || '', { fila: false });
+    });
+  }
   var copiarPar = barra.querySelector('[data-copiar-par]');
   if (copiarPar && !window.MVO_COPIAR_GLOBAL) copiarPar.addEventListener('click', function () {
     try { navigator.clipboard.writeText(copiarPar.dataset.copiar || ''); copiarPar.textContent = 'Copiado'; setTimeout(function () { copiarPar.textContent = 'Copiar'; }, 1500); } catch (e) {}

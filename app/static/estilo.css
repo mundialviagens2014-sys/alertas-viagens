@@ -3972,3 +3972,18 @@ textarea.campo-contrato { resize: none; overflow: hidden; min-height: 2.6rem; li
 .pv-escala b { color: var(--azul-escuro); }
 .pv-escala-cod { font-size: .68rem; letter-spacing: .04em; opacity: .75; }
 .pv-preco b { white-space: nowrap; }
+
+/* Buscar voos (23/12): caixa "Mandar pelo WhatsApp" — pergunta o número e abre o WhatsApp Web com a mensagem */
+.zap-caixa { width: min(30rem, calc(100vw - 1.5rem)); max-height: calc(100dvh - 1.5rem); border: 0; padding: 1.3rem 1.4rem; overflow: auto; }
+.zap-caixa::backdrop { background: rgba(6, 14, 34, .55); }
+.zap-caixa h2 { margin: 0 0 .9rem; }
+.zap-caixa form { display: grid; gap: .35rem; }
+.zap-caixa label { font-weight: 600; font-size: .88rem; margin-top: .45rem; }
+.zap-caixa input[type="tel"] { font-size: 1.15rem; font-variant-numeric: tabular-nums; }
+.zap-caixa textarea { width: 100%; resize: vertical; min-height: 9rem; font: inherit; line-height: 1.45; }
+.zap-erro { margin: .1rem 0 0; color: var(--erro); font-size: .88rem; font-weight: 600; }
+.zap-acoes { justify-content: flex-end; margin-top: .9rem; }
+.zap-fila { margin: .7rem 0 0; }
+@media (max-width: 600px) { .zap-acoes { display: grid; grid-template-columns: 1fr 1.4fr; } .zap-acoes .btn { justify-content: center; } }
+.zap-caixa [hidden] { display: none !important; }
+.zap-fila .pt-link { display: inline; padding: 0; }

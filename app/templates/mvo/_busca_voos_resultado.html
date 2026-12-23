@@ -89,10 +89,28 @@
     </div>
     <div class="pv-total-valor"><small data-total-legenda>Valor total</small><b data-total-valor>—</b></div>
     <button type="button" class="btn pv-copiar-par" data-copiar-par data-copiar="">Copiar</button>
-    {% if pode(usuario, "alertas") %}<form method="post" action="/voos/promocao" class="pv-total-form">
+    {# 23/12: o botão manda direto pelo WhatsApp (pergunta o número e abre o WhatsApp Web), mesmo com a ida e a volta
+       de programas diferentes. Pôr na Fila de envio (vários clientes) ficou dentro da caixa do WhatsApp. #}
+    <button type="button" class="pt-botao pv-pedir" data-pedir title="Mandar pelo WhatsApp: o MVO pergunta o número e abre a conversa com a mensagem pronta"><span><span class="pv-longo">Mandar pelo WhatsApp</span><span class="pv-curto">WhatsApp</span></span></button>
+    {% if pode(usuario, "alertas") %}<form method="post" action="/voos/promocao" class="pv-total-form" data-form-fila hidden>
       <input type="hidden" name="ida"><input type="hidden" name="voo"><input type="hidden" name="volta"><input type="hidden" name="voo_volta">
-      <button class="pt-botao pv-pedir" data-pedir title="Mandar para clientes"><span><span class="pv-longo">Mandar para clientes</span><span class="pv-curto">Mandar</span></span></button>
-    </form>{% else %}<span data-pedir hidden></span>{% endif %}
+    </form>{% endif %}
   </div>
 </div>
+
+<dialog class="cartao zap-caixa" data-zap-caixa aria-labelledby="zap-titulo">
+  <form method="dialog" data-zap-form novalidate>
+    <h2 id="zap-titulo">Mandar pelo WhatsApp</h2>
+    <label for="zap-numero">Número do WhatsApp do cliente, com DDD</label>
+    <input id="zap-numero" type="tel" inputmode="tel" autocomplete="off" placeholder="(85) 99999-9999" maxlength="24" aria-describedby="zap-erro">
+    <p class="zap-erro" id="zap-erro" data-zap-erro role="alert" hidden></p>
+    <label for="zap-texto">Mensagem (pode mudar antes de mandar)</label>
+    <textarea id="zap-texto" rows="10" spellcheck="true"></textarea>
+    <div class="acoes zap-acoes">
+      <button type="button" class="btn" data-zap-fechar>Cancelar</button>
+      <button type="submit" class="btn primario" data-zap-abrir>Abrir o WhatsApp</button>
+    </div>
+    {% if pode(usuario, "alertas") %}<p class="ajuda zap-fila" data-zap-fila-linha hidden>Para mandar a vários clientes de uma vez: <button type="button" class="pt-link" data-zap-fila>pôr na Fila de envio</button><span data-zap-fila-nao hidden>só dá para pôr na Fila de envio quando a ida e a volta são do mesmo programa.</span></p>{% endif %}
+  </form>
+</dialog>
 {% endif %}

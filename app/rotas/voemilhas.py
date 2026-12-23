@@ -91,6 +91,18 @@ def _cotacao(voo: vm.Voo, sentido: dict) -> str:
     return "\n".join(linhas)
 
 
+@rotas.post("/voos/whatsapp")
+def voo_pelo_whatsapp(request: Request, final: str = Form(""), resumo: str = Form(""), db: Session = Depends(get_db),
+                      usuario: Usuario = Depends(pode_buscar)):
+    """Anota no Registro de acessos que alguém abriu o WhatsApp com a cotação de um voo (23/12). O envio é feito pela
+    própria pessoa no WhatsApp Web; do número só chega aqui o final."""
+    final = "".join(c for c in final if c.isdigit())[-4:]
+    registrar(db, usuario, "voo_whatsapp", f"número com final {final}" if final else "WhatsApp",
+              " ".join(resumo.split())[:200] or "cotação de voo", ip_de(request))
+    db.commit()
+    return JSONResponse({"ok": True})
+
+
 def _sentido(nome: str, busca: BuscaVoeMilhas | None, voos: list) -> dict | None:
     """O que a tela mostra de um sentido (ida ou volta): o que foi pedido, o que voltou e os voos."""
     if busca is None:
