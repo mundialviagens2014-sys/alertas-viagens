@@ -270,3 +270,29 @@ def test_tela_do_extrato_do_inter(db, inter):
         site.get("/cobrancas/extrato-inter?atualizar=1")
         assert len([1 for c, _ in inter.pedidos if c.endswith("/completo")]) == consultas + 1
         assert "Extrato do Inter" in site.get("/cobrancas").text
+
+
+def test_identificador_com_letra_de_mesmo_desenho_trocada(db, inter, base):  # noqa: F811
+    # 23/12/2026: o Inter tinha o Pix (…vlTHPGN9OE7, com ele minúsculo) e a IA leu no print …vITHPGN9OE7 (i maiúsculo)
+    from app.mvo import financeiro as fin
+    from tests.test_financeiro_banco import _lido
+
+    hoje = date.today()
+    banco.testar(db)
+    do_banco = "E00416968" + hoje.strftime("%Y%m%d") + "1648vlTHPGN90E7"
+    lido = "E00416968" + hoje.strftime("%Y%m%d") + "1648vITHPGN9OE7"          # I no lugar de l, O no lugar de 0
+    assert len(do_banco) == 32 and banco.ids_iguais(lido, do_banco) and not banco.ids_iguais(lido, do_banco[:-1] + "8")
+    inter.transacoes = [_pix(hoje, "500.00", "AGENCIA SOL", "L1", e2e=do_banco)]
+    achado = banco.conferir(db, lido, 500.0, hoje)
+    assert achado.confirmado and achado.id_banco == do_banco and "letra de desenho igual" in achado.texto
+    assert banco.conferir(db, do_banco, 500.0, hoje).id_banco is None            # lido certo: nada a corrigir
+    rec = fin.anexar(db, "Ana", base, b"print-l-por-i", "image/png",
+                     _lido(data=hoje.strftime("%d/%m/%Y"), id_transacao=lido))
+    db.commit()
+    assert rec.banco_situacao == "confirmado" and rec.id_transacao == do_banco    # fica o identificador do banco
+    # o mesmo Pix lido de novo, de outro print, com a letra trocada: não vale como pagamento novo
+    assert fin._transacao_usada(db, lido, None) == (rec.status == "ativo")
+    assert not fin._transacao_usada(db, lido[:-1] + "8", None)
+    # o valor que a IA devolve como texto do comprovante
+    assert fin.arrumar_leitura({"valor": "R$ 1,00"})["valor"] == 1.0
+    assert fin.arrumar_leitura({"valor": "1.250,00"})["valor"] == 1250.0 and fin.arrumar_leitura({"valor": 12.5})["valor"] == 12.5

@@ -323,7 +323,11 @@ def arrumar_leitura(bruto) -> dict:
         return {"lido": False}
     texto = lambda k, n=120: " ".join(str(bruto.get(k) or "").split())[:n]   # noqa: E731
     try:
-        valor = round(float(bruto.get("valor")), 2) if bruto.get("valor") not in (None, "", False, True) else None
+        cru = bruto.get("valor")
+        if isinstance(cru, str):   # a IA às vezes devolve o valor como está no comprovante: "R$ 1.250,00"
+            cru = re.sub(r"[^0-9.,]", "", cru)
+            cru = cru.replace(".", "").replace(",", ".") if "," in cru else cru
+        valor = round(float(cru), 2) if cru not in (None, "", False, True) else None
     except (TypeError, ValueError):
         valor = None
     dia = _data_lida(bruto.get("data"))
@@ -533,10 +537,15 @@ def sugerir_devedores(db: Session, lido: dict, hoje: date | None = None) -> list
 
 
 def _transacao_usada(db: Session, identificador: str, rec_id: int | None) -> bool:
-    consulta = select(Recebimento.id).where(Recebimento.id_transacao == identificador, Recebimento.status == "ativo")
+    """Outra baixa já usou este Pix. Vale também o identificador que só difere nas letras de mesmo desenho (l, I e 1;
+    O e 0): o mesmo comprovante lido duas vezes pode sair com uma delas trocada."""
+    if not identificador:
+        return False
+    consulta = select(Recebimento.id_transacao).where(
+        func.upper(Recebimento.id_transacao).like(banco.padrao_do_id(identificador)), Recebimento.status == "ativo")
     if rec_id:
         consulta = consulta.where(Recebimento.id != rec_id)
-    return db.scalar(consulta) is not None
+    return any(banco.ids_iguais(identificador, outro) for outro in db.scalars(consulta))
 
 
 def anexar(db: Session, usuario_nome: str, devedor: str, dados: bytes, mime: str, lido: dict,
@@ -670,6 +679,8 @@ def descartar(db: Session, rec: Recebimento, usuario_nome: str) -> None:
 
 def _guardar_conferencia(rec: Recebimento, conf: "banco.Conferencia") -> None:
     rec.banco_situacao, rec.banco_texto, rec.banco_em = conf.situacao, conf.texto or None, datetime.now()
+    if conf.id_banco:   # o banco achou o Pix com uma letra parecida trocada: vale o identificador do banco
+        rec.id_transacao = conf.id_banco[:80]
     if conf.confirmado and rec.conferido_em is None:
         rec.conferido_por, rec.conferido_em = f"{conf.nome_banco} (automático)", datetime.now()
 

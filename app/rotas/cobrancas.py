@@ -183,12 +183,19 @@ def tela_extrato_inter(request: Request, dia: str = "", ate: str = "", ver: str 
         escolhido = next((x["dia"] for x in dias if x["n"]), fim)
     lista = [m for m in movimentos if m["dia"] == escolhido
              and (ver == "tudo" or m["entrada"] == (ver == "entradas"))]
+    # o comprovante do MVO que usou cada Pix: pelo identificador, igualando as letras de mesmo desenho (l, I, 1; O, 0)
     usados: dict = {}
-    codigos = [m["e2e"] for m in lista if m["e2e"]]
-    if codigos:
-        for r in db.scalars(select(Recebimento).where(Recebimento.id_transacao.in_(codigos),
-                                                      Recebimento.status != "descartado")):
-            usados.setdefault(r.id_transacao, r)
+    if any(m["e2e"] for m in lista):
+        por_id = {}
+        for r in db.scalars(select(Recebimento).where(
+                Recebimento.id_transacao.is_not(None), Recebimento.status != "descartado",
+                Recebimento.criado_em >= datetime.combine(escolhido - timedelta(days=3), datetime.min.time()),
+                Recebimento.criado_em < datetime.combine(escolhido + timedelta(days=30), datetime.min.time()))
+                .order_by(Recebimento.id)):
+            por_id.setdefault(banco_pix._de_olho(r.id_transacao), r)
+        for m in lista:
+            if m["e2e"] and banco_pix._de_olho(m["e2e"]) in por_id:
+                usados[m["e2e"]] = por_id[banco_pix._de_olho(m["e2e"])]
     if formato == "csv" and not erro:
         import csv
         import io

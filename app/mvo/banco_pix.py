@@ -90,6 +90,7 @@ class Conferencia:
     horario: str | None = None
     pagador: str | None = None
     banco: str = ""          # inter | stone | stone_arquivo
+    id_banco: str | None = None   # o identificador como o banco tem, quando o lido no comprovante veio com letra trocada
 
     @property
     def confirmado(self) -> bool:
@@ -568,13 +569,13 @@ def _textos(valor):
 
 def _e2e_do_lancamento(t: dict) -> str:
     d = t.get("detalhes") if isinstance(t.get("detalhes"), dict) else {}
-    direto = _e2e(d.get("endToEndId"))
-    if re.fullmatch(r"[A-Z][A-Z0-9]{31}", direto):
+    direto = re.sub(r"[^A-Za-z0-9]", "", str(d.get("endToEndId") or ""))   # como o banco escreve (maiúsculas e minúsculas)
+    if re.fullmatch(r"[A-Za-z][A-Za-z0-9]{31}", direto):
         return direto
     for texto in _textos(t):
         achado = re.search(r"\b[ED]\d{8}\d{12}[A-Za-z0-9]{11}\b", texto)
         if achado:
-            return achado.group(0).upper()
+            return achado.group(0)
     return ""
 
 
@@ -664,6 +665,27 @@ def _e2e(texto: str | None) -> str:
     return re.sub(r"[^A-Za-z0-9]", "", texto or "").upper()
 
 
+# Letras que no comprovante são o mesmo desenho: l (ele minúsculo), I (i maiúsculo) e 1; O e 0. A IA que lê o print
+# não tem como saber qual é. 23/12/2026: o Inter tinha o Pix, e o MVO não achou porque o ID lido trocava uma delas.
+_PARECIDAS = str.maketrans({"l": "1", "I": "1", "O": "0"})
+
+
+def _de_olho(texto: str | None) -> str:
+    """O identificador com as letras de mesmo desenho igualadas (para comparar o lido com o do banco)."""
+    return re.sub(r"[^A-Za-z0-9]", "", texto or "").translate(_PARECIDAS).upper()
+
+
+def ids_iguais(lido: str | None, do_banco: str | None) -> bool:
+    """O identificador lido no comprovante é o do banco, a menos de l/I/1 e O/0."""
+    a, b = _de_olho(lido), _de_olho(do_banco)
+    return bool(a) and a == b
+
+
+def padrao_do_id(identificador: str) -> str:
+    """Para procurar no banco de dados (LIKE, em maiúsculas) os identificadores que só diferem nas letras parecidas."""
+    return re.sub(r"[IL1O0]", "_", _e2e(identificador))
+
+
 def _dia_do_e2e(alvo: str) -> date | None:
     """O dia do Pix escrito no próprio identificador: E + banco do pagador (8) + AAAAMMDDHHMM em UTC + 11. Hora do
     Brasil (UTC-3)."""
@@ -729,6 +751,7 @@ def conferir(db: Session, e2e: str | None, valor: float | None, dia: date | None
         from . import stone_arquivo
         return stone_arquivo.conferir(db, alvo, valor, dia)
     dia_e2e = _dia_do_e2e(alvo)
+    alvo_olho = _de_olho(e2e)
 
     def achar_no_extrato_inter(cliente: _Cliente) -> dict | None:
         # integração só com o extrato: o Pix é procurado, pelo identificador, nas entradas do dia (e dos vizinhos)
@@ -744,8 +767,10 @@ def conferir(db: Session, e2e: str | None, valor: float | None, dia: date | None
         pistas["olhadas"], pistas["parecidas"] = len(entradas), []
         for t in entradas:
             d = t.get("detalhes") if isinstance(t.get("detalhes"), dict) else {}
-            if alvo in _e2e(json.dumps(t, ensure_ascii=False)):
-                return {"endToEndId": alvo, "valor": t.get("valor"), "horario": t.get("dataInclusao") or t.get("dataTransacao"),
+            tudo = json.dumps(t, ensure_ascii=False)
+            if alvo in _e2e(tudo) or alvo_olho in _de_olho(tudo):
+                return {"endToEndId": _e2e_do_lancamento(t) or alvo, "valor": t.get("valor"),
+                        "horario": t.get("dataInclusao") or t.get("dataTransacao"),
                         "pagador": {"nome": d.get("nomePagador") or d.get("nomeEmpresaPagador") or d.get("nomeEmitente")}}
             recebido = _valor(t.get("valor"))
             if valor and recebido is not None and abs(abs(recebido) - valor) < 0.01:
@@ -767,7 +792,7 @@ def conferir(db: Session, e2e: str | None, valor: float | None, dia: date | None
         if r.status_code >= 300:
             raise ErroBanco(f"O Inter respondeu {r.status_code} ao listar os Pix ({_erro_de(r)}).")
         for pix in r.json().get("pix") or []:
-            if _e2e(pix.get("endToEndId")) == alvo:
+            if _e2e(pix.get("endToEndId")) == alvo or _de_olho(pix.get("endToEndId")) == alvo_olho:
                 return pix
         return None
 
@@ -837,20 +862,24 @@ def conferir(db: Session, e2e: str | None, valor: float | None, dia: date | None
     recebido = _valor(pix.get("valor"))
     pagador = (pix.get("pagador") or {}).get("nome") if isinstance(pix.get("pagador"), dict) else None
     horario = str(pix.get("horario") or "")[:25] or None
+    real = re.sub(r"[^A-Za-z0-9]", "", str(pix.get("endToEndId") or ""))
+    id_banco = real if len(real) == 32 and real.upper() != alvo else None
+    trocado = (f" O identificador lido no comprovante tinha uma letra de desenho igual trocada (l, I e 1; O e 0): o "
+               f"do banco é {id_banco}.") if id_banco else ""
     devolvido = sum(_valor(d.get("valor")) or 0 for d in (pix.get("devolucoes") or [])
                     if str(d.get("status") or "").upper() in ("DEVOLVIDO", "EM_PROCESSAMENTO"))
     if pix.get("devolvido"):
         devolvido = recebido or 0.01
     if devolvido >= 0.01:
         return Conferencia("divergente", f"O Pix entrou {no} {nome}, mas R$ {_brl(devolvido)} foram devolvidos ao "
-                                         "pagador.", recebido, horario, pagador, qual)
+                                         "pagador." + trocado, recebido, horario, pagador, qual, id_banco)
     if valor and recebido is not None and abs(recebido - valor) >= 0.01:
         return Conferencia("divergente", f"O Pix existe {no} {nome}, mas de R$ {_brl(recebido)}, não de R$ {_brl(valor)} "
-                                         "como diz o comprovante: confira (o comprovante pode ter sido alterado).",
-                           recebido, horario, pagador, qual)
+                                         "como diz o comprovante: confira (o comprovante pode ter sido alterado)."
+                                         + trocado, recebido, horario, pagador, qual, id_banco)
     return Conferencia("confirmado", f"Confirmado {no} {nome}: o Pix entrou na conta da agência"
                        + (f" (R$ {_brl(recebido)}" + (f", {_quando(horario)}" if horario else "") + ")" if recebido else "")
-                       + ".", recebido, horario, pagador, qual)
+                       + "." + trocado, recebido, horario, pagador, qual, id_banco)
 
 
 def _quando(horario: str) -> str:

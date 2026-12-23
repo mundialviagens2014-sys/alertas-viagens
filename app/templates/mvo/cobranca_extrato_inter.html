@@ -56,7 +56,7 @@
         <td data-rotulo="Quem"><b>{{ m.nome or m.titulo or "—" }}</b><br><small class="muted">{{ m.tipo }}{% if m.nome and m.titulo and m.titulo|lower != m.tipo|lower %} · {{ m.titulo }}{% endif %}{% if m.descricao and m.descricao != m.titulo and not (m.nome and m.nome|lower in m.descricao|lower) %} · {{ m.descricao }}{% endif %}</small></td>
         <td class="num {{ 'ei-entrou' if m.entrada else 'ei-saiu' }}" data-rotulo="Valor">{{ "+" if m.entrada else "−" }} {{ m.valor|dinheiro }}</td>
         <td data-rotulo="Comprovante no MVO">{% if r %}<a href="/financeiro/recebimentos/{{ r.id }}">{{ r.devedor_nome }}</a>{% elif m.entrada %}<span class="muted">nenhum</span>{% else %}<span class="muted">—</span>{% endif %}</td>
-        <td data-rotulo="Identificador">{% if m.e2e %}<code class="ps-e2e" title="{{ m.e2e }}">{{ m.e2e }}</code>{% else %}<span class="muted">—</span>{% endif %}</td>
+        <td data-rotulo="Identificador">{% if m.e2e %}<code class="ei-e2e selecionavel">{{ m.e2e }}</code>{% else %}<span class="muted">—</span>{% endif %}</td>
       </tr>
       {% endfor %}
       </tbody>
