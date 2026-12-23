@@ -145,7 +145,10 @@ def desconectar(db: Session) -> None:
 
 
 def teto_mes(conf: dict) -> int:
-    return _inteiro(conf.get("teto_mes"), 0, 0, 1_000_000)
+    """Não há mais teto do mês (23/12, o dono: "não quero que tenha nenhuma limitação, mesmo que desconte valores no
+    cartão... quero as buscas sem limite"). Um teto salvo antes é ignorado; o único limite que sobra é o saldo da
+    conta no Voe Milhas, que o MVO não controla."""
+    return 0
 
 
 def cache_min(conf: dict) -> int:

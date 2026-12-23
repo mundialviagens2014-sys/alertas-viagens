@@ -343,17 +343,16 @@ def test_lista_de_ips_de_saida_e_o_que_esta_liberado(db):
     assert [x["ip"] for x in vm.ips_de_saida_vistos(vm.configuracao(db))] == ["74.220.49.37"]
 
 
-def test_teto_do_mes(db, falso):
+def test_sem_teto_do_mes(db, falso):
+    """23/12: "não quero que tenha nenhuma limitação... quero as buscas sem limite". O teto do mês saiu: um teto salvo
+    antes não barra mais nada, e o campo não aparece em Configurações."""
     vm.salvar(db, {"teto_mes": "3"})
     vm.buscar_voos(db, origem="FOR", destino="GRU", data=IDA, programas=["Smiles", "Latam", "Azul"])   # gasta 2
-    assert vm.creditos_do_mes(db) == 2
-    with pytest.raises(vm.FalhaVoeMilhas, match="teto do mês é 3") as erro:   # 2 usados + até 2 passaria do teto
-        vm.buscar_voos(db, origem="FOR", destino="REC", data=IDA, programas=["Smiles", "Latam"])
-    assert erro.value.codigo == "teto" and len(falso.pedidos) == 1
-    vm.buscar_voos(db, origem="FOR", destino="REC", data=IDA, programas=["Smiles"])   # 2 + 1 cabe
-    assert vm.creditos_do_mes(db) == 3
-    # a resposta guardada continua valendo mesmo com o teto cheio (não gasta)
-    assert vm.buscar_voos(db, origem="FOR", destino="REC", data=IDA, programas=["Smiles"]).do_cache
+    vm.buscar_voos(db, origem="FOR", destino="REC", data=IDA, programas=["Smiles", "Latam"])           # mais 2: passa
+    vm.buscar_voos(db, origem="FOR", destino="SSA", data=IDA, programas=["Smiles", "Latam"])
+    assert vm.creditos_do_mes(db) == 6 and len(falso.pedidos) == 3 and vm.teto_mes(vm.configuracao(db)) == 0
+    # a resposta guardada continua valendo (não gasta)
+    assert vm.buscar_voos(db, origem="FOR", destino="REC", data=IDA, programas=["Smiles", "Latam"]).do_cache
 
 
 def test_preco_pela_lista_e_custo_do_estoque(db, falso):

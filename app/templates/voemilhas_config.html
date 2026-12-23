@@ -79,9 +79,6 @@
   <p class="ajuda">A chave secreta fica guardada com criptografia e nunca aparece de novo. <b>Não mande a chave para ninguém</b>: ela só entra neste campo.</p>
 
   <div class="grade-campos" style="margin-top:1rem">
-    <div><label for="teto_mes">Teto de créditos por mês</label>
-      <input id="teto_mes" name="teto_mes" type="number" min="0" value="{{ conf.teto_mes }}" style="max-width:160px">
-      <p class="ajuda">0 = sem teto. Ao chegar no teto, o MVO para de buscar até o mês virar ou você aumentar o número.</p></div>
     <div><label for="cache_min">Guardar a mesma busca por (minutos)</label>
       <input id="cache_min" name="cache_min" type="number" min="0" max="180" value="{{ conf.cache_min }}" style="max-width:160px">
       <p class="ajuda">A mesma busca repetida nesse tempo usa a resposta guardada e não gasta crédito. 0 = sempre consulta de novo.</p></div>

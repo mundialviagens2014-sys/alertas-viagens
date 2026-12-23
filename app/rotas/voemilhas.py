@@ -699,7 +699,7 @@ def salvar_config(request: Request, acao: str = Form("salvar"), prefixo: str = F
         # fica registrado quem mexeu (nunca a chave): a troca da chave e o teto mudam o que a agência pode gastar
         salvo = vm.configuracao(db)
         registrar(db, usuario, "voemilhas", "configuracao",
-                  ("chave trocada · " if segredo.strip() else "") + f"teto do mês: {vm.teto_mes(salvo) or 'sem teto'} · "
+                  ("chave trocada · " if segredo.strip() else "") + "sem teto de buscas · "
                   f"programas: {', '.join(vm.programas_padrao(salvo))}", ip_de(request))
         db.commit()
     if acao == "ver_ip":   # por qual endereço o servidor está saindo agora (o que tem de estar liberado no Voe Milhas)
