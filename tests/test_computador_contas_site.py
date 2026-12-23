@@ -136,6 +136,8 @@ def test_extensao_sem_camera_e_qr_do_cliente_em_todos_os_sites():
     assert set(unico["matches"]) == {"https://*.unico.app/*", "https://*.unico.io/*"}
     opera = (VM / "extensao" / "biometria-qr.js").read_text(encoding="utf-8")
     assert '" OPR/"' in opera and "userAgentData" in opera
+    # 23/12: o QR só vem em aparelho de mesa (Mac com toque ela trata como iPad, e lá cai em "navegador incompatível")
+    assert '"maxTouchPoints", 0' in opera and '"mobile", false' in opera
     # o QR da Unico vem sem margem branca: a leitura põe a margem
     assert "margem" in (VM / "extensao" / "qr-cliente.js").read_text(encoding="utf-8")
     # todo arquivo da extensão é baixado pelos dois instaladores
