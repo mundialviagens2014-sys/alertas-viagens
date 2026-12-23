@@ -54,15 +54,32 @@ STONE_REDIRECT = "/cobrancas/recebimento/stone/consentimento"   # a "URI de redi
 STONE_WEBHOOK = "/api/stone/openbank/aviso"                     # a "URI de webhooks" do formulário
 
 BANCOS = {"inter": "Banco Inter", "stone": "Stone", "stone_arquivo": "Stone"}
-CAMPOS = {"inter": ("client_id", "segredo", "certificado", "chave", "conta", "recebedor", "testado_em", "teste"),
+CAMPOS = {"inter": ("client_id", "segredo", "certificado", "chave", "conta", "recebedor", "testado_em", "teste",
+                    "escopos"),
           "stone": ("client_id", "chave", "publica", "conta", "recebedor", "testado_em", "teste", "consentimento",
                     "contas")}
+# O que a integração do Inter pode ter (23/12: o dono criou a dele só com o extrato). O teste descobre quais valem.
+INTER_PIX, INTER_EXTRATO = "pix.read", "extrato.read"
+INTER_JANELA = 89          # o extrato do Inter aceita até 90 dias por consulta
+INTER_PAGINA = 2000        # lançamentos por página (o Inter deixa 10 consultas por minuto)
 AVISO_FALSO = ("Pode ser comprovante falso, Pix devolvido ou pagamento para outra conta: confira no extrato antes de "
                "confirmar.")
 
 
 class ErroBanco(Exception):
     pass
+
+
+class RecusaInter(ErroBanco):
+    """O Inter não deu a autorização para uma permissão (escopo). Guarda o que ele respondeu, para o teste dizer se o
+    problema é a credencial ou só a permissão que a integração não tem."""
+
+    def __init__(self, escopo: str, status: int, detalhe: str):
+        self.escopo, self.status, self.detalhe = escopo, status, detalhe
+        resposta = f"resposta {status}" + (f": “{detalhe}”" if detalhe else "")
+        super().__init__(f"Banco Inter recusou a autorização ({resposta}). Confira o Client ID e o Client Secret, se o "
+                         "certificado e a chave são desta mesma integração e se ela tem a permissão “Consultar extrato "
+                         "e saldo” ou a de consultar Pix.")
 
 
 @dataclass
@@ -112,6 +129,20 @@ def configurado(db: Session, qual: str | None = None) -> bool:
     return bool(c["client_id"] and c["chave"] and c["conta"])
 
 
+def _esquecer_tokens(qual: str, client_id: str) -> None:
+    for chave in [k for k in _tokens if k == f"{qual}:{client_id}" or k.startswith(f"{qual}:{client_id}:")]:
+        _tokens.pop(chave, None)
+
+
+def escopos_inter(db: Session) -> list[str]:
+    """As permissões que a integração do Inter mostrou ter no último teste. Nunca testada nesta versão: a de Pix."""
+    return [e for e in ler_config(db, "inter")["escopos"].split(",") if e] or [INTER_PIX]
+
+
+def inter_tem_extrato(db: Session) -> bool:
+    return configurado(db, "inter") and INTER_EXTRATO in escopos_inter(db)
+
+
 def ligados(db: Session) -> list[str]:
     return [q for q in BANCOS if configurado(db, q)]
 
@@ -129,7 +160,7 @@ def _salvar(db: Session, qual: str, novo: dict, atual: dict) -> None:
     if (novo["client_id"], novo.get("certificado"), novo["chave"]) != (atual["client_id"], atual.get("certificado"),
                                                                        atual["chave"]):
         novo["testado_em"], novo["teste"] = "", ""
-    _tokens.pop(f"{qual}:{atual['client_id']}", None)
+    _esquecer_tokens(qual, atual["client_id"])
     gravar_estado(db, _chave_config(qual), json.dumps(novo, ensure_ascii=False))
 
 
@@ -252,7 +283,7 @@ def desligar(db: Session, qual: str = "inter") -> None:
     if qual == "stone_arquivo":
         from . import stone_arquivo
         return stone_arquivo.desligar(db)
-    _tokens.pop(f"{qual}:{ler_config(db, qual)['client_id']}", None)
+    _esquecer_tokens(qual, ler_config(db, qual)["client_id"])
     gravar_estado(db, _chave_config(qual), "{}")
 
 
@@ -320,15 +351,20 @@ class _Cliente:
             except OSError:
                 pass
 
-    def token(self) -> str:
+    def token(self, escopo: str = INTER_PIX) -> str:
         cid = self.config["client_id"]
-        guardado = _tokens.get(f"{self.qual}:{cid}")
+        onde = f"{self.qual}:{cid}:{escopo}" if self.qual == "inter" else f"{self.qual}:{cid}"
+        guardado = _tokens.get(onde)
         if guardado and guardado[1] > time.time() + 60:
             return guardado[0]
         if self.qual == "inter":
+            segredo = decifrar(self.config["segredo"]) or ""
             r = self.http.post("/oauth/v2/token", data={
-                "client_id": cid, "client_secret": decifrar(self.config["segredo"]) or "",
-                "grant_type": "client_credentials", "scope": "pix.read"})
+                "client_id": cid, "client_secret": segredo, "grant_type": "client_credentials", "scope": escopo})
+            if r.status_code in (400, 401, 403):
+                raise RecusaInter(escopo, r.status_code, _detalhe_recusa(r, cid, segredo))
+            if r.status_code == 429:
+                raise ErroBanco("O Inter só deixa pedir a autorização 5 vezes por minuto: espere um minuto e tente de novo.")
         else:
             r = self.http.post(STONE_TOKEN, data={
                 "client_id": cid, "grant_type": "client_credentials",
@@ -342,12 +378,12 @@ class _Cliente:
         if r.status_code >= 300:
             raise ErroBanco(f"{nome} respondeu {r.status_code} ao pedir a autorização.")
         corpo = r.json()
-        _tokens[f"{self.qual}:{cid}"] = (corpo["access_token"], time.time() + float(corpo.get("expires_in") or 900))
+        _tokens[onde] = (corpo["access_token"], time.time() + float(corpo.get("expires_in") or 900))
         return corpo["access_token"]
 
-    def get(self, caminho: str, params: dict | None = None) -> httpx.Response:
+    def get(self, caminho: str, params: dict | None = None, escopo: str = INTER_PIX) -> httpx.Response:
         def cabecalhos() -> dict:
-            c = {"Authorization": "Bearer " + self.token()}
+            c = {"Authorization": "Bearer " + self.token(escopo)}
             if self.qual == "inter" and self.config["conta"]:
                 c["x-conta-corrente"] = self.config["conta"]
             if self.qual == "stone" and self.config["conta"]:
@@ -356,7 +392,7 @@ class _Cliente:
 
         r = self.http.get(caminho, params=params, headers=cabecalhos())
         if r.status_code == 401:   # o token venceu antes da hora
-            _tokens.pop(f"{self.qual}:{self.config['client_id']}", None)
+            _esquecer_tokens(self.qual, self.config["client_id"])
             r = self.http.get(caminho, params=params, headers=cabecalhos())
         return r
 
@@ -380,13 +416,11 @@ def testar(db: Session, qual: str = "inter", transporte: httpx.BaseTransport | N
                         "Gere a chave, mande a pública para a Stone e preencha o Client ID e o ID da conta.")
     hoje = datetime.now()
 
+    escopos: list[str] = []
+
     def fazer(cliente: _Cliente) -> str:
         if qual == "inter":
-            r = cliente.get("/pix/v2/pix", {"inicio": _iso(hoje - timedelta(days=1)), "fim": _iso(hoje)})
-            if r.status_code >= 300:
-                raise ErroBanco(f"O Inter respondeu {r.status_code} ao listar os Pix ({_erro_de(r)}).")
-            quantos = len(r.json().get("pix") or [])
-            return f"Conectado ao Inter: {quantos} Pix recebido{'s' if quantos != 1 else ''} desde ontem."
+            return _testar_inter(cliente, hoje, escopos)
         r = cliente.get(f"/api/v1/accounts/{cliente.config['conta']}")
         if r.status_code >= 300:
             raise ErroBanco(f"A Stone respondeu {r.status_code} ao abrir a conta ({_erro_de(r)}): confira o ID da conta.")
@@ -397,18 +431,125 @@ def testar(db: Session, qual: str = "inter", transporte: httpx.BaseTransport | N
     except ErroBanco as erro:
         _gravar_teste(db, qual, f"Falhou: {erro}")
         raise
-    _gravar_teste(db, qual, texto)
+    _gravar_teste(db, qual, texto, escopos if qual == "inter" else None)
     return texto
 
 
-def _gravar_teste(db: Session, qual: str, texto: str) -> None:
+def _gravar_teste(db: Session, qual: str, texto: str, escopos: list[str] | None = None) -> None:
     c = ler_config(db, qual)
     c["testado_em"], c["teste"] = datetime.now().strftime("%d/%m/%Y %H:%M"), texto[:300]
+    if escopos is not None:
+        c["escopos"] = ",".join(escopos)
     gravar_estado(db, _chave_config(qual), json.dumps(c, ensure_ascii=False))
 
 
 def _iso(momento: datetime) -> str:
     return momento.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _testar_inter(cliente: _Cliente, hoje: datetime, escopos: list[str]) -> str:
+    """Tenta as duas permissões que o MVO sabe usar (Pix e extrato) e diz quais a integração tem. Basta uma."""
+    pix = entradas = None
+    recusas: list[ErroBanco] = []
+    try:
+        r = cliente.get("/pix/v2/pix", {"inicio": _iso(hoje - timedelta(days=1)), "fim": _iso(hoje)})
+        if r.status_code >= 300:
+            raise ErroBanco(f"O Inter respondeu {r.status_code} ao listar os Pix ({_erro_de(r)}).")
+        pix = len(r.json().get("pix") or [])
+        escopos.append(INTER_PIX)
+    except ErroBanco as erro:
+        recusas.append(erro)
+    try:
+        entradas = len(_extrato_inter(cliente, hoje.date() - timedelta(days=1), hoje.date()))
+        escopos.append(INTER_EXTRATO)
+    except ErroBanco as erro:
+        recusas.append(erro)
+    if not escopos:   # nenhuma das duas: o erro que não é de autorização diz mais do que a recusa
+        raise next((e for e in recusas if not isinstance(e, RecusaInter)), recusas[0])
+    s = lambda n: "s" if n != 1 else ""   # noqa: E731
+    if pix is None:
+        return (f"Conectado ao Inter pelo extrato: {entradas} entrada{s(entradas)} desde ontem. Esta integração não tem "
+                "a permissão de Pix, então os comprovantes são conferidos pelo extrato.")
+    texto = f"Conectado ao Inter: {pix} Pix recebido{s(pix)} desde ontem"
+    return texto + (f" e o extrato liberado ({entradas} entrada{s(entradas)} desde ontem)." if entradas is not None else ".")
+
+
+def _detalhe_recusa(r: httpx.Response, *esconder: str) -> str:
+    """O que o banco respondeu ao recusar, curto e sem as credenciais (se ele as repetir)."""
+    try:
+        corpo = r.json()
+        texto = " · ".join(str(corpo[k]) for k in ("error", "error_description", "title", "detail", "message")
+                           if isinstance(corpo, dict) and corpo.get(k))
+    except ValueError:
+        texto = r.text or ""
+    texto = re.sub(r"<[^>]+>", " ", texto)
+    for segredo in esconder:
+        if segredo and len(segredo) >= 6:
+            texto = texto.replace(segredo, "…")
+    return " ".join(texto.split())[:140]
+
+
+def _dia_inter(texto) -> date | None:
+    texto = str(texto or "")[:10]
+    for formato in ("%Y-%m-%d", "%d/%m/%Y"):
+        try:
+            return datetime.strptime(texto, formato).date()
+        except ValueError:
+            continue
+    return None
+
+
+def _extrato_inter(cliente: _Cliente, inicio: date, fim: date, so_pix: bool = False) -> list[dict]:
+    """As entradas (créditos) do extrato enriquecido do Inter entre dois dias (até 90 por consulta), como vêm."""
+    saida, pagina = [], 0
+    while pagina < 40:
+        params = {"dataInicio": inicio.isoformat(), "dataFim": fim.isoformat(), "pagina": pagina,
+                  "tamanhoPagina": INTER_PAGINA, "tipoOperacao": "C"}
+        if so_pix:
+            params["tipoTransacao"] = "PIX"
+        r = cliente.get("/banking/v2/extrato/completo", params, escopo=INTER_EXTRATO)
+        if r.status_code == 429:
+            raise ErroBanco("O Inter só deixa 10 consultas de extrato por minuto: espere um minuto e tente de novo.")
+        if r.status_code >= 300:
+            raise ErroBanco(f"O Inter respondeu {r.status_code} ao abrir o extrato ({_erro_de(r)}).")
+        corpo = r.json()
+        itens = corpo.get("transacoes") or []
+        saida += [t for t in itens if isinstance(t, dict) and str(t.get("tipoOperacao") or "C").upper() == "C"]
+        if corpo.get("ultimaPagina", True) or not itens or pagina + 1 >= int(corpo.get("totalPaginas") or 1):
+            break
+        pagina += 1
+    return saida
+
+
+def _entrada_inter(t: dict) -> dict | None:
+    """Uma entrada do extrato do Inter no formato da Conferência do ano (o mesmo do OFX)."""
+    d = t.get("detalhes") if isinstance(t.get("detalhes"), dict) else {}
+    dia, valor = _dia_inter(t.get("dataTransacao") or t.get("dataInclusao")), _valor(t.get("valor"))
+    if dia is None or valor is None or abs(valor) < 0.01:
+        return None
+    valor = abs(valor)
+    nome = str(d.get("nomePagador") or d.get("nomeEmpresaPagador") or d.get("nomeEmitente") or t.get("titulo") or "")
+    documento = re.sub(r"\D", "", str(d.get("cpfCnpjPagador") or ""))
+    partes = [str(t.get("titulo") or ""), str(t.get("descricao") or ""), str(d.get("descricaoPix") or ""),
+              f"doc {documento}" if len(documento) in (11, 14) else "",
+              f"E2E {_e2e(d.get('endToEndId'))}" if d.get("endToEndId") else ""]
+    memo = " · ".join(dict.fromkeys(p.strip() for p in partes if p and p.strip()))
+    fitid = str(t.get("idTransacao") or "").strip()
+    if not fitid:   # sem identificador: o próprio lançamento vira a identidade
+        import hashlib
+        fitid = "h:" + hashlib.sha1(f"{dia}|{valor}|{nome}|{memo}|{t.get('dataInclusao')}".encode()).hexdigest()[:20]
+    return {"fitid": fitid[:120], "data": dia, "valor": valor, "tipo": str(t.get("tipoTransacao") or "")[:20] or None,
+            "nome": nome.strip()[:200] or None, "memo": memo[:400] or None}
+
+
+def extrato_inter(db: Session, inicio: date, fim: date, transporte: httpx.BaseTransport | None = None) -> list[dict]:
+    """As entradas da conta do Inter entre dois dias (no máximo 90), prontas para a Conferência do ano."""
+    if not configurado(db, "inter"):
+        raise ErroBanco("O Banco Inter não está ligado (Cobranças → Recebimento).")
+    if (fim - inicio).days > INTER_JANELA:
+        raise ErroBanco("O extrato do Inter vem de 90 em 90 dias.")
+    brutas = _falar(db, "inter", transporte, lambda cliente: _extrato_inter(cliente, inicio, fim))
+    return [e for e in (_entrada_inter(t) for t in brutas) if e]
 
 
 def _erro_de(r: httpx.Response) -> str:
@@ -496,7 +637,21 @@ def conferir(db: Session, e2e: str | None, valor: float | None, dia: date | None
         from . import stone_arquivo
         return stone_arquivo.conferir(db, alvo, valor, dia)
 
+    def achar_no_extrato_inter(cliente: _Cliente) -> dict | None:
+        # integração só com o extrato: o Pix é procurado, pelo identificador, nas entradas do dia (e dos vizinhos)
+        hoje = date.today()
+        meio = min(dia or hoje, hoje)
+        for t in _extrato_inter(cliente, meio - timedelta(days=1 if dia else 7), min(meio + timedelta(days=1), hoje),
+                                so_pix=True):
+            d = t.get("detalhes") if isinstance(t.get("detalhes"), dict) else {}
+            if _e2e(d.get("endToEndId")) == alvo:
+                return {"endToEndId": alvo, "valor": t.get("valor"), "horario": t.get("dataInclusao") or t.get("dataTransacao"),
+                        "pagador": {"nome": d.get("nomePagador") or d.get("nomeEmpresaPagador")}}
+        return None
+
     def achar_inter(cliente: _Cliente) -> dict | None:
+        if INTER_PIX not in escopos:
+            return achar_no_extrato_inter(cliente)
         r = cliente.get(f"/pix/v2/pix/{alvo}")
         if r.status_code == 200:
             return r.json()
@@ -539,6 +694,7 @@ def conferir(db: Session, e2e: str | None, valor: float | None, dia: date | None
                     "devolvido": str(p.get("status") or "").upper() == "REFUNDED"}
         return None
 
+    escopos = escopos_inter(db) if qual == "inter" else []
     try:
         pix = _falar(db, qual, transporte, achar_inter if qual == "inter" else achar_stone)
     except ErroBanco as erro:

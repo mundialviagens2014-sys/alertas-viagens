@@ -241,6 +241,16 @@ def _stone_arquivos() -> int:
     return len(pedidos)
 
 
+def _inter_extrato() -> int:
+    """Puxa do Banco Inter as entradas dos últimos dias para a Conferência (se a integração tiver o extrato)."""
+    from .mvo import conferencia_ano
+
+    with SessionLocal() as db:
+        novas = conferencia_ano.puxar_inter_do_dia(db)
+        db.commit()
+    return novas
+
+
 def iniciar_agendador():
     """Agenda as coletas dentro do processo do site (COLETA_AUTOMATICA=true)."""
     from apscheduler.schedulers.background import BackgroundScheduler
@@ -273,6 +283,7 @@ def iniciar_agendador():
     agendador.add_job(_atualizar_saldos_do_dia, "cron", hour=0, minute=5, id="saldos", max_instances=1, coalesce=True)
     # Pix da Stone (API de Conciliação): o arquivo do dia anterior fica pronto depois das 3h; tenta de hora em hora
     agendador.add_job(_stone_arquivos, "cron", hour="3-12", minute=20, id="stone_pix", max_instances=1, coalesce=True)
+    agendador.add_job(_inter_extrato, "cron", hour="6,12,18", minute=40, id="inter_extrato", max_instances=1, coalesce=True)
     agendador.start()
     global _agendador
     _agendador = agendador

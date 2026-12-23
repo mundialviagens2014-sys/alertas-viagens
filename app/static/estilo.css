@@ -3903,6 +3903,10 @@ textarea.campo-contrato { resize: none; overflow: hidden; min-height: 2.6rem; li
 
 /* Conferência do ano (19/12): emissões de jan a nov cruzadas com o extrato OFX */
 .cf-envio .fin-anexo { margin-bottom: .6rem; }
+.cf-inter { margin-top: .9rem; padding-top: .9rem; border-top: 1px solid var(--linha); }
+.cf-inter .fin-anexo { align-items: end; flex-wrap: wrap; }
+.cf-inter label { display: grid; gap: .2rem; font-size: .85rem; }
+code.selecionavel { overflow-wrap: anywhere; }   /* endereço comprido não alarga a página no celular */
 .cf-extratos td { vertical-align: top; }
 .cf-numeros .numero b small { font-size: .55em; font-weight: 600; color: var(--tinta-2); }
 .cf-barra { height: .4rem; border-radius: 999px; background: var(--neutro); overflow: hidden; margin-top: .45rem; }

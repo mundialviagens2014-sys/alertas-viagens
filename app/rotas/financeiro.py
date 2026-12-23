@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
-from datetime import date
+from datetime import date, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
@@ -430,7 +430,12 @@ def tela_conferencia(request: Request, ver: str = "", mes: str = "", q: str = ""
     pendentes = p["totais"]["provavel"]["emissoes"] + p["totais"]["nao_encontrada"]["emissoes"]
     mostradas = [] if ver == "entradas" else linhas[:150]
     ca.sugerir(p, mostradas)
+    from ..mvo import banco_pix
+
+    inter = {"ligado": banco_pix.inter_tem_extrato(db), "configurado": banco_pix.configurado(db, "inter"),
+             "de": (p["inicio"] - timedelta(days=ca.ANTES)).isoformat(), "ate": date.today().isoformat()}
     return render(request, "mvo/financeiro_conferencia.html", usuario, pagina="financeiro", p=p, ver=ver, mes=mes, q=q,
+                  inter=inter,
                   linhas=mostradas, mais=max(len(linhas) - 150, 0), entradas=entradas[:300], filtros=FILTROS_CONFERENCIA,
                   meses=MESES, pendentes=pendentes, link=_link)
 
@@ -482,6 +487,40 @@ async def conferencia_extrato(request: Request, db: Session = Depends(get_db), u
     for erro in erros:
         avisar(request, erro, "erro")
     return voltar("/financeiro/conferencia")
+
+
+@rotas.post("/financeiro/conferencia/inter")
+async def conferencia_puxar_inter(request: Request, db: Session = Depends(get_db), usuario: Usuario = Depends(pode)):
+    """Puxa as entradas da conta do Banco Inter pela integração (no lugar do arquivo OFX)."""
+    _so_admin(usuario)
+    from ..mvo import conferencia_ano as ca
+
+    form = await request.form()
+    try:
+        inicio = date.fromisoformat(str(form.get("de") or ""))
+        fim = date.fromisoformat(str(form.get("ate") or ""))
+    except ValueError:
+        avisar(request, "Escolha o primeiro e o último dia do período.", "erro")
+        return voltar("/financeiro/conferencia#extratos")
+    try:
+        r = ca.importar_do_inter(db, inicio, fim, usuario.nome)
+        db.commit()
+    except ErroMVO as e:
+        db.rollback()
+        avisar(request, str(e), "erro")
+        return voltar("/financeiro/conferencia#extratos")
+    registrar(db, usuario, "financeiro_extrato", r["registro"].conta,
+              f"Extrato do Inter de {r['inicio']:%d/%m/%Y} a {r['fim']:%d/%m/%Y}: {r['novas']} entradas novas"
+              + (f", {r['repetidas']} que já estavam no OFX" if r["repetidas"] else ""), ip_de(request))
+    db.commit()
+    t = ca.painel(db)["totais"]
+    avisar(request, f"Extrato do Inter de {r['inicio']:%d/%m/%Y} a {r['fim']:%d/%m/%Y}: {r['novas']} "
+                    f"entrada{'s' if r['novas'] != 1 else ''} nova{'s' if r['novas'] != 1 else ''}"
+                    + (f" ({r['repetidas']} já estavam no OFX)" if r["repetidas"] else "")
+                    + f". Encontradas: {t['encontrada']['emissoes']}; para confirmar: {t['provavel']['emissoes']}; "
+                      f"não encontradas: {t['nao_encontrada']['emissoes']}."
+                    + (f" {r['aviso']}" if r["aviso"] else ""), "alerta" if r["aviso"] else "ok")
+    return voltar("/financeiro/conferencia#extratos")
 
 
 @rotas.post("/financeiro/conferencia/extrato/{extrato_id}/apagar")

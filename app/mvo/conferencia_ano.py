@@ -21,6 +21,7 @@ from __future__ import annotations
 import hashlib
 import re
 import unicodedata
+from collections import Counter
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from functools import lru_cache
@@ -163,8 +164,14 @@ def importar(db: Session, dados: bytes, arquivo_nome: str, usuario_nome: str) ->
     db.add(registro)
     db.flush()
     ja = set(db.scalars(select(LancamentoExtrato.fitid).where(LancamentoExtrato.conta == ext.conta)))
+    # o OFX do Inter depois de a integração já ter puxado o mesmo período: a mesma entrada não conta duas vezes
+    do_inter = _mesmas_do_outro_lado(db, da_integracao=True) if "inter" in _liso(ext.banco) else Counter()
     for c in ext.creditos:
         if c["fitid"] in ja:
+            registro.repetidas += 1
+            continue
+        if do_inter[(c["data"], round(c["valor"], 2))] > 0:
+            do_inter[(c["data"], round(c["valor"], 2))] -= 1
             registro.repetidas += 1
             continue
         db.add(LancamentoExtrato(extrato_id=registro.id, conta=ext.conta, **c))
@@ -172,6 +179,97 @@ def importar(db: Session, dados: bytes, arquivo_nome: str, usuario_nome: str) ->
     db.flush()
     cruzar(db)
     return registro
+
+
+# ---------------------------------------------------------------- o extrato puxado do Banco Inter (23/12)
+
+INTER_MARCA = "inter-integracao"      # o que identifica o "arquivo" das entradas puxadas pela integração
+INTER_DIAS_MAX = 400                  # um ano e um pouco por vez
+
+
+def _conta_inter(db: Session) -> str:
+    from . import banco_pix
+
+    conta = banco_pix.ler_config(db, "inter")["conta"]
+    return " · ".join(x for x in ("Banco Inter", f"conta {conta}" if conta else "", "pela integração") if x)
+
+
+def _mesmas_do_outro_lado(db: Session, da_integracao: bool) -> Counter:
+    """Quantas entradas de cada (dia, valor) o outro caminho do Inter já trouxe: o OFX do Inter e a integração mostram
+    a mesma conta com identificadores diferentes, então a repetição é vista pelo dia e pelo valor."""
+    X, L = ExtratoImportado, LancamentoExtrato
+    marca = X.arquivo_nome == INTER_MARCA
+    onde = marca if da_integracao else (~marca & func.lower(func.coalesce(X.banco, "")).like("%inter%"))
+    return Counter((dia, round(valor, 2)) for dia, valor in db.execute(
+        select(L.data, L.valor).join(X, X.id == L.extrato_id).where(onde)))
+
+
+def importar_do_inter(db: Session, inicio: date, fim: date, usuario_nome: str, transporte=None) -> dict:
+    """Puxa as entradas da conta do Inter (a integração precisa de “Consultar extrato e saldo”), guarda as que ainda
+    não estavam e refaz o cruzamento. Pode ser repetido à vontade: cada entrada conta uma vez só."""
+    from . import banco_pix
+
+    hoje = date.today()
+    fim = min(fim, hoje)
+    if inicio > fim:
+        raise ErroOFX("O período está invertido: o primeiro dia vem depois do último.")
+    if (fim - inicio).days > INTER_DIAS_MAX:
+        raise ErroOFX("Puxe no máximo um ano por vez.")
+    conta = _conta_inter(db)
+    impressao = hashlib.sha256(f"{INTER_MARCA}:{conta}".encode()).hexdigest()
+    registro = db.scalar(select(ExtratoImportado).where(ExtratoImportado.impressao == impressao))
+    if registro is None:
+        registro = ExtratoImportado(conta=conta, banco="Banco Inter", arquivo_nome=INTER_MARCA, impressao=impressao)
+        db.add(registro)
+        db.flush()
+    ja = set(db.scalars(select(LancamentoExtrato.fitid).where(LancamentoExtrato.conta == conta)))
+    do_ofx = _mesmas_do_outro_lado(db, da_integracao=False)
+    novas = repetidas = 0
+    aviso, feito_ate, dia = "", None, inicio
+    while dia <= fim:
+        ate = min(dia + timedelta(days=banco_pix.INTER_JANELA), fim)
+        try:
+            entradas = banco_pix.extrato_inter(db, dia, ate, transporte)
+        except banco_pix.ErroBanco as erro:
+            if feito_ate is None:
+                raise ErroOFX(str(erro)) from erro
+            aviso = f"Parei em {feito_ate:%d/%m/%Y}: {erro}"
+            break
+        for c in entradas:
+            if c["fitid"] in ja:
+                continue
+            ja.add(c["fitid"])
+            chave = (c["data"], round(c["valor"], 2))
+            if do_ofx[chave] > 0:      # já veio no OFX do Inter
+                do_ofx[chave] -= 1
+                repetidas += 1
+                continue
+            db.add(LancamentoExtrato(extrato_id=registro.id, conta=conta, **c))
+            novas += 1
+        feito_ate, dia = ate, ate + timedelta(days=1)
+    if feito_ate:
+        registro.inicio = min(registro.inicio or inicio, inicio)
+        registro.fim = max(registro.fim or feito_ate, feito_ate)
+        registro.entradas = (registro.entradas or 0) + novas
+        registro.repetidas = repetidas
+        registro.criado_por, registro.criado_em = usuario_nome, datetime.now()
+    db.flush()
+    if novas:
+        cruzar(db)
+    return {"novas": novas, "repetidas": repetidas, "aviso": aviso, "inicio": inicio, "fim": feito_ate or fim,
+            "registro": registro}
+
+
+def puxar_inter_do_dia(db: Session, dias: int = 7) -> int:
+    """O agendador: todo dia, as entradas dos últimos dias (só se a integração tiver o extrato)."""
+    from . import banco_pix
+
+    if not banco_pix.inter_tem_extrato(db):
+        return 0
+    try:
+        return importar_do_inter(db, date.today() - timedelta(days=dias), date.today(), "MVO (automático)")["novas"]
+    except ErroOFX:
+        return 0
 
 
 def apagar_extrato(db: Session, extrato: ExtratoImportado) -> None:

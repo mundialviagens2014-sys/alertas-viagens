@@ -22,15 +22,28 @@
       <button class="btn primario">Importar e cruzar</button>
     </div>
   </form>
+  {% if inter.ligado %}
+  <form method="post" action="/financeiro/conferencia/inter" class="cf-inter">
+    <div class="cabeca-dest"><span>Puxar do Banco Inter</span><span>pela integração, sem arquivo</span></div>
+    <p class="muted pequeno" style="margin:.4rem 0 .7rem">O MVO busca no Inter as entradas da conta no período e cruza com as emissões. Pode repetir quando quiser: cada entrada conta uma vez só. Os últimos dias são puxados sozinhos, três vezes por dia.</p>
+    <div class="fin-anexo">
+      <label>De <input type="date" name="de" value="{{ inter.de }}" max="{{ inter.ate }}" required></label>
+      <label>até <input type="date" name="ate" value="{{ inter.ate }}" max="{{ inter.ate }}" required></label>
+      <button class="btn primario">Puxar e cruzar</button>
+    </div>
+  </form>
+  {% elif inter.configurado %}
+  <p class="muted pequeno" style="margin-top:.8rem">O Banco Inter está ligado, mas o extrato ainda não foi testado nesta versão: em <a href="/cobrancas/recebimento#banco">Cobranças → Recebimento</a>, clique em <b>Salvar e testar</b> no quadro do Inter. Se a integração tiver “Consultar extrato e saldo”, o botão de puxar o extrato aparece aqui.</p>
+  {% endif %}
   {% if p.extratos %}
   <div class="rolagem"><table class="tabela cf-extratos">
     <thead><tr><th>Conta</th><th>Período</th><th class="num">Entradas</th><th>Importado</th><th></th></tr></thead>
     <tbody>{% for x in p.extratos %}
-      <tr><td><b>{{ x.conta }}</b><br><small class="muted">{{ x.arquivo_nome }}</small></td>
+      <tr><td><b>{{ x.conta }}</b><br><small class="muted">{{ "puxado do Inter, sem arquivo" if x.arquivo_nome == "inter-integracao" else x.arquivo_nome }}</small></td>
         <td>{% if x.inicio and x.fim %}{{ x.inicio.strftime("%d/%m/%Y") }} a {{ x.fim.strftime("%d/%m/%Y") }}{% else %}—{% endif %}</td>
         <td class="num">{{ x.entradas }}{% if x.repetidas %}<br><small class="muted">+{{ x.repetidas }} repetida{{ 's' if x.repetidas != 1 }}</small>{% endif %}</td>
         <td>{{ x.criado_em.strftime("%d/%m %H:%M") }}<br><small class="muted">{{ x.criado_por }}</small></td>
-        <td class="num"><form method="post" action="/financeiro/conferencia/extrato/{{ x.id }}/apagar"><button class="btn mini" data-confirmar="Tirar o extrato {{ x.arquivo_nome }}? As entradas que só ele trouxe saem e o cruzamento é refeito.">Tirar</button></form></td></tr>
+        <td class="num"><form method="post" action="/financeiro/conferencia/extrato/{{ x.id }}/apagar"><button class="btn mini" data-confirmar="Tirar o extrato {{ x.conta if x.arquivo_nome == 'inter-integracao' else x.arquivo_nome }}? As entradas que só ele trouxe saem e o cruzamento é refeito.">Tirar</button></form></td></tr>
     {% endfor %}</tbody>
   </table></div>
   {% endif %}
@@ -46,7 +59,7 @@
 </div>
 
 {% if not p.tem_extrato %}
-<div class="vazio"><b>Falta o extrato</b>{{ p.emissoes }} emiss{{ 'ões' if p.emissoes != 1 else 'ão' }} de {{ p.inicio.strftime("%d/%m") }} a {{ p.fim.strftime("%d/%m/%Y") }} ({{ p.valor|dinheiro }}) esperam o cruzamento. Mande o OFX da Stone e o da segunda conta acima.</div>
+<div class="vazio"><b>Falta o extrato</b>{{ p.emissoes }} emiss{{ 'ões' if p.emissoes != 1 else 'ão' }} de {{ p.inicio.strftime("%d/%m") }} a {{ p.fim.strftime("%d/%m/%Y") }} ({{ p.valor|dinheiro }}) esperam o cruzamento. Mande o OFX da Stone e o da segunda conta acima{% if inter.ligado %}, ou puxe do Banco Inter{% endif %}.</div>
 {% endif %}
 
 {% if p.meses %}
