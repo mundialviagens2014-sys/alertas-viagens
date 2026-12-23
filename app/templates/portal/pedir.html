@@ -9,7 +9,7 @@
   <div class="pt-voo">
     <span class="etiqueta">{{ nome if volta else "Voo" }}</span>
     <b>{{ lugar(s.origem) }} → {{ lugar(s.destino) }}</b>
-    <span>{{ s.data|data }} · {{ v.programa }} · {{ v.companhia }} {{ v.numero }} · {{ v.saida }} → {{ v.chegada }}{% if v.paradas_texto %} · {{ v.paradas_texto }}{% endif %}</span>
+    <span>{{ s.data|data }} · {{ v.programa }} · {{ v.companhia }} {{ v.numero }} · {{ v.saida }} → {{ v.chegada }}{% if v.paradas_detalhe %} · {{ v.paradas_detalhe }}{% endif %}{% if v.duracao %} · {{ v.duracao }} no total{% endif %}</span>
     <span class="pequeno muted">{{ v.milhas|pontos }} milhas + {{ v.taxa|dinheiro }} de taxa por pessoa{% if v.venda is not none %} · {{ v.venda_por_passageiro|dinheiro }} por pessoa{% endif %}</span>
   </div>
   {% endif %}{% endfor %}

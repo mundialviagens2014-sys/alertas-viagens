@@ -141,7 +141,8 @@ def dados_da_promocao(a: Achado) -> PromocaoExtraida:
 
 def _linha_do_voo(nome: str, v: vm.Voo, dia: date) -> str:
     partes = [f"{nome}: {v.origem} → {v.destino}", dia.strftime("%d/%m/%Y"), v.numero,
-              f"{v.saida} → {v.chegada}" if v.saida and v.chegada else "", v.paradas_texto,
+              f"{v.saida} → {v.chegada}" if v.saida and v.chegada else "", v.paradas_detalhe,
+              f"{v.duracao} no total" if v.duracao else "",
               f"{formatar_milhas(v.milhas)} + {formatar_preco(v.taxa)} de taxa"]
     return " · ".join(p for p in partes if p)
 

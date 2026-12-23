@@ -8,7 +8,8 @@
   <div class="pv-cia"><img class="pv-voo-logo" src="/static/companhias/{{ cores.get(v.programa_api, '') }}.png" alt="{{ nomes_cia.get(v.programa_api, v.programa) }}" data-cor="{{ cores.get(v.programa_api, '') }}" loading="lazy" draggable="false"><span>{{ v.numero }} · {{ v.programa }}</span></div>
   <div class="pv-trecho">
     <div class="pv-ponta"><small>{{ v.origem }}</small><b>{{ v.saida }}</b></div>
-    <div class="pv-meio"><small>{{ v.duracao or "—" }}</small><span class="pv-seta" aria-hidden="true"></span><small>{{ v.paradas_texto or "—" }}</small></div>
+    <div class="pv-meio"><small>{% if v.duracao %}<b>{{ v.duracao }}</b> no total{% else %}—{% endif %}</small><span class="pv-seta" aria-hidden="true"></span><small>{{ v.paradas_texto or "—" }}</small>
+      {% for c in v.conexoes %}<small class="pv-escala" title="Parada em {{ c.lugar }}{% if c.espera %}: {{ c.espera }} de espera{% endif %}"><b>{{ c.cidade }}</b>{% if c.cidade != c.aeroporto %} <span class="pv-escala-cod">{{ c.aeroporto }}</span>{% endif %}{% if c.espera %} · {{ c.espera }}{% endif %}</small>{% endfor %}</div>
     <div class="pv-ponta"><small>{{ v.destino }}</small><b>{{ v.chegada }}</b></div>
   </div>
   <div class="pv-milhas"><b>{{ v.milhas|pontos }} milhas</b><small>+ {{ v.taxa|dinheiro }} de taxa{{ ' por pessoa' if v.passageiros > 1 }}</small></div>

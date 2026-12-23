@@ -77,9 +77,12 @@ def _cotacao(voo: vm.Voo, sentido: dict) -> str:
     """O texto pronto para mandar ao cliente (botão Copiar): trecho, voo e o preço por pessoa."""
     linhas = [f"✈️ {_lugar(sentido['origem'])} → {_lugar(sentido['destino'])}"]
     detalhes = [f"{sentido['data']:%d/%m/%Y}" if sentido["data"] else "", " ".join(x for x in (voo.companhia, voo.numero) if x),
-                f"{voo.saida} → {voo.chegada}" if voo.saida and voo.chegada else "", voo.paradas_texto.lower(),
-                vm.CABINES.get(voo.cabine, "")]
+                f"{voo.saida} → {voo.chegada}" if voo.saida and voo.chegada else "",
+                "direto" if voo.direto else "", vm.CABINES.get(voo.cabine, "")]
     linhas.append("📅 " + " · ".join(d for d in detalhes if d))
+    tempo = [f"{voo.duracao} de viagem" if voo.duracao else "", "" if voo.direto else voo.paradas_detalhe]
+    if any(tempo):
+        linhas.append("⏱️ " + " · ".join(t for t in tempo if t))
     if voo.venda_por_passageiro is not None:
         linhas.append(f"💰 {_dinheiro(voo.venda_por_passageiro)} por pessoa, com a taxa de embarque")
         if voo.passageiros > 1:

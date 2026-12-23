@@ -3338,7 +3338,7 @@ body.pt { min-height: 100vh; display: flex; flex-direction: column; background: 
 .pv-ordem select { width: auto; min-height: 2.3rem; padding-top: .3rem; padding-bottom: .3rem; font-size: .9rem; }
 .pv-lista { display: grid; gap: .6rem; }
 
-.pv-voo { display: grid; grid-template-columns: minmax(6.5rem, 1fr) minmax(12rem, 1.6fr) minmax(7.5rem, 1fr) minmax(7rem, 1fr) auto; align-items: center; gap: 1rem 1.25rem;
+.pv-voo { display: grid; grid-template-columns: minmax(5.5rem, .9fr) minmax(14.5rem, 1.6fr) minmax(7rem, 1fr) minmax(7rem, 1fr) auto; align-items: center; gap: 1rem 1.25rem;
   padding: 1rem 1.25rem; border-radius: 14px; border: 1px solid var(--linha); background: var(--papel, #fff);
   transition: border-color 180ms ease, box-shadow 180ms ease, background-color 180ms ease; }
 @media (hover: hover) and (pointer: fine) { .pv-voo:hover { border-color: var(--linha-forte); box-shadow: 0 8px 20px -14px rgba(19, 35, 74, .35); } }
@@ -3511,7 +3511,7 @@ th[aria-sort="ascending"] .fl-ordem::after { transform: rotate(180deg); }
 }
 /* o cartão de voo segue a largura da lista (não a da janela): no MVO, com o menu ao lado, a lista é mais estreita */
 .pv-area { container-type: inline-size; }
-@container (max-width: 760px) {
+@container (max-width: 812px) {
   .pv-voo { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "cia preco" "trecho trecho" "milhas escolher"; gap: .8rem; }
   .pv-voo-mvo { grid-template-areas: "cia preco" "trecho trecho" "milhas escolher" "extras extras"; }
   .pv-cia { grid-area: cia; } .pv-preco { grid-area: preco; } .pv-trecho { grid-area: trecho; } .pv-milhas { grid-area: milhas; }
@@ -3964,3 +3964,11 @@ textarea.campo-contrato { resize: none; overflow: hidden; min-height: 2.6rem; li
 .ps-cab { display: flex; justify-content: space-between; align-items: center; gap: .6rem; flex-wrap: wrap; }
 .ps-e2e { font-size: .75rem; display: inline-block; max-width: 14ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
 @media (max-width: 760px) { .ps-grade { grid-template-columns: 1fr; } .ps-dias ul { max-height: 40vh; } }
+
+/* Buscar voos (23/12): tempo total, e em cada parada a cidade e o tempo de espera */
+.pv-meio small b { font-weight: 700; color: var(--tinta, #13234a); }
+.pv-meio > small { white-space: nowrap; }
+.pv-meio > small.pv-escala { display: block; text-align: center; line-height: 1.25; white-space: normal; text-wrap: balance; }
+.pv-escala b { color: var(--azul-escuro); }
+.pv-escala-cod { font-size: .68rem; letter-spacing: .04em; opacity: .75; }
+.pv-preco b { white-space: nowrap; }

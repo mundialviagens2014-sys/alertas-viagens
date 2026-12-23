@@ -467,7 +467,8 @@ def pedir_emissao(db: Session, conta: ContaPortal, ida: Sentido, voo_ida: vm.Voo
             continue
         linhas.append(f"{nome}: {s.origem} → {s.destino} em {s.data:%d/%m/%Y} · {v.programa} · "
                       f"{' '.join(x for x in (v.companhia, v.numero) if x)} · {v.saida} → {v.chegada} · "
-                      f"{v.paradas_texto or ''} · {v.milhas:,} milhas + R$ {v.taxa:.2f} de taxa por pessoa"
+                      f"{v.paradas_detalhe or ''}{' · ' + v.duracao + ' no total' if v.duracao else ''} · "
+                      f"{v.milhas:,} milhas + R$ {v.taxa:.2f} de taxa por pessoa"
                       .replace(",", "."))
     if observacoes.strip():
         linhas.append("Observações da agência: " + observacoes.strip()[:1000])

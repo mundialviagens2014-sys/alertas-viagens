@@ -86,7 +86,14 @@ class VoeMilhasFalso:
             resultados = [{"program": p, "flightNumber": voos[p][0], "origin": corpo["origin"],
                            "destination": corpo["destination"], "departureTime": voos[p][1], "arrivalTime": voos[p][2],
                            "durationMinutes": voos[p][3], "stops": voos[p][4], "miles": voos[p][5], "tax": voos[p][6],
-                           "cabin": corpo.get("cabin", "economy")} for p in ok]
+                           "cabin": corpo.get("cabin", "economy"),
+                           # o formato da documentação: a cidade em `connections` e os horários em `segments`
+                           **({"connections": ["BSB"], "duration": "4h 40min", "segments": [
+                               {"departureTime": "06:00", "departureAirport": corpo["origin"], "arrivalTime": "08:10",
+                                "arrivalAirport": "BSB", "flightNumber": "LA3308", "durationMinutes": 130},
+                               {"departureTime": "09:30", "departureAirport": "BSB", "arrivalTime": "10:40",
+                                "arrivalAirport": corpo["destination"], "flightNumber": "LA3310", "durationMinutes": 70}]}
+                              if voos[p][4] else {})} for p in ok]
             self.saldo -= len(ok)
             self.usados += len(ok)
             return httpx.Response(200, json={"success": True, "meta": {
@@ -1093,3 +1100,46 @@ def test_preco_do_hotel_fora_da_lista_de_quartos_entra_como_opcao():
                                            {"name": "Sem preço"}]}
     h = vm._hotel_de(item, "smiles")
     assert [(q.nome, q.reais, q.regime) for q in h.quartos] == [("Standard Twin", 948.8, "Somente quarto"), ("Suíte", 1094.4, "Café da manhã")]
+
+
+def test_paradas_cidade_e_tempo_de_espera():
+    """23/12: "preciso que mostre o tempo total de viagem, o tempo da parada e a cidade onde vai ter parada"."""
+    trecho = lambda sai, de, chega, em, minutos=None: {"departureTime": sai, "departureAirport": de, "arrivalTime": chega,   # noqa: E731
+                                                       "arrivalAirport": em, **({"durationMinutes": minutos} if minutos else {})}
+    uma = vm.paradas_do_voo({"stops": 1, "connections": ["BSB"], "segments": [trecho("09:05", "GRU", "10:50", "BSB"),
+                                                                             trecho("12:10", "BSB", "16:55", "SSA")]})
+    assert [(p.aeroporto, p.minutos, p.cidade, p.espera, p.lugar) for p in uma] == [("BSB", 80, "Brasília", "1h20", "Brasília (BSB)")]
+    # a espera atravessa a meia-noite; duas paradas; aeroporto que o MVO não conhece fica com o código
+    duas = vm.paradas_do_voo({"stops": 2, "segments": [trecho("20:00", "FOR", "23:30", "GRU"), trecho("00:45", "GRU", "04:00", "XQZ"),
+                                                       trecho("04:50", "XQZ", "07:00", "GIG")]})
+    assert [(p.aeroporto, p.minutos) for p in duas] == [("GRU", 75), ("XQZ", 50)] and duas[1].lugar == "XQZ"
+    # como no exemplo da documentação: um trecho só para um voo com parada → vale `connections`, sem inventar a espera
+    so_cidade = vm.paradas_do_voo({"stops": 1, "connections": ["BSB"], "segments": [trecho("09:05", "GRU", "10:50", "BSB")]})
+    assert [(p.aeroporto, p.minutos, p.espera) for p in so_cidade] == [("BSB", None, "")]
+    # sem horário de um dos trechos, mas com as durações: espera = total − tempo voado
+    pela_conta = vm.paradas_do_voo({"stops": 1, "duration": "7h 50min", "connections": ["BSB"],
+                                    "segments": [{"arrivalAirport": "BSB", "durationMinutes": 105},
+                                                 {"departureAirport": "BSB", "durationMinutes": 285}]})
+    assert pela_conta[0].minutos == 80
+    assert vm.paradas_do_voo({"stops": 0, "segments": [trecho("08:00", "FOR", "11:00", "GRU")]}) == []
+    assert vm.paradas_do_voo({"stops": 1}) == [] and vm._duracao_minutos({"duration": "45min"}) == 45
+    v = vm.Voo("Smiles", "Smiles", "G31456", "GOL", "GRU", "SSA", "09:05", "16:55", 470, 1, 18600, 35.75, "economy", conexoes=uma)
+    assert v.duracao == "7h50" and v.paradas_detalhe == "1 parada em Brasília (1h20 de espera)"
+    v.conexoes, v.paradas = duas, 2
+    assert v.paradas_detalhe == "2 paradas: São Paulo (1h15) e XQZ (50 min)"
+    v.conexoes, v.paradas = [], 1
+    assert v.paradas_detalhe == "1 parada"
+
+
+def test_cartao_e_texto_do_voo_mostram_a_parada(db, equipe, falso):
+    db.add(PrecoPrograma(programa="LATAM Pass", tipo_negocio="B2C", preco_venda=30.0, limite_pontos=0))
+    db.commit()
+    import html as h
+
+    tela = equipe["admin"].post("/voos/buscar", data={"origem": "FOR", "destino": "GRU", "data_ida": IDA.isoformat(), "passageiros": "1",
+                                                     "cabine": "economy", "programa": ["Latam", "Smiles"], "para": "B2C"}).text
+    texto = h.unescape(tela)
+    assert "<b>4h40</b> no total" in tela and "1 parada" in tela
+    assert '<b>Brasília</b> <span class="pv-escala-cod">BSB</span> · 1h20' in tela and 'title="Parada em Brasília (BSB): 1h20 de espera"' in tela
+    assert "⏱️ 4h40 de viagem · 1 parada em Brasília (1h20 de espera)" in texto
+    assert "⏱️ 3h10 de viagem\n" in texto and "· direto ·" in texto          # o voo direto da Smiles

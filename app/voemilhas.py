@@ -666,6 +666,35 @@ def programa_do_mvo(db: Session, nome_api: str, _cache: dict | None = None) -> s
     return cache[nome_api]
 
 
+def _minutos_texto(minutos: int | None) -> str:
+    """90 → "1h30"; 45 → "45 min"."""
+    if not minutos or minutos <= 0:
+        return ""
+    horas, resto = divmod(int(minutos), 60)
+    return f"{horas}h{resto:02d}" if horas else f"{resto} min"
+
+
+@dataclass
+class Parada:
+    """Uma parada (conexão) do voo: onde é e quanto tempo se espera lá (23/12: o dono quer ver a cidade e o tempo)."""
+    aeroporto: str                 # código (BSB)
+    minutos: int | None = None     # tempo de espera; None quando a resposta não deixa calcular
+
+    @property
+    def cidade(self) -> str:
+        """"Brasília" quando o MVO conhece o aeroporto; senão, o próprio código."""
+        return aeroportos.nome_curto(self.aeroporto) if self.aeroporto in aeroportos.AEROPORTOS else self.aeroporto
+
+    @property
+    def lugar(self) -> str:
+        """"Brasília (BSB)"; só "BSB" se o MVO não conhece o aeroporto."""
+        return f"{self.cidade} ({self.aeroporto})" if self.cidade != self.aeroporto else self.aeroporto
+
+    @property
+    def espera(self) -> str:
+        return _minutos_texto(self.minutos)
+
+
 @dataclass
 class Voo:
     programa_api: str
@@ -687,6 +716,7 @@ class Voo:
     acima_do_limite: bool = False
     custo: float | None = None       # o que essas milhas custam no estoque da agência (custo médio do programa)
     busca_id: int | None = None      # a busca de onde veio (a tela junta uma busca por companhia)
+    conexoes: list = field(default_factory=list)   # as paradas (Parada), na ordem
 
     @property
     def milhas_total(self) -> int:
@@ -711,10 +741,20 @@ class Voo:
 
     @property
     def duracao(self) -> str:
-        if not self.minutos:
-            return ""
-        horas, minutos = divmod(int(self.minutos), 60)
-        return f"{horas}h{minutos:02d}" if horas else f"{minutos} min"
+        """O tempo total da viagem, da decolagem à última chegada (com as esperas)."""
+        return _minutos_texto(self.minutos)
+
+    @property
+    def paradas_detalhe(self) -> str:
+        """"1 parada em Brasília (1h20 de espera)"; "2 paradas: Brasília (1h20) e Recife (50 min)"; sem os detalhes
+        na resposta, só "1 parada"."""
+        if not self.conexoes or not self.paradas:
+            return self.paradas_texto
+        if len(self.conexoes) == 1:
+            p = self.conexoes[0]
+            return f"1 parada em {p.cidade}" + (f" ({p.espera} de espera)" if p.espera else "")
+        partes = [p.cidade + (f" ({p.espera})" if p.espera else "") for p in self.conexoes]
+        return f"{len(partes)} paradas: " + ", ".join(partes[:-1]) + " e " + partes[-1]
 
     @property
     def paradas_texto(self) -> str:
@@ -729,6 +769,69 @@ class Voo:
 
 def _texto(valor) -> str:
     return str(valor).strip() if valor not in (None, "") else ""
+
+
+def _relogio(valor) -> int | None:
+    """"10:50" ou "2027-03-15T10:50:00" → minutos desde a meia-noite."""
+    m = re.search(r"(?<!\d)(\d{1,2}):(\d{2})", str(valor or ""))
+    if not m or int(m.group(1)) > 23 or int(m.group(2)) > 59:
+        return None
+    return int(m.group(1)) * 60 + int(m.group(2))
+
+
+def _codigo_aeroporto(valor) -> str:
+    if isinstance(valor, dict):
+        valor = valor.get("code") or valor.get("iata") or valor.get("airport") or ""
+    texto = _texto(valor).upper()
+    if re.fullmatch(r"[A-Z]{3}", texto):
+        return texto
+    m = re.search(r"\b([A-Z]{3})\b", texto)
+    return m.group(1) if m else ""
+
+
+def _duracao_minutos(item: dict) -> int | None:
+    """`durationMinutes`, ou o texto de `duration` ("7h 50min", "1h45", "45min")."""
+    n = _numero(item.get("durationMinutes"))
+    if n:
+        return int(n)
+    m = re.fullmatch(r"\s*(?:(\d+)\s*h)?\s*(?:(\d+)\s*(?:m|min)?)?\s*", _texto(item.get("duration")).lower())
+    if m and (m.group(1) or m.group(2)):
+        return int(m.group(1) or 0) * 60 + int(m.group(2) or 0)
+    return None
+
+
+def paradas_do_voo(r: dict) -> list[Parada]:
+    """As paradas de um resultado do Voe Milhas. A cidade vem de `connections` (["BSB"]) ou dos trechos (`segments`);
+    o tempo de espera é a decolagem do trecho seguinte menos a chegada do anterior (os dois horários são do mesmo
+    aeroporto, então o fuso não atrapalha). Com uma parada só e os trechos incompletos, a espera é o tempo total menos
+    o tempo voado, quando a resposta traz os dois."""
+    trechos = [t for t in (r.get("segments") or []) if isinstance(t, dict)] if isinstance(r.get("segments"), list) else []
+    codigos = [_codigo_aeroporto(c) for c in (r.get("connections") or [])] if isinstance(r.get("connections"), list) else []
+    codigos = [c for c in codigos if c]
+    paradas: list[Parada] = []
+    for antes, depois in zip(trechos, trechos[1:]):
+        onde = _codigo_aeroporto(antes.get("arrivalAirport") or antes.get("destination")) \
+            or _codigo_aeroporto(depois.get("departureAirport") or depois.get("origin"))
+        chegou, saiu = _relogio(antes.get("arrivalTime")), _relogio(depois.get("departureTime"))
+        espera = None
+        if chegou is not None and saiu is not None:
+            espera = (saiu - chegou) % (24 * 60)        # passou da meia-noite: soma um dia
+            espera = espera if espera > 0 else None
+        if onde:
+            paradas.append(Parada(onde, espera))
+    if codigos and [p.aeroporto for p in paradas] != codigos:
+        # os trechos não contam a história inteira (a documentação mostra um voo com parada e um trecho só):
+        # vale a lista de `connections`, com as esperas que deu para calcular
+        esperas = {p.aeroporto: p.minutos for p in paradas}
+        paradas = [Parada(c, esperas.get(c)) for c in codigos]
+    quantas = _numero(r.get("stops"))
+    if len(paradas) == 1 and paradas[0].minutos is None and len(trechos) == 2:
+        total, voado = _duracao_minutos(r), [_duracao_minutos(t) for t in trechos]
+        if total and all(voado) and 0 < total - sum(voado) < 24 * 60:
+            paradas[0].minutos = total - sum(voado)
+    if quantas is not None and int(quantas) == 0:
+        return []
+    return paradas[:6]
 
 
 def voos_da_busca(db: Session, busca: BuscaVoeMilhas | None, tipo_preco: str = "B2C", ver_custo: bool = False,
@@ -760,9 +863,12 @@ def voos_da_busca(db: Session, busca: BuscaVoeMilhas | None, tipo_preco: str = "
         voo = Voo(programa_api=nome_api, programa=programa, numero=numero,
                   companhia=COMPANHIAS.get(numero[:2].upper(), ""), origem=_texto(r.get("origin")).upper(),
                   destino=_texto(r.get("destination")).upper(), saida=_texto(r.get("departureTime")),
-                  chegada=_texto(r.get("arrivalTime")), minutos=_numero(r.get("durationMinutes")),
+                  chegada=_texto(r.get("arrivalTime")), minutos=_duracao_minutos(r),
                   paradas=_numero(r.get("stops")), milhas=int(milhas), taxa=float(_numero(r.get("tax"), 0) or 0),
-                  cabine=_texto(r.get("cabin")), passageiros=passageiros, busca_id=busca.id if busca is not None else None)
+                  cabine=_texto(r.get("cabin")), passageiros=passageiros, busca_id=busca.id if busca is not None else None,
+                  conexoes=paradas_do_voo(r))
+        if voo.paradas is None and voo.conexoes:
+            voo.paradas = len(voo.conexoes)
         if (programa, voo.companhia) not in sugestoes:  # o markup pode ser do programa ou da companhia
             sugestoes[programa, voo.companhia] = precos.sugerir_preco(db, programa, 1000, agencia, voo.companhia or None)
         s = sugestoes[programa, voo.companhia]
