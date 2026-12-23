@@ -317,23 +317,32 @@ def _data_lida(valor) -> date | None:
         return None
 
 
+def _valor_lido(cru) -> float | None:
+    """O valor que a IA devolveu, em reais. 23/12/2026: um Pix de R$ 1,00 saía como "não deu para ler o valor",
+    porque o teste antigo (`valor not in (None, "", False, True)`) tratava o número 1 como `True` (em Python,
+    1 == True). Verdadeiro/falso não é valor; o número 1 é."""
+    if cru is None or isinstance(cru, bool):
+        return None
+    if isinstance(cru, str):   # a IA às vezes devolve o valor como está no comprovante: "R$ 1.250,00"
+        cru = re.sub(r"[^0-9.,]", "", cru)
+        cru = cru.replace(".", "").replace(",", ".") if "," in cru else cru
+    try:
+        valor = round(float(cru), 2)
+    except (TypeError, ValueError):
+        return None
+    return valor if valor > 0 else None
+
+
 def arrumar_leitura(bruto) -> dict:
     """O que a IA devolveu, conferido campo a campo (texto curto, valor positivo, data de verdade)."""
     if not isinstance(bruto, dict):
         return {"lido": False}
     texto = lambda k, n=120: " ".join(str(bruto.get(k) or "").split())[:n]   # noqa: E731
-    try:
-        cru = bruto.get("valor")
-        if isinstance(cru, str):   # a IA às vezes devolve o valor como está no comprovante: "R$ 1.250,00"
-            cru = re.sub(r"[^0-9.,]", "", cru)
-            cru = cru.replace(".", "").replace(",", ".") if "," in cru else cru
-        valor = round(float(cru), 2) if cru not in (None, "", False, True) else None
-    except (TypeError, ValueError):
-        valor = None
+    valor = _valor_lido(bruto.get("valor"))
     dia = _data_lida(bruto.get("data"))
     return {"lido": True, "e_comprovante": bruto.get("e_comprovante") is not False,
             "concluido": bruto.get("concluido") is True, "agendamento": bruto.get("agendamento") is True,
-            "tipo": texto("tipo", 20).lower(), "valor": valor if valor and valor > 0 else None,
+            "tipo": texto("tipo", 20).lower(), "valor": valor,
             "data": dia.isoformat() if dia else None, "hora": texto("hora", 5), "pagador": texto("pagador"),
             "pagador_documento": texto("pagador_documento", 30), "recebedor": texto("recebedor"),
             "recebedor_chave": texto("recebedor_chave", 80), "recebedor_documento": texto("recebedor_documento", 30),
@@ -399,6 +408,22 @@ def planejar(abertos: list[Titulo], valor: float, marcadas: list[int]) -> tuple[
     return plano, fecha
 
 
+SEM_VALOR = "Não deu para ler o valor."
+
+
+def _falta_do_valor(abertos: list[Titulo], valor: float | None, marcadas: list[int]) -> str | None:
+    """O que não bate no valor do comprovante (None = fecha exatamente com o que está em aberto)."""
+    if not valor:
+        return SEM_VALOR
+    _, fecha = planejar(abertos, valor, marcadas)
+    if fecha:
+        return None
+    total = round(sum(t.falta for t in (abertos if not marcadas else [t for t in abertos if t.emissao.id in marcadas])), 2)
+    if valor < total:
+        return f"O valor ({_reais(valor)}) é menor que o que está em aberto ({_reais(total)}): baixa parcial."
+    return f"O valor ({_reais(valor)}) é maior que o que está em aberto ({_reais(total)}): sobram {_reais(valor - total)}."
+
+
 def pendencias_de(db: Session, lido: dict, abertos: list[Titulo], marcadas: list[int], rec_id: int | None = None,
                   hoje: date | None = None) -> tuple[list[str], str | None]:
     """(os critérios que não bateram, a conta de recebimento reconhecida). Lista vazia = baixa automática."""
@@ -415,18 +440,9 @@ def pendencias_de(db: Session, lido: dict, abertos: list[Titulo], marcadas: list
                       if cb.ler_config(db)["recebedores"] else
                       "Não há conta de recebimento cadastrada (Cobranças → Contas de recebimento): sem ela não dá "
                       "para saber se o pagamento foi para a agência.")
-    valor = lido.get("valor")
-    if not valor:
-        faltas.append("Não deu para ler o valor.")
-    else:
-        _, fecha = planejar(abertos, valor, marcadas)
-        if not fecha:
-            total = round(sum(t.falta for t in (abertos if not marcadas else [t for t in abertos if t.emissao.id in marcadas])), 2)
-            if valor < total:
-                faltas.append(f"O valor ({_reais(valor)}) é menor que o que está em aberto ({_reais(total)}): baixa parcial.")
-            else:
-                faltas.append(f"O valor ({_reais(valor)}) é maior que o que está em aberto ({_reais(total)}): "
-                              f"sobram {_reais(valor - total)}.")
+    falta = _falta_do_valor(abertos, lido.get("valor"), marcadas)
+    if falta:
+        faltas.append(falta)
     if lido.get("agendamento"):
         faltas.append("É um comprovante de AGENDAMENTO (ou pagamento em análise), não de pagamento concluído.")
     elif not lido.get("concluido"):
@@ -577,6 +593,10 @@ def anexar(db: Session, usuario_nome: str, devedor: str, dados: bytes, mime: str
     if bancos:
         conf = banco.conferir_em(db, bancos, lido.get("id_transacao"), lido.get("valor"),
                                  date.fromisoformat(lido["data"]) if lido.get("data") else None)
+        if conf.confirmado and conf.valor and not lido.get("valor"):
+            # a IA não leu o valor, mas o banco tem este Pix: vale o valor que entrou na conta
+            lido = {**lido, "valor": round(conf.valor, 2), "valor_do_banco": True}
+            faltas, conta = pendencias_de(db, lido, abertos, marcadas, hoje=hoje)
         if conf.confirmado and conta is None:   # o dinheiro está na conta do banco: quem recebeu foi a agência
             conta = banco.ler_config(db, conf.banco)["recebedor"] or conf.nome_banco
             faltas = [f for f in faltas if not f.startswith(("Quem recebeu", "Não há conta de recebimento"))]
@@ -703,19 +723,42 @@ def conferir_no_banco(db: Session, rec: Recebimento) -> "banco.Conferencia":
         antigas = [p for p in (rec.pendencias or "").split("\n") if p and p != aviso_antigo]
         if conf.situacao in ("nao_encontrado", "divergente", "erro"):
             antigas.insert(0, conf.texto)
+        if conf.confirmado:
+            antigas = _com_o_banco_confirmado(db, rec, lido, conf, antigas)
         rec.pendencias = "\n".join(antigas) or None
     return conf
 
 
+def _com_o_banco_confirmado(db: Session, rec: Recebimento, lido: dict, conf: "banco.Conferencia",
+                            faltas: list[str]) -> list[str]:
+    """O banco achou o Pix numa conferência repetida (igual ao que `anexar` faz na primeira): quem recebeu foi a
+    agência e, se a IA não tinha lido o valor, vale o que entrou na conta. Devolve as pendências que sobram."""
+    faltas = [f for f in faltas if not f.startswith(("Quem recebeu", "Não há conta de recebimento"))]
+    if not rec.conta:
+        rec.conta = banco.ler_config(db, conf.banco)["recebedor"] or conf.nome_banco
+    if conf.valor and not rec.valor and not lido.get("valor"):
+        lido = {**lido, "valor": round(conf.valor, 2), "valor_do_banco": True}
+        rec.valor, rec.lido = lido["valor"], json.dumps(lido, ensure_ascii=False)
+        abertos = titulos(db, None, rec.devedor)
+        marcadas = [i for i in _marcadas(rec.emissoes_marcadas) if any(t.emissao.id == i for t in abertos)]
+        nova = _falta_do_valor(abertos, rec.valor, marcadas) if abertos else None
+        faltas = [f for f in (nova if f == SEM_VALOR else f for f in faltas) if f]
+    return faltas
+
+
 def reconferir_recentes(db: Session, horas: int = 24, limite: int = 6) -> int:
     """Os comprovantes das últimas horas que o banco não achou: pergunta de novo (o extrato do Inter pode demorar uns
-    minutos para mostrar um Pix). Devolve quantos passaram a confirmados."""
+    minutos para mostrar um Pix). Também os que o banco já confirmou mas continuam sem valor (a IA não leu): o valor
+    passa a ser o que entrou na conta. Devolve quantos o banco confirmou."""
     if not banco.configurado(db):
         return 0
     desde = datetime.now() - timedelta(hours=horas)
     achados = 0
+    sem_valor = ((Recebimento.banco_situacao == "confirmado") & (Recebimento.status == "conferir")
+                 & (Recebimento.valor == 0))
     for rec in db.scalars(select(Recebimento).where(
-            Recebimento.banco_situacao == "nao_encontrado", Recebimento.status.in_(("conferir", "ativo")),
+            or_(Recebimento.banco_situacao == "nao_encontrado", sem_valor),
+            Recebimento.status.in_(("conferir", "ativo")),
             Recebimento.criado_em >= desde, Recebimento.id_transacao.is_not(None))
             .order_by(Recebimento.id.desc()).limit(limite)):
         try:

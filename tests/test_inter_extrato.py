@@ -296,3 +296,109 @@ def test_identificador_com_letra_de_mesmo_desenho_trocada(db, inter, base):  # n
     # o valor que a IA devolve como texto do comprovante
     assert fin.arrumar_leitura({"valor": "R$ 1,00"})["valor"] == 1.0
     assert fin.arrumar_leitura({"valor": "1.250,00"})["valor"] == 1250.0 and fin.arrumar_leitura({"valor": 12.5})["valor"] == 12.5
+
+
+def test_pix_de_um_real_e_o_valor_que_vem_do_banco(db, inter, base):  # noqa: F811
+    # 23/12/2026: um Pix de teste de R$ 1,00 saía como "Não deu para ler o valor" (o número 1 era tratado como True)
+    import json
+
+    from app.mvo import financeiro as fin
+    from tests.test_financeiro_banco import _lido
+
+    assert fin.arrumar_leitura({"valor": 1})["valor"] == 1.0 and fin.arrumar_leitura({"valor": 1.0})["valor"] == 1.0
+    assert fin.arrumar_leitura({"valor": True})["valor"] is None and fin.arrumar_leitura({"valor": 0})["valor"] is None
+    assert fin.arrumar_leitura({"valor": "abc"})["valor"] is None and fin.arrumar_leitura({})["valor"] is None
+    assert fin.arrumar_leitura({"valor": -5})["valor"] is None and fin.arrumar_leitura({"valor": 1340.0})["valor"] == 1340.0
+    hoje = date.today()
+    banco.testar(db)
+    # um comprovante guardado antes do conserto: sem o valor, e o banco ainda sem o Pix
+    sem_valor = {**_lido(data=hoje.strftime("%d/%m/%Y")), "valor": None}
+    rec = fin.anexar(db, "Ana", base, b"print-de-um-real", "image/png", sem_valor)
+    db.commit()
+    assert rec.status == "conferir" and rec.valor == 0 and fin.SEM_VALOR in rec.pendencias
+    inter.transacoes = [_pix(hoje, "1.00", "AGENCIA SOL", "U1", e2e=E2E)]
+    assert fin.conferir_no_banco(db, rec).confirmado          # agora o banco mostra: o valor é o que entrou na conta
+    db.commit()
+    assert rec.valor == 1.0 and json.loads(rec.lido)["valor_do_banco"] is True
+    assert fin.SEM_VALOR not in rec.pendencias and "(R$ 1,00) é menor que o que está em aberto (R$ 500,00)" in rec.pendencias
+    assert rec.status == "conferir"                           # conferir de novo não dá baixa sozinho: uma pessoa confirma
+    # o mesmo na hora de anexar: a IA não leu o valor, o banco tem o Pix e o valor fecha → baixa automática
+    fin.descartar(db, rec, "Ana")
+    db.commit()
+    inter.transacoes = [_pix(hoje, "500.00", "AGENCIA SOL", "U2", e2e=E2E)]
+    novo = fin.anexar(db, "Ana", base, b"outro-print-sem-valor", "image/png", sem_valor)
+    db.commit()
+    assert novo.status == "ativo" and novo.valor == 500.0 and novo.origem == "auto" and not novo.pendencias
+
+
+def test_pagina_do_recebimento_diz_que_o_valor_veio_do_banco(db, inter, base):  # noqa: F811
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+    from app.mvo import financeiro as fin
+    from tests.test_financeiro_banco import _lido
+
+    hoje = date.today()
+    banco.testar(db)
+    inter.transacoes = [_pix(hoje, "1.00", "AGENCIA SOL", "U3", e2e=E2E)]
+    rec = fin.anexar(db, "Ana", base, b"print-um-real-tela", "image/png",
+                     {**_lido(data=hoje.strftime("%d/%m/%Y")), "valor": None})
+    db.commit()
+    assert rec.valor == 1.0 and rec.status == "conferir"
+    with TestClient(app) as site:
+        assert site.post("/login", data={"login": "admin", "senha": "admin123"}).status_code == 200
+        tela = site.get(f"/financeiro/recebimentos/{rec.id}").text
+        assert "o valor que entrou no banco" in tela and 'value="1,00"' in tela and "Não deu para ler o valor" not in tela
+
+
+def test_o_caso_de_23_12_inteiro(db, inter, base):  # noqa: F811
+    """O teste de R$ 1,00 do dono: Pix de outra conta Inter direto na chave. A API Pix não lista (404 e lista vazia),
+    o extrato tem; a IA leu "vI" onde o banco tem "vl" e não leu o valor. Conferindo de novo, tudo se acerta."""
+    import json
+
+    from app.mvo import financeiro as fin
+    from tests.test_financeiro_banco import _lido
+
+    inter.pix = True
+    banco.testar(db)
+    assert banco.ler_config(db)["escopos"] == "pix.read,extrato.read"
+    hoje = date.today()
+    hora_utc = (datetime.now() + timedelta(hours=3)).strftime("%Y%m%d%H%M")
+    do_banco, lido_ia = f"E00416968{hora_utc}vlTHPGN9OE7", f"E00416968{hora_utc}vITHPGN9OE7"
+    inter.transacoes = [_pix(hoje, "1.00", "EDUARDO SOARES ALBUQUERQUE", "X1", e2e=do_banco)]
+    # como o comprovante ficou guardado antes dos consertos: valor não lido, identificador com a letra trocada
+    leitura = {**_lido(data=hoje.strftime("%d/%m/%Y"), id_transacao=lido_ia, pagador="EDUARDO SOARES ALBUQUERQUE"),
+               "valor": None}
+    rec = fin.Recebimento(devedor=base, devedor_nome="Agência Sol", valor=0.0, data=hoje, conta="Principal", forma="PIX",
+                          arquivo=b"print", mime="image/png", impressao="f" * 64, id_transacao=lido_ia,
+                          lido=json.dumps(leitura), criado_por="Administrador", status="conferir",
+                          banco_situacao="nao_encontrado", banco_texto="O Banco Inter NÃO encontrou este Pix (antigo).",
+                          pendencias="O Banco Inter NÃO encontrou este Pix (antigo).\n" + fin.SEM_VALOR)
+    db.add(rec)
+    db.commit()
+    assert fin.reconferir_recentes(db) == 1                    # o que o MVO faz sozinho a cada 15 minutos
+    db.commit()
+    db.refresh(rec)
+    assert rec.banco_situacao == "confirmado" and rec.id_transacao == do_banco and rec.valor == 1.0
+    assert "NÃO encontrou" not in rec.pendencias and fin.SEM_VALOR not in rec.pendencias
+    assert "(R$ 1,00) é menor que o que está em aberto" in rec.pendencias and "letra de desenho igual" in rec.banco_texto
+    caminhos = [c for c, _ in inter.pedidos]
+    assert f"/pix/v2/pix/{lido_ia.upper()}" in caminhos and "/banking/v2/extrato/completo" in caminhos
+    assert fin.reconferir_recentes(db) == 0                    # resolvido: o MVO não pergunta mais ao banco por ele
+    # e a pessoa confirma a baixa (parcial) com o valor que já vem preenchido
+    fin.confirmar(db, rec, "Administrador", rec.valor, rec.data)
+    db.commit()
+    assert rec.status == "ativo" and rec.valor == 1.0
+    # o comprovante que o banco já tinha confirmado antes deste conserto, ainda sem valor: o MVO completa sozinho
+    outro_banco = f"E00416968{hora_utc}ABCDEFGH123"
+    inter.transacoes.append(_pix(hoje, "37.50", "OUTRO PAGADOR", "X2", e2e=outro_banco))
+    velho = fin.Recebimento(devedor=base, devedor_nome="Agência Sol", valor=0.0, data=hoje, conta="Principal", forma="PIX",
+                            arquivo=b"print2", mime="image/png", impressao="e" * 64, id_transacao=outro_banco,
+                            lido=json.dumps({**leitura, "id_transacao": outro_banco}), criado_por="Administrador",
+                            status="conferir", banco_situacao="confirmado", banco_texto="Confirmado no Banco Inter.",
+                            pendencias=fin.SEM_VALOR)
+    db.add(velho)
+    db.commit()
+    assert fin.reconferir_recentes(db) == 1
+    db.refresh(velho)
+    assert velho.valor == 37.5 and fin.SEM_VALOR not in velho.pendencias and fin.reconferir_recentes(db) == 0

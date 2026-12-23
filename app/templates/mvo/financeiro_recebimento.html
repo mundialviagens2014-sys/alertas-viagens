@@ -24,7 +24,7 @@
       <h2 style="margin-top:0">O que a IA leu</h2>
       {% if lido.lido %}
       <dl class="fin-lido">
-        <dt>Valor</dt><dd>{{ lido.valor|dinheiro if lido.valor else "não leu" }}</dd>
+        <dt>Valor</dt><dd>{{ lido.valor|dinheiro if lido.valor else "não leu" }}{% if lido.valor_do_banco %} <small class="muted">o valor que entrou no banco (a IA não tinha lido o do comprovante)</small>{% endif %}</dd>
         <dt>Data</dt><dd>{{ rec.data.strftime("%d/%m/%Y") if rec.data else "não leu" }}{% if lido.hora %} às {{ lido.hora }}{% endif %}</dd>
         <dt>Quem pagou</dt><dd>{{ lido.pagador or "não leu" }}{% if lido.pagador_documento %} <small class="muted">{{ lido.pagador_documento }}</small>{% endif %}</dd>
         <dt>Quem recebeu</dt><dd>{{ lido.recebedor or "não leu" }}{% if lido.recebedor_banco %} <small class="muted">{{ lido.recebedor_banco }}</small>{% endif %}
