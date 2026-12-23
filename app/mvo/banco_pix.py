@@ -655,11 +655,18 @@ def conferir(db: Session, e2e: str | None, valor: float | None, dia: date | None
             inicio, fim = min(min(dias), hoje) - timedelta(days=1), min(max(dias) + timedelta(days=1), hoje)
         else:
             inicio, fim = hoje - timedelta(days=7), hoje
-        for t in _extrato_inter(cliente, inicio, fim, so_pix=True):
+        # Todas as entradas, não só as marcadas PIX, e o identificador em qualquer campo: 23/12/2026, Pix de outra
+        # conta Inter não achado nem pela API Pix nem por detalhes.endToEndId das entradas "PIX".
+        entradas = _extrato_inter(cliente, inicio, fim)
+        pistas["olhadas"], pistas["parecidas"] = len(entradas), []
+        for t in entradas:
             d = t.get("detalhes") if isinstance(t.get("detalhes"), dict) else {}
-            if _e2e(d.get("endToEndId")) == alvo:
+            if alvo in _e2e(json.dumps(t, ensure_ascii=False)):
                 return {"endToEndId": alvo, "valor": t.get("valor"), "horario": t.get("dataInclusao") or t.get("dataTransacao"),
-                        "pagador": {"nome": d.get("nomePagador") or d.get("nomeEmpresaPagador")}}
+                        "pagador": {"nome": d.get("nomePagador") or d.get("nomeEmpresaPagador") or d.get("nomeEmitente")}}
+            recebido = _valor(t.get("valor"))
+            if valor and recebido is not None and abs(abs(recebido) - valor) < 0.01:
+                pistas["parecidas"].append(t)
         return None
 
     def achar_na_api_pix_inter(cliente: _Cliente) -> dict | None:
@@ -716,6 +723,7 @@ def conferir(db: Session, e2e: str | None, valor: float | None, dia: date | None
         return None
 
     escopos = escopos_inter(db) if qual == "inter" else []
+    pistas: dict = {}
     try:
         pix = _falar(db, qual, transporte, achar_inter if qual == "inter" else achar_stone)
     except ErroBanco as erro:
@@ -725,6 +733,19 @@ def conferir(db: Session, e2e: str | None, valor: float | None, dia: date | None
                        "não lista todo Pix recebido direto na chave. Ligue essa permissão na integração (Internet "
                        "Banking → Soluções para sua empresa) e clique em “Salvar e testar” no MVO."
                        if qual == "inter" and INTER_EXTRATO not in escopos else "")
+        if pistas.get("parecidas"):
+            def linha(t: dict) -> str:
+                d = t.get("detalhes") if isinstance(t.get("detalhes"), dict) else {}
+                quem = d.get("nomePagador") or d.get("nomeEmpresaPagador") or d.get("nomeEmitente") or t.get("descricao") or ""
+                dia_t = _dia_inter(t.get("dataTransacao") or t.get("dataInclusao"))
+                return (f"R$ {_brl(abs(_valor(t.get('valor')) or 0))} em {dia_t.strftime('%d/%m') if dia_t else '?'}"
+                        + (f" de {str(quem).strip()[:60]}" if quem else "") + f" ({t.get('tipoTransacao') or 'entrada'})")
+            achadas = pistas["parecidas"][:3]
+            sem_extrato += (f" No extrato há {len(pistas['parecidas'])} entrada{'s' if len(pistas['parecidas']) > 1 else ''} "
+                            f"com o mesmo valor, mas sem este ID: " + "; ".join(linha(t) for t in achadas)
+                            + ". Se for a mesma, confirme à mão.")
+        elif "olhadas" in pistas:
+            sem_extrato += f" (Olhei {pistas['olhadas']} entrada{'s' if pistas['olhadas'] != 1 else ''} do extrato nesses dias.)"
         return Conferencia("nao_encontrado", f"{'A' if qual == 'stone' else 'O'} {nome} NÃO encontrou este Pix "
                                              f"(ID {alvo}) na conta da agência. {AVISO_FALSO}{sem_extrato}", banco=qual)
     recebido = _valor(pix.get("valor"))

@@ -86,7 +86,8 @@ def test_comprovante_conferido_pelo_extrato(db, inter):
     assert banco.conferir(db, E2E, 450.0, hoje).situacao == "divergente"
     assert banco.conferir(db, E2E[:-1] + "9", 500.0, hoje).situacao == "nao_encontrado"
     assert not any(caminho.startswith("/pix/") for caminho, _ in inter.pedidos)        # nunca pede o que não tem
-    assert all(p.get("tipoTransacao") == "PIX" for caminho, p in inter.pedidos[-1:] if caminho.endswith("/completo"))
+    # todas as entradas (não só as marcadas PIX): Pix entre contas Inter pode vir com outro tipo
+    assert all("tipoTransacao" not in p for caminho, p in inter.pedidos if caminho.endswith("/completo"))
 
 
 def test_pix_na_chave_que_a_api_pix_nao_lista_e_achado_no_extrato(db, inter, monkeypatch):
@@ -110,6 +111,22 @@ def test_pix_na_chave_que_a_api_pix_nao_lista_e_achado_no_extrato(db, inter, mon
     monkeypatch.setattr(banco, "escopos_inter", lambda db: ["pix.read"])
     sem = banco.conferir(db, e2e, 300.0, None)
     assert sem.situacao == "nao_encontrado" and "Consultar extrato" in sem.texto
+
+
+def test_id_em_outro_campo_e_entradas_de_mesmo_valor(db, inter):
+    hoje = date.today()
+    banco.testar(db)
+    outra = _pix(hoje, "250.00", "JOAO INTER", "T7")
+    outra["tipoTransacao"], outra["detalhes"] = "TRANSFERENCIA", {"nomePagador": "JOAO INTER", "idTransferencia": E2E}
+    inter.transacoes = [outra]
+    assert banco.conferir(db, E2E, 250.0, hoje).confirmado
+    # sem o ID em lugar nenhum: diz quais entradas têm o mesmo valor, para a pessoa conferir
+    inter.transacoes = [_pix(hoje, "250.00", "MARIA SEM ID", "T8"), _pix(hoje, "99.00", "OUTRA", "T9")]
+    nao = banco.conferir(db, E2E, 250.0, hoje)
+    assert nao.situacao == "nao_encontrado" and "MARIA SEM ID" in nao.texto and "OUTRA" not in nao.texto, nao.texto
+    assert "mesmo valor" in nao.texto
+    inter.transacoes = []
+    assert "Olhei 0 entradas" in banco.conferir(db, E2E, 250.0, hoje).texto
 
 
 def test_puxar_o_extrato_para_a_conferencia(db, inter):
