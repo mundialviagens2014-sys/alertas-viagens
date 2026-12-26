@@ -65,6 +65,26 @@
       <div><label for="f-nome">Nome</label><input id="f-nome" name="nome" type="text" value="{{ f.nome }}" required {{ bloqueado }}></div>
       <div><label for="f-tipo">Tipo</label>
         <select id="f-tipo" name="tipo" {{ bloqueado }}>{% for chave, nome in tipos_fornecedor.items() %}<option value="{{ chave }}" {{ 'selected' if (f.tipo or 'milhas') == chave }}>{{ nome }}</option>{% endfor %}</select></div>
+      <div data-so-parceiro{{ '' if f.e_parceiro else ' hidden' }}>
+        <label for="f-comissao">Comissão (%)</label><input id="f-comissao" name="comissao_pct" type="text" inputmode="decimal" value="{{ f.comissao_pct|campo if f.comissao_pct is not none else '' }}" placeholder="ex.: 6" {{ bloqueado }}>
+        <div class="ajuda">Já vem preenchida na emissão ao escolher este parceiro; dá para mudar em cada emissão.</div>
+      </div>
+      <fieldset data-so-parceiro{{ '' if f.e_parceiro else ' hidden' }} class="fo-ciclo">
+        <legend>Ciclo de fatura</legend>
+        <div class="campos">
+          <div><label for="f-ciclo">A fatura fecha</label>
+            <select id="f-ciclo" name="ciclo_tipo" {{ bloqueado }}>
+              <option value="">Sem ciclo</option>
+              <option value="mes" {{ "selected" if f.ciclo_tipo == "mes" }}>Em dias do mês</option>
+              <option value="semana" {{ "selected" if f.ciclo_tipo == "semana" }}>Toda semana</option>
+            </select></div>
+          <div data-ciclo="mes"><label for="f-dias-mes">Dias do mês</label><input id="f-dias-mes" name="ciclo_dias_mes" type="text" inputmode="numeric" value="{{ (f.ciclo_dias or '')|replace(',', ', ') if f.ciclo_tipo == 'mes' else '' }}" placeholder="ex.: 15, 30" {{ bloqueado }}></div>
+          <div data-ciclo="semana"><label for="f-dia-semana">Dia da semana</label>
+            <select id="f-dia-semana" name="ciclo_dia_semana" {{ bloqueado }}>{% for nome in ["segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo"] %}<option value="{{ loop.index0 }}" {{ "selected" if (f.ciclo_dias if f.ciclo_tipo == 'semana' else '') == loop.index0|string }}>{{ nome }}</option>{% endfor %}</select></div>
+          <div data-ciclo="mes semana"><label for="f-vence">Vence quantos dias depois</label><input id="f-vence" name="ciclo_vence" type="text" inputmode="numeric" value="{{ f.ciclo_vence if f.ciclo_vence is not none else '' }}" placeholder="ex.: 5" {{ bloqueado }}></div>
+        </div>
+        <div class="ajuda">Emissão faturada com este parceiro entra na fatura do ciclo e vence nessa data. As faturas ficam em <a href="/parceiros/faturas">Faturas dos parceiros</a>.</div>
+      </fieldset>
       <div><label for="f-doc">CPF / CNPJ</label><input id="f-doc" name="documento" type="text" value="{{ f.documento|cpf if f.documento else '' }}" {{ bloqueado }}></div>
       <div><label for="f-tel">Telefone</label><input id="f-tel" name="telefone" type="tel" value="{{ f.telefone|telefone if f.telefone else '' }}" {{ bloqueado }}></div>
       <div><label for="f-email">E-mail</label><input id="f-email" name="email" type="email" value="{{ f.email or '' }}" {{ bloqueado }}></div>
@@ -82,4 +102,18 @@
     </div>
   </form>
 </div>
+<script>
+(() => {
+  document.querySelectorAll('form').forEach((form) => {
+    const tipo = form.querySelector('[name=tipo]'), ciclo = form.querySelector('[name=ciclo_tipo]');
+    if (!tipo || !ciclo) return;
+    const mostrar = () => {
+      const parceiro = tipo.value === 'consolidadora' || tipo.value === 'operadora';
+      form.querySelectorAll('[data-so-parceiro]').forEach((el) => { el.hidden = !parceiro; });
+      form.querySelectorAll('[data-ciclo]').forEach((el) => { el.hidden = !el.dataset.ciclo.split(' ').includes(ciclo.value); });
+    };
+    tipo.addEventListener('change', mostrar); ciclo.addEventListener('change', mostrar); mostrar();
+  });
+})();
+</script>
 {% endblock %}

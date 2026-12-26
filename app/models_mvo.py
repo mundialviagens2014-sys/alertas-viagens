@@ -54,6 +54,14 @@ FORMAS_EMISSAO = {
 TIPOS_FORNECEDOR = {"milhas": "Fornecedor de milhas", "consolidadora": "Consolidadora", "operadora": "Operadora"}
 TIPOS_PARCEIRO = ("consolidadora", "operadora")
 
+# Como a consolidadora ou operadora é paga em cada emissão (26/12/2026). Faturado: a agência deve o total menos a
+# comissão, na fatura do parceiro. Nos dois cartões o parceiro recebe o total e deve a comissão à agência.
+PAGAMENTOS_PARCEIRO = {
+    "faturado": "Faturado (entra na fatura do parceiro)",
+    "cartao_agencia": "Cartão de crédito da agência",
+    "cartao_cliente": "Cartão de crédito do cliente",
+}
+
 
 class Colaborador(Base):
     """Pessoa que cede as contas de milhas para a agência (no Manager: "fidelizado")."""
@@ -170,6 +178,11 @@ class Fornecedor(Base):
     ativo: Mapped[bool] = mapped_column(Boolean, default=True)
     criado_em: Mapped[datetime] = mapped_column(DateTime, default=agora)
     tipo: Mapped[str | None] = mapped_column(String(15), default="milhas")  # ver TIPOS_FORNECEDOR (vazio = milhas)
+    # consolidadora ou operadora: a comissão de costume e o ciclo de fatura (app/mvo/parceiros.py)
+    comissao_pct: Mapped[float | None] = mapped_column(Float)
+    ciclo_tipo: Mapped[str | None] = mapped_column(String(8))     # "semana" | "mes" | vazio (sem ciclo)
+    ciclo_dias: Mapped[str | None] = mapped_column(String(40))    # mes: "15,30"; semana: "4" (0 = segunda)
+    ciclo_vence: Mapped[int | None] = mapped_column(Integer)      # dias entre o fechamento e o vencimento
     cep: Mapped[str | None] = mapped_column(String(9))
     endereco: Mapped[str | None] = mapped_column(String(200))
     numero: Mapped[str | None] = mapped_column(String(20))
@@ -185,6 +198,27 @@ class Fornecedor(Base):
     @property
     def e_parceiro(self) -> bool:
         return (self.tipo or "milhas") in TIPOS_PARCEIRO
+
+
+class FaturaParceiro(Base):
+    """A fatura de um ciclo de uma consolidadora ou operadora: as emissões faturadas (a pagar) e as comissões das
+    emissões no cartão (a receber). O saldo é calculado pelas emissões enquanto ela está aberta; ao pagar, fica gravado."""
+
+    __tablename__ = "faturas_parceiro"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    fornecedor_id: Mapped[int] = mapped_column(ForeignKey("fornecedores.id", ondelete="CASCADE"), index=True)
+    inicio: Mapped[date | None] = mapped_column(Date)
+    fechamento: Mapped[date | None] = mapped_column(Date)      # vazio: parceiro sem ciclo cadastrado
+    vencimento: Mapped[date | None] = mapped_column(Date)
+    status: Mapped[str] = mapped_column(String(10), default="aberta")   # aberta | paga
+    saldo_pago: Mapped[float | None] = mapped_column(Float)    # negativo: a agência pagou; positivo: recebeu
+    pago_em: Mapped[date | None] = mapped_column(Date)
+    pago_por: Mapped[str | None] = mapped_column(String(120))
+    observacao: Mapped[str | None] = mapped_column(String(300))
+    criado_em: Mapped[datetime] = mapped_column(DateTime, default=agora)
+
+    fornecedor: Mapped[Fornecedor] = relationship()
 
 
 class Emissao(Base):
@@ -214,6 +248,11 @@ class Emissao(Base):
     # emissão por consolidadora ou operadora: a comissão que o parceiro repassa (é o lucro da emissão)
     comissao_parceiro: Mapped[float | None] = mapped_column(Float)
     comissao_parceiro_pct: Mapped[float | None] = mapped_column(Float)   # % sobre o valor da passagem, sem taxas
+    pagamento_parceiro: Mapped[str | None] = mapped_column(String(15))   # ver PAGAMENTOS_PARCEIRO
+    cartao_agencia: Mapped[str | None] = mapped_column(String(40))       # qual cartão da agência (nunca o número)
+    cartao_parcelas: Mapped[int | None] = mapped_column(Integer)
+    fatura_parceiro_id: Mapped[int | None] = mapped_column(ForeignKey("faturas_parceiro.id", ondelete="SET NULL"),
+                                                           index=True)
     custo_milhas: Mapped[float | None] = mapped_column(Float)  # calculado: custo médio dos pontos usados
     cliente_id: Mapped[int | None] = mapped_column(ForeignKey("clientes.id", ondelete="SET NULL"), index=True)
     cliente_nome: Mapped[str | None] = mapped_column(String(160))

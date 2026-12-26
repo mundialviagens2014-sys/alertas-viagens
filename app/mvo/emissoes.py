@@ -9,6 +9,7 @@ from ..models import Usuario
 from ..parser import _normalizar
 from ..permissoes import pode
 from ..models_mvo import FORMAS_EMISSAO, Agencia, ContaPrograma, Emissao, EmissaoPassageiro, Lancamento
+from . import parceiros
 from .contas import (
     ErroMVO,
     cancelar_lancamento,
@@ -102,6 +103,9 @@ def criar_emissao(
     outros_custos: float | None = None,
     comissao_parceiro: float | None = None,
     comissao_parceiro_pct: float | None = None,
+    pagamento_parceiro: str | None = None,
+    cartao_agencia: str | None = None,
+    cartao_parcelas: int | None = None,
     passageiros: list[tuple[str, str | None]] | None = None,
     qtd_passageiros: int | None = None,
     cliente_id: int | None = None,
@@ -171,6 +175,7 @@ def criar_emissao(
         outros_custos=outros_custos, cliente_id=cliente_id,
         comissao_parceiro=comissao_parceiro if forma == "pagante" else None,
         comissao_parceiro_pct=comissao_parceiro_pct if forma == "pagante" else None,
+        **_pagamento_ao_parceiro(forma, pagamento_parceiro, cartao_agencia, cartao_parcelas, metodo_pagamento),
         cliente_nome=(cliente_nome or "").strip() or None, promocao_id=promocao_id,
         observacao=(observacao or "").strip() or None, usuario=usuario,
         observacao_voo=(observacao_voo or "").strip() or None, compra_externa_id=compra_externa_id,
@@ -194,8 +199,22 @@ def criar_emissao(
                emissao_id=emissao.id, observacao=texto, usuario=usuario)
     elif forma == "fornecedor":
         emissao.custo_milhas = None  # custo vem em outros_custos (o que foi pago ao fornecedor)
+    elif forma == "pagante":
+        parceiros.colocar_na_fatura(db, emissao)   # entra na fatura do ciclo da consolidadora ou operadora
     db.flush()
     return emissao
+
+
+def _pagamento_ao_parceiro(forma: str, pagamento: str | None, cartao: str | None, parcelas: int | None,
+                           metodo: str | None) -> dict:
+    """Como a consolidadora ou operadora é paga nesta emissão. O cartão e as parcelas só valem no cartão da agência."""
+    if forma != "pagante":
+        return {"pagamento_parceiro": None, "cartao_agencia": None, "cartao_parcelas": None}
+    pagamento = parceiros.ler_pagamento(pagamento, metodo)
+    da_agencia = pagamento == "cartao_agencia"
+    return {"pagamento_parceiro": pagamento,
+            "cartao_agencia": (" ".join((cartao or "").split())[:40] or None) if da_agencia else None,
+            "cartao_parcelas": (parcelas if parcelas and 1 <= parcelas <= 24 else 1) if da_agencia else None}
 
 
 def comissao_do_parceiro(preco_venda: float | None, pct: float | None, valor: float | None) -> tuple[float | None, float | None]:
@@ -270,7 +289,8 @@ def editar_emissao(db: Session, emissao: Emissao, **campos) -> Emissao:
     permitidos = {"localizador", "companhia", "origem", "destino", "tipo_viagem", "data_ida", "data_volta",
                   "hora_ida", "hora_volta",
                   "preco_venda", "taxa_embarque", "taxa_bagagem", "outros_custos", "cliente_id",
-                  "comissao_parceiro", "comissao_parceiro_pct", "fornecedor_id",
+                  "comissao_parceiro", "comissao_parceiro_pct", "fornecedor_id", "pagamento_parceiro",
+                  "cartao_agencia", "cartao_parcelas",
                   "cliente_nome", "observacao", "observacao_voo", "emissor_id", "emissor_nome", "vendedor_id", "vendedor_nome", "vendedor_ids",
                   "metodo_pagamento",
                   "conta_recebedora", "taxa_cartao", "conexoes", "agencia_id", "agente"}
@@ -283,6 +303,8 @@ def editar_emissao(db: Session, emissao: Emissao, **campos) -> Emissao:
             if chave in ("hora_ida", "hora_volta"):
                 valor = ler_hora(valor)
             setattr(emissao, chave, valor)
+    if emissao.forma == "pagante":   # parceiro trocado: a emissão muda de fatura (se a dela não foi paga)
+        parceiros.colocar_na_fatura(db, emissao)
     db.flush()
     return emissao
 

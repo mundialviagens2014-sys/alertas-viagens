@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block titulo %}Faturas dos parceiros{% endblock %}
+{% block conteudo %}
+<div class="topo">
+  <div>
+    <h1>Faturas dos parceiros</h1>
+    <p class="sub">A conta com cada consolidadora e operadora. Emissão faturada entra como a pagar (total menos a comissão); no cartão de crédito, a comissão entra como a receber e abate sozinha.</p>
+  </div>
+  <div class="acoes"><a class="btn" href="/fornecedores">Fornecedores</a></div>
+</div>
+
+<div class="numeros">
+  <div class="numero destaque"><b class="{{ 'menos' if totais.pagar }}">{{ totais.pagar|dinheiro }}</b><span>a pagar aos parceiros</span></div>
+  <div class="numero"><b class="{{ 'mais' if totais.receber }}">{{ totais.receber|dinheiro }}</b><span>a receber dos parceiros</span></div>
+  <div class="numero"><b class="{{ 'menos' if totais.vencidas }}">{{ totais.vencidas }}</b><span>fatura{{ 's' if totais.vencidas != 1 }} vencida{{ 's' if totais.vencidas != 1 }}</span></div>
+</div>
+
+<div class="segmentos" role="group" aria-label="Quais faturas" style="margin:1rem 0">
+  <a href="/parceiros/faturas" class="{{ 'ativo' if not pagas }}"{% if not pagas %} aria-current="page"{% endif %}>Em aberto</a>
+  <a href="/parceiros/faturas?ver=pagas" class="{{ 'ativo' if pagas }}"{% if pagas %} aria-current="page"{% endif %}>Pagas</a>
+</div>
+
+<section class="cartao">
+  {% if faturas %}
+  <div class="rolagem"><table class="tabela pf-tabela">
+    <thead><tr><th>Parceiro</th><th>Fatura</th><th>{{ "Paga em" if pagas else "Vence" }}</th><th class="num">Saldo</th></tr></thead>
+    <tbody>
+    {% for r in faturas %}{% set f = r.fatura %}
+    <tr>
+      <td data-rotulo="Parceiro"><a href="/parceiros/faturas/{{ f.id }}"><b>{{ f.fornecedor.nome }}</b></a>
+        <div class="muted pequeno">{{ r.linhas|length }} emiss{{ 'ões' if r.linhas|length != 1 else 'ão' }}</div></td>
+      <td data-rotulo="Fatura">{% if f.fechamento %}{{ f.inicio|data }} a {{ f.fechamento|data }}{% else %}<span class="muted">sem ciclo cadastrado</span>{% endif %}
+        {% if r.situacao == "vencida" %}<span class="etiqueta falha">vencida</span>{% elif r.situacao == "fechada" %}<span class="etiqueta revisar">fechada</span>{% elif r.situacao == "aberta" %}<span class="etiqueta off">aberta</span>{% else %}<span class="etiqueta ok">{{ r.situacao }}</span>{% endif %}</td>
+      <td data-rotulo="{{ 'Paga em' if pagas else 'Vence' }}">{{ (f.pago_em if pagas else f.vencimento)|data if (f.pago_em if pagas else f.vencimento) else "—" }}</td>
+      <td class="num" data-rotulo="Saldo"><b class="{{ 'mais' if r.saldo > 0 else 'menos' if r.saldo < 0 }}">{{ "receber" if r.saldo > 0 else "pagar" if r.saldo < 0 else "" }} {{ (r.saldo|abs)|dinheiro }}</b></td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}
+  <p style="margin:0">{% if pagas %}Nenhuma fatura paga ainda.{% else %}Nenhuma fatura em aberto. Elas aparecem aqui quando uma emissão é registrada na opção <b>Consolidadora / Operadora</b>.{% endif %}</p>
+  {% endif %}
+</section>
+{% endblock %}

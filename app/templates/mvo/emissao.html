@@ -46,6 +46,7 @@
         <p class="pequeno muted">{% if e.status == "ativa" %}Os pontos saíram desta conta.{% else %}Emissão cancelada: os pontos voltaram para a conta.{% endif %}</p>
       {% elif e.fornecedor %}
         <p style="margin:0"><a href="/fornecedores/{{ e.fornecedor.id }}"><b>{{ e.fornecedor.nome }}</b></a> <span class="muted pequeno">{{ e.fornecedor.tipo_nome|lower if e.fornecedor.e_parceiro else "fornecedor" }}</span></p>
+        {% if fatura_parceiro and ve_custo %}<p class="pequeno" style="margin:.3rem 0 0">Com o parceiro: <b>{{ na_fatura }}</b>, na <a href="/parceiros/faturas/{{ fatura_parceiro.id }}">fatura{% if fatura_parceiro.vencimento %} que vence em {{ fatura_parceiro.vencimento|data }}{% endif %}</a>{% if fatura_parceiro.status == "paga" %} (já paga){% endif %}.</p>{% endif %}
         {% if e.compra_externa_id %}<p class="pequeno" style="margin:.3rem 0 0">Custo vinculado à <a href="/compras-externas/{{ e.compra_externa_id }}">compra externa nº {{ e.compra_externa_id }}</a>.</p>{% endif %}
       {% else %}<p class="muted" style="margin:0">{{ formas_emissao.get(e.forma, e.forma) }}</p>{% endif %}
     </div>
@@ -119,6 +120,12 @@
       <div><label>Comissão (%)</label><input name="comissao_pct" type="text" inputmode="decimal" value="{{ e.comissao_parceiro_pct|campo }}" {{ bloqueado }}></div>
       <div><label>Comissão (R$)</label><input name="comissao_valor" type="text" inputmode="decimal" value="{{ e.comissao_parceiro|campo }}" {{ bloqueado }}>
         <div class="ajuda">O valor em reais é o que vale; apague-o para recalcular pela porcentagem.</div></div>
+      <div><label>Como o parceiro é pago</label>
+        <select name="pagamento_parceiro" {{ travado }}>
+          {% for chave, nome in pagamentos_parceiro.items() %}<option value="{{ chave }}" {{ 'selected' if (e.pagamento_parceiro or 'faturado') == chave }}>{{ nome }}</option>{% endfor %}
+        </select></div>
+      <div><label>Cartão da agência (se foi por ele)</label><input name="cartao_agencia" type="text" maxlength="40" value="{{ e.cartao_agencia or '' }}" placeholder="ex.: final 1234" {{ bloqueado }}></div>
+      <div><label>Parcelas no cartão da agência</label><input name="cartao_parcelas" type="text" inputmode="numeric" value="{{ e.cartao_parcelas or '' }}" {{ bloqueado }}></div>
       <div><label>Consolidadora / Operadora</label>
         <select name="parceiro_id" data-escolha {{ travado }}><option value="">—</option>
           {% for f in parceiros %}<option value="{{ f.id }}" {{ 'selected' if e.fornecedor_id == f.id }}>{{ f.nome }} · {{ f.tipo_nome|lower }}</option>{% endfor %}

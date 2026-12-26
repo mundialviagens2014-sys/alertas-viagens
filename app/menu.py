@@ -88,6 +88,8 @@ MENUS: dict[str, tuple[Secao, ...]] = {
                  ("cobrancas", "cobranca", "cobranca_nova", "cobranca_recebimento"), requer=("emitir",)),
             Item("financeiro", "A receber", "/financeiro", "wallet", ("financeiro",), requer=("milhas_ver",),
                  contador="financeiro_a_confirmar"),
+            Item("parceiros_faturas", "Faturas dos parceiros", "/parceiros/faturas", "receipt-text",
+                 ("parceiros_faturas",), requer=("milhas_ver", "custos")),
             Item("verificar_comprovante", "Verificar comprovante", "/financeiro/verificar", "shield-check",
                  ("verificar_comprovante",), requer=("milhas_ver",)),
             Item("pagamentos_milhas", "Milhas a pagar", "/negociacoes/pagamentos", "receipt-text", ("pagamentos_milhas",),

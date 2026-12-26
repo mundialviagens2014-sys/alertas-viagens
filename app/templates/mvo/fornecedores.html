@@ -55,6 +55,26 @@
       <div><label for="f-tipo">Tipo</label>
         <select id="f-tipo" name="tipo">{% for chave, nome in tipos_fornecedor.items() %}<option value="{{ chave }}">{{ nome }}</option>{% endfor %}</select>
         <div class="ajuda">Consolidadoras e operadoras aparecem na emissão “Consolidadora / Operadora”; os de milhas, em “Fornecedor / balcão”.</div></div>
+      <div data-so-parceiro hidden>
+        <label for="f-comissao">Comissão (%)</label><input id="f-comissao" name="comissao_pct" type="text" inputmode="decimal" value="" placeholder="ex.: 6" >
+        <div class="ajuda">Já vem preenchida na emissão ao escolher este parceiro; dá para mudar em cada emissão.</div>
+      </div>
+      <fieldset data-so-parceiro hidden class="fo-ciclo">
+        <legend>Ciclo de fatura</legend>
+        <div class="campos">
+          <div><label for="f-ciclo">A fatura fecha</label>
+            <select id="f-ciclo" name="ciclo_tipo" >
+              <option value="">Sem ciclo</option>
+              <option value="mes" {{ "selected" if "" == "mes" }}>Em dias do mês</option>
+              <option value="semana" {{ "selected" if "" == "semana" }}>Toda semana</option>
+            </select></div>
+          <div data-ciclo="mes"><label for="f-dias-mes">Dias do mês</label><input id="f-dias-mes" name="ciclo_dias_mes" type="text" inputmode="numeric" value="" placeholder="ex.: 15, 30" ></div>
+          <div data-ciclo="semana"><label for="f-dia-semana">Dia da semana</label>
+            <select id="f-dia-semana" name="ciclo_dia_semana" >{% for nome in ["segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo"] %}<option value="{{ loop.index0 }}" {{ "selected" if "" == loop.index0|string }}>{{ nome }}</option>{% endfor %}</select></div>
+          <div data-ciclo="mes semana"><label for="f-vence">Vence quantos dias depois</label><input id="f-vence" name="ciclo_vence" type="text" inputmode="numeric" value="" placeholder="ex.: 5" ></div>
+        </div>
+        <div class="ajuda">Emissão faturada com este parceiro entra na fatura do ciclo e vence nessa data. As faturas ficam em <a href="/parceiros/faturas">Faturas dos parceiros</a>.</div>
+      </fieldset>
       <div><label for="f-doc">CPF / CNPJ</label><input id="f-doc" name="documento" type="text" inputmode="numeric"></div>
       <div><label for="f-tel">Telefone</label><input id="f-tel" name="telefone" type="tel"></div>
       <div><label for="f-email">E-mail</label><input id="f-email" name="email" type="email"></div>
@@ -70,4 +90,18 @@
   </form>
   {% endif %}
 </div>
+<script>
+(() => {
+  document.querySelectorAll('form').forEach((form) => {
+    const tipo = form.querySelector('[name=tipo]'), ciclo = form.querySelector('[name=ciclo_tipo]');
+    if (!tipo || !ciclo) return;
+    const mostrar = () => {
+      const parceiro = tipo.value === 'consolidadora' || tipo.value === 'operadora';
+      form.querySelectorAll('[data-so-parceiro]').forEach((el) => { el.hidden = !parceiro; });
+      form.querySelectorAll('[data-ciclo]').forEach((el) => { el.hidden = !el.dataset.ciclo.split(' ').includes(ciclo.value); });
+    };
+    tipo.addEventListener('change', mostrar); ciclo.addEventListener('change', mostrar); mostrar();
+  });
+})();
+</script>
 {% endblock %}

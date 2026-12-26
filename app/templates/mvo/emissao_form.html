@@ -113,7 +113,7 @@
         <div data-forma="pagante">
           <label for="parceiro">Consolidadora / Operadora *</label>
           <select id="parceiro" name="parceiro_id" data-escolha data-escolha-dica="Consolidadoras e operadoras"><option value="">Escolha…</option>
-            {% for f in parceiros %}<option value="{{ f.id }}" {{ 'selected' if (v.parceiro_id or v.fornecedor_id)|string == f.id|string }}>{{ f.nome }} · {{ f.tipo_nome|lower }}</option>{% endfor %}
+            {% for f in parceiros %}<option value="{{ f.id }}" data-nome="{{ f.nome }}" data-comissao="{{ f.comissao_pct|campo if f.comissao_pct is not none else '' }}" data-vence="{{ ciclos[f.id].vencimento.strftime('%d/%m') if ciclos[f.id].vencimento else '' }}" {{ 'selected' if (v.parceiro_id or v.fornecedor_id)|string == f.id|string }}>{{ f.nome }} · {{ f.tipo_nome|lower }}</option>{% endfor %}
           </select>
           <p class="ajuda">{% if not parceiros %}Nenhuma consolidadora ou operadora cadastrada ainda. {% endif %}Para cadastrar: <a href="/fornecedores" target="_blank">Fornecedores</a>, escolhendo o tipo Consolidadora ou Operadora.</p>
         </div>
@@ -132,6 +132,20 @@
         </div>
         <p class="ajuda" data-forma="programa_proprio fornecedor">Taxas são repassadas ao cliente e não entram no lucro. Em “fornecedor”, o valor pago vai em outros custos.</p>
         <p class="ajuda" data-forma="pagante">A comissão é o que a consolidadora ou operadora repassa à agência: é o lucro desta emissão. Preencha a porcentagem ou o valor, que um calcula o outro; a porcentagem é sobre o valor da passagem, sem as taxas.</p>
+        <div data-forma="pagante" style="margin-top:1rem">
+          <label for="pagamento_parceiro">Como o parceiro é pago</label>
+          <select id="pagamento_parceiro" name="pagamento_parceiro">
+            {% for chave, nome in pagamentos_parceiro.items() %}<option value="{{ chave }}" {{ 'selected' if v.pagamento_parceiro == chave }}>{{ nome }}</option>{% endfor %}
+          </select>
+          <p class="ajuda">Já vem escolhido pelo pagamento do cliente (na parte 1): cartão de crédito do cliente → o parceiro recebe direto; as outras formas → faturado. Mude quando a agência pagar com o próprio cartão.</p>
+          <div class="campos" id="cartao-da-agencia" hidden>
+            <div><label for="cartao_agencia">Qual cartão</label><input id="cartao_agencia" name="cartao_agencia" type="text" maxlength="40" list="lista-cartoes" value="{{ v.cartao_agencia or '' }}" placeholder="ex.: final 1234">
+              <datalist id="lista-cartoes">{% for c in cartoes %}<option value="{{ c }}">{% endfor %}</datalist>
+              <div class="ajuda">Só um apelido ou os 4 últimos números. Nunca o número inteiro.</div></div>
+            <div><label for="cartao_parcelas">Parcelas</label><input id="cartao_parcelas" name="cartao_parcelas" type="text" inputmode="numeric" value="{{ v.cartao_parcelas or '1' }}"></div>
+          </div>
+          <div class="aviso" id="aviso-parceiro" role="status" hidden></div>
+        </div>
       </section>
 
       <section class="cartao">
@@ -447,6 +461,38 @@
     const venda = num($('preco_venda').value), valor = num($('comissao_valor').value);
     $('comissao_pct').value = venda && valor !== null ? br(Math.round(valor / venda * 10000) / 100, 2).replace(/,?0+$/, '') : '';
   });
+  // ao escolher o parceiro, a comissão de costume dele entra (se a pessoa não digitou outra)
+  let comissaoDoCadastro = '';
+  $('parceiro').addEventListener('change', () => {
+    const o = $('parceiro').selectedOptions[0], pct = o ? (o.dataset.comissao || '') : '';
+    if (pct && (!$('comissao_pct').value.trim() || $('comissao_pct').value === comissaoDoCadastro)) {
+      $('comissao_pct').value = pct; comissaoDoCadastro = pct; comissaoPelaPct();
+    }
+  });
+  // "Como o parceiro é pago" acompanha o pagamento do cliente até a pessoa escolher outra coisa
+  let pagamentoEscolhido = {{ 'true' if v.pagamento_parceiro else 'false' }};
+  $('pagamento_parceiro').addEventListener('change', () => { pagamentoEscolhido = true; });
+  $('metodo_pagamento').addEventListener('change', () => {
+    if (!pagamentoEscolhido) $('pagamento_parceiro').value = /cart/i.test($('metodo_pagamento').value) ? 'cartao_cliente' : 'faturado';
+  });
+  if (!pagamentoEscolhido && /cart/i.test($('metodo_pagamento').value)) $('pagamento_parceiro').value = 'cartao_cliente';
+  function avisoDoParceiro() {
+    const caixa = $('aviso-parceiro'), o = $('parceiro').selectedOptions[0], como = $('pagamento_parceiro').value;
+    $('cartao-da-agencia').hidden = como !== 'cartao_agencia';
+    const venda = num($('preco_venda').value), comissao = num($('comissao_valor').value) || 0;
+    if (!o || !o.value || venda === null) { caixa.hidden = true; return; }
+    const total = venda + (num($('taxa_embarque').value) || 0) + (num($('taxa_bagagem').value) || 0);
+    const fatura = o.dataset.vence ? 'na fatura que vence em ' + o.dataset.vence : 'na fatura aberta dele';
+    let texto;
+    if (como === 'faturado') texto = 'a pagar ' + reais(total - comissao) + ' (total menos a comissão). Entra ' + fatura + '.';
+    else if (como === 'cartao_agencia') texto = 'a receber ' + reais(comissao) + ' (a comissão), que abate ' + fatura + '. O parceiro recebe os ' + reais(total) + ' pelo cartão da agência.';
+    else texto = 'a receber ' + reais(comissao) + ' (a comissão), que abate ' + fatura + '. O parceiro recebe direto do cartão do cliente.';
+    caixa.textContent = 'Com ' + o.dataset.nome + ': ' + texto;
+    caixa.className = 'aviso ' + (como === 'faturado' ? 'alerta' : 'ok'); caixa.hidden = false;
+  }
+  form.addEventListener('input', avisoDoParceiro);
+  form.addEventListener('change', avisoDoParceiro);
+  avisoDoParceiro();
   form.addEventListener('input', atualizar);
   form.addEventListener('change', atualizar);
   atualizar();

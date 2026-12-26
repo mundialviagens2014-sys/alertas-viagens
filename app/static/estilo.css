@@ -3910,6 +3910,9 @@ textarea.campo-contrato { resize: none; overflow: hidden; min-height: 2.6rem; li
 .ei-saiu { color: var(--erro); white-space: nowrap; }
 .ei-nav { display: flex; justify-content: space-between; gap: .6rem; margin: .7rem 0 0; font-size: .88rem; }
 .ei-abas { margin: .5rem 0 .8rem; }
+.fo-ciclo { border: 1px solid var(--linha); border-radius: 12px; padding: .8rem 1rem 1rem; margin: 0; }
+.fo-ciclo legend { font-weight: 700; font-size: .85rem; padding: 0 .4rem; }
+.fo-ciclo[hidden], [data-so-parceiro][hidden], [data-ciclo][hidden] { display: none !important; }
 .ei-e2e { font-size: .72rem; display: inline-block; max-width: 17ch; overflow-wrap: anywhere; line-height: 1.35; }
 code.selecionavel { overflow-wrap: anywhere; }   /* endereço comprido não alarga a página no celular */
 .cf-extratos td { vertical-align: top; }

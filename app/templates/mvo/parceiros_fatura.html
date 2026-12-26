@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% block titulo %}Fatura · {{ f.fornecedor.nome }}{% endblock %}
+{% block conteudo %}
+<div class="topo">
+  <div>
+    <p class="sub" style="margin:0"><a href="/parceiros/faturas{{ "?ver=pagas" if f.status == "paga" }}">← Faturas dos parceiros</a></p>
+    <h1>{{ f.fornecedor.nome }}</h1>
+    <p class="sub">{% if f.fechamento %}Fatura de {{ f.inicio|data }} a {{ f.fechamento|data }} · fecha {{ f.fechamento|data }} · vence {{ f.vencimento|data }}{% else %}Parceiro sem ciclo de fatura: <a href="/fornecedores/{{ f.fornecedor.id }}">cadastre o ciclo</a> para as próximas faturas terem fechamento e vencimento.{% endif %}
+      {% if r.situacao == "vencida" %} · <span class="etiqueta falha">vencida</span>{% elif r.situacao == "fechada" %} · <span class="etiqueta revisar">fechada</span>{% elif r.situacao == "aberta" %} · <span class="etiqueta off">aberta</span>{% else %} · <span class="etiqueta ok">{{ r.situacao }}</span>{% endif %}</p>
+  </div>
+  <div class="acoes">
+    <a class="btn" href="/fornecedores/{{ f.fornecedor.id }}">Cadastro do parceiro</a>
+    {% if r.linhas %}<a class="btn" href="?formato=csv">Baixar planilha</a>{% endif %}
+  </div>
+</div>
+
+<div class="numeros">
+  <div class="numero"><b>{{ r.a_pagar|dinheiro }}</b><span>a pagar</span><small>total menos a comissão</small></div>
+  <div class="numero"><b>{{ r.a_receber|dinheiro }}</b><span>a receber (cartão)</span><small>as comissões</small></div>
+  <div class="numero destaque"><b class="{{ 'mais' if r.saldo > 0 else 'menos' if r.saldo < 0 }}">{{ (r.saldo|abs)|dinheiro }}</b>
+    <span>{% if f.status == "paga" %}{{ "recebido do parceiro" if r.saldo > 0 else "pago ao parceiro" }}{% elif r.saldo > 0 %}saldo: o parceiro paga à agência por Pix{% elif r.saldo < 0 %}saldo: pagar ao parceiro por Pix ou boleto{% else %}saldo zerado{% endif %}</span>
+    {% if f.status == "paga" %}<small>em {{ f.pago_em|data }} · {{ f.pago_por }}</small>{% endif %}</div>
+</div>
+
+<section class="cartao">
+  <h2>Emissões desta fatura</h2>
+  {% if r.linhas %}
+  <div class="rolagem"><table class="tabela pf-tabela">
+    <thead><tr><th>Emissão</th><th>Cliente pagou</th><th class="num">Total</th><th class="num">Comissão</th><th class="num">Entra como</th></tr></thead>
+    <tbody>
+    {% for l in r.linhas %}{% set e = l.emissao %}
+    <tr>
+      <td data-rotulo="Emissão"><a href="/emissoes/{{ e.id }}"><b>{{ e.localizador or ("nº " ~ e.id) }}</b></a>{% if e.origem and e.destino %} · {{ e.origem }} → {{ e.destino }}{% endif %}
+        <div class="muted pequeno">{{ e.data_emissao|data }}{% if e.cliente_nome %} · {{ e.cliente_nome }}{% endif %}</div></td>
+      <td data-rotulo="Cliente pagou">{{ l.pagamento }}</td>
+      <td class="num" data-rotulo="Total">{{ e.total|dinheiro }}</td>
+      <td class="num" data-rotulo="Comissão">{{ (e.comissao_parceiro or 0)|dinheiro }}</td>
+      <td class="num" data-rotulo="Entra como"><b class="{{ 'mais' if l.valor > 0 else 'menos' }}">{{ "+" if l.valor > 0 else "−" }} {{ (l.valor|abs)|dinheiro }}</b>
+        <div class="muted pequeno">{{ "a receber" if l.valor > 0 else "a pagar" }}</div></td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}<p style="margin:0">Nenhuma emissão ativa nesta fatura.</p>{% endif %}
+</section>
+
+{% if pode_pagar %}
+<section class="cartao">
+  {% if f.status == "paga" %}
+  <h2>{{ "Recebida" if r.saldo > 0 else "Paga" }} em {{ f.pago_em|data }}</h2>
+  <p class="muted" style="margin-top:0">Por {{ f.pago_por }}{% if f.observacao %} · {{ f.observacao }}{% endif %}. Emissões novas deste parceiro entram na fatura seguinte.</p>
+  <form method="post" action="/parceiros/faturas/{{ f.id }}/reabrir" data-confirmar="Reabrir esta fatura? Ela volta a contar como em aberto.">
+    <button class="btn">Reabrir a fatura</button>
+  </form>
+  {% elif r.linhas %}
+  <h2>{{ "Marcar como recebida" if r.saldo > 0 else "Marcar como paga" }}</h2>
+  <p class="ajuda" style="margin-top:0">{% if r.saldo > 0 %}Quando o Pix do parceiro cair ({{ r.saldo|dinheiro }}), marque aqui.{% else %}Depois de pagar o parceiro por Pix ou boleto ({{ (r.saldo|abs)|dinheiro }}), marque aqui.{% endif %} As emissões registradas depois disso vão para a fatura seguinte.</p>
+  <form method="post" action="/parceiros/faturas/{{ f.id }}/pagar" class="campos" data-confirmar="{{ 'Marcar como recebida' if r.saldo > 0 else 'Marcar como paga' }}: {{ (r.saldo|abs)|dinheiro }}?">
+    <div><label for="pf-dia">Data</label><input id="pf-dia" name="dia" type="date" value="{{ hoje_iso }}" max="{{ hoje_iso }}"></div>
+    <div><label for="pf-obs">Observação (opcional)</label><input id="pf-obs" name="observacao" type="text" maxlength="300" placeholder="ex.: Pix pela conta do Inter"></div>
+    <div style="grid-column:1/-1"><button class="btn primario">{{ "Marcar como recebida" if r.saldo > 0 else "Marcar como paga" }}</button></div>
+  </form>
+  {% endif %}
+</section>
+{% endif %}
+{% endblock %}

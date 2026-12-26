@@ -15,6 +15,7 @@ from ..exportar import Coluna, exportar, quer_planilha
 from ..models import ProgramaMilhas, Usuario
 from ..models_mvo import (
     TIPOS_FORNECEDOR,
+    TIPOS_PARCEIRO,
     STATUS_CONTRATO,
     TIPOS_LANCAMENTO,
     TIPOS_MANUAIS,
@@ -63,6 +64,8 @@ from ..web import (
     render,
     voltar,
 )
+
+from ..mvo import parceiros as regras_parceiros  # noqa: E402
 
 rotas = APIRouter()
 pode_ver = exigir("milhas_ver")
@@ -757,12 +760,19 @@ def criar_transferencia(
 
 def _dados_fornecedor(form) -> dict:
     telefone = form.get("telefone") or ""
+    tipo = form.get("tipo") if form.get("tipo") in TIPOS_FORNECEDOR else "milhas"
+    extras = {"comissao_pct": None, "ciclo_tipo": None, "ciclo_dias": None, "ciclo_vence": None}
+    if tipo in TIPOS_PARCEIRO:   # consolidadora ou operadora: a comissão de costume e o ciclo de fatura
+        pct = ler_numero(form.get("comissao_pct"))
+        extras = {"comissao_pct": pct if pct is not None and 0 <= pct <= 100 else None,
+                  **regras_parceiros.ler_ciclo(form.get("ciclo_tipo"), form.get("ciclo_dias_mes"),
+                                               form.get("ciclo_dia_semana"), ler_inteiro(form.get("ciclo_vence")))}
     return {
         "nome": " ".join((form.get("nome") or "").split()), "documento": so_digitos(form.get("documento")) or None,
         "telefone": normalizar_telefone(telefone) if so_digitos(telefone) else None, "email": ler_texto(form.get("email")),
         "pix": ler_texto(form.get("pix")), "dias_pagamento": ler_inteiro(form.get("dias_pagamento")),
         "observacoes": _texto(form.get("observacoes")), **ler_endereco(form),
-        "tipo": form.get("tipo") if form.get("tipo") in TIPOS_FORNECEDOR else "milhas",
+        "tipo": tipo, **extras,
     }
 
 
