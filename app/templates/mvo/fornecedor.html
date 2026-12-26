@@ -63,6 +63,8 @@
     {% set bloqueado = 'disabled' if not opera %}
     <div style="display:grid; gap:1rem">
       <div><label for="f-nome">Nome</label><input id="f-nome" name="nome" type="text" value="{{ f.nome }}" required {{ bloqueado }}></div>
+      <div><label for="f-tipo">Tipo</label>
+        <select id="f-tipo" name="tipo" {{ bloqueado }}>{% for chave, nome in tipos_fornecedor.items() %}<option value="{{ chave }}" {{ 'selected' if (f.tipo or 'milhas') == chave }}>{{ nome }}</option>{% endfor %}</select></div>
       <div><label for="f-doc">CPF / CNPJ</label><input id="f-doc" name="documento" type="text" value="{{ f.documento|cpf if f.documento else '' }}" {{ bloqueado }}></div>
       <div><label for="f-tel">Telefone</label><input id="f-tel" name="telefone" type="tel" value="{{ f.telefone|telefone if f.telefone else '' }}" {{ bloqueado }}></div>
       <div><label for="f-email">E-mail</label><input id="f-email" name="email" type="email" value="{{ f.email or '' }}" {{ bloqueado }}></div>

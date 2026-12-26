@@ -18,7 +18,7 @@ from . import aeroportos
 from .config import BASE_DIR, settings
 from .database import SessionLocal, get_db
 from .models import TIPOS_PROMOCAO, Cliente, ConfirmacaoCadastro, Match, Promocao, Usuario
-from .models_mvo import FORMAS_EMISSAO, TIPOS_LANCAMENTO
+from .models_mvo import FORMAS_EMISSAO, TIPOS_FORNECEDOR, TIPOS_LANCAMENTO
 from .mvo.contas import formatar_cpf, formatar_pontos
 from .mvo.mil import campo_mil, dica_mil, eco_mil, em_mil, ler_mil  # noqa: F401  (ler_mil: as rotas importam daqui)
 from .permissoes import PAPEIS, PERMISSOES, nome_papel, papel_de, pode, pode_algum
@@ -417,6 +417,7 @@ templates.env.globals.update(
     tipos_viagem=TIPOS_VIAGEM,
     tipos_lancamento=TIPOS_LANCAMENTO,
     formas_emissao=FORMAS_EMISSAO,
+    tipos_fornecedor=TIPOS_FORNECEDOR,
     papeis=PAPEIS,
     permissoes_texto=PERMISSOES,
     papel_de=papel_de,

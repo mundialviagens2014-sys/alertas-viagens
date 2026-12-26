@@ -43,6 +43,7 @@ from ..mvo.contas import (
 )
 from ..mvo.bilhetes import link_da_emissao
 from ..mvo.emissoes import (
+    comissao_do_parceiro,
     VENDAS_PARA,
     alerta_de_saldo,
     condicao_cliente_final,
@@ -297,6 +298,7 @@ def colunas_emissoes(ve_custo: bool) -> list[Coluna]:
     if ve_custo:
         colunas += [Coluna("Custo das milhas", lambda e: e.custo_milhas, "dinheiro"),
                     Coluna("Outros custos", lambda e: e.outros_custos, "dinheiro"),
+                    Coluna("Comissão do parceiro", lambda e: e.comissao_parceiro, "dinheiro"),
                     Coluna("Taxa do cartão", lambda e: e.taxa_cartao, "dinheiro"),
                     Coluna("Custo total", lambda e: e.custo, "dinheiro"), Coluna("Lucro", lambda e: e.lucro, "dinheiro"),
                     Coluna("Lucro %", lambda e: round(e.lucro_pct, 1) if e.lucro_pct is not None else None, "pct")]
@@ -471,7 +473,9 @@ def _tela_emissao(request: Request, db: Session, usuario: Usuario, v: dict, pass
     # na página vai só a conta já escolhida; as outras chegam depois (contas_para_emitir)
     grupos: OrderedDict[str, list] = OrderedDict()
     _conta_na_lista(db, grupos, conta_escolhida)
-    fornecedores = db.scalars(select(Fornecedor).where(Fornecedor.ativo.is_(True)).order_by(Fornecedor.nome)).all()
+    todos = db.scalars(select(Fornecedor).where(Fornecedor.ativo.is_(True)).order_by(Fornecedor.nome)).all()
+    fornecedores = [f for f in todos if not f.e_parceiro]     # de milhas: "Fornecedor / balcão"
+    parceiros = [f for f in todos if f.e_parceiro]            # consolidadoras e operadoras
     compras = db.scalars(select(CompraExterna).options(selectinload(CompraExterna.fornecedor))
                          .where(CompraExterna.status != "cancelada", CompraExterna.valor > 0)
                          .order_by(CompraExterna.data_compra.desc(), CompraExterna.id.desc()).limit(200)).all()
@@ -483,7 +487,7 @@ def _tela_emissao(request: Request, db: Session, usuario: Usuario, v: dict, pass
     agencias = db.scalars(select(Agencia).where(Agencia.ativo.is_not(False)).order_by(Agencia.nome)).all()
     pedido = db.get(PedidoEmissao, ler_inteiro(str(v.get("pedido_id") or "")) or 0) if v.get("pedido_id") else None
     resposta = render(request, "mvo/emissao_form.html", usuario, v=v, passageiros=passageiros or [("", "")],
-                      grupos=grupos, fornecedores=fornecedores, compras=compras, programas=programas,
+                      grupos=grupos, fornecedores=fornecedores, parceiros=parceiros, compras=compras, programas=programas,
                       precos=precos, formas=FORMAS_EMISSAO, equipe=equipe, metodos=METODOS_PAGAMENTO,
                       agencias=agencias, pedido=pedido, companhias=opcoes_companhias(db),
                       contas_recebedoras=opcoes_contas_recebedoras(db), todas_as_contas=todas_as_contas,
@@ -538,6 +542,7 @@ async def salvar_emissao(request: Request, db: Session = Depends(get_db), usuari
         "tipo_viagem", "data_ida", "data_volta", "hora_ida", "hora_volta", "observacao_voo", "compra_externa_id", "pontos", "preco_venda", "taxa_embarque",
         "taxa_bagagem",
         "outros_custos", "cliente_nome", "cliente_id", "promocao_id", "observacao", "data_emissao", "qtd_passageiros",
+        "parceiro_id", "comissao_pct", "comissao_valor",
         "emissor_id", "vendedor_id", "metodo_pagamento", "conta_recebedora", "taxa_cartao", "conexoes", "pedido_id",
         "agencia_id", "agente",
     )}
@@ -585,10 +590,21 @@ async def salvar_emissao(request: Request, db: Session = Depends(get_db), usuari
     # faltar ponto na conta não barra a emissão: a agência usa os pontos assim mesmo e a conta fica negativa.
     # O alerta é montado antes (com o saldo de agora) e aparece depois de registrar
     alerta = alerta_de_saldo(db, conta, ler_mil(v["pontos"])) if forma == "programa_proprio" else None
+    # por consolidadora ou operadora: quem é o parceiro e a comissão dele; não há pontos, programa nem outros custos
+    parceiro, comissao, comissao_pct = None, None, None
+    if forma == "pagante":
+        parceiro = db.get(Fornecedor, ler_inteiro(v["parceiro_id"]) or 0)
+        if parceiro is None or not parceiro.e_parceiro:
+            avisar(request, "Escolha a consolidadora ou operadora da emissão.", "erro")
+            return _tela_emissao(request, db, usuario, v, passageiros, status_code=400)
+        comissao, comissao_pct = comissao_do_parceiro(ler_numero(v["preco_venda"]), ler_numero(v["comissao_pct"]),
+                                                      ler_numero(v["comissao_valor"]))
+        v["pontos"], v["programa"], v["outros_custos"] = "", "", ""
     try:
         emissao = criar_emissao(
             db, forma=forma, conta=conta,
-            fornecedor_id=ler_inteiro(v["fornecedor_id"]) if forma == "fornecedor" else None,
+            fornecedor_id=(parceiro.id if parceiro else ler_inteiro(v["fornecedor_id"]) if forma == "fornecedor" else None),
+            comissao_parceiro=comissao, comissao_parceiro_pct=comissao_pct,
             programa=_texto(v["programa"]) or None, companhia=v["companhia"], localizador=v["localizador"],
             origem=(_texto(v["origem"])[:3] or None), destino=(_texto(v["destino"])[:3] or None),
             tipo_viagem=v["tipo_viagem"], data_ida=ler_data(v["data_ida"]), data_volta=ler_data(v["data_volta"]),
@@ -784,7 +800,9 @@ def ver_emissao(emissao_id: int, request: Request, db: Session = Depends(get_db)
     pedido = db.get(PedidoEmissao, e.pedido_id) if e.pedido_id else None
     from ..mvo.cobrancas import cobranca_da_emissao
 
-    return render(request, "mvo/emissao.html", usuario, e=e, equipe=equipe, metodos=METODOS_PAGAMENTO,
+    parceiros = [f for f in db.scalars(select(Fornecedor).where(Fornecedor.ativo.is_(True)).order_by(Fornecedor.nome))
+                 if f.e_parceiro] if e.forma == "pagante" else []
+    return render(request, "mvo/emissao.html", usuario, e=e, equipe=equipe, metodos=METODOS_PAGAMENTO, parceiros=parceiros,
                   agencias=agencias, pedido=pedido, link_bilhete=link_da_emissao(e),
                   cobranca=cobranca_da_emissao(db, e.id),
                   pode_alterar=pode(usuario, "emitir"), pode_excluir=pode(usuario, "milhas_operar"),
@@ -820,6 +838,12 @@ async def alterar_emissao(emissao_id: int, request: Request, db: Session = Depen
         campos["outros_custos"] = ler_numero(form.get("outros_custos"))
     if pode(usuario, "custos") and "taxa_cartao" in form:
         campos["taxa_cartao"] = ler_numero(form.get("taxa_cartao"))
+    if e.forma == "pagante" and "comissao_valor" in form:   # consolidadora ou operadora: o parceiro e a comissão
+        campos["comissao_parceiro"], campos["comissao_parceiro_pct"] = comissao_do_parceiro(
+            campos["preco_venda"], ler_numero(form.get("comissao_pct")), ler_numero(form.get("comissao_valor")))
+        parceiro = db.get(Fornecedor, ler_inteiro(form.get("parceiro_id")) or 0)
+        if parceiro is not None and parceiro.e_parceiro:
+            campos["fornecedor_id"] = parceiro.id
     if "observacao_voo" in form:
         campos["observacao_voo"] = _texto(form.get("observacao_voo")) or None
     if "emissor_id" in form:

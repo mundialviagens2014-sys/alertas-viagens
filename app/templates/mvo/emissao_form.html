@@ -107,19 +107,31 @@
             </select>
             <div class="ajuda">Escolha a compra feita em <a href="/compras-externas" target="_blank">Compras externas</a>: o custo entra sozinho em “Outros custos” (pontos da emissão × preço do milheiro da compra).</div></div>
         </div>
-        <div data-forma="fornecedor pagante" class="campos" style="margin-top:.8rem">
+        <div data-forma="fornecedor" class="campos" style="margin-top:.8rem">
           <div><label for="programa">Programa</label><input id="programa" name="programa" list="lista-programas" data-escolha value="{{ v.programa or '' }}"></div>
+        </div>
+        <div data-forma="pagante">
+          <label for="parceiro">Consolidadora / Operadora *</label>
+          <select id="parceiro" name="parceiro_id" data-escolha data-escolha-dica="Consolidadoras e operadoras"><option value="">Escolha…</option>
+            {% for f in parceiros %}<option value="{{ f.id }}" {{ 'selected' if (v.parceiro_id or v.fornecedor_id)|string == f.id|string }}>{{ f.nome }} · {{ f.tipo_nome|lower }}</option>{% endfor %}
+          </select>
+          <p class="ajuda">{% if not parceiros %}Nenhuma consolidadora ou operadora cadastrada ainda. {% endif %}Para cadastrar: <a href="/fornecedores" target="_blank">Fornecedores</a>, escolhendo o tipo Consolidadora ou Operadora.</p>
         </div>
         <h3 class="subtitulo-secao" style="margin-top:1.1rem">Valores da passagem</h3>
         <div class="campos">
-          <div><label for="pontos">Pontos</label>{{ campo_mil("pontos", v.pontos, id="pontos") }}</div>
-          <div><label for="preco_venda">Valor Passagem (R$)</label><input id="preco_venda" name="preco_venda" type="text" inputmode="decimal" value="{{ v.preco_venda|campo }}" placeholder="calculado pelas milhas e pela companhia">
+          <div data-forma="programa_proprio fornecedor"><label for="pontos">Pontos</label>{{ campo_mil("pontos", v.pontos, id="pontos") }}</div>
+          <div><label for="preco_venda">Valor Passagem (R$)</label><input id="preco_venda" name="preco_venda" type="text" inputmode="decimal" value="{{ v.preco_venda|campo }}" placeholder="calculado pelas milhas e pela companhia" data-dica-milhas="calculado pelas milhas e pela companhia">
             <div class="ajuda" id="sugestao" hidden><span data-sugestao></span> <button type="button" class="btn mini" id="usar-sugestao">Usar</button></div></div>
           <div><label for="taxa_embarque">Taxa Embarque (R$)</label><input id="taxa_embarque" name="taxa_embarque" type="text" inputmode="decimal" value="{{ v.taxa_embarque|campo }}"></div>
           <div><label for="taxa_bagagem">Taxa Bagagem (R$)</label><input id="taxa_bagagem" name="taxa_bagagem" type="text" inputmode="decimal" value="{{ v.taxa_bagagem|campo }}"></div>
-          {% if ve_custo %}<div><label for="outros_custos">Outros custos (R$)</label><input id="outros_custos" name="outros_custos" type="text" inputmode="decimal" value="{{ v.outros_custos|campo }}" placeholder="fornecedor, tarifa paga..."></div>{% endif %}
+          {% if ve_custo %}<div data-forma="programa_proprio fornecedor"><label for="outros_custos">Outros custos (R$)</label><input id="outros_custos" name="outros_custos" type="text" inputmode="decimal" value="{{ v.outros_custos|campo }}" placeholder="fornecedor, tarifa paga..."></div>{% endif %}
         </div>
-        <p class="ajuda">Taxas são repassadas ao cliente e não entram no lucro. Em “fornecedor” e “tarifa paga”, o valor pago vai em outros custos.</p>
+        <div class="campos" data-forma="pagante" style="margin-top:1rem">
+          <div><label for="comissao_pct">Comissão (%)</label><input id="comissao_pct" name="comissao_pct" type="text" inputmode="decimal" value="{{ v.comissao_pct|campo if v.comissao_pct is defined else '' }}" placeholder="ex.: 6"></div>
+          <div><label for="comissao_valor">Comissão (R$)</label><input id="comissao_valor" name="comissao_valor" type="text" inputmode="decimal" value="{{ v.comissao_valor|campo if v.comissao_valor is defined else '' }}" placeholder="ex.: 108,00"></div>
+        </div>
+        <p class="ajuda" data-forma="programa_proprio fornecedor">Taxas são repassadas ao cliente e não entram no lucro. Em “fornecedor”, o valor pago vai em outros custos.</p>
+        <p class="ajuda" data-forma="pagante">A comissão é o que a consolidadora ou operadora repassa à agência: é o lucro desta emissão. Preencha a porcentagem ou o valor, que um calcula o outro; a porcentagem é sobre o valor da passagem, sem as taxas.</p>
       </section>
 
       <section class="cartao">
@@ -306,10 +318,21 @@
         if (cpfs !== '' && passageiros > Number(cpfs)) aviso = 'Pode faltar CPF livre nesta conta (passageiros já emitidos por ela não contam de novo).';
         if (o.dataset.custo && pontos) custo += pontos / 1000 * Number(o.dataset.custo);
       } else { ['conta', 'disp', 'depois', 'cpfs'].forEach(k => r(k, '—')); }
-    } else { r('conta', forma === 'fornecedor' ? 'fornecedor' : 'tarifa paga'); ['disp', 'depois', 'cpfs'].forEach(k => r(k, '—')); }
+    } else {
+      const parc = $('parceiro').selectedOptions[0];
+      r('conta', forma === 'fornecedor' ? 'fornecedor' : (parc && parc.value ? parc.textContent.split('·')[0].trim() : 'consolidadora / operadora'));
+      ['disp', 'depois', 'cpfs'].forEach(k => r(k, '—'));
+    }
+    $('preco_venda').placeholder = forma === 'pagante' ? '' : $('preco_venda').dataset.dicaMilhas;
     r('total', venda !== null ? reais(venda + taxas) : '—');
-    r('custo', custo ? reais(custo) : '—');
-    r('lucro', venda !== null && custo ? reais(venda - custo) : '—');
+    if (forma === 'pagante') {   // por consolidadora ou operadora: o lucro é a comissão (menos a taxa do cartão)
+      const comissao = num($('comissao_valor').value), cartao = $('taxa_cartao') ? (num($('taxa_cartao').value) || 0) : 0;
+      r('custo', cartao ? reais(cartao) : '—');
+      r('lucro', comissao !== null ? reais(comissao - cartao) : '—');
+    } else {
+      r('custo', custo ? reais(custo) : '—');
+      r('lucro', venda !== null && custo ? reais(venda - custo) : '—');
+    }
     r('aviso', aviso);
     const caixa = $('alerta-saldo'), depois = document.querySelector('[data-r="depois"]');
     caixa.textContent = alertaSaldo; caixa.hidden = !alertaSaldo;
@@ -412,6 +435,18 @@
   });
   form.addEventListener('input', (e) => e.target.classList && e.target.classList.remove('preenchido-ia'));
 
+  // comissão da consolidadora ou operadora: a porcentagem e o valor andam juntos (sobre a passagem, sem taxas)
+  const br = (n, casas) => n.toFixed(casas).replace('.', ',');
+  function comissaoPelaPct() {
+    const venda = num($('preco_venda').value), pct = num($('comissao_pct').value);
+    if (venda && pct !== null) $('comissao_valor').value = br(venda * pct / 100, 2);
+  }
+  $('comissao_pct').addEventListener('input', comissaoPelaPct);
+  $('preco_venda').addEventListener('input', () => { if ($('comissao_pct').value.trim()) comissaoPelaPct(); });
+  $('comissao_valor').addEventListener('input', () => {
+    const venda = num($('preco_venda').value), valor = num($('comissao_valor').value);
+    $('comissao_pct').value = venda && valor !== null ? br(Math.round(valor / venda * 10000) / 100, 2).replace(/,?0+$/, '') : '';
+  });
   form.addEventListener('input', atualizar);
   form.addEventListener('change', atualizar);
   atualizar();

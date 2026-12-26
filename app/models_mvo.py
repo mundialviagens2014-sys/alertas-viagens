@@ -46,8 +46,13 @@ METODOS_PAGAMENTO = ["PIX", "PIX/Boleto", "Boleto", "Cartão de crédito", "Cart
 FORMAS_EMISSAO = {
     "programa_proprio": "Programa próprio (conta de colaborador)",
     "fornecedor": "Fornecedor / balcão (compra externa)",
-    "pagante": "Tarifa paga (sem milhas)",
+    "pagante": "Consolidadora / Operadora",   # até 26/12/2026: "Tarifa paga (sem milhas)"
 }
+
+# O que o fornecedor é. Os de milhas entram em "Fornecedor / balcão"; consolidadoras e operadoras são os parceiros da
+# emissão sem milhas, que pagam comissão à agência. (O cadastro "Consolidadores" é outra coisa: grupos de fidelizados.)
+TIPOS_FORNECEDOR = {"milhas": "Fornecedor de milhas", "consolidadora": "Consolidadora", "operadora": "Operadora"}
+TIPOS_PARCEIRO = ("consolidadora", "operadora")
 
 
 class Colaborador(Base):
@@ -164,6 +169,7 @@ class Fornecedor(Base):
     observacoes: Mapped[str | None] = mapped_column(Text)
     ativo: Mapped[bool] = mapped_column(Boolean, default=True)
     criado_em: Mapped[datetime] = mapped_column(DateTime, default=agora)
+    tipo: Mapped[str | None] = mapped_column(String(15), default="milhas")  # ver TIPOS_FORNECEDOR (vazio = milhas)
     cep: Mapped[str | None] = mapped_column(String(9))
     endereco: Mapped[str | None] = mapped_column(String(200))
     numero: Mapped[str | None] = mapped_column(String(20))
@@ -171,6 +177,14 @@ class Fornecedor(Base):
     bairro: Mapped[str | None] = mapped_column(String(80))
     cidade: Mapped[str | None] = mapped_column(String(80))
     estado: Mapped[str | None] = mapped_column(String(2))
+
+    @property
+    def tipo_nome(self) -> str:
+        return TIPOS_FORNECEDOR.get(self.tipo or "milhas", "Fornecedor de milhas")
+
+    @property
+    def e_parceiro(self) -> bool:
+        return (self.tipo or "milhas") in TIPOS_PARCEIRO
 
 
 class Emissao(Base):
@@ -197,6 +211,9 @@ class Emissao(Base):
     taxa_embarque: Mapped[float | None] = mapped_column(Float)
     taxa_bagagem: Mapped[float | None] = mapped_column(Float)
     outros_custos: Mapped[float | None] = mapped_column(Float)  # ex.: preço pago ao fornecedor/balcão
+    # emissão por consolidadora ou operadora: a comissão que o parceiro repassa (é o lucro da emissão)
+    comissao_parceiro: Mapped[float | None] = mapped_column(Float)
+    comissao_parceiro_pct: Mapped[float | None] = mapped_column(Float)   # % sobre o valor da passagem, sem taxas
     custo_milhas: Mapped[float | None] = mapped_column(Float)  # calculado: custo médio dos pontos usados
     cliente_id: Mapped[int | None] = mapped_column(ForeignKey("clientes.id", ondelete="SET NULL"), index=True)
     cliente_nome: Mapped[str | None] = mapped_column(String(160))
@@ -285,7 +302,11 @@ class Emissao(Base):
 
     @property
     def lucro(self) -> float | None:
-        """Passagem vendida menos o custo das milhas (as taxas só passam pela agência)."""
+        """Passagem vendida menos o custo das milhas (as taxas só passam pela agência). Por consolidadora ou
+        operadora, o lucro é a comissão que o parceiro repassa (menos a taxa do cartão, se houver); as emissões
+        antigas de "tarifa paga", sem comissão lançada, seguem a conta de sempre."""
+        if self.forma == "pagante" and self.comissao_parceiro is not None:
+            return round(self.comissao_parceiro - (self.taxa_cartao or 0), 2)
         if self.preco_venda is None or self.custo is None:
             return None
         return round(self.preco_venda - self.custo, 2)

@@ -31,7 +31,7 @@
       <tbody>
       {% for f in fornecedores %}
         <tr style="{{ '' if f.ativo else 'opacity:.55' }}">
-          <td><a href="/fornecedores/{{ f.id }}"><b>{{ f.nome }}</b></a>{% if f.documento %}<div class="muted pequeno">{{ f.documento|cpf }}</div>{% endif %}</td>
+          <td><a href="/fornecedores/{{ f.id }}"><b>{{ f.nome }}</b></a>{% if f.e_parceiro %} <span class="etiqueta">{{ f.tipo_nome }}</span>{% endif %}{% if f.documento %}<div class="muted pequeno">{{ f.documento|cpf }}</div>{% endif %}</td>
           <td class="pequeno">{{ f.telefone|telefone if f.telefone else "" }}{% if f.email %}<div class="muted">{{ f.email }}</div>{% endif %}</td>
           <td class="num">{{ compras.get(f.id, 0)|pontos }}</td>
           {% if ve_custo %}<td class="num">{{ valores.get(f.id)|dinheiro if valores.get(f.id) else "—" }}</td>{% endif %}
@@ -52,6 +52,9 @@
     <h2>Novo fornecedor</h2>
     <div style="display:grid; gap:1rem">
       <div><label for="f-nome">Nome *</label><input id="f-nome" name="nome" type="text" required></div>
+      <div><label for="f-tipo">Tipo</label>
+        <select id="f-tipo" name="tipo">{% for chave, nome in tipos_fornecedor.items() %}<option value="{{ chave }}">{{ nome }}</option>{% endfor %}</select>
+        <div class="ajuda">Consolidadoras e operadoras aparecem na emissão “Consolidadora / Operadora”; os de milhas, em “Fornecedor / balcão”.</div></div>
       <div><label for="f-doc">CPF / CNPJ</label><input id="f-doc" name="documento" type="text" inputmode="numeric"></div>
       <div><label for="f-tel">Telefone</label><input id="f-tel" name="telefone" type="tel"></div>
       <div><label for="f-email">E-mail</label><input id="f-email" name="email" type="email"></div>

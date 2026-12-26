@@ -14,6 +14,7 @@ from ..database import get_db
 from ..exportar import Coluna, exportar, quer_planilha
 from ..models import ProgramaMilhas, Usuario
 from ..models_mvo import (
+    TIPOS_FORNECEDOR,
     STATUS_CONTRATO,
     TIPOS_LANCAMENTO,
     TIPOS_MANUAIS,
@@ -761,6 +762,7 @@ def _dados_fornecedor(form) -> dict:
         "telefone": normalizar_telefone(telefone) if so_digitos(telefone) else None, "email": ler_texto(form.get("email")),
         "pix": ler_texto(form.get("pix")), "dias_pagamento": ler_inteiro(form.get("dias_pagamento")),
         "observacoes": _texto(form.get("observacoes")), **ler_endereco(form),
+        "tipo": form.get("tipo") if form.get("tipo") in TIPOS_FORNECEDOR else "milhas",
     }
 
 
@@ -794,7 +796,7 @@ def lista_fornecedores(request: Request, q: str = "", ver: str = "", formato: st
         colunas = [
             Coluna("Nome", lambda f: f.nome), Coluna("CPF / CNPJ", lambda f: col_.documento(f.documento)),
             Coluna("Telefone", lambda f: col_.telefone(f.telefone)), Coluna("E-mail", lambda f: f.email),
-            Coluna("Chave PIX", lambda f: f.pix), Coluna("Prazo de pagamento (dias)", lambda f: f.dias_pagamento),
+            Coluna("Tipo", lambda f: f.tipo_nome), Coluna("Chave PIX", lambda f: f.pix), Coluna("Prazo de pagamento (dias)", lambda f: f.dias_pagamento),
             *col_.endereco(), Coluna("Pontos comprados", lambda f: compras.get(f.id, 0), "pontos"),
         ]
         if pode(usuario, "custos"):

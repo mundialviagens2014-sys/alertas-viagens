@@ -24,7 +24,11 @@
 <div class="numeros">
   <div class="numero destaque"><b>{{ rota_emissao(e) }}</b><span>{{ tipos_viagem.get(e.tipo_viagem or "", "trecho") }}</span>
     {% if e.data_ida or e.hora_ida %}<small>ida {{ e.data_ida|data if e.data_ida }}{% if e.hora_ida %} às {{ e.hora_ida }}{% endif %}{% if e.data_volta or e.hora_volta %} · volta {{ e.data_volta|data if e.data_volta }}{% if e.hora_volta %} às {{ e.hora_volta }}{% endif %}{% endif %}</small>{% endif %}</div>
+  {% if e.forma == "pagante" and e.comissao_parceiro is not none %}
+  <div class="numero"><b>{{ e.comissao_parceiro|dinheiro }}</b><span>comissão{% if e.comissao_parceiro_pct is not none %} · {{ e.comissao_parceiro_pct|round(2)|string|replace(".", ",") }}%{% endif %}</span>{% if e.fornecedor %}<small>{{ e.fornecedor.nome }}</small>{% endif %}</div>
+  {% else %}
   <div class="numero"><b>{{ e.pontos|pontos if e.pontos else "—" }}</b><span>pontos{% if e.programa %} {{ e.programa }}{% endif %}</span></div>
+  {% endif %}
   <div class="numero"><b>{{ e.preco_venda|dinheiro if e.preco_venda is not none else "—" }}</b><span>valor passagem (sem taxas)</span><small>valor total {{ e.total|dinheiro }}</small></div>
   {% if ve_custo %}
   <div class="numero"><b>{{ e.custo|dinheiro if e.custo is not none else "—" }}</b><span>custo</span>
@@ -41,7 +45,7 @@
         <p style="margin:0"><a href="/contas/{{ e.conta.id }}"><b>{{ e.conta.programa }} · {{ e.conta.colaborador.nome }}</b></a></p>
         <p class="pequeno muted">{% if e.status == "ativa" %}Os pontos saíram desta conta.{% else %}Emissão cancelada: os pontos voltaram para a conta.{% endif %}</p>
       {% elif e.fornecedor %}
-        <p style="margin:0"><a href="/fornecedores/{{ e.fornecedor.id }}"><b>{{ e.fornecedor.nome }}</b></a> <span class="muted pequeno">fornecedor</span></p>
+        <p style="margin:0"><a href="/fornecedores/{{ e.fornecedor.id }}"><b>{{ e.fornecedor.nome }}</b></a> <span class="muted pequeno">{{ e.fornecedor.tipo_nome|lower if e.fornecedor.e_parceiro else "fornecedor" }}</span></p>
         {% if e.compra_externa_id %}<p class="pequeno" style="margin:.3rem 0 0">Custo vinculado à <a href="/compras-externas/{{ e.compra_externa_id }}">compra externa nº {{ e.compra_externa_id }}</a>.</p>{% endif %}
       {% else %}<p class="muted" style="margin:0">{{ formas_emissao.get(e.forma, e.forma) }}</p>{% endif %}
     </div>
@@ -111,7 +115,16 @@
       <div><label>Valor Passagem (R$)</label><input name="preco_venda" type="text" inputmode="decimal" value="{{ e.preco_venda|campo }}" {{ bloqueado }}></div>
       <div><label>Taxa Embarque (R$)</label><input name="taxa_embarque" type="text" inputmode="decimal" value="{{ e.taxa_embarque|campo }}" {{ bloqueado }}></div>
       <div><label>Taxa Bagagem (R$)</label><input name="taxa_bagagem" type="text" inputmode="decimal" value="{{ e.taxa_bagagem|campo }}" {{ bloqueado }}></div>
-      {% if ve_custo %}<div><label>Outros custos (R$)</label><input name="outros_custos" type="text" inputmode="decimal" value="{{ e.outros_custos|campo }}" {{ bloqueado }}></div>{% endif %}
+      {% if e.forma == "pagante" %}
+      <div><label>Comissão (%)</label><input name="comissao_pct" type="text" inputmode="decimal" value="{{ e.comissao_parceiro_pct|campo }}" {{ bloqueado }}></div>
+      <div><label>Comissão (R$)</label><input name="comissao_valor" type="text" inputmode="decimal" value="{{ e.comissao_parceiro|campo }}" {{ bloqueado }}>
+        <div class="ajuda">O valor em reais é o que vale; apague-o para recalcular pela porcentagem.</div></div>
+      <div><label>Consolidadora / Operadora</label>
+        <select name="parceiro_id" data-escolha {{ travado }}><option value="">—</option>
+          {% for f in parceiros %}<option value="{{ f.id }}" {{ 'selected' if e.fornecedor_id == f.id }}>{{ f.nome }} · {{ f.tipo_nome|lower }}</option>{% endfor %}
+        </select></div>
+      {% if ve_custo and e.outros_custos %}<div><label>Outros custos (R$)</label><input name="outros_custos" type="text" inputmode="decimal" value="{{ e.outros_custos|campo }}" {{ bloqueado }}></div>{% endif %}
+      {% elif ve_custo %}<div><label>Outros custos (R$)</label><input name="outros_custos" type="text" inputmode="decimal" value="{{ e.outros_custos|campo }}" {{ bloqueado }}></div>{% endif %}
       <div><label for="agencia-da-emissao">Agência</label>
         <select name="agencia_id" id="agencia-da-emissao" data-escolha data-escolha-dica="Agências" {{ travado }}><option value="">Sem agência (cliente final)</option>
           {% for a in agencias %}<option value="{{ a.id }}" data-tipo="{{ a.tipo_negocio or 'B2B' }}" {{ 'selected' if e.agencia_id == a.id }}>{{ a.nome }} · {{ a.tipo_negocio or "B2B" }}{% if a.ativo == false %} (inativa){% endif %}</option>{% endfor %}

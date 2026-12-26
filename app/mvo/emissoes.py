@@ -100,6 +100,8 @@ def criar_emissao(
     taxa_embarque: float | None = None,
     taxa_bagagem: float | None = None,
     outros_custos: float | None = None,
+    comissao_parceiro: float | None = None,
+    comissao_parceiro_pct: float | None = None,
     passageiros: list[tuple[str, str | None]] | None = None,
     qtd_passageiros: int | None = None,
     cliente_id: int | None = None,
@@ -167,6 +169,8 @@ def criar_emissao(
         qtd_passageiros=qtd, pontos=pontos,
         preco_venda=preco_venda, taxa_embarque=taxa_embarque, taxa_bagagem=taxa_bagagem,
         outros_custos=outros_custos, cliente_id=cliente_id,
+        comissao_parceiro=comissao_parceiro if forma == "pagante" else None,
+        comissao_parceiro_pct=comissao_parceiro_pct if forma == "pagante" else None,
         cliente_nome=(cliente_nome or "").strip() or None, promocao_id=promocao_id,
         observacao=(observacao or "").strip() or None, usuario=usuario,
         observacao_voo=(observacao_voo or "").strip() or None, compra_externa_id=compra_externa_id,
@@ -192,6 +196,18 @@ def criar_emissao(
         emissao.custo_milhas = None  # custo vem em outros_custos (o que foi pago ao fornecedor)
     db.flush()
     return emissao
+
+
+def comissao_do_parceiro(preco_venda: float | None, pct: float | None, valor: float | None) -> tuple[float | None, float | None]:
+    """A comissão da consolidadora ou operadora, em reais e em % do valor da passagem (sem taxas). Vale o valor em
+    reais quando ele vem; só com a porcentagem, o valor é calculado; e a porcentagem que falta sai do valor."""
+    pct = pct if pct is not None and pct >= 0 else None
+    valor = valor if valor is not None and valor >= 0 else None
+    if valor is None and pct is not None and preco_venda:
+        valor = round(preco_venda * pct / 100, 2)
+    if valor is not None and preco_venda and (pct is None or abs(preco_venda * pct / 100 - valor) > 0.01):
+        pct = round(valor / preco_venda * 100, 2)
+    return (round(valor, 2) if valor is not None else None), pct
 
 
 def ler_agente(valor) -> str | None:
@@ -254,6 +270,7 @@ def editar_emissao(db: Session, emissao: Emissao, **campos) -> Emissao:
     permitidos = {"localizador", "companhia", "origem", "destino", "tipo_viagem", "data_ida", "data_volta",
                   "hora_ida", "hora_volta",
                   "preco_venda", "taxa_embarque", "taxa_bagagem", "outros_custos", "cliente_id",
+                  "comissao_parceiro", "comissao_parceiro_pct", "fornecedor_id",
                   "cliente_nome", "observacao", "observacao_voo", "emissor_id", "emissor_nome", "vendedor_id", "vendedor_nome", "vendedor_ids",
                   "metodo_pagamento",
                   "conta_recebedora", "taxa_cartao", "conexoes", "agencia_id", "agente"}
