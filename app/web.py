@@ -496,7 +496,9 @@ def checar_exportar(usuario: Usuario) -> None:
 
 
 def avisar(request: Request, texto: str, tipo: str = "ok") -> None:
-    request.session.setdefault("avisos", []).append({"texto": texto, "tipo": tipo})
+    # a lista é gravada de novo (e não só acrescida): a sessão só é salva quando uma chave dela é atribuída, e um
+    # aviso acrescentado a outro que ainda não tinha sido mostrado se perdia
+    request.session["avisos"] = [*request.session.get("avisos", []), {"texto": texto, "tipo": tipo}]
 
 
 # ---------------------------------------------------------------- os dois sistemas do MVO
@@ -512,7 +514,7 @@ PAGINAS_DO_MODULO = {
     "alertas": {"fila", "interesses", "clientes", "cliente", "cliente_form", "importar", "formulario", "promocoes",
                 "promocao_nova", "site", "telegram", "whatsapp", "whatsapp_respostas", "historico", "instagram"},
     "crm": {"crm", "reengajar"},
-    "manager": {"painel", "disponibilidade", "emissoes", "emissao", "emissao_form", "bilhetes", "bilhete", "computador",
+    "manager": {"cartoes", "parceiros_faturas", "painel", "disponibilidade", "emissoes", "emissao", "emissao_form", "bilhetes", "bilhete", "computador",
                 "colaboradores", "colaborador",
                 "colaborador_form", "conta", "contas", "conta_form", "lancamentos", "lancamento_form", "transferencia", "transferencias", "fornecedores",
                 "fornecedor", "importar_manager", "clientes_manager", "cliente_manager", "cliente_manager_form",

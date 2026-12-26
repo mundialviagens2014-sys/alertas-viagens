@@ -153,7 +153,10 @@ def pendencias(request: Request, ver: str = "lista", mes: str = "", tipo: str = 
     pagos = db.scalars(select(PagamentoMilhas).where(PagamentoMilhas.status == "pago")
                        .options(selectinload(PagamentoMilhas.negociacao))
                        .order_by(PagamentoMilhas.pago_em.desc(), PagamentoMilhas.id.desc()).limit(15)).all()
+    from ..mvo import cartoes as regras_cartoes
+
     return render(request, "mvo/pagamentos_milhas.html", usuario, pendentes=pendentes, numeros=pm.numeros(db, todas, hoje),
+                  reembolsos=regras_cartoes.reembolsos(db), paga_taxas=tem_permissao(usuario, "milhas_operar"),
                   ver="calendario" if ver == "calendario" else "lista", tipo=tipo, hoje_=hoje,
                   semanas=pm.calendario(pendentes, ano, numero_mes, hoje), nome_mes=f"{MESES[numero_mes - 1]} de {ano}",
                   mes=f"{ano:04d}-{numero_mes:02d}", mes_anterior=f"{anterior[0]:04d}-{anterior[1]:02d}",

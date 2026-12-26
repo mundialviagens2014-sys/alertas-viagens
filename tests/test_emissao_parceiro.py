@@ -181,26 +181,29 @@ def test_telas_do_cadastro_da_emissao_e_das_faturas(db, site):
     db.refresh(cons)
     assert (cons.comissao_pct, cons.ciclo_tipo, cons.ciclo_dias, cons.ciclo_vence) == (6, "semana", "4", 3)
 
+    from app.mvo import cartoes as regras_cartoes
+    cartao = regras_cartoes.gravar_cartao(db, None, "Cartão principal", "1234", "credito", "", 25, 5)
+    db.commit()
     tela = site.get("/emissoes/nova").text
-    assert 'name="pagamento_parceiro"' in tela and 'data-comissao="6' in tela and 'name="cartao_agencia"' in tela
+    assert 'name="pagamento_parceiro"' in tela and 'data-comissao="6' in tela and 'name="cartao_parceiro_id"' in tela
     assert "Cartão de crédito da agência" in tela and 'data-vence="' in tela
     base = {"forma": "pagante", "parceiro_id": str(cons.id), "preco_venda": "1.800,00", "taxa_embarque": "95,00",
             "comissao_pct": "6", "origem": "FOR", "destino": "GRU", "passageiro_nome": "ANA LIMA", "cliente_nome": "Ana Lima"}
     assert site.post("/emissoes/nova", data={**base, "localizador": "FAT001", "metodo_pagamento": "PIX"}, follow_redirects=False).status_code == 303
     assert site.post("/emissoes/nova", data={**base, "localizador": "CAR001", "metodo_pagamento": "Cartão de crédito"}, follow_redirects=False).status_code == 303
     assert site.post("/emissoes/nova", data={**base, "localizador": "AGE001", "metodo_pagamento": "PIX", "pagamento_parceiro": "cartao_agencia",
-                                             "cartao_agencia": "final 1234", "cartao_parcelas": "2"}, follow_redirects=False).status_code == 303
+                                             "cartao_parceiro_id": str(cartao.id), "cartao_parcelas": "2"}, follow_redirects=False).status_code == 303
     fat, car, age = (db.query(Emissao).filter_by(localizador=x).one() for x in ("FAT001", "CAR001", "AGE001"))
     assert (fat.pagamento_parceiro, car.pagamento_parceiro, age.pagamento_parceiro) == ("faturado", "cartao_cliente", "cartao_agencia")
     assert fat.fatura_parceiro_id and fat.fatura_parceiro_id == car.fatura_parceiro_id == age.fatura_parceiro_id
-    assert "final 1234" in site.get("/emissoes/nova").text                           # o cartão já usado vira sugestão
+    assert (age.cartao_id, age.cartao_agencia) == (cartao.id, "Cartão principal · 1234")   # e entra na fatura do cartão
     pagina = site.get(f"/emissoes/{fat.id}").text
     assert "a pagar R$ 1.787,00" in pagina and f"/parceiros/faturas/{fat.fatura_parceiro_id}" in pagina
 
     lista = site.get("/parceiros/faturas").text
     assert "Faturas dos parceiros" in lista and "Consolidadora Exemplo" in lista and "pagar R$ 1.571,00" in lista   # 1787 − 108 − 108
     fatura = site.get(f"/parceiros/faturas/{fat.fatura_parceiro_id}").text
-    assert "− R$ 1.787,00" in fatura and "+ R$ 108,00" in fatura and "Cartão da agência (final 1234) em 2x" in fatura
+    assert "− R$ 1.787,00" in fatura and "+ R$ 108,00" in fatura and "Cartão da agência (Cartão principal · 1234) em 2x" in fatura
     assert "saldo: pagar ao parceiro por Pix ou boleto" in fatura and "Marcar como paga" in fatura
     planilha = site.get(f"/parceiros/faturas/{fat.fatura_parceiro_id}?formato=csv")
     assert planilha.headers["content-type"].startswith("text/csv") and "FAT001" in planilha.text and "1787,00" in planilha.text

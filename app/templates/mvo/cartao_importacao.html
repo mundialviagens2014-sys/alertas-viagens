@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block titulo %}Conferir a fatura · {{ c.rotulo }}{% endblock %}
+{% block conteudo %}
+<div class="topo">
+  <div>
+    <p class="sub" style="margin:0"><a href="/cartoes/{{ c.id }}">← {{ c.rotulo }}</a></p>
+    <h1>Conferir antes de gravar</h1>
+    <p class="sub">{{ imp.arquivo_nome }} · {{ linhas|length }} lançamento{{ 's' if linhas|length != 1 }} lido{{ 's' if linhas|length != 1 }} ({{ {"planilha": "planilha, sem IA", "ofx": "OFX, sem IA", "ia": "pela IA: confira os valores"}[imp.leitura or "planilha"] }}) · total {{ total|dinheiro }}{% if c.credito %} · fatura que vence em {{ imp.vencimento|data }}{% endif %}</p>
+  </div>
+</div>
+
+<form method="post" action="/cartoes/importacao/{{ imp.id }}">
+<section class="cartao">
+  <p class="ajuda" style="margin-top:0"><b>{{ novas }}</b> novo{{ 's' if novas != 1 }} para gravar; <b>{{ linhas|length - novas }}</b> já est{{ 'ão' if linhas|length - novas != 1 else 'á' }} no MVO e não ser{{ 'ão' if linhas|length - novas != 1 else 'á' }} repetido{{ 's' if linhas|length - novas != 1 }}. Desmarque o que não quiser gravar. Nos parcelados (“3/10” = parcela 3 de 10), as que faltam entram nas faturas seguintes: corrija a parcela se o MVO leu errado, ou apague para compra à vista.</p>
+  <div class="rolagem"><table class="tabela pf-tabela ca-tabela">
+    <thead><tr><th></th><th>Lançamento</th><th>Parcela</th><th>Categoria</th><th class="num">Valor</th></tr></thead>
+    <tbody>
+    {% for l in linhas %}
+    <tr class="{{ 'ca-ja' if l.ja }}">
+      <td>{% if not l.ja %}<input type="checkbox" name="linha" value="{{ l.n }}" checked aria-label="Gravar {{ l.descricao }}">{% endif %}</td>
+      <td data-rotulo="Lançamento"><b>{{ l.descricao }}</b>
+        <div class="muted pequeno">{{ l.data[8:10] }}/{{ l.data[5:7] }}/{{ l.data[0:4] }}
+          {% if l.parcelas > 1 and l.ja %}<span class="etiqueta revisar">parcela {{ l.parcela }} de {{ l.parcelas }}</span>{% endif %}
+          {% if l.ja %}<span class="etiqueta ok">já lançado{% if l.ja.lancamento.emissao_id %} · emissão{% endif %}</span> {{ l.ja.lancamento.descricao }}{% endif %}</div></td>
+      <td data-rotulo="Parcela">{% if l.ja or not c.credito %}<span class="muted">—</span>{% else %}
+        <input class="ca-parcela" name="parcela_{{ l.n }}" type="text" inputmode="numeric" maxlength="7" value="{{ (l.parcela ~ '/' ~ l.parcelas) if l.parcelas > 1 }}" placeholder="à vista" aria-label="Parcela de {{ l.descricao }}">{% endif %}</td>
+      <td data-rotulo="Categoria">{% if l.ja %}<span class="muted">{{ l.ja.lancamento.categoria or "—" }}</span>{% else %}
+        <select name="categoria_{{ l.n }}" aria-label="Categoria de {{ l.descricao }}"><option value="">Sem categoria</option>{% for nome in categorias %}<option value="{{ nome }}">{{ nome }}</option>{% endfor %}</select>{% endif %}</td>
+      <td class="num" data-rotulo="Valor"><b>{{ l.valor|dinheiro }}</b></td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  <div class="acoes" style="margin-top:1rem">
+    {% if novas %}<button class="btn primario" name="acao" value="gravar">Gravar os marcados</button>{% endif %}
+    <button class="btn" name="acao" value="cancelar">Cancelar</button>
+  </div>
+</section>
+</form>
+{% endblock %}

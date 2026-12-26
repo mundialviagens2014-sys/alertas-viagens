@@ -154,6 +154,26 @@
   As contas aparecem aqui quando uma negociação antecipada é concluída, quando milhas compradas após utilização são usadas numa emissão e quando há comissão da Oktoplus.{% endif %}</div>
 {% endif %}
 
+{% if reembolsos %}
+<section class="cartao" id="taxas-dono">
+  <h2>Taxas pagas no cartão do dono da conta <span class="pequeno muted">· a pagar ao colaborador</span></h2>
+  <p class="ajuda" style="margin-top:0">Emissões por milhas em que as taxas de embarque e bagagem foram no cartão do colaborador. A agência devolve o valor a ele.</p>
+  <div class="rolagem"><table class="tabela pf-tabela">
+    <thead><tr><th>Colaborador</th><th>Emissão</th><th class="num">Taxas</th><th></th></tr></thead>
+    <tbody>
+    {% for r in reembolsos %}
+    <tr>
+      <td data-rotulo="Colaborador"><b>{{ r.colaborador_nome or "—" }}</b></td>
+      <td data-rotulo="Emissão"><a href="/emissoes/{{ r.emissao_id }}">{{ r.emissao.localizador or ("nº " ~ r.emissao_id) }}</a>{% if r.emissao.origem and r.emissao.destino %} · {{ r.emissao.origem }} → {{ r.emissao.destino }}{% endif %}<div class="muted pequeno">{{ r.emissao.data_emissao|data }}</div></td>
+      <td class="num" data-rotulo="Taxas"><b>{{ r.valor|dinheiro }}</b></td>
+      <td class="num">{% if paga_taxas %}<form method="post" action="/cartoes/reembolsos/{{ r.id }}/pagar" data-confirmar="Marcar como pago: {{ r.valor|dinheiro }} a {{ r.colaborador_nome or 'o dono da conta' }}?"><button class="btn pequeno">Marcar como pago</button></form>{% endif %}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+</section>
+{% endif %}
+
 {% if aguardando %}
 <section class="cartao pm-aguardando" id="aguardando">
   <h2>Aguardando uso <span class="pequeno muted">· após utilização</span></h2>

@@ -2383,7 +2383,7 @@ body:has(.assistente) .aviso-pilha { bottom: 5rem; }
 /* Emissões: marcar várias pessoas (quem vendeu) */
 .marcar-varios { display: flex; flex-wrap: wrap; gap: 6px 8px; }
 .marcar-varios label { display: inline-flex; align-items: center; gap: 6px; margin: 0; padding: 6px 10px; border: 1px solid var(--linha, #d5dbe5); border-radius: 999px; font-weight: 500; cursor: pointer; }
-.marcar-varios label:has(input:checked) { border-color: var(--azul, #1d4ed8); background: color-mix(in srgb, var(--azul, #1d4ed8) 10%, transparent); }
+.marcar-varios label:has(input:checked) { border-color: var(--azul-texto); background: color-mix(in srgb, var(--azul-texto) 10%, transparent); }
 .marcar-varios input { width: auto; margin: 0; }
 .obs-emissao { margin-top: 3px; font-size: .82em; font-style: italic; color: var(--tinta, #334155); white-space: pre-line; }
 
@@ -3910,6 +3910,17 @@ textarea.campo-contrato { resize: none; overflow: hidden; min-height: 2.6rem; li
 .ei-saiu { color: var(--erro); white-space: nowrap; }
 .ei-nav { display: flex; justify-content: space-between; gap: .6rem; margin: .7rem 0 0; font-size: .88rem; }
 .ei-abas { margin: .5rem 0 .8rem; }
+.ca-faturas { list-style: none; margin: 0; padding: 0; display: grid; gap: .25rem; }
+.ca-faturas a, .ca-faturas .ca-linha { display: grid; grid-template-columns: minmax(6.5rem, 9rem) 1fr auto minmax(3.2rem, auto); align-items: center; gap: .6rem; padding: .45rem .55rem; border-radius: 10px; color: inherit; text-decoration: none; font-size: .9rem; }
+.ca-faturas a:hover, .ca-faturas a.ativo { background: rgba(127, 127, 127, .12); }
+.ca-faturas small { color: var(--texto-suave, #6b7280); text-align: right; font-size: .75rem; white-space: nowrap; }
+.ca-faturas b { white-space: nowrap; }
+.ca-barra { height: 8px; border-radius: 4px; background: rgba(127, 127, 127, .15); overflow: hidden; }
+.ca-barra i { display: block; height: 100%; border-radius: 4px; background: var(--azul-texto); }
+.ca-tabela select { min-width: 9.5rem; }
+.ca-tabela select.falhou { outline: 2px solid var(--erro); }
+.ca-ja { opacity: .7; }
+.ca-tabela input.ca-parcela { width: 5.5rem; max-width: 5.5rem; min-width: 0; }
 .fo-ciclo { border: 1px solid var(--linha); border-radius: 12px; padding: .8rem 1rem 1rem; margin: 0; }
 .fo-ciclo legend { font-weight: 700; font-size: .85rem; padding: 0 .4rem; }
 .fo-ciclo[hidden], [data-so-parceiro][hidden], [data-ciclo][hidden] { display: none !important; }

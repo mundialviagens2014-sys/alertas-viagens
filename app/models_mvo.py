@@ -200,6 +200,122 @@ class Fornecedor(Base):
         return (self.tipo or "milhas") in TIPOS_PARCEIRO
 
 
+# Com o que as taxas (embarque e bagagem) de uma emissão por milhas foram pagas
+TAXAS_PAGAS_COM = {"cartao": "Cartão da agência", "dono": "Cartão do dono da conta", "cliente": "Cartão do cliente",
+                   "outro": "Outro meio"}
+CATEGORIA_TAXAS, CATEGORIA_PARCEIROS = "Taxas de embarque", "Parceiros"
+CATEGORIAS_CARTAO = [CATEGORIA_TAXAS, CATEGORIA_PARCEIROS, "Compra de milhas", "Equipamentos", "Custos da empresa"]
+
+
+class Cartao(Base):
+    """Um cartão que a agência usa. Só o apelido e os 4 últimos números: nunca o número, a validade ou o código."""
+
+    __tablename__ = "cartoes"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    nome: Mapped[str] = mapped_column(String(60))
+    final: Mapped[str | None] = mapped_column(String(4))
+    tipo: Mapped[str] = mapped_column(String(8), default="credito")       # credito | debito
+    banco: Mapped[str | None] = mapped_column(String(60))
+    fecha_dia: Mapped[int | None] = mapped_column(Integer)                # crédito: dia em que a fatura fecha
+    vence_dia: Mapped[int | None] = mapped_column(Integer)                # crédito: dia em que a fatura vence
+    ativo: Mapped[bool] = mapped_column(Boolean, default=True)
+    criado_em: Mapped[datetime] = mapped_column(DateTime, default=agora)
+
+    @property
+    def rotulo(self) -> str:
+        return self.nome + (f" · {self.final}" if self.final else "")
+
+    @property
+    def credito(self) -> bool:
+        return self.tipo != "debito"
+
+
+class LancamentoCartao(Base):
+    """Uma compra no cartão: vinda de uma emissão (taxas ou pagamento ao parceiro), lançada à mão ou lida de um
+    arquivo da fatura. As parcelas ficam em ParcelaCartao, cada uma na fatura (vencimento) em que cai."""
+
+    __tablename__ = "cartao_lancamentos"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    cartao_id: Mapped[int] = mapped_column(ForeignKey("cartoes.id", ondelete="CASCADE"), index=True)
+    data: Mapped[date] = mapped_column(Date, index=True)                 # dia da compra
+    descricao: Mapped[str] = mapped_column(String(200))
+    valor_total: Mapped[float] = mapped_column(Float)
+    parcelas: Mapped[int] = mapped_column(Integer, default=1)
+    categoria: Mapped[str | None] = mapped_column(String(60))
+    origem: Mapped[str] = mapped_column(String(10), default="manual")    # taxas | parceiro | manual | arquivo
+    emissao_id: Mapped[int | None] = mapped_column(ForeignKey("emissoes.id", ondelete="CASCADE"), index=True)
+    criado_por: Mapped[str | None] = mapped_column(String(120))
+    criado_em: Mapped[datetime] = mapped_column(DateTime, default=agora)
+
+    cartao: Mapped[Cartao] = relationship()
+    itens: Mapped[list["ParcelaCartao"]] = relationship(back_populates="lancamento", cascade="all, delete-orphan",
+                                                        order_by="ParcelaCartao.numero")
+
+
+class ParcelaCartao(Base):
+    __tablename__ = "cartao_parcelas"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    lancamento_id: Mapped[int] = mapped_column(ForeignKey("cartao_lancamentos.id", ondelete="CASCADE"), index=True)
+    cartao_id: Mapped[int] = mapped_column(ForeignKey("cartoes.id", ondelete="CASCADE"), index=True)
+    numero: Mapped[int] = mapped_column(Integer, default=1)
+    valor: Mapped[float] = mapped_column(Float)
+    vencimento: Mapped[date] = mapped_column(Date, index=True)   # a fatura (crédito) ou o fim do mês da compra (débito)
+
+    lancamento: Mapped[LancamentoCartao] = relationship(back_populates="itens")
+
+
+class FaturaCartaoPaga(Base):
+    """A fatura de um cartão (pelo vencimento) que já foi paga."""
+
+    __tablename__ = "cartao_faturas_pagas"
+    __table_args__ = (UniqueConstraint("cartao_id", "vencimento", name="uq_cartao_fatura_paga"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    cartao_id: Mapped[int] = mapped_column(ForeignKey("cartoes.id", ondelete="CASCADE"), index=True)
+    vencimento: Mapped[date] = mapped_column(Date)
+    valor: Mapped[float] = mapped_column(Float)
+    pago_em: Mapped[date] = mapped_column(Date)
+    pago_por: Mapped[str | None] = mapped_column(String(120))
+
+
+class ImportacaoCartao(Base):
+    """O arquivo da fatura lido e esperando a conferência (Cartões → Importar fatura). Some ao gravar ou cancelar."""
+
+    __tablename__ = "cartao_importacoes"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    cartao_id: Mapped[int] = mapped_column(ForeignKey("cartoes.id", ondelete="CASCADE"), index=True)
+    arquivo_nome: Mapped[str | None] = mapped_column(String(200))
+    vencimento: Mapped[date] = mapped_column(Date)             # a fatura que o arquivo mostra
+    linhas: Mapped[str] = mapped_column(Text)                  # JSON: data, descricao, valor, parcela, parcelas
+    leitura: Mapped[str | None] = mapped_column(String(10))    # planilha | ofx | ia
+    criado_por: Mapped[str | None] = mapped_column(String(120))
+    criado_em: Mapped[datetime] = mapped_column(DateTime, default=agora)
+
+    cartao: Mapped[Cartao] = relationship()
+
+
+class ReembolsoTaxa(Base):
+    """Taxas de uma emissão por milhas pagas no cartão do dono da conta: a agência deve esse valor ao colaborador."""
+
+    __tablename__ = "reembolsos_taxa"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    emissao_id: Mapped[int] = mapped_column(ForeignKey("emissoes.id", ondelete="CASCADE"), unique=True)
+    colaborador_id: Mapped[int | None] = mapped_column(ForeignKey("colaboradores.id", ondelete="SET NULL"), index=True)
+    colaborador_nome: Mapped[str | None] = mapped_column(String(160))
+    valor: Mapped[float] = mapped_column(Float)
+    status: Mapped[str] = mapped_column(String(10), default="pendente")   # pendente | pago
+    pago_em: Mapped[date | None] = mapped_column(Date)
+    pago_por: Mapped[str | None] = mapped_column(String(120))
+    criado_em: Mapped[datetime] = mapped_column(DateTime, default=agora)
+
+    emissao: Mapped["Emissao"] = relationship()
+
+
 class FaturaParceiro(Base):
     """A fatura de um ciclo de uma consolidadora ou operadora: as emissões faturadas (a pagar) e as comissões das
     emissões no cartão (a receber). O saldo é calculado pelas emissões enquanto ela está aberta; ao pagar, fica gravado."""
@@ -253,6 +369,11 @@ class Emissao(Base):
     cartao_parcelas: Mapped[int | None] = mapped_column(Integer)
     fatura_parceiro_id: Mapped[int | None] = mapped_column(ForeignKey("faturas_parceiro.id", ondelete="SET NULL"),
                                                            index=True)
+    # cartões (26/12/2026): com o que as taxas da emissão por milhas foram pagas (ver TAXAS_PAGAS_COM) e o cartão da
+    # agência usado, nas taxas ou no pagamento ao parceiro (app/mvo/cartoes.py)
+    taxas_pagas_com: Mapped[str | None] = mapped_column(String(10))
+    taxas_parcelas: Mapped[int | None] = mapped_column(Integer)
+    cartao_id: Mapped[int | None] = mapped_column(ForeignKey("cartoes.id", ondelete="SET NULL"), index=True)
     custo_milhas: Mapped[float | None] = mapped_column(Float)  # calculado: custo médio dos pontos usados
     cliente_id: Mapped[int | None] = mapped_column(ForeignKey("clientes.id", ondelete="SET NULL"), index=True)
     cliente_nome: Mapped[str | None] = mapped_column(String(160))

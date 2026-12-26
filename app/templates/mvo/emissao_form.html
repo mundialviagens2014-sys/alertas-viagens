@@ -126,6 +126,18 @@
           <div><label for="taxa_bagagem">Taxa Bagagem (R$)</label><input id="taxa_bagagem" name="taxa_bagagem" type="text" inputmode="decimal" value="{{ v.taxa_bagagem|campo }}"></div>
           {% if ve_custo %}<div data-forma="programa_proprio fornecedor"><label for="outros_custos">Outros custos (R$)</label><input id="outros_custos" name="outros_custos" type="text" inputmode="decimal" value="{{ v.outros_custos|campo }}" placeholder="fornecedor, tarifa paga..."></div>{% endif %}
         </div>
+        <div class="campos" data-forma="programa_proprio fornecedor" style="margin-top:1rem">
+          <div><label for="taxas_pagas_com">Taxas pagas com</label>
+            <select id="taxas_pagas_com" name="taxas_pagas_com">
+              <option value="">Não informar</option>
+              {% for c in cartoes %}<option value="c{{ c.id }}" data-nome="{{ c.nome }}" data-vence="{{ faturas_cartao[c.id].strftime('%d/%m') if c.credito else '' }}" {{ 'selected' if v.taxas_pagas_com == 'c' ~ c.id }}>{{ c.rotulo }}</option>{% endfor %}
+              <option value="dono" {{ 'selected' if v.taxas_pagas_com == 'dono' }}>Cartão do dono da conta</option>
+              <option value="cliente" {{ 'selected' if v.taxas_pagas_com == 'cliente' }}>Cartão do cliente</option>
+              <option value="outro" {{ 'selected' if v.taxas_pagas_com == 'outro' }}>Outro meio</option>
+            </select></div>
+          <div id="taxas-parcelas" hidden><label for="taxas_parcelas">Parcelas</label><input id="taxas_parcelas" name="taxas_parcelas" type="text" inputmode="numeric" value="{{ v.taxas_parcelas or '1' }}"></div>
+        </div>
+        <div class="aviso" id="aviso-taxas" role="status" data-forma="programa_proprio fornecedor" hidden></div>
         <div class="campos" data-forma="pagante" style="margin-top:1rem">
           <div><label for="comissao_pct">Comissão (%)</label><input id="comissao_pct" name="comissao_pct" type="text" inputmode="decimal" value="{{ v.comissao_pct|campo if v.comissao_pct is defined else '' }}" placeholder="ex.: 6"></div>
           <div><label for="comissao_valor">Comissão (R$)</label><input id="comissao_valor" name="comissao_valor" type="text" inputmode="decimal" value="{{ v.comissao_valor|campo if v.comissao_valor is defined else '' }}" placeholder="ex.: 108,00"></div>
@@ -139,9 +151,11 @@
           </select>
           <p class="ajuda">Já vem escolhido pelo pagamento do cliente (na parte 1): cartão de crédito do cliente → o parceiro recebe direto; as outras formas → faturado. Mude quando a agência pagar com o próprio cartão.</p>
           <div class="campos" id="cartao-da-agencia" hidden>
-            <div><label for="cartao_agencia">Qual cartão</label><input id="cartao_agencia" name="cartao_agencia" type="text" maxlength="40" list="lista-cartoes" value="{{ v.cartao_agencia or '' }}" placeholder="ex.: final 1234">
-              <datalist id="lista-cartoes">{% for c in cartoes %}<option value="{{ c }}">{% endfor %}</datalist>
-              <div class="ajuda">Só um apelido ou os 4 últimos números. Nunca o número inteiro.</div></div>
+            <div><label for="cartao_parceiro_id">Qual cartão</label>
+              <select id="cartao_parceiro_id" name="cartao_parceiro_id"><option value="">Escolha…</option>
+                {% for c in cartoes %}{% if c.credito %}<option value="{{ c.id }}" data-nome="{{ c.nome }}" data-vence="{{ faturas_cartao[c.id].strftime('%d/%m') }}" {{ 'selected' if v.cartao_parceiro_id|string == c.id|string }}>{{ c.rotulo }}</option>{% endif %}{% endfor %}
+              </select>
+              <div class="ajuda">{% if not cartoes %}Nenhum cartão cadastrado. {% endif %}Os cartões ficam em <a href="/cartoes" target="_blank">Cartões</a>.</div></div>
             <div><label for="cartao_parcelas">Parcelas</label><input id="cartao_parcelas" name="cartao_parcelas" type="text" inputmode="numeric" value="{{ v.cartao_parcelas or '1' }}"></div>
           </div>
           <div class="aviso" id="aviso-parceiro" role="status" hidden></div>
@@ -485,11 +499,32 @@
     const fatura = o.dataset.vence ? 'na fatura que vence em ' + o.dataset.vence : 'na fatura aberta dele';
     let texto;
     if (como === 'faturado') texto = 'a pagar ' + reais(total - comissao) + ' (total menos a comissão). Entra ' + fatura + '.';
-    else if (como === 'cartao_agencia') texto = 'a receber ' + reais(comissao) + ' (a comissão), que abate ' + fatura + '. O parceiro recebe os ' + reais(total) + ' pelo cartão da agência.';
+    else if (como === 'cartao_agencia') {
+      const k = $('cartao_parceiro_id').selectedOptions[0];
+      texto = 'a receber ' + reais(comissao) + ' (a comissão), que abate ' + fatura + '. O parceiro recebe os ' + reais(total)
+        + (k && k.value ? ' pelo ' + k.dataset.nome + ' (fatura do cartão que vence em ' + k.dataset.vence + ').' : ' pelo cartão da agência: escolha qual.');
+    }
     else texto = 'a receber ' + reais(comissao) + ' (a comissão), que abate ' + fatura + '. O parceiro recebe direto do cartão do cliente.';
     caixa.textContent = 'Com ' + o.dataset.nome + ': ' + texto;
     caixa.className = 'aviso ' + (como === 'faturado' ? 'alerta' : 'ok'); caixa.hidden = false;
   }
+  // com o que as taxas foram pagas (emissão por milhas): o cartão da agência, o do dono da conta...
+  function avisoDasTaxas() {
+    const caixa = $('aviso-taxas'), o = $('taxas_pagas_com').selectedOptions[0], com = $('taxas_pagas_com').value;
+    const forma = (form.querySelector('input[name=forma]:checked') || {}).value;
+    const taxas = (num($('taxa_embarque').value) || 0) + (num($('taxa_bagagem').value) || 0);
+    $('taxas-parcelas').hidden = !(com.startsWith('c') && com !== 'cliente' && o.dataset.vence);
+    if (forma === 'pagante' || !com || !taxas) { caixa.hidden = true; return; }
+    let texto, cor = 'ok';
+    if (com === 'dono') { texto = reais(taxas) + ' ficam como valor a pagar ao colaborador dono da conta (em Milhas a pagar).'; cor = 'alerta'; }
+    else if (com === 'cliente') texto = 'O cliente pagou as taxas direto. Nada entra em cartão da agência.';
+    else if (com === 'outro') texto = 'As taxas não entram em nenhum cartão.';
+    else texto = reais(taxas) + (o.dataset.vence ? ' entram na fatura do ' + o.dataset.nome + ' que vence em ' + o.dataset.vence + '.' : ' passam no ' + o.dataset.nome + ' (débito).');
+    caixa.textContent = texto; caixa.className = 'aviso ' + cor; caixa.hidden = false;
+  }
+  form.addEventListener('input', avisoDasTaxas);
+  form.addEventListener('change', avisoDasTaxas);
+  avisoDasTaxas();
   form.addEventListener('input', avisoDoParceiro);
   form.addEventListener('change', avisoDoParceiro);
   avisoDoParceiro();

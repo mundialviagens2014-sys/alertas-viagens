@@ -1,0 +1,15 @@
+<script>
+(() => {
+  document.querySelectorAll('[data-cartao-form]').forEach((form) => {
+    const tipo = form.querySelector('[name=tipo]');
+    const mostrar = () => form.querySelectorAll('[data-so-credito]').forEach((el) => { el.hidden = tipo.value === 'debito'; });
+    tipo.addEventListener('change', mostrar); mostrar();
+  });
+  // a categoria muda na hora, sem recarregar a página
+  document.querySelectorAll('form[data-categoria] select').forEach((sel) => sel.addEventListener('change', () => {
+    const form = sel.form;
+    fetch(form.action, { method: 'POST', body: new FormData(form), headers: { 'X-Requested-With': 'fetch' } })
+      .then((r) => { sel.classList.toggle('falhou', !r.ok); }).catch(() => form.submit());
+  }));
+})();
+</script>

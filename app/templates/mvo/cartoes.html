@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% block titulo %}Cartões{% endblock %}
+{% block conteudo %}
+<div class="topo">
+  <div>
+    <h1>Cartões</h1>
+    <p class="sub">O que passa em cada cartão da agência: taxas das emissões por milhas, pagamentos a consolidadoras e operadoras e os custos da empresa. O MVO guarda só o apelido e os 4 últimos números.</p>
+  </div>
+</div>
+
+<div class="numeros">
+  <div class="numero destaque"><b>{{ totais.atual|dinheiro }}</b><span>nas faturas atuais</span></div>
+  <div class="numero"><b>{{ totais.futuras|dinheiro }}</b><span>em parcelas futuras</span></div>
+  <div class="numero"><b>{{ totais.aberto|dinheiro }}</b><span>total em aberto</span></div>
+  <div class="numero"><b>{{ totais.ano|dinheiro }}</b><span>passou nos cartões em {{ ano }}</span></div>
+</div>
+
+<section class="cartao">
+  {% if paineis %}
+  <div class="rolagem"><table class="tabela pf-tabela">
+    <thead><tr><th>Cartão</th><th class="num">Fatura atual</th><th class="num">Parcelas futuras</th><th class="num">Em aberto</th></tr></thead>
+    <tbody>
+    {% for p in paineis %}{% set c = p.cartao %}
+    <tr>
+      <td data-rotulo="Cartão"><a href="/cartoes/{{ c.id }}"><b>{{ c.rotulo }}</b></a>
+        <div class="muted pequeno">{% if c.credito %}crédito · fecha dia {{ c.fecha_dia }} · vence dia {{ c.vence_dia }}{% else %}débito{% endif %}{% if c.banco %} · {{ c.banco }}{% endif %}</div></td>
+      {% if c.credito %}
+      <td class="num" data-rotulo="Fatura atual"><b>{{ p.total_atual|dinheiro }}</b><div class="muted pequeno">vence {{ p.atual.strftime('%d/%m') }}{% if p.atrasadas %} · <span class="menos">{{ p.atrasadas|length }} em atraso</span>{% endif %}</div></td>
+      <td class="num" data-rotulo="Parcelas futuras">{{ p.futuras|dinheiro }}</td>
+      <td class="num" data-rotulo="Em aberto"><b>{{ p.em_aberto|dinheiro }}</b></td>
+      {% else %}
+      <td class="num" data-rotulo="Neste mês"><b>{{ p.total_atual|dinheiro }}</b><div class="muted pequeno">passou em {{ meses[p.atual.month - 1] }}</div></td>
+      <td class="num muted" data-rotulo="Parcelas futuras">—</td><td class="num muted" data-rotulo="Em aberto">—</td>
+      {% endif %}
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}
+  <p style="margin:0">Nenhum cartão cadastrado ainda. Cadastre o primeiro no quadro abaixo.</p>
+  {% endif %}
+  {% if inativos %}<p class="muted pequeno" style="margin:.8rem 0 0">Desativados: {% for c in inativos %}<a href="/cartoes/{{ c.id }}">{{ c.rotulo }}</a>{{ ", " if not loop.last }}{% endfor %}</p>{% endif %}
+</section>
+
+<div class="grade-2">
+<section class="cartao" id="novo">
+  <h2>Novo cartão</h2>
+  <form method="post" action="/cartoes/novo" class="campos" data-cartao-form>
+    <div><label for="c-nome">Apelido *</label><input id="c-nome" name="nome" type="text" maxlength="60" required placeholder="ex.: Cartão principal"></div>
+    <div><label for="c-final">Final (4 números)</label><input id="c-final" name="final" type="text" inputmode="numeric" maxlength="4" pattern="[0-9]{0,4}" placeholder="1234"></div>
+    <div><label for="c-tipo">Tipo</label><select id="c-tipo" name="tipo"><option value="credito">Crédito</option><option value="debito">Débito</option></select></div>
+    <div><label for="c-banco">Banco (opcional)</label><input id="c-banco" name="banco" type="text" maxlength="60"></div>
+    <div data-so-credito><label for="c-fecha">Fecha no dia</label><input id="c-fecha" name="fecha_dia" type="text" inputmode="numeric" maxlength="2" placeholder="ex.: 25"></div>
+    <div data-so-credito><label for="c-vence">Vence no dia</label><input id="c-vence" name="vence_dia" type="text" inputmode="numeric" maxlength="2" placeholder="ex.: 5"></div>
+    <div style="grid-column:1/-1"><p class="ajuda" style="margin:0 0 .6rem">Nunca o número inteiro, a validade ou o código de segurança. Débito não tem fechamento nem vencimento.</p>
+      <button class="btn primario">Cadastrar</button></div>
+  </form>
+</section>
+
+<section class="cartao" id="categorias">
+  <h2>Categorias</h2>
+  <p class="ajuda" style="margin-top:0">Para separar o que passa no cartão. <b>Taxas de embarque</b> e <b>Parceiros</b> existem sempre (são as que as emissões usam). Uma por linha.</p>
+  <form method="post" action="/cartoes/categorias">
+    <textarea name="categorias" rows="6">{% for nome in categorias[2:] %}{{ nome }}
+{% endfor %}</textarea>
+    <button class="btn" style="margin-top:.6rem">Salvar categorias</button>
+  </form>
+</section>
+</div>
+{% include "mvo/_cartao_script.html" %}
+{% endblock %}

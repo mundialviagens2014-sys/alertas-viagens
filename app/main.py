@@ -57,6 +57,7 @@ from .rotas import canva as rotas_canva
 from .rotas import cobrancas as rotas_cobrancas
 from .rotas import financeiro as rotas_financeiro
 from .rotas import parceiros as rotas_parceiros
+from .rotas import cartoes as rotas_cartoes
 from .rotas import configuracao as rotas_configuracao
 from .rotas import emissoes as rotas_emissoes
 from .rotas import equipe as rotas_equipe
@@ -298,6 +299,7 @@ app.include_router(rotas_emissoes.rotas)
 app.include_router(rotas_cobrancas.rotas)
 app.include_router(rotas_financeiro.rotas)
 app.include_router(rotas_parceiros.rotas)
+app.include_router(rotas_cartoes.rotas)
 app.include_router(rotas_importar.rotas)
 app.include_router(rotas_manager.rotas)
 app.include_router(rotas_configuracao.rotas)

@@ -124,7 +124,10 @@
         <select name="pagamento_parceiro" {{ travado }}>
           {% for chave, nome in pagamentos_parceiro.items() %}<option value="{{ chave }}" {{ 'selected' if (e.pagamento_parceiro or 'faturado') == chave }}>{{ nome }}</option>{% endfor %}
         </select></div>
-      <div><label>Cartão da agência (se foi por ele)</label><input name="cartao_agencia" type="text" maxlength="40" value="{{ e.cartao_agencia or '' }}" placeholder="ex.: final 1234" {{ bloqueado }}></div>
+      <div><label>Cartão da agência (se foi por ele)</label>
+        <select name="cartao_parceiro_id" {{ travado }}><option value="">—</option>
+          {% for c in cartoes %}{% if c.credito %}<option value="{{ c.id }}" {{ 'selected' if e.cartao_id == c.id }}>{{ c.rotulo }}</option>{% endif %}{% endfor %}
+        </select></div>
       <div><label>Parcelas no cartão da agência</label><input name="cartao_parcelas" type="text" inputmode="numeric" value="{{ e.cartao_parcelas or '' }}" {{ bloqueado }}></div>
       <div><label>Consolidadora / Operadora</label>
         <select name="parceiro_id" data-escolha {{ travado }}><option value="">—</option>
@@ -132,6 +135,17 @@
         </select></div>
       {% if ve_custo and e.outros_custos %}<div><label>Outros custos (R$)</label><input name="outros_custos" type="text" inputmode="decimal" value="{{ e.outros_custos|campo }}" {{ bloqueado }}></div>{% endif %}
       {% elif ve_custo %}<div><label>Outros custos (R$)</label><input name="outros_custos" type="text" inputmode="decimal" value="{{ e.outros_custos|campo }}" {{ bloqueado }}></div>{% endif %}
+      {% if e.forma != "pagante" %}
+      <div><label>Taxas pagas com</label>
+        <select name="taxas_pagas_com" {{ travado }}>
+          <option value="">Não informar</option>
+          {% for c in cartoes %}<option value="c{{ c.id }}" {{ 'selected' if e.taxas_pagas_com == "cartao" and e.cartao_id == c.id }}>{{ c.rotulo }}</option>{% endfor %}
+          <option value="dono" {{ 'selected' if e.taxas_pagas_com == 'dono' }}>Cartão do dono da conta</option>
+          <option value="cliente" {{ 'selected' if e.taxas_pagas_com == 'cliente' }}>Cartão do cliente</option>
+          <option value="outro" {{ 'selected' if e.taxas_pagas_com == 'outro' }}>Outro meio</option>
+        </select></div>
+      <div><label>Parcelas das taxas (no cartão da agência)</label><input name="taxas_parcelas" type="text" inputmode="numeric" value="{{ e.taxas_parcelas or '' }}" {{ bloqueado }}></div>
+      {% endif %}
       <div><label for="agencia-da-emissao">Agência</label>
         <select name="agencia_id" id="agencia-da-emissao" data-escolha data-escolha-dica="Agências" {{ travado }}><option value="">Sem agência (cliente final)</option>
           {% for a in agencias %}<option value="{{ a.id }}" data-tipo="{{ a.tipo_negocio or 'B2B' }}" {{ 'selected' if e.agencia_id == a.id }}>{{ a.nome }} · {{ a.tipo_negocio or "B2B" }}{% if a.ativo == false %} (inativa){% endif %}</option>{% endfor %}

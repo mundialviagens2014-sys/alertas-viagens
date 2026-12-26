@@ -1,0 +1,156 @@
+{% extends "base.html" %}
+{% block titulo %}{{ c.rotulo }} · Cartões{% endblock %}
+{% block conteudo %}
+{% set credito = c.credito %}
+<div class="topo">
+  <div>
+    <p class="sub" style="margin:0"><a href="/cartoes">← Cartões</a></p>
+    <h1>{{ c.rotulo }}</h1>
+    <p class="sub">{% if credito %}Crédito · fecha dia {{ c.fecha_dia }} · vence dia {{ c.vence_dia }}{% else %}Débito{% endif %}{% if c.banco %} · {{ c.banco }}{% endif %}{% if not c.ativo %} · <span class="etiqueta off">desativado</span>{% endif %}</p>
+  </div>
+  <div class="acoes"><a class="btn" href="#lancar">Lançar manualmente</a><a class="btn" href="#importar">Importar fatura (arquivo)</a></div>
+</div>
+
+<div class="numeros">
+  {% if credito %}
+  <div class="numero destaque"><b>{{ p.total_atual|dinheiro }}</b><span>fatura atual</span><small>vence {{ p.atual|data }}</small></div>
+  <div class="numero"><b>{{ p.futuras|dinheiro }}</b><span>parcelas futuras</span><small>já comprometido</small></div>
+  <div class="numero"><b class="{{ 'menos' if p.atrasadas }}">{{ p.em_aberto|dinheiro }}</b><span>total em aberto</span>{% if p.atrasadas %}<small>{{ p.atrasadas|length }} fatura{{ 's' if p.atrasadas|length != 1 }} em atraso</small>{% endif %}</div>
+  {% else %}
+  <div class="numero destaque"><b>{{ p.total_atual|dinheiro }}</b><span>passou em {{ meses[p.atual.month - 1] }}</span></div>
+  {% endif %}
+  <div class="numero"><b>{{ p.no_ano|dinheiro }}</b><span>passou no cartão em {{ p.hoje.year }}</span></div>
+</div>
+
+{% if pendente %}<p class="aviso alerta">Há um arquivo esperando a conferência: <a href="/cartoes/importacao/{{ pendente.id }}"><b>{{ pendente.arquivo_nome }}</b></a>.</p>{% endif %}
+
+<div class="grade-2">
+<section class="cartao" id="faturas">
+  <h2>{{ "Próximas faturas" if credito else "Meses" }}</h2>
+  {% set lista = p.proximas if credito else p.faturas|reverse|list %}
+  {% if lista %}
+  <ul class="ca-faturas">
+    {% for f in lista[:12] %}
+    <li><a href="/cartoes/{{ c.id }}?venc={{ f.vencimento.isoformat() }}#fatura" class="{{ 'ativo' if fatura and f.vencimento == fatura.vencimento }}">
+      <span class="ca-quando">{% if credito %}vence {{ f.vencimento.strftime('%d/%m/%y') }}{% else %}{{ meses[f.vencimento.month - 1] }} de {{ f.vencimento.year }}{% endif %}</span>
+      <span class="ca-barra"><i style="width:{{ [((f.total / maior) * 100)|round|int, 2]|max if credito else 100 }}%"></i></span>
+      <b>{{ f.total|dinheiro }}</b>
+      <small>{% if credito %}{% if f.vencimento == p.atual %}atual{% elif f.vencimento < p.hoje %}<span class="menos">em atraso</span>{% elif f.parceladas %}{{ f.parceladas }} parcela{{ 's' if f.parceladas != 1 }}{% endif %}{% endif %}</small>
+    </a></li>
+    {% endfor %}
+  </ul>
+  {% else %}<p style="margin:0">Nenhum lançamento neste cartão ainda.</p>{% endif %}
+  {% set pagas = p.faturas|selectattr("paga")|list %}
+  {% if credito and pagas %}
+  <details class="mais" style="margin-top:.8rem"><summary>Faturas pagas ({{ pagas|length }})</summary>
+    <ul class="ca-faturas">{% for f in pagas|reverse %}{% if loop.index <= 24 %}
+      <li><a href="/cartoes/{{ c.id }}?venc={{ f.vencimento.isoformat() }}#fatura" class="{{ 'ativo' if fatura and f.vencimento == fatura.vencimento }}"><span class="ca-quando">venceu {{ f.vencimento.strftime('%d/%m/%y') }}</span><span class="ca-barra"></span><b>{{ f.total|dinheiro }}</b><small>paga</small></a></li>
+    {% endif %}{% endfor %}</ul>
+  </details>
+  {% endif %}
+</section>
+
+<section class="cartao">
+  <h2>Por categoria{% if fatura %} <span class="pequeno muted">· {{ ("fatura que vence em " ~ fatura.vencimento.strftime('%d/%m')) if credito else (meses[fatura.vencimento.month - 1]) }}</span>{% endif %}</h2>
+  {% if fatura and fatura.parcelas %}
+  <ul class="ca-faturas">
+    {% for nome, valor in fatura.por_categoria %}
+    <li><span class="ca-linha"><span class="ca-quando">{{ nome }}</span><span class="ca-barra"><i style="width:{{ [((valor / fatura.total) * 100)|round|int, 2]|max }}%"></i></span><b>{{ valor|dinheiro }}</b><small>{{ ((valor / fatura.total) * 100)|round|int }}%</small></span></li>
+    {% endfor %}
+  </ul>
+  {% else %}<p style="margin:0">Sem lançamentos para separar.</p>{% endif %}
+</section>
+</div>
+
+<section class="cartao" id="fatura">
+  {% if fatura %}
+  <div class="ps-cab">
+    <div><h2 style="margin:0">{% if credito %}Fatura que vence em {{ fatura.vencimento|data }}{% else %}{{ meses[fatura.vencimento.month - 1]|capitalize }} de {{ fatura.vencimento.year }}{% endif %}
+      {% if fatura.paga %}<span class="etiqueta ok">paga</span>{% elif credito and fatura.vencimento < p.hoje %}<span class="etiqueta falha">em atraso</span>{% endif %}</h2>
+      <p class="muted pequeno" style="margin:.2rem 0 0">{% if fatura.periodo %}Compras de {{ fatura.periodo[0]|data }} a {{ fatura.periodo[1]|data }} · {% endif %}{{ fatura.parcelas|length }} lançamento{{ 's' if fatura.parcelas|length != 1 }} · total <b>{{ fatura.total|dinheiro }}</b>{% if fatura.paga %} · paga em {{ fatura.paga.pago_em|data }} por {{ fatura.paga.pago_por }}{% endif %}</p></div>
+    <div class="acoes"><a class="btn" href="?venc={{ fatura.vencimento.isoformat() }}&formato=csv">Baixar planilha</a></div>
+  </div>
+  <div class="rolagem"><table class="tabela pf-tabela ca-tabela">
+    <thead><tr><th>Lançamento</th><th>Categoria</th><th class="num">Valor</th><th></th></tr></thead>
+    <tbody>
+    {% for x in fatura.parcelas %}{% set l = x.lancamento %}
+    <tr>
+      <td data-rotulo="Lançamento">{% if l.emissao_id %}<a href="/emissoes/{{ l.emissao_id }}"><b>{{ l.descricao }}</b></a>{% else %}<b>{{ l.descricao }}</b>{% endif %}
+        <div class="muted pequeno">{{ l.data|data }}{% if l.parcelas > 1 %} · parcela {{ x.numero }} de {{ l.parcelas }}{% endif %} · {{ {"taxas": "da emissão (taxas)", "parceiro": "da emissão (parceiro)", "arquivo": "do arquivo", "manual": "lançado à mão"}[l.origem] }}</div></td>
+      <td data-rotulo="Categoria">
+        <form method="post" action="/cartoes/lancamentos/{{ l.id }}/categoria" data-categoria>
+          <input type="hidden" name="volta" value="/cartoes/{{ c.id }}?venc={{ fatura.vencimento.isoformat() }}#fatura">
+          <select name="categoria" aria-label="Categoria de {{ l.descricao }}">
+            <option value="">Sem categoria</option>
+            {% for nome in categorias %}<option value="{{ nome }}" {{ 'selected' if l.categoria == nome }}>{{ nome }}</option>{% endfor %}
+            {% if l.categoria and l.categoria not in categorias %}<option value="{{ l.categoria }}" selected>{{ l.categoria }}</option>{% endif %}
+          </select><noscript><button class="btn pequeno">ok</button></noscript>
+        </form></td>
+      <td class="num" data-rotulo="Valor"><b>{{ x.valor|dinheiro }}</b></td>
+      <td class="num">{% if l.origem in ("manual", "arquivo") %}<form method="post" action="/cartoes/lancamentos/{{ l.id }}/apagar" data-confirmar="Apagar {{ l.descricao }}{% if l.parcelas > 1 %} e todas as parcelas dele{% endif %}?"><button class="btn pequeno perigo">Apagar</button></form>{% endif %}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% if credito %}
+  <div style="margin-top:1rem">
+    {% if fatura.paga %}
+    <form method="post" action="/cartoes/{{ c.id }}/fatura/reabrir" data-confirmar="Reabrir esta fatura?"><input type="hidden" name="vencimento" value="{{ fatura.vencimento.isoformat() }}"><button class="btn">Reabrir a fatura</button></form>
+    {% else %}
+    <form method="post" action="/cartoes/{{ c.id }}/fatura/pagar" class="fin-anexo" data-confirmar="Marcar como paga a fatura de {{ fatura.total|dinheiro }}?">
+      <input type="hidden" name="vencimento" value="{{ fatura.vencimento.isoformat() }}">
+      <label>Paga em <input type="date" name="dia" value="{{ hoje_iso }}" max="{{ hoje_iso }}"></label>
+      <button class="btn primario">Marcar como paga</button>
+    </form>
+    {% endif %}
+  </div>
+  {% endif %}
+  {% else %}
+  <h2>Lançamentos</h2><p style="margin:0">Nada lançado neste cartão ainda. As emissões entram sozinhas quando o cartão é escolhido nelas; o resto você lança abaixo ou importa da fatura.</p>
+  {% endif %}
+</section>
+
+<div class="grade-2">
+<section class="cartao" id="lancar">
+  <h2>Lançar manualmente</h2>
+  <p class="ajuda" style="margin-top:0">Para o que não vem de emissão: equipamentos, assinaturas, compra de milhas. Compra antiga com parcelas ainda correndo: diga quantas já foram pagas.</p>
+  <form method="post" action="/cartoes/{{ c.id }}/lancar" class="campos">
+    <div><label for="l-data">Data da compra</label><input id="l-data" name="data" type="date" value="{{ hoje_iso }}" max="{{ hoje_iso }}" required></div>
+    <div><label for="l-valor">Valor total (R$)</label><input id="l-valor" name="valor" type="text" inputmode="decimal" required placeholder="ex.: 1.200,00"></div>
+    <div><label for="l-desc">Descrição</label><input id="l-desc" name="descricao" type="text" maxlength="200" required placeholder="ex.: Notebook"></div>
+    <div><label for="l-cat">Categoria</label><select id="l-cat" name="categoria"><option value="">Sem categoria</option>{% for nome in categorias %}<option value="{{ nome }}">{{ nome }}</option>{% endfor %}</select></div>
+    {% if credito %}
+    <div><label for="l-parc">Parcelas</label><input id="l-parc" name="parcelas" type="text" inputmode="numeric" value="1"></div>
+    <div><label for="l-pagas">Já pagas</label><input id="l-pagas" name="ja_pagas" type="text" inputmode="numeric" value="0"></div>
+    {% endif %}
+    <div style="grid-column:1/-1"><button class="btn primario">Lançar</button></div>
+  </form>
+</section>
+
+<section class="cartao" id="importar">
+  <h2>Importar fatura (arquivo)</h2>
+  <p class="ajuda" style="margin-top:0"><b>CSV, Excel ou OFX</b> são lidos na hora, sem IA. <b>PDF ou print</b> passam pela IA. O MVO reconhece as parcelas (“03/10”) e põe as que faltam nas faturas seguintes. Antes de gravar, você confere a lista.</p>
+  <form method="post" action="/cartoes/{{ c.id }}/importar" enctype="multipart/form-data" class="campos">
+    <div style="grid-column:1/-1"><label for="i-arq">Arquivo da fatura</label><input id="i-arq" name="arquivo" type="file" accept=".csv,.xlsx,.xlsm,.ofx,.qfx,.txt,.pdf,image/*" required></div>
+    {% if credito %}<div><label for="i-venc">Fatura que vence em</label><input id="i-venc" name="vencimento" type="date" value="{{ (fatura.vencimento.isoformat() if fatura and not fatura.paga else venc_padrao) }}"></div>{% endif %}
+    <div style="grid-column:1/-1"><button class="btn primario">Ler o arquivo</button></div>
+  </form>
+</section>
+</div>
+
+<section class="cartao" id="cadastro">
+  <details class="mais"><summary><b>Cadastro do cartão</b></summary>
+  <form method="post" action="/cartoes/{{ c.id }}" class="campos" data-cartao-form style="margin-top:.8rem">
+    <div><label for="e-nome">Apelido *</label><input id="e-nome" name="nome" type="text" maxlength="60" required value="{{ c.nome }}"></div>
+    <div><label for="e-final">Final (4 números)</label><input id="e-final" name="final" type="text" inputmode="numeric" maxlength="4" value="{{ c.final or '' }}"></div>
+    <div><label for="e-tipo">Tipo</label><select id="e-tipo" name="tipo"><option value="credito" {{ 'selected' if credito }}>Crédito</option><option value="debito" {{ 'selected' if not credito }}>Débito</option></select></div>
+    <div><label for="e-banco">Banco (opcional)</label><input id="e-banco" name="banco" type="text" maxlength="60" value="{{ c.banco or '' }}"></div>
+    <div data-so-credito><label for="e-fecha">Fecha no dia</label><input id="e-fecha" name="fecha_dia" type="text" inputmode="numeric" maxlength="2" value="{{ c.fecha_dia or '' }}"></div>
+    <div data-so-credito><label for="e-vence">Vence no dia</label><input id="e-vence" name="vence_dia" type="text" inputmode="numeric" maxlength="2" value="{{ c.vence_dia or '' }}"></div>
+    <div style="grid-column:1/-1"><label class="campo-check"><input type="checkbox" name="ativo" value="true" {{ 'checked' if c.ativo }}><span>Cartão em uso (aparece nas emissões)</span></label></div>
+    <div style="grid-column:1/-1"><button class="btn">Salvar o cadastro</button></div>
+  </form>
+  </details>
+</section>
+{% include "mvo/_cartao_script.html" %}
+{% endblock %}
