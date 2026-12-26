@@ -3910,6 +3910,25 @@ textarea.campo-contrato { resize: none; overflow: hidden; min-height: 2.6rem; li
 .ei-saiu { color: var(--erro); white-space: nowrap; }
 .ei-nav { display: flex; justify-content: space-between; gap: .6rem; margin: .7rem 0 0; font-size: .88rem; }
 .ei-abas { margin: .5rem 0 .8rem; }
+.numero .b2b { order: 3; display: block; margin-top: .55rem; padding-top: .5rem; border-top: 1px solid var(--linha); }
+.numero .b2b > i { display: block; font-style: normal; font-size: .7rem; color: var(--tinta-2); margin-bottom: .3rem; }
+.numero .b2b-faixas { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .3rem; }
+.numero .b2b-faixas > span { display: block; border-radius: 8px; padding: .28rem .2rem; text-align: center; font-size: .82rem; }
+.numero .b2b-faixas em { display: block; font-style: normal; font-size: .66rem; font-weight: 500; }
+.numero .b2b-faixas strong { display: block; font-weight: 700; white-space: nowrap; }
+.numero .b2b-min { background: var(--alerta-fundo); color: var(--alerta); }
+.numero .b2b-med { background: var(--azul-claro); color: var(--azul-texto); }
+.numero .b2b-ideal { background: var(--ok-fundo); color: var(--zap-escuro); }
+.numero.destaque .b2b { border-top-color: rgba(255, 255, 255, .2); }
+.numero.destaque .b2b > i { color: inherit; opacity: .8; }
+@container (max-width: 235px) {
+  .numero .b2b-faixas { grid-template-columns: 1fr; }
+  .numero .b2b-faixas > span { display: flex; justify-content: space-between; align-items: baseline; gap: .4rem; padding: .22rem .5rem; }
+  .numero .b2b-faixas em { font-size: .72rem; }
+}
+.b2b-config { margin: -0.5rem 0 1.25rem; padding: .7rem 1rem; background: var(--papel); border: 1px solid var(--linha); border-radius: var(--raio); }
+.b2b-config form { margin-top: .8rem; }
+.b2b-tabela input { width: 6rem; max-width: 100%; min-width: 0; }
 .ca-faturas { list-style: none; margin: 0; padding: 0; display: grid; gap: .25rem; }
 .ca-faturas a, .ca-faturas .ca-linha { display: grid; grid-template-columns: minmax(6.5rem, 9rem) 1fr auto minmax(3.2rem, auto); align-items: center; gap: .6rem; padding: .45rem .55rem; border-radius: 10px; color: inherit; text-decoration: none; font-size: .9rem; }
 .ca-faturas a:hover, .ca-faturas a.ativo { background: rgba(127, 127, 127, .12); }
@@ -4010,3 +4029,4 @@ code.selecionavel { overflow-wrap: anywhere; }   /* endereço comprido não alar
 @media (max-width: 600px) { .zap-acoes { display: grid; grid-template-columns: 1fr 1.4fr; } .zap-acoes .btn { justify-content: center; } }
 .zap-caixa [hidden] { display: none !important; }
 .zap-fila .pt-link { display: inline; padding: 0; }
+.b2b-config > summary, .ca-dobra > summary { cursor: pointer; }

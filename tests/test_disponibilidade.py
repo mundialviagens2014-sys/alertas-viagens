@@ -184,3 +184,38 @@ def test_emissao_diz_de_quem_e_de_qual_programa_sairam_os_pontos(db, equipe):
     db.expire_all()
     assert db.get(ContaPrograma, azul.id).saldo == 54_000
     assert db.get(ContaPrograma, contas[("Bia Lima", "Smiles")].id).saldo == 9_000   # a outra conta dela não mexe
+
+
+def test_sugestao_b2b_nos_quadros_do_topo(db, equipe):
+    """Mínimo, médio e ideal por milheiro: porcentagem em cima do custo médio do programa (26/12/2026)."""
+    from app.mvo import sugestao_b2b as b2b
+    from app.mvo.contas import ErroMVO
+
+    _contas(db)                                             # tudo comprado a R$ 20,00 o milheiro
+    admin, emissor = equipe["admin"], equipe["emissor"]
+    tela = admin.get("/disponibilidade").text
+    assert "Sugestão B2B / mil" not in tela and "ainda sem porcentagens" in tela and 'name="geral_min"' in tela
+    assert 'id="sugestao-b2b"' not in emissor.get("/disponibilidade").text           # as porcentagens são de quem vê custos
+    base = {"programa": ["Smiles", "LATAM Pass", "Azul Fidelidade"]}
+    r = admin.post("/disponibilidade/sugestao-b2b", data={**base, "geral_min": "10", "geral_med": "20", "geral_ideal": "30",
+                                                          "p1_min": "5", "p1_med": "7,5", "p1_ideal": "12"})
+    assert "Sugestão B2B salva" in r.text
+    assert b2b.regras(db) == {"geral": (10.0, 20.0, 30.0), "programas": {"LATAM Pass": (5.0, 7.5, 12.0)}}
+    for site in (admin, emissor):                           # o emissor vê a sugestão mesmo sem ver o custo
+        tela = site.get("/disponibilidade").text
+        quadros = tela[tela.index('<div class="numeros'):tela.index('<form class="filtros')]
+        assert quadros.count("Sugestão B2B / mil") == 3 and "R$ 22,00" in quadros and "R$ 24,00" in quadros and "R$ 26,00" in quadros
+        assert "R$ 21,00" in quadros and "R$ 21,50" in quadros and "R$ 22,40" in quadros       # LATAM: regra própria
+    assert "custo médio" not in emissor.get("/disponibilidade").text
+    assert emissor.post("/disponibilidade/sugestao-b2b", data={"geral_min": "1", "geral_med": "2", "geral_ideal": "3"}).status_code in (303, 403)
+    assert b2b.regras(db)["geral"] == (10.0, 20.0, 30.0)
+    # fora de ordem, pela metade ou negativa: não grava e diz o que arrumar
+    r = admin.post("/disponibilidade/sugestao-b2b", data={"geral_min": "30", "geral_med": "20", "geral_ideal": "10"})
+    assert "o mínimo não pode passar do médio" in r.text and b2b.regras(db)["geral"] == (10.0, 20.0, 30.0)
+    with pytest.raises(ErroMVO, match="três porcentagens"):
+        b2b.conferir((10, None, 30), "Smiles")
+    with pytest.raises(ErroMVO, match="de 0 a 300"):
+        b2b.conferir((-1, 5, 10), "Smiles")
+    # tudo em branco: a sugestão some dos quadros
+    admin.post("/disponibilidade/sugestao-b2b", data=base)
+    assert b2b.regras(db) == {"geral": None, "programas": {}} and "Sugestão B2B / mil" not in emissor.get("/disponibilidade").text

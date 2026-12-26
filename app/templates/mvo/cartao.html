@@ -42,7 +42,7 @@
   {% else %}<p style="margin:0">Nenhum lançamento neste cartão ainda.</p>{% endif %}
   {% set pagas = p.faturas|selectattr("paga")|list %}
   {% if credito and pagas %}
-  <details class="mais" style="margin-top:.8rem"><summary>Faturas pagas ({{ pagas|length }})</summary>
+  <details class="ca-dobra" style="margin-top:.8rem"><summary>Faturas pagas ({{ pagas|length }})</summary>
     <ul class="ca-faturas">{% for f in pagas|reverse %}{% if loop.index <= 24 %}
       <li><a href="/cartoes/{{ c.id }}?venc={{ f.vencimento.isoformat() }}#fatura" class="{{ 'ativo' if fatura and f.vencimento == fatura.vencimento }}"><span class="ca-quando">venceu {{ f.vencimento.strftime('%d/%m/%y') }}</span><span class="ca-barra"></span><b>{{ f.total|dinheiro }}</b><small>paga</small></a></li>
     {% endif %}{% endfor %}</ul>
@@ -139,7 +139,7 @@
 </div>
 
 <section class="cartao" id="cadastro">
-  <details class="mais"><summary><b>Cadastro do cartão</b></summary>
+  <details class="ca-dobra"><summary><b>Cadastro do cartão</b></summary>
   <form method="post" action="/cartoes/{{ c.id }}" class="campos" data-cartao-form style="margin-top:.8rem">
     <div><label for="e-nome">Apelido *</label><input id="e-nome" name="nome" type="text" maxlength="60" required value="{{ c.nome }}"></div>
     <div><label for="e-final">Final (4 números)</label><input id="e-final" name="final" type="text" inputmode="numeric" maxlength="4" value="{{ c.final or '' }}"></div>

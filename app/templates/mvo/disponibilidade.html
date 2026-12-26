@@ -52,9 +52,46 @@
   <a class="numero {{ 'destaque' if r.programa == programa }}" href="/disponibilidade?programa={{ r.programa|urlencode }}" style="text-decoration:none">
     <b>{{ r.disponivel|pontos }}</b><span>{{ r.programa }} · {{ r.com_saldo }} conta(s) com saldo</span>
     {% if ve_custo and r.custo_medio %}<small>custo médio {{ r.custo_medio|milheiro }}/mil</small>{% endif %}
+    {% if b2b.get(r.programa) %}{% set s = b2b[r.programa] %}
+    <span class="b2b" title="Sugestão de preço por milheiro para agências parceiras (B2B). Só orientação.">
+      <i>Sugestão B2B / mil</i>
+      <span class="b2b-faixas">
+        <span class="b2b-min"><em>Mínimo</em><strong>{{ s[0]|milheiro }}</strong></span>
+        <span class="b2b-med"><em>Médio</em><strong>{{ s[1]|milheiro }}</strong></span>
+        <span class="b2b-ideal"><em>Ideal</em><strong>{{ s[2]|milheiro }}</strong></span>
+      </span>
+    </span>{% endif %}
   </a>
   {% endfor %}
 </div>
+{% endif %}
+
+{% if b2b_regras is not none %}
+{% set g = b2b_regras.geral %}
+<details class="b2b-config" id="sugestao-b2b"{% if not g %} open{% endif %}>
+  <summary><b>Sugestão B2B</b> <span class="muted pequeno">· {% if g %}mínimo {{ g[0]|campo }}% · médio {{ g[1]|campo }}% · ideal {{ g[2]|campo }}% sobre o custo médio{% if b2b_regras.programas %} · {{ b2b_regras.programas|length }} programa{{ 's' if b2b_regras.programas|length != 1 }} com regra própria{% endif %}{% else %}ainda sem porcentagens: preencha para os emissores verem a sugestão{% endif %}</span></summary>
+  <form method="post" action="/disponibilidade/sugestao-b2b">
+    <p class="ajuda">Porcentagem <b>em cima do custo médio do milheiro</b> de cada programa (custo R$ 20,00 e 10% = R$ 22,00). Aparece nos quadros acima para todos os emissores, vale para todas as agências e é só orientação: não muda a Lista de preços. Programa em branco segue a regra geral.</p>
+    <div class="rolagem"><table class="tabela b2b-tabela">
+      {# sem "thead": a primeira tabela com cabeçalho da página continua sendo a lista de contas #}
+      <tbody>
+        <tr class="b2b-cab"><th>Programa</th><th class="num">Custo médio / mil</th><th>Mínimo %</th><th>Médio %</th><th>Ideal %</th></tr>
+        <tr><td data-rotulo="Programa"><b>Regra geral</b><div class="muted pequeno">todos os programas</div></td><td class="num muted" data-rotulo="Custo médio / mil">—</td>
+          <td data-rotulo="Mínimo %"><input name="geral_min" type="text" inputmode="decimal" value="{{ g[0]|campo if g }}" placeholder="ex.: 10" aria-label="Regra geral: mínimo %"></td>
+          <td data-rotulo="Médio %"><input name="geral_med" type="text" inputmode="decimal" value="{{ g[1]|campo if g }}" placeholder="ex.: 20" aria-label="Regra geral: médio %"></td>
+          <td data-rotulo="Ideal %"><input name="geral_ideal" type="text" inputmode="decimal" value="{{ g[2]|campo if g }}" placeholder="ex.: 30" aria-label="Regra geral: ideal %"></td></tr>
+        {% for r in quadros %}{% set p = b2b_regras.programas.get(r.programa) %}
+        <tr><td data-rotulo="Programa">{{ r.programa }}<input type="hidden" name="programa" value="{{ r.programa }}"></td>
+          <td class="num" data-rotulo="Custo médio / mil">{{ r.custo_medio|milheiro or "—" }}</td>
+          <td data-rotulo="Mínimo %"><input name="p{{ loop.index0 }}_min" type="text" inputmode="decimal" value="{{ p[0]|campo if p }}" placeholder="geral" aria-label="{{ r.programa }}: mínimo %"></td>
+          <td data-rotulo="Médio %"><input name="p{{ loop.index0 }}_med" type="text" inputmode="decimal" value="{{ p[1]|campo if p }}" placeholder="geral" aria-label="{{ r.programa }}: médio %"></td>
+          <td data-rotulo="Ideal %"><input name="p{{ loop.index0 }}_ideal" type="text" inputmode="decimal" value="{{ p[2]|campo if p }}" placeholder="geral" aria-label="{{ r.programa }}: ideal %"></td></tr>
+        {% endfor %}
+      </tbody>
+    </table></div>
+    <button class="btn primario" style="margin-top:.8rem">Salvar a sugestão B2B</button>
+  </form>
+</details>
 {% endif %}
 
 {# filtros de maior e menor (de … até), como no Manager antigo; o título das colunas também ordena #}

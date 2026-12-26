@@ -48,6 +48,7 @@ from ..mvo.contas import (
 from ..mvo.bilhetes import link_da_emissao
 from ..mvo import cartoes as regras_cartoes
 from ..mvo import parceiros as regras_parceiros
+from ..mvo import sugestao_b2b
 from ..mvo.emissoes import (
     comissao_do_parceiro,
     VENDAS_PARA,
@@ -108,6 +109,25 @@ COOKIE_VISAO = "disp_ver"  # a visão da Disponibilidade usada por último neste
 def _faixa(de: str, ate: str, ler=ler_numero) -> Faixa:
     minimo, maximo = ler(de), ler(ate)
     return Faixa(None if minimo is None else max(minimo, 0), None if maximo is None else max(maximo, 0))
+
+
+@rotas.post("/disponibilidade/sugestao-b2b")
+async def gravar_sugestao_b2b(request: Request, db: Session = Depends(get_db),
+                              usuario: Usuario = Depends(exigir("milhas_ver", "custos"))):
+    """As porcentagens da sugestão B2B (mínimo, médio e ideal sobre o custo médio do programa): só quem vê custos."""
+    form = await request.form()
+    nomes = [str(n)[:80] for n in form.getlist("programa")]
+    trio = lambda prefixo: tuple(ler_numero(form.get(f"{prefixo}_{k}")) for k in ("min", "med", "ideal"))  # noqa: E731
+    try:
+        sugestao_b2b.gravar(db, trio("geral"), {nome: trio(f"p{i}") for i, nome in enumerate(nomes)})
+    except ErroMVO as e:
+        db.rollback()
+        avisar(request, str(e), "erro")
+        return voltar("/disponibilidade#sugestao-b2b")
+    registrar(db, usuario, "sugestao_b2b", "Sugestão B2B", "Alterou as porcentagens da sugestão B2B", ip_de(request))
+    db.commit()
+    avisar(request, "Sugestão B2B salva.")
+    return voltar("/disponibilidade")
 
 
 @rotas.get("/disponibilidade", response_class=HTMLResponse)
@@ -188,6 +208,7 @@ def tela_disponibilidade(request: Request, programa: str = "", pontos: str = "",
 
     resposta = render(request, "mvo/disponibilidade.html", usuario, validades=_validade.por_conta(db),
                       paradas=_paradas.marcas(db), usar_antes=usar_antes,
+                      b2b=sugestao_b2b.sugestoes(db, resumo), b2b_regras=sugestao_b2b.regras(db) if ve_custo else None,
                       vencendo=[v for v in _validade.proximas(db) if v["urgente"]],
                       linhas=linhas, resumo=resumo, programas=programas,
                       programa=programa, minimo=minimo, valores=valores, ordem=ordem, ordens=ordens, q=q, pessoal=pessoal,
