@@ -299,6 +299,15 @@ def pagamentos_milhas_vencendo() -> int:
 
 
 @_por_30s
+def checkins_pendentes() -> int:
+    """Check-ins abertos por fazer ou verificar e cartões de embarque por mandar (aparece no menu do Manager)."""
+    from .mvo import checkins
+
+    with SessionLocal() as db:
+        return checkins.pendentes(db)
+
+
+@_por_30s
 def portal_pendentes() -> int:
     """Agências do Portal esperando aprovação (aparece no menu do Manager)."""
     from . import portal
@@ -316,7 +325,7 @@ def menu_lateral(usuario, modulo: str | None, pagina: str) -> list[dict]:
                   "respostas_whatsapp": respostas_whatsapp, "negociacoes_aguardando": negociacoes_aguardando,
                   "pagamentos_milhas_vencendo": pagamentos_milhas_vencendo, "validades_urgentes": validades_urgentes,
                   "portal_pendentes": portal_pendentes, "pendencias_vencidas": pendencias_vencidas,
-                  "financeiro_a_confirmar": financeiro_a_confirmar}
+                  "financeiro_a_confirmar": financeiro_a_confirmar, "checkins_pendentes": checkins_pendentes}
     return menu.montar(modulo or "", usuario, pagina, pode, contadores, {"api_whatsapp": api_whatsapp_pronta})
 
 
@@ -514,7 +523,7 @@ PAGINAS_DO_MODULO = {
     "alertas": {"fila", "interesses", "clientes", "cliente", "cliente_form", "importar", "formulario", "promocoes",
                 "promocao_nova", "site", "telegram", "whatsapp", "whatsapp_respostas", "historico", "instagram"},
     "crm": {"crm", "reengajar"},
-    "manager": {"cartoes", "parceiros_faturas", "painel", "disponibilidade", "emissoes", "emissao", "emissao_form", "bilhetes", "bilhete", "computador",
+    "manager": {"cartoes", "checkins", "parceiros_faturas", "painel", "disponibilidade", "emissoes", "emissao", "emissao_form", "bilhetes", "bilhete", "computador",
                 "colaboradores", "colaborador",
                 "colaborador_form", "conta", "contas", "conta_form", "lancamentos", "lancamento_form", "transferencia", "transferencias", "fornecedores",
                 "fornecedor", "importar_manager", "clientes_manager", "cliente_manager", "cliente_manager_form",

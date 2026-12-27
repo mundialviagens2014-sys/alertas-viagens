@@ -298,6 +298,32 @@ class ImportacaoCartao(Base):
     cartao: Mapped[Cartao] = relationship()
 
 
+class Checkin(Base):
+    """O que já foi feito no check-in de um voo de uma emissão (ida ou volta). Sem linha = nada feito ainda.
+    Bilhete de agência termina em "verificado" (reserva ok e check-in aberto); o de cliente final vai até o fim:
+    "feito" (check-in feito) e depois "enviado" (cartão de embarque entregue ao cliente). Ver app/mvo/checkins.py."""
+
+    __tablename__ = "checkins"
+    __table_args__ = (UniqueConstraint("emissao_id", "sentido", name="uq_checkin_emissao_sentido"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    emissao_id: Mapped[int] = mapped_column(ForeignKey("emissoes.id", ondelete="CASCADE"), index=True)
+    sentido: Mapped[str] = mapped_column(String(5))                 # ida | volta
+    status: Mapped[str] = mapped_column(String(12), index=True)     # verificado | feito | enviado | dispensado
+    observacao: Mapped[str | None] = mapped_column(String(300))
+    feito_por: Mapped[str | None] = mapped_column(String(120))      # quem verificou ou fez o check-in
+    feito_em: Mapped[datetime | None] = mapped_column(DateTime)
+    enviado_por: Mapped[str | None] = mapped_column(String(120))
+    enviado_em: Mapped[datetime | None] = mapped_column(DateTime)
+    cartao: Mapped[bytes | None] = mapped_column(LargeBinary, deferred=True)   # o cartão de embarque (PDF ou imagem)
+    cartao_mime: Mapped[str | None] = mapped_column(String(40))
+    cartao_nome: Mapped[str | None] = mapped_column(String(120))
+    tem_cartao: Mapped[bool] = mapped_column(Boolean, default=False)
+    atualizado_em: Mapped[datetime] = mapped_column(DateTime, default=agora, onupdate=agora)
+
+    emissao: Mapped["Emissao"] = relationship()
+
+
 class ReembolsoTaxa(Base):
     """Taxas de uma emissão por milhas pagas no cartão do dono da conta: a agência deve esse valor ao colaborador."""
 
@@ -401,6 +427,8 @@ class Emissao(Base):
     conta_recebedora: Mapped[str | None] = mapped_column(String(80))
     taxa_cartao: Mapped[float | None] = mapped_column(Float)  # custo da maquininha/parcelamento
     conexoes: Mapped[int | None] = mapped_column(Integer)
+    # check-ins (27/12/2026): vazio = pela venda (sem agência é cliente final); True/False = marcado à mão
+    checkin_cliente_final: Mapped[bool | None] = mapped_column(Boolean)
     criado_em: Mapped[datetime] = mapped_column(DateTime, default=agora)
     id_manager: Mapped[int | None] = mapped_column(Integer)  # emissão trazida do Manager (evita duplicar)
 

@@ -1,0 +1,140 @@
+{% extends "base.html" %}
+{% block titulo %}Check-ins{% endblock %}
+{% block conteudo %}
+{% set aqui = "/checkins?ver=" ~ ver ~ ("&tipo=" ~ tipo if tipo) %}
+<div class="topo">
+  <div>
+    <h1>Check-ins</h1>
+    <p class="sub">Os voos das emissões que estão para partir. Bilhete de <b>agência</b>: basta verificar se a reserva está ok e o check-in abriu. Bilhete de <b>cliente final</b>: fazer o check-in e mandar o cartão de embarque.</p>
+  </div>
+</div>
+
+<div class="numeros">
+  <a class="numero {{ 'destaque' if totais.agora }}" href="/checkins"><b>{{ totais.agora }}</b><span>para fazer ou verificar agora</span></a>
+  <a class="numero" href="/checkins"><b>{{ totais.enviar }}</b><span>cartões para mandar ao cliente</span></a>
+  <a class="numero" href="/checkins"><b>{{ totais.breve }}</b><span>abrem nas próximas 24 h</span></a>
+  <a class="numero" href="/checkins?ver=feitos"><b>{{ totais.feitos }}</b><span>concluídos nos últimos 7 dias</span></a>
+</div>
+
+<div class="ck-filtros">
+  <div class="segmentos" role="group" aria-label="Quais voos">
+    <a class="{{ 'ativo' if ver == 'fazer' }}" href="/checkins{{ '?tipo=' ~ tipo if tipo }}">Por fazer (7 dias)</a>
+    <a class="{{ 'ativo' if ver == 'todos' }}" href="/checkins?ver=todos{{ '&tipo=' ~ tipo if tipo }}">Próximos 30 dias</a>
+    <a class="{{ 'ativo' if ver == 'feitos' }}" href="/checkins?ver=feitos{{ '&tipo=' ~ tipo if tipo }}">Concluídos</a>
+  </div>
+  <div class="segmentos" role="group" aria-label="De quem é o bilhete">
+    <a class="{{ 'ativo' if not tipo }}" href="/checkins?ver={{ ver }}">Todos</a>
+    <a class="{{ 'ativo' if tipo == 'final' }}" href="/checkins?ver={{ ver }}&tipo=final">Cliente final</a>
+    <a class="{{ 'ativo' if tipo == 'agencia' }}" href="/checkins?ver={{ ver }}&tipo=agencia">Agência</a>
+  </div>
+</div>
+
+{% if linhas %}
+<div class="ck-lista">
+  {% for l in linhas %}{% set e = l.emissao %}{% set r = l.registro %}{% set rotulo, cor = l.etiqueta %}
+  <article class="cartao ck-item {{ 'ck-urgente' if l.pede_acao }}" id="v{{ e.id }}-{{ l.sentido }}">
+    <header class="ck-cab">
+      <div>
+        <h2>{{ l.trecho }} <span class="muted">· {{ l.sentido }}</span></h2>
+        <p class="ck-voo">{{ e.companhia or "Companhia não informada" }}{% if e.localizador %} · <code class="selecionavel">{{ e.localizador }}</code>{% endif %}
+          · <b>{{ l.partida.strftime('%d/%m') }}{% if l.tem_hora %} às {{ l.partida.strftime('%H:%M') }}{% endif %}</b>{% if not l.tem_hora %} <span class="muted">(sem horário na emissão)</span>{% endif %}{% if l.falta_para_voo %} <span class="muted">· voa em {{ l.falta_para_voo }}</span>{% endif %}</p>
+      </div>
+      <div class="ck-etiquetas">
+        <span class="etiqueta {{ cor }}">{{ rotulo }}</span>
+        <span class="etiqueta {{ 'ck-final' if l.final else 'off' }}">{{ "cliente final" if l.final else "agência" }}</span>
+      </div>
+    </header>
+    <p class="ck-quem">
+      {% for p in e.passageiros[:4] %}{{ p.nome }}{{ ", " if not loop.last }}{% endfor %}{% if e.passageiros|length > 4 %} e mais {{ e.passageiros|length - 4 }}{% endif %}
+      {% if not e.passageiros %}{{ e.qtd_passageiros }} passageiro{{ 's' if e.qtd_passageiros != 1 }}{% endif %}
+      <span class="muted">· {% if e.agencia %}{{ e.agencia.nome }}{% if e.agente %} ({{ e.agente }}){% endif %}{% else %}{{ e.cliente_nome or "cliente não informado" }}{% endif %}
+      · <a href="/emissoes/{{ e.id }}">emissão {{ e.id }}</a>{% if e.emissor_nome %} · emitiu: {{ e.emissor_nome }}{% endif %}</span>
+    </p>
+    {% if r and r.status %}
+    <p class="ck-feito muted pequeno">{{ {"verificado": "Verificado", "feito": "Check-in feito", "enviado": "Check-in feito", "dispensado": "Marcado como não precisa"}[r.status] }} por {{ r.feito_por }}{% if r.feito_em %} em {{ r.feito_em.strftime('%d/%m às %H:%M') }}{% endif %}{% if r.status == "enviado" %} · cartão enviado por {{ r.enviado_por }} em {{ r.enviado_em.strftime('%d/%m às %H:%M') }}{% endif %}{% if r.observacao %} · {{ r.observacao }}{% endif %}</p>
+    {% endif %}
+
+    <div class="ck-acoes">
+      {% if l.site and l.fase in ("agora", "breve", "enviar") %}<a class="btn pequeno" href="{{ l.site }}" target="_blank" rel="noopener noreferrer">Abrir o site da companhia</a>{% endif %}
+      {% if r and r.tem_cartao %}<a class="btn pequeno" href="/checkins/{{ e.id }}/{{ l.sentido }}/cartao" target="_blank" rel="noopener">Cartão de embarque</a>{% endif %}
+
+      {% if l.fase == "agora" and not l.final %}
+      <form method="post" action="/checkins/{{ e.id }}/{{ l.sentido }}"><input type="hidden" name="volta" value="{{ aqui }}"><input type="hidden" name="acao" value="verificado">
+        <button class="btn pequeno primario">Verificado: está tudo ok</button></form>
+      {% endif %}
+
+      {% if l.fase == "agora" and l.final %}
+      <form method="post" action="/checkins/{{ e.id }}/{{ l.sentido }}" enctype="multipart/form-data" class="ck-feito-form">
+        <input type="hidden" name="volta" value="{{ aqui }}"><input type="hidden" name="acao" value="feito">
+        <label class="ck-arquivo">Cartão de embarque (PDF ou foto, opcional)<input type="file" name="cartao" accept="application/pdf,image/*"></label>
+        <button class="btn pequeno primario">Check-in feito</button>
+      </form>
+      {% endif %}
+
+      {% if l.fase == "enviar" %}
+      <a class="btn pequeno zap" href="{{ l.link_zap }}" target="_blank" rel="noopener noreferrer">{{ "Abrir o WhatsApp do cliente" if l.telefone else "Abrir o WhatsApp (escolher o contato)" }}</a>
+      <form method="post" action="/checkins/{{ e.id }}/{{ l.sentido }}"><input type="hidden" name="volta" value="{{ aqui }}"><input type="hidden" name="acao" value="enviado">
+        <button class="btn pequeno primario">Cartão enviado ao cliente</button></form>
+      {% if not r.tem_cartao %}
+      <form method="post" action="/checkins/{{ e.id }}/{{ l.sentido }}" enctype="multipart/form-data" class="ck-feito-form">
+        <input type="hidden" name="volta" value="{{ aqui }}"><input type="hidden" name="acao" value="feito">
+        <label class="ck-arquivo">Guardar o cartão de embarque<input type="file" name="cartao" accept="application/pdf,image/*" required></label>
+        <button class="btn pequeno">Guardar</button>
+      </form>
+      {% endif %}
+      {% endif %}
+
+      <details class="ck-mais">
+        <summary>Mais</summary>
+        <div class="ck-mais-dentro">
+          <form method="post" action="/checkins/{{ e.id }}/tipo"><input type="hidden" name="volta" value="{{ aqui }}">
+            <input type="hidden" name="tipo" value="{{ 'agencia' if l.final else 'final' }}">
+            <button class="btn pequeno">{{ "É de agência (só verificar)" if l.final else "É cliente final (fazer e mandar)" }}</button></form>
+          {% if r and r.status %}
+          <form method="post" action="/checkins/{{ e.id }}/{{ l.sentido }}" data-confirmar="Voltar este voo para a lista por fazer?"><input type="hidden" name="volta" value="{{ aqui }}"><input type="hidden" name="acao" value="reabrir">
+            <button class="btn pequeno">Desfazer a marcação</button></form>
+          {% else %}
+          <form method="post" action="/checkins/{{ e.id }}/{{ l.sentido }}" class="ck-dispensa"><input type="hidden" name="volta" value="{{ aqui }}"><input type="hidden" name="acao" value="dispensar">
+            <input type="text" name="observacao" maxlength="300" placeholder="Motivo (ex.: o cliente faz)" aria-label="Motivo">
+            <button class="btn pequeno">Não precisa</button></form>
+          {% endif %}
+        </div>
+      </details>
+    </div>
+    {% if l.fase == "enviar" %}<p class="ajuda ck-msg">Mensagem pronta no WhatsApp: “{{ l.mensagem }}” Anexe o cartão de embarque na conversa e depois marque como enviado.</p>{% endif %}
+  </article>
+  {% endfor %}
+</div>
+{% else %}
+<section class="cartao"><p style="margin:0">{% if ver == "feitos" %}Nenhum check-in concluído nos últimos dias.{% else %}Nenhum voo para os próximos {{ 30 if ver == "todos" else 7 }} dias{% if tipo %} neste filtro{% endif %}. Os voos entram sozinhos a partir das emissões que têm a data de partida preenchida.{% endif %}</p></section>
+{% endif %}
+
+{% if configura %}
+<details class="b2b-config" id="prazos" style="margin-top:1.25rem">
+  <summary><b>Quando o check-in abre</b> <span class="muted pequeno">· regra geral: {{ prazos.geral }} h antes do voo{% set proprias = prazos.companhias.values()|selectattr("horas")|list %}{% if proprias %} · {% for c in proprias %}{{ c.nome }} {{ c.horas }} h{{ ", " if not loop.last }}{% endfor %}{% endif %}</span></summary>
+  <form method="post" action="/checkins/prazos">
+    <p class="ajuda">Quantas horas antes da partida o check-in de cada companhia abre. O MVO usa isso para dizer “abre em…” e “fazer agora”. Comecei com {{ padrao }} horas para todas: confira com as regras de cada companhia (voo internacional costuma ser diferente) e ajuste. O endereço é o que o botão “Abrir o site da companhia” abre.</p>
+    <div class="campos">
+      <div><label for="ck-geral">Regra geral (horas antes do voo)</label><input id="ck-geral" name="geral" type="text" inputmode="numeric" value="{{ prazos.geral }}" required></div>
+    </div>
+    {% set nomes = [] %}
+    {% for c in prazos.companhias.values() %}{% if nomes.append(c.nome) %}{% endif %}{% endfor %}
+    {% for nome in companhias %}{% if chave_cia(nome) not in prazos.companhias %}{% if nomes.append(nome) %}{% endif %}{% endif %}{% endfor %}
+    <div class="rolagem" style="margin-top:.8rem"><table class="tabela b2b-tabela ck-prazos">
+      <tbody>
+        <tr class="b2b-cab"><th>Companhia</th><th>Horas antes</th><th>Site do check-in</th></tr>
+        {% for nome in nomes %}{% set c = prazos.companhias.get(chave_cia(nome)) %}
+        <tr><td data-rotulo="Companhia">{{ nome }}<input type="hidden" name="companhia" value="{{ nome }}"></td>
+          <td data-rotulo="Horas antes"><input name="horas_{{ loop.index0 }}" type="text" inputmode="numeric" value="{{ c.horas if c and c.horas }}" placeholder="geral" aria-label="{{ nome }}: horas antes"></td>
+          <td data-rotulo="Site do check-in"><input class="ck-site" name="site_{{ loop.index0 }}" type="text" inputmode="url" value="{{ c.site if c }}" placeholder="{{ sites.get(chave_cia(nome), 'https://') }}" aria-label="{{ nome }}: site"></td></tr>
+        {% endfor %}
+        <tr><td data-rotulo="Companhia"><input name="companhia" type="text" maxlength="80" placeholder="Outra companhia" aria-label="Outra companhia"></td>
+          <td data-rotulo="Horas antes"><input name="horas_{{ nomes|length }}" type="text" inputmode="numeric" placeholder="geral" aria-label="Outra companhia: horas antes"></td>
+          <td data-rotulo="Site do check-in"><input class="ck-site" name="site_{{ nomes|length }}" type="text" inputmode="url" placeholder="https://" aria-label="Outra companhia: site"></td></tr>
+      </tbody>
+    </table></div>
+    <button class="btn primario" style="margin-top:.8rem">Salvar os prazos</button>
+  </form>
+</details>
+{% endif %}
+{% endblock %}

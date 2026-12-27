@@ -94,6 +94,8 @@ MENUS: dict[str, tuple[Secao, ...]] = {
                  requer=("milhas_ver", "custos", "milhas_operar")),
             Item("verificar_comprovante", "Verificar comprovante", "/financeiro/verificar", "shield-check",
                  ("verificar_comprovante",), requer=("milhas_ver",)),
+            Item("checkins", "Check-ins", "/checkins", "plane", ("checkins",), requer=("emitir",),
+                 contador="checkins_pendentes"),
             Item("pagamentos_milhas", "Milhas a pagar", "/negociacoes/pagamentos", "receipt-text", ("pagamentos_milhas",),
                  requer=("milhas_operar", "custos"), contador="pagamentos_milhas_vencendo"),
             Item("milhas_paradas", "Milhas paradas", "/milhas-paradas", "hourglass", ("milhas_paradas",),

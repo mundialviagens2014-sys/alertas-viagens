@@ -3929,6 +3929,27 @@ textarea.campo-contrato { resize: none; overflow: hidden; min-height: 2.6rem; li
 .b2b-config { margin: -0.5rem 0 1.25rem; padding: .7rem 1rem; background: var(--papel); border: 1px solid var(--linha); border-radius: var(--raio); }
 .b2b-config form { margin-top: .8rem; }
 .b2b-tabela input { width: 6rem; max-width: 100%; min-width: 0; }
+.ck-filtros { display: flex; flex-wrap: wrap; gap: .6rem 1rem; margin: 1rem 0; }
+.ck-lista { display: grid; gap: .8rem; }
+.ck-item { margin: 0; }
+.ck-item.ck-urgente { border-left: 4px solid var(--laranja); border-radius: 0 var(--raio) var(--raio) 0; }
+.ck-cab { display: flex; justify-content: space-between; align-items: flex-start; gap: .8rem; flex-wrap: wrap; }
+.ck-cab h2 { margin: 0; font-size: 1.05rem; }
+.ck-voo { margin: .15rem 0 0; font-size: .9rem; }
+.ck-etiquetas { display: flex; gap: .35rem; flex-wrap: wrap; }
+.etiqueta.ck-final { background: var(--azul-claro); color: var(--azul-texto); }
+.ck-quem { margin: .5rem 0 0; font-size: .9rem; overflow-wrap: anywhere; }
+.ck-feito { margin: .35rem 0 0; }
+.ck-acoes { display: flex; flex-wrap: wrap; gap: .5rem; align-items: flex-end; margin-top: .75rem; }
+.ck-acoes form { margin: 0; }
+.ck-feito-form, .ck-dispensa { display: flex; flex-wrap: wrap; gap: .5rem; align-items: flex-end; }
+.ck-arquivo { display: grid; gap: .2rem; font-size: .75rem; color: var(--tinta-2); }
+.ck-arquivo input { font-size: .8rem; max-width: 15rem; }
+.ck-mais > summary { cursor: pointer; font-size: .85rem; color: var(--tinta-2); padding: .35rem .2rem; }
+.ck-mais-dentro { display: flex; flex-wrap: wrap; gap: .5rem; align-items: flex-end; margin-top: .5rem; }
+.ck-dispensa input { width: 13rem; max-width: 100%; }
+.ck-msg { margin: .6rem 0 0; }
+.ck-prazos input.ck-site { width: 18rem; max-width: 100%; }
 .ca-faturas { list-style: none; margin: 0; padding: 0; display: grid; gap: .25rem; }
 .ca-faturas a, .ca-faturas .ca-linha { display: grid; grid-template-columns: minmax(6.5rem, 9rem) 1fr auto minmax(3.2rem, auto); align-items: center; gap: .6rem; padding: .45rem .55rem; border-radius: 10px; color: inherit; text-decoration: none; font-size: .9rem; }
 .ca-faturas a:hover, .ca-faturas a.ativo { background: rgba(127, 127, 127, .12); }
