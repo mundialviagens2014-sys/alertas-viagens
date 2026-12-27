@@ -261,6 +261,18 @@ def _reconferir_pix() -> int:
     return achados
 
 
+def _checkins_robo() -> int:
+    """De 10 em 10 minutos: os voos com check-in aberto entram na fila do robô de reservas, e as respostas dele
+    são conferidas com as emissões (app/mvo/checkins.py)."""
+    from .mvo import checkins
+
+    with SessionLocal() as db:
+        lidos = checkins.conferir_resultados(db)
+        pedidos = checkins.pedir_verificacoes(db)
+        db.commit()
+    return lidos + pedidos
+
+
 def iniciar_agendador():
     """Agenda as coletas dentro do processo do site (COLETA_AUTOMATICA=true)."""
     from apscheduler.schedulers.background import BackgroundScheduler
@@ -295,6 +307,7 @@ def iniciar_agendador():
     agendador.add_job(_stone_arquivos, "cron", hour="3-12", minute=20, id="stone_pix", max_instances=1, coalesce=True)
     agendador.add_job(_inter_extrato, "cron", hour="6,12,18", minute=40, id="inter_extrato", max_instances=1, coalesce=True)
     agendador.add_job(_reconferir_pix, "interval", minutes=15, id="reconferir_pix", max_instances=1, coalesce=True)
+    agendador.add_job(_checkins_robo, "interval", minutes=10, id="checkins_robo", max_instances=1, coalesce=True)
     agendador.start()
     global _agendador
     _agendador = agendador

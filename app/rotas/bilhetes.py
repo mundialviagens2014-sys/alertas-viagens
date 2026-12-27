@@ -1,4 +1,5 @@
 """Bilhetes: pedir a consulta da reserva, acompanhar o robô, conferir e baixar o PDF; e a API do robô."""
+import logging
 import zipfile
 from datetime import datetime
 from io import BytesIO
@@ -19,6 +20,7 @@ from ..mvo.contas import registrar
 from ..servicos import whatsapp_agencia
 from ..web import avisar, exigir, ip_de, render, voltar
 
+log = logging.getLogger(__name__)
 rotas = APIRouter()
 pode_ver = exigir("milhas_ver")
 pode_operar = exigir("milhas_ver", "emitir")   # gerar bilhete faz parte de emitir
@@ -380,7 +382,15 @@ async def api_resultado(cid: int, request: Request, db: Session = Depends(_robo)
         bilhetes.registrar_resultado(db, c, corpo)
     except bilhetes.PedidoInvalido as e:
         return JSONResponse({"ok": False, "erro": str(e)}, status_code=422)
-    return {"ok": True, "status": c.status}
+    situacao = c.status
+    try:   # se a consulta era de um check-in, o resultado já aparece na tela de Check-ins
+        from ..mvo import checkins
+        checkins.conferir_resultados(db)
+        db.commit()
+    except Exception:  # noqa: BLE001  o bilhete não pode falhar por causa do check-in
+        db.rollback()
+        log.exception("Check-ins: não deu para conferir o resultado do robô")
+    return {"ok": True, "status": situacao}
 
 
 @rotas.post("/api/robo/fila")

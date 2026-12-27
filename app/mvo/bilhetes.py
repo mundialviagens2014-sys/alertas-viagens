@@ -387,8 +387,11 @@ def limpar_reserva(bruto: dict) -> dict:
                                 "item_pessoal": _inteiro(p.get("item_pessoal")),
                                 "bagagem_mao": _inteiro(p.get("bagagem_mao")),
                                 "bagagem_despachada": _inteiro(p.get("bagagem_despachada"))})
-    return {"situacao": _texto(bruto.get("situacao"), 30) or "confirmada", "trechos": trechos,
-            "passageiros": passageiros}
+    limpa = {"situacao": _texto(bruto.get("situacao"), 30) or "confirmada", "trechos": trechos,
+             "passageiros": passageiros}
+    if isinstance(bruto.get("checkin_aberto"), bool):   # o robô viu (ou não) o botão de check-in na reserva
+        limpa["checkin_aberto"] = bruto["checkin_aberto"]
+    return limpa
 
 
 def reserva(c: ConsultaReserva) -> dict | None:

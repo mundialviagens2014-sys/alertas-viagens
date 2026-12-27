@@ -18,7 +18,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, selectinload
 
-from ..models_mvo import Checkin, Emissao
+from ..models_mvo import Checkin, ConsultaReserva, Emissao
 from ..servicos import gravar_estado, ler_estado
 from ..busca import sem_acento
 from .contas import ErroMVO, so_digitos
@@ -33,6 +33,21 @@ TIPOS_CARTAO = {"application/pdf", "image/jpeg", "image/png", "image/webp"}
 # só o endereço do site de cada companhia; o gestor pode trocar pelo link direto do check-in
 SITES = {"gol": "https://www.voegol.com.br", "latam": "https://www.latamairlines.com", "azul": "https://www.voeazul.com.br",
          "tap": "https://www.flytap.com"}
+
+
+# o que o robô de reservas achou ao consultar a reserva no site da companhia (LATAM, GOL e Azul)
+ROBO_CHECKIN = {
+    "pedido": "Robô consultando a reserva",
+    "ok": "Robô: reserva ok",
+    "mudou": "Robô: o voo mudou",
+    "revisar": "Robô: confira a reserva",
+    "nao_encontrada": "Robô: reserva não encontrada",
+    "ajuda": "Robô: o site pediu uma pessoa",
+    "erro": "Robô: não conseguiu consultar",
+    "sem_dados": "Robô: faltam dados para consultar",
+}
+ROBO_NOME = "Robô do MVO"
+MAX_PEDIDOS_POR_RODADA = 6
 
 
 def agora_local() -> datetime:
@@ -121,7 +136,16 @@ class Linha:
 
     @property
     def status(self) -> str | None:
-        return self.registro.status if self.registro else None
+        return (self.registro.status or None) if self.registro else None
+
+    @property
+    def robo(self) -> tuple[str, str, str] | None:
+        """(rótulo, cor da etiqueta, detalhe) do que o robô achou; None se ele não passou por este voo."""
+        r = self.registro
+        if r is None or not r.robo:
+            return None
+        cor = {"ok": "ok", "pedido": "off"}.get(r.robo, "falha" if r.robo in ("mudou", "nao_encontrada") else "revisar")
+        return ROBO_CHECKIN.get(r.robo, r.robo), cor, r.robo_msg or ""
 
     @property
     def trecho(self) -> str:
@@ -267,9 +291,14 @@ def marcar(db: Session, e: Emissao, sentido: str, acao: str, usuario_nome: str, 
     l = linha(db, e, sentido, agora)
     r = l.registro
     if acao == "reabrir":
-        if r is not None:
+        if r is not None and r.robo:       # o que o robô achou continua valendo: só a marcação sai
+            r.status, r.observacao = "", None
+            r.feito_por = r.feito_em = r.enviado_por = r.enviado_em = None
+            r.cartao = r.cartao_mime = r.cartao_nome = None
+            r.tem_cartao = False
+        elif r is not None:
             db.delete(r)
-            db.flush()
+        db.flush()
         return linha(db, e, sentido, agora)
     if acao not in ("verificado", "feito", "enviado", "dispensar"):
         raise ErroMVO("Ação não reconhecida.")
@@ -306,3 +335,157 @@ def definir_tipo(db: Session, e: Emissao, final: bool | None) -> None:
     """True = cliente final, False = agência, None = volta a seguir a venda."""
     e.checkin_cliente_final = final
     db.flush()
+
+
+# ── parte 2: o robô de reservas confere a reserva quando o check-in abre ─────────────────────────────────────────
+# O MVO põe a reserva na fila do robô (a mesma dos Bilhetes). Com a resposta, compara o voo da reserva com o da
+# emissão. O robô NÃO faz o check-in: só lê a reserva. Se o site barrar (captcha), fica para uma pessoa.
+
+def _registro(db: Session, l: Linha) -> Checkin:
+    if l.registro is None:
+        l.registro = Checkin(emissao_id=l.emissao.id, sentido=l.sentido, status="")
+        db.add(l.registro)
+    return l.registro
+
+
+def _anotar(r: Checkin, situacao: str, mensagem: str, agora: datetime) -> None:
+    r.robo, r.robo_msg, r.robo_em = situacao, (mensagem or "")[:300] or None, agora
+
+
+def pedir_ao_robo(db: Session, l: Linha, agora: datetime, usuario=None) -> str:
+    """Põe a reserva deste voo na fila do robô. Devolve a situação anotada ("pedido" ou "sem_dados")."""
+    from . import bilhetes
+
+    e, r = l.emissao, _registro(db, l)
+    cia = bilhetes.companhia_da_emissao(e)
+    nome = (e.passageiros[0].nome if e.passageiros else e.cliente_nome) or ""
+    if not cia:
+        _anotar(r, "sem_dados", "O robô só consulta LATAM, GOL e Azul.", agora)
+    elif not e.localizador or not nome.strip():
+        _anotar(r, "sem_dados", "A emissão está sem localizador ou sem passageiro.", agora)
+    else:
+        try:
+            c = bilhetes.pedir(db, e.localizador, cia, nome.strip().split()[-1], e.origem or "", usuario)
+            if c.emissao_id is None:
+                c.emissao_id = e.id
+            r.consulta_id = c.id
+            _anotar(r, "pedido", "", agora)
+        except bilhetes.PedidoInvalido as erro:
+            _anotar(r, "sem_dados", str(erro), agora)
+    db.flush()
+    return r.robo
+
+
+def pedir_verificacoes(db: Session, agora: datetime | None = None) -> int:
+    """Roda de tempos em tempos: cada voo com o check-in aberto, ainda por fazer, que o robô não olhou, entra na fila
+    dele (poucos por rodada). Só com o robô configurado. Devolve quantos pediu."""
+    from . import bilhetes
+
+    if not bilhetes.tem_token(db):
+        return 0
+    agora = agora or agora_local()
+    pedidos = 0
+    for l in linhas(db, dias=4, atras=0, agora=agora):
+        if l.fase != "agora" or (l.registro is not None and l.registro.robo):
+            continue
+        if bilhetes.companhia_da_emissao(l.emissao) is None:
+            continue          # outra companhia: não anota nada, fica só o controle manual
+        if pedidos >= MAX_PEDIDOS_POR_RODADA:
+            break
+        if pedir_ao_robo(db, l, agora) == "pedido":
+            pedidos += 1
+    db.flush()
+    return pedidos
+
+
+def _voo_da_reserva(dados: dict, l: Linha) -> dict | None:
+    """O primeiro voo do trecho da reserva que corresponde a este voo da emissão (ida ou volta)."""
+    e = l.emissao
+    saida = (e.origem if l.sentido == "ida" else e.destino) or ""
+    primeiros = [(t.get("tipo"), t["voos"][0]) for t in dados.get("trechos") or [] if t.get("voos")]
+    da_origem = [v for _, v in primeiros if saida and v.get("origem") == saida]
+    no_dia = [v for v in da_origem if str(v.get("partida") or "")[:10] == l.partida.date().isoformat()]
+    if no_dia or da_origem:
+        return (no_dia or da_origem)[0]
+    do_tipo = [v for tipo, v in primeiros if tipo == l.sentido]
+    return do_tipo[0] if do_tipo and not saida else None
+
+
+def _comparar(dados: dict, l: Linha) -> tuple[str, str]:
+    voo = _voo_da_reserva(dados, l)
+    if voo is None:
+        return "revisar", f"A reserva existe, mas não achei nela o voo {l.trecho} da emissão."
+    try:
+        partida = datetime.fromisoformat(voo["partida"])
+    except (KeyError, TypeError, ValueError):
+        return "revisar", "A reserva existe, mas não deu para ler o horário do voo."
+    como = partida.strftime("%d/%m às %H:%M")
+    if partida.date() != l.partida.date():
+        return "mudou", f"Na companhia o voo {l.trecho} sai em {como}; na emissão está {l.partida:%d/%m}."
+    if l.tem_hora and abs((partida - l.partida).total_seconds()) > 5 * 60:
+        return "mudou", f"Na companhia o voo sai às {partida:%H:%M}; na emissão está {l.partida:%H:%M}."
+    partes = [f"voo de {como} confere"]
+    esperados, achados = len(l.emissao.passageiros), len(dados.get("passageiros") or [])
+    if esperados and achados and esperados != achados:
+        return "revisar", f"O voo de {como} confere, mas a reserva tem {achados} passageiro(s) e a emissão, {esperados}."
+    aberto = dados.get("checkin_aberto")
+    partes.append("check-in aberto no site" if aberto is True else "o site ainda não mostra o check-in" if aberto is False
+                  else "não deu para ver no site se o check-in abriu")
+    return "ok", "Reserva encontrada, " + ", ".join(partes) + "."
+
+
+def conferir_resultados(db: Session, agora: datetime | None = None) -> int:
+    """Lê as respostas do robô para os voos que estavam esperando. Bilhete de agência com reserva ok e check-in
+    aberto no site fica verificado sozinho. Devolve quantos voos tiveram resposta."""
+    from . import bilhetes
+
+    agora = agora or agora_local()
+    esperando = list(db.scalars(select(Checkin).where(Checkin.robo == "pedido", Checkin.consulta_id.is_not(None))))
+    resolvidos = 0
+    for r in esperando:
+        c = db.get(ConsultaReserva, r.consulta_id)
+        if c is None:
+            _anotar(r, "erro", "O pedido ao robô foi apagado.", agora)
+            resolvidos += 1
+            continue
+        if c.status in ("pendente", "lendo"):
+            continue
+        e = db.get(Emissao, r.emissao_id)
+        if e is None:
+            continue
+        try:
+            l = linha(db, e, r.sentido, agora)
+        except ErroMVO:
+            _anotar(r, "erro", "A emissão não tem mais a data deste voo.", agora)
+            resolvidos += 1
+            continue
+        if c.status == "pronta":
+            situacao, mensagem = _comparar(bilhetes.reserva(c) or {}, l)
+            _anotar(r, situacao, mensagem, agora)
+            aberto = (bilhetes.reserva(c) or {}).get("checkin_aberto") is True
+            if situacao == "ok" and aberto and not l.final and not r.status and agora >= l.abre and e.status == "ativa":
+                r.status, r.feito_por, r.feito_em = "verificado", ROBO_NOME, agora
+        elif c.status == "nao_encontrada":
+            _anotar(r, "nao_encontrada", "A companhia não achou a reserva com este localizador e sobrenome. Confira já.", agora)
+        else:
+            _anotar(r, "ajuda" if c.status == "ajuda" else "erro",
+                    "O site da companhia não deixou o robô consultar. Verifique à mão." if c.status == "ajuda"
+                    else "O robô não conseguiu ler a reserva. Verifique à mão.", agora)
+        resolvidos += 1
+    db.flush()
+    return resolvidos
+
+
+def verificar_de_novo(db: Session, e: Emissao, sentido: str, usuario=None, agora: datetime | None = None) -> str:
+    """Botão "Pedir ao robô": consulta a reserva agora, mesmo antes de o check-in abrir."""
+    from . import bilhetes
+
+    if e.status != "ativa":
+        raise ErroMVO("Esta emissão foi cancelada.")
+    if not bilhetes.tem_token(db):
+        raise ErroMVO("O robô de reservas não está configurado (Configurações → Robô de reservas).")
+    agora = agora or agora_local()
+    situacao = pedir_ao_robo(db, linha(db, e, sentido, agora), agora, usuario)
+    if situacao != "pedido":
+        raise ErroMVO(linha(db, e, sentido, agora).registro.robo_msg or "Não deu para pedir ao robô.")
+    return situacao

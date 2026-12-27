@@ -30,10 +30,10 @@ from pathlib import Path
 
 import httpx
 
-from companhias import ADAPTADORES
+from companhias import ADAPTADORES, checkin_na_tela
 from leitura import montar_reserva
 
-VERSAO = "1.0"
+VERSAO = "1.1"
 PASTA = Path(__file__).resolve().parent
 CONFIG = PASTA / "robo.json"
 PERFIL = PASTA / "perfil-chrome"      # cookies e preferências do Chrome do robô (fica só neste computador)
@@ -120,6 +120,9 @@ def consultar(contexto, pedido: dict, guardar_captura: bool = True) -> dict:
                                                   + resumo_respostas(respostas)}
         if not reserva["passageiros"]:
             reserva["passageiros"] = [{"nome": pedido["sobrenome"].upper()}]
+        aberto = checkin_na_tela(pagina)      # para a tela de Check-ins do MVO: só olha, não clica
+        if aberto is not None:
+            reserva["checkin_aberto"] = aberto
         return {"status": "pronta", "dados": reserva}
     except Exception as e:  # noqa: BLE001
         return {"status": "erro", "mensagem": f"{type(e).__name__}: {str(e)[:300]}"}

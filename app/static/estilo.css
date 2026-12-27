@@ -3940,6 +3940,8 @@ textarea.campo-contrato { resize: none; overflow: hidden; min-height: 2.6rem; li
 .etiqueta.ck-final { background: var(--azul-claro); color: var(--azul-texto); }
 .ck-quem { margin: .5rem 0 0; font-size: .9rem; overflow-wrap: anywhere; }
 .ck-feito { margin: .35rem 0 0; }
+.ck-robo { margin: .5rem 0 0; display: flex; flex-wrap: wrap; gap: .4rem; align-items: baseline; }
+.ck-robo-estado { margin: 0 0 .8rem; }
 .ck-acoes { display: flex; flex-wrap: wrap; gap: .5rem; align-items: flex-end; margin-top: .75rem; }
 .ck-acoes form { margin: 0; }
 .ck-feito-form, .ck-dispensa { display: flex; flex-wrap: wrap; gap: .5rem; align-items: flex-end; }

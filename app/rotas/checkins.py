@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session, undefer
 from ..database import get_db
 from ..models import Usuario
 from ..models_mvo import Checkin, Emissao
+from ..mvo import bilhetes
 from ..mvo import checkins as regras
 from ..mvo.contas import ErroMVO, registrar
 from ..mvo.emissoes import eh_minha, ve_todas
@@ -47,6 +48,7 @@ def lista(request: Request, ver: str = "fazer", tipo: str = "", db: Session = De
     return render(request, "mvo/checkins.html", usuario, pagina="checkins", linhas=mostrar, totais=totais, ver=ver,
                   tipo=tipo if tipo in ("final", "agencia") else "", configura=configura,
                   prazos=regras.prazos(db) if configura else None, companhias=companhias,
+                  robo=bilhetes.situacao_robo(db), tem_robo=bilhetes.companhia_da_emissao,
                   chave_cia=regras._chave_cia, padrao=regras.HORAS_PADRAO, sites=regras.SITES)
 
 
@@ -84,6 +86,22 @@ async def definir_tipo(emissao_id: int, request: Request, db: Session = Depends(
     db.commit()
     avisar(request, "Marcado como cliente final: o check-in vai até o cartão de embarque enviado." if final
            else "Marcado como agência: basta verificar a reserva e o check-in.")
+    return voltar(_volta(form))
+
+
+@rotas.post("/checkins/{emissao_id}/{sentido}/robo")
+async def pedir_ao_robo(emissao_id: int, sentido: str, request: Request, db: Session = Depends(get_db),
+                        usuario: Usuario = Depends(pode_ver)):
+    form = await request.form()
+    e = _emissao(db, emissao_id, usuario)
+    try:
+        regras.verificar_de_novo(db, e, sentido, usuario)
+    except ErroMVO as erro:
+        db.commit()        # o motivo ("faltam dados") fica anotado no voo
+        avisar(request, str(erro), "erro")
+        return voltar(_volta(form))
+    db.commit()
+    avisar(request, "Pedido ao robô: ele consulta a reserva no site da companhia e o resultado aparece aqui.")
     return voltar(_volta(form))
 
 

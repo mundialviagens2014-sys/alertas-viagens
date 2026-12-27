@@ -163,3 +163,95 @@ def test_telas(db, agencia):
         r = site.post("/checkins/prazos", data={"geral": "36", "companhia": ["GOL", ""], "horas_0": "72", "site_0": "", "horas_1": "", "site_1": ""})
         assert "Prazos salvos" in r.text and ck.prazos(db)["geral"] == 36 and ck.prazos(db)["companhias"]["gol"]["horas"] == 72
         assert "de 1 a 720" in site.post("/checkins/prazos", data={"geral": ""}).text
+
+
+def _resposta(c, partida, origem="FOR", destino="GRU", aberto=None, pax=("ANA LIMA",)):
+    dados = {"trechos": [{"tipo": "ida", "voos": [{"numero": "G31234", "origem": origem, "destino": destino, "partida": partida}]}],
+             "passageiros": [{"nome": n} for n in pax]}
+    if aberto is not None:
+        dados["checkin_aberto"] = aberto
+    return {"status": "pronta", "dados": dados}
+
+
+def test_robo_confere_a_reserva_quando_o_checkin_abre(db, agencia):
+    """Parte 2: o voo com check-in aberto entra na fila do robô de reservas e a resposta é comparada com a emissão."""
+    from app.models_mvo import ConsultaReserva
+    from app.mvo import bilhetes
+
+    ok_agencia = _emissao(db, "AGE111", date(2026, 12, 28), "09:00", agencia=agencia)
+    mudou = _emissao(db, "MUD222", date(2026, 12, 28), "10:00", cia="LATAM")
+    sumiu = _emissao(db, "SUM333", date(2026, 12, 28), "11:00", cia="Azul")
+    barrado = _emissao(db, "BAR444", date(2026, 12, 28), "12:00")
+    final = _emissao(db, "FIN555", date(2026, 12, 28), "13:00")
+    _emissao(db, "TAP666", date(2026, 12, 28), "14:00", cia="TAP Air Portugal")       # o robô não consulta
+    _emissao(db, "FEC777", date(2026, 12, 31), "09:00")                               # ainda fechado
+    assert ck.pedir_verificacoes(db, AGORA) == 0 and db.query(ConsultaReserva).count() == 0   # sem robô configurado
+    bilhetes.gerar_token(db)
+    assert ck.pedir_verificacoes(db, AGORA) == 5
+    db.commit()
+    consultas = {c.localizador: c for c in db.query(ConsultaReserva)}
+    assert set(consultas) == {"AGE111", "MUD222", "SUM333", "BAR444", "FIN555"}
+    assert (consultas["MUD222"].companhia, consultas["MUD222"].sobrenome, consultas["MUD222"].emissao_id) == ("LA", "LIMA", mudou.id)
+    assert ck.linha(db, final, "ida", AGORA).robo == ("Robô consultando a reserva", "off", "")
+    assert ck.pedir_verificacoes(db, AGORA) == 0 and ck.conferir_resultados(db, AGORA) == 0   # não pede duas vezes
+    # as respostas do robô
+    bilhetes.registrar_resultado(db, consultas["AGE111"], _resposta(consultas["AGE111"], "2026-12-28T09:00", aberto=True))
+    bilhetes.registrar_resultado(db, consultas["MUD222"], _resposta(consultas["MUD222"], "2026-12-28T12:35"))
+    bilhetes.registrar_resultado(db, consultas["SUM333"], {"status": "nao_encontrada", "mensagem": "não achou"})
+    bilhetes.registrar_resultado(db, consultas["BAR444"], {"status": "ajuda", "mensagem": "captcha"})
+    bilhetes.registrar_resultado(db, consultas["FIN555"], _resposta(consultas["FIN555"], "2026-12-28T13:00", aberto=True))
+    assert ck.conferir_resultados(db, AGORA) == 5
+    db.commit()
+    l = ck.linha(db, ok_agencia, "ida", AGORA)       # agência + reserva ok + check-in aberto no site: verificado sozinho
+    assert l.concluido and l.registro.feito_por == "Robô do MVO" and l.robo[0] == "Robô: reserva ok" and "check-in aberto no site" in l.robo[2]
+    l = ck.linha(db, mudou, "ida", AGORA)
+    assert l.fase == "agora" and l.robo[:2] == ("Robô: o voo mudou", "falha") and "sai às 12:35; na emissão está 10:00" in l.robo[2]
+    assert ck.linha(db, sumiu, "ida", AGORA).robo[:2] == ("Robô: reserva não encontrada", "falha")
+    assert ck.linha(db, barrado, "ida", AGORA).robo[:2] == ("Robô: o site pediu uma pessoa", "revisar")
+    l = ck.linha(db, final, "ida", AGORA)            # cliente final: o robô só informa, o check-in continua por fazer
+    assert l.fase == "agora" and l.robo[0] == "Robô: reserva ok" and not l.status
+    # marcar e desfazer não apaga o que o robô achou
+    ck.marcar(db, final, "ida", "feito", "Emissor A", agora=AGORA)
+    l = ck.marcar(db, final, "ida", "reabrir", "Emissor A", agora=AGORA)
+    assert l.fase == "agora" and l.robo[0] == "Robô: reserva ok" and l.registro.feito_por is None
+    # casos da comparação
+    c = consultas["FIN555"]
+    for resposta, situacao, trecho in (
+            (_resposta(c, "2026-12-29T13:00"), "mudou", "sai em 29/12 às 13:00"),
+            (_resposta(c, "2026-12-28T13:03", aberto=False), "ok", "o site ainda não mostra o check-in"),
+            (_resposta(c, "2026-12-28T13:00"), "ok", "não deu para ver no site"),
+            (_resposta(c, "2026-12-28T13:00", pax=("ANA LIMA", "PEDRO LIMA")), "revisar", "tem 2 passageiro(s) e a emissão, 1"),
+            (_resposta(c, "2026-12-28T13:00", origem="REC"), "revisar", "não achei nela o voo")):
+        assert ck._comparar(bilhetes.limpar_reserva(resposta["dados"]), ck.linha(db, final, "ida", AGORA))[0] == situacao
+        assert trecho in ck._comparar(bilhetes.limpar_reserva(resposta["dados"]), ck.linha(db, final, "ida", AGORA))[1]
+    # pedir de novo pela tela; companhia que o robô não consulta
+    assert ck.verificar_de_novo(db, final, "ida", None, AGORA) == "pedido"
+    tap = db.query(Emissao).filter_by(localizador="TAP666").one()
+    with pytest.raises(ErroMVO, match="LATAM, GOL e Azul"):
+        ck.verificar_de_novo(db, tap, "ida", None, AGORA)
+    assert ck.linha(db, tap, "ida", AGORA).robo[0] == "Robô: faltam dados para consultar"
+
+
+def test_robo_pela_api_e_pela_tela(db):
+    from app.models_mvo import ConsultaReserva
+    from app.mvo import bilhetes
+
+    daqui_a_pouco = ck.agora_local() + timedelta(hours=5)
+    e = _emissao(db, "API111", daqui_a_pouco.date(), daqui_a_pouco.strftime("%H:%M"))
+    token = bilhetes.gerar_token(db)
+    db.commit()
+    with TestClient(app) as site:
+        assert site.post("/login", data={"login": "admin", "senha": "admin123"}).status_code == 200
+        tela = site.get("/checkins").text
+        assert "robô desligado" in tela and "Pedir ao robô para conferir a reserva" in tela
+        assert "Pedido ao robô" in site.post(f"/checkins/{e.id}/ida/robo", data={"volta": "/checkins"}).text
+        robo = {"Authorization": f"Bearer {token}"}
+        pedido = site.post("/api/robo/proximo", headers=robo).json()
+        assert pedido["localizador"] == "API111" and pedido["companhia"] == "G3"
+        partida = daqui_a_pouco.strftime("%Y-%m-%dT%H:%M")
+        r = site.post(f"/api/robo/consultas/{pedido['id']}", headers=robo, json=_resposta(None, partida, aberto=True))
+        assert r.json() == {"ok": True, "status": "pronta"}
+        tela = site.get("/checkins").text
+        assert "Robô: reserva ok" in tela and "check-in aberto no site" in tela and "Pedir ao robô de novo" in tela and "fazer agora" in tela
+    db.expire_all()
+    assert db.query(Checkin).filter_by(emissao_id=e.id).one().robo == "ok" and db.query(ConsultaReserva).count() == 1

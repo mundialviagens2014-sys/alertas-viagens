@@ -29,6 +29,12 @@
   </div>
 </div>
 
+<p class="ck-robo-estado pequeno muted">
+  {% if not robo.configurado %}Robô de reservas não configurado: a conferência é só manual. Para ligar, Configurações → Robô de reservas.
+  {% elif robo.online %}<span class="etiqueta ok">robô ligado</span> Quando o check-in de um voo LATAM, GOL ou Azul abre, o robô consulta a reserva no site e anota aqui o que achou. Ele não faz o check-in.
+  {% else %}<span class="etiqueta revisar">robô desligado</span> Os pedidos ficam na fila até o robô voltar{% if robo.visto_em %} (última notícia: {{ robo.visto_em.strftime('%d/%m às %H:%M') }}){% endif %}.{% endif %}
+</p>
+
 {% if linhas %}
 <div class="ck-lista">
   {% for l in linhas %}{% set e = l.emissao %}{% set r = l.registro %}{% set rotulo, cor = l.etiqueta %}
@@ -50,6 +56,9 @@
       <span class="muted">· {% if e.agencia %}{{ e.agencia.nome }}{% if e.agente %} ({{ e.agente }}){% endif %}{% else %}{{ e.cliente_nome or "cliente não informado" }}{% endif %}
       · <a href="/emissoes/{{ e.id }}">emissão {{ e.id }}</a>{% if e.emissor_nome %} · emitiu: {{ e.emissor_nome }}{% endif %}</span>
     </p>
+    {% if l.robo %}{% set robo_rotulo, robo_cor, robo_msg = l.robo %}
+    <p class="ck-robo"><span class="etiqueta {{ robo_cor }}">{{ robo_rotulo }}</span> <span class="pequeno">{{ robo_msg }}{% if r.robo_em and r.robo != "pedido" %} <span class="muted">({{ r.robo_em.strftime('%d/%m às %H:%M') }})</span>{% endif %}</span></p>
+    {% endif %}
     {% if r and r.status %}
     <p class="ck-feito muted pequeno">{{ {"verificado": "Verificado", "feito": "Check-in feito", "enviado": "Check-in feito", "dispensado": "Marcado como não precisa"}[r.status] }} por {{ r.feito_por }}{% if r.feito_em %} em {{ r.feito_em.strftime('%d/%m às %H:%M') }}{% endif %}{% if r.status == "enviado" %} · cartão enviado por {{ r.enviado_por }} em {{ r.enviado_em.strftime('%d/%m às %H:%M') }}{% endif %}{% if r.observacao %} · {{ r.observacao }}{% endif %}</p>
     {% endif %}
@@ -90,6 +99,10 @@
           <form method="post" action="/checkins/{{ e.id }}/tipo"><input type="hidden" name="volta" value="{{ aqui }}">
             <input type="hidden" name="tipo" value="{{ 'agencia' if l.final else 'final' }}">
             <button class="btn pequeno">{{ "É de agência (só verificar)" if l.final else "É cliente final (fazer e mandar)" }}</button></form>
+          {% if robo.configurado and tem_robo(e) and not (r and r.robo == "pedido") and l.fase != "partiu" %}
+          <form method="post" action="/checkins/{{ e.id }}/{{ l.sentido }}/robo"><input type="hidden" name="volta" value="{{ aqui }}">
+            <button class="btn pequeno">{{ "Pedir ao robô de novo" if r and r.robo else "Pedir ao robô para conferir a reserva" }}</button></form>
+          {% endif %}
           {% if r and r.status %}
           <form method="post" action="/checkins/{{ e.id }}/{{ l.sentido }}" data-confirmar="Voltar este voo para a lista por fazer?"><input type="hidden" name="volta" value="{{ aqui }}"><input type="hidden" name="acao" value="reabrir">
             <button class="btn pequeno">Desfazer a marcação</button></form>

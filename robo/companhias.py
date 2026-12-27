@@ -39,6 +39,33 @@ def verificacao_na_tela(pagina) -> bool:
     return False
 
 
+SINAIS_CHECKIN_FECHADO = ("check-in indisponível", "check-in não disponível", "check-in ainda não", "check-in abre",
+                          "check-in estará disponível", "check-in disponível a partir", "check-in encerrado")
+
+
+def checkin_na_tela(pagina) -> bool | None:
+    """True: a reserva mostra um botão ou link de check-in que dá para clicar. False: a página diz que o check-in
+    ainda não abriu (ou já fechou). None: não deu para saber. Só olha: não clica em nada."""
+    try:
+        texto = pagina.inner_text("body", timeout=3000).lower()
+    except Exception:  # noqa: BLE001
+        return None
+    try:   # o menu do site sempre tem "Check-in": só vale botão ou link fora do cabeçalho, do menu e do rodapé
+        if pagina.evaluate("""() => [...document.querySelectorAll('button, a, [role=button]')].some((el) => {
+            if (!/check[\\s-]?in/i.test(el.innerText || el.getAttribute('aria-label') || '')) return false;
+            if (el.closest('header, nav, footer, [role=navigation], [role=banner], [role=contentinfo]')) return false;
+            if (el.disabled || el.getAttribute('aria-disabled') === 'true') return false;
+            const r = el.getBoundingClientRect();
+            return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden';
+        })"""):
+            return True
+    except Exception:  # noqa: BLE001
+        pass
+    if any(s in texto for s in SINAIS_CHECKIN_FECHADO):
+        return False
+    return None
+
+
 def nao_encontrada(pagina) -> bool:
     try:
         texto = pagina.inner_text("body", timeout=3000).lower()

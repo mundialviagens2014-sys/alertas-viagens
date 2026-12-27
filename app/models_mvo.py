@@ -309,7 +309,13 @@ class Checkin(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     emissao_id: Mapped[int] = mapped_column(ForeignKey("emissoes.id", ondelete="CASCADE"), index=True)
     sentido: Mapped[str] = mapped_column(String(5))                 # ida | volta
-    status: Mapped[str] = mapped_column(String(12), index=True)     # verificado | feito | enviado | dispensado
+    # "" (só o robô passou por aqui, ninguém marcou nada) | verificado | feito | enviado | dispensado
+    status: Mapped[str] = mapped_column(String(12), index=True, default="")
+    # verificação pelo robô de reservas (parte 2): ver ROBO_CHECKIN em app/mvo/checkins.py
+    consulta_id: Mapped[int | None] = mapped_column(Integer, index=True)
+    robo: Mapped[str | None] = mapped_column(String(15), index=True)
+    robo_msg: Mapped[str | None] = mapped_column(String(300))
+    robo_em: Mapped[datetime | None] = mapped_column(DateTime)
     observacao: Mapped[str | None] = mapped_column(String(300))
     feito_por: Mapped[str | None] = mapped_column(String(120))      # quem verificou ou fez o check-in
     feito_em: Mapped[datetime | None] = mapped_column(DateTime)
