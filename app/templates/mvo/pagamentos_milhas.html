@@ -2,7 +2,7 @@
 {% block titulo %}Milhas a pagar{% endblock %}
 {% block conteudo %}
 {% macro para_quem(p) %}{% if p.tipo == "comissao" %}<b>Oktoplus</b><div class="muted pequeno">comissão · negociação nº {{ p.negociacao_id }}</div>{% else %}<a href="/negociacoes/{{ p.negociacao_id }}"><b>{{ p.negociacao.vendedor_nome or "Vendedor" }}</b></a>{% if p.negociacao.chave_pix %}<div class="muted pequeno">PIX: {{ p.negociacao.chave_pix }} <button class="btn mini" type="button" data-copiar="{{ p.negociacao.chave_pix }}">Copiar</button></div>{% endif %}{% endif %}{% endmacro %}
-{% macro referente(p) %}{% if p.tipo == "comissao" %}Comissão sobre {{ p.negociacao.pontos|pontos }} milhas de {{ p.negociacao.programa }} ({{ p.negociacao.vendedor_nome }}){% elif p.lancamento_id %}{{ p.pontos|pontos }} milhas usadas de {{ p.negociacao.programa }}{% if p.emissao_id %} · <a href="/emissoes/{{ p.emissao_id }}">emissão</a>{% endif %}{% else %}Antecipado: {{ p.pontos|pontos }} milhas de {{ p.negociacao.programa }}{% endif %}{% endmacro %}
+{% macro referente(p) %}{% if p.tipo == "comissao" %}Comissão sobre {{ p.negociacao.pontos|pontos }} milhas de {{ p.negociacao.programa }} ({{ p.negociacao.vendedor_nome }}){% elif p.excedente %}<span class="etiqueta revisar">{{ p.pontos|pontos }} milhas a mais</span> usadas além das {{ p.negociacao.pontos|pontos }} negociadas de {{ p.negociacao.programa }} · proporcional: {{ (p.negociacao.por_ponto * 1000)|dinheiro }}/mil{% if p.emissao_id %} · <a href="/emissoes/{{ p.emissao_id }}">emissão</a>{% endif %}{% elif p.lancamento_id %}{{ p.pontos|pontos }} milhas usadas de {{ p.negociacao.programa }}{% if p.emissao_id %} · <a href="/emissoes/{{ p.emissao_id }}">emissão</a>{% endif %}{% else %}Antecipado: {{ p.pontos|pontos }} milhas de {{ p.negociacao.programa }}{% endif %}{% endmacro %}
 <div class="topo">
   <div>
     <h1>Milhas a pagar</h1>
@@ -141,6 +141,7 @@
           {% for chave in b.chaves_pix %}<div class="muted pequeno">PIX: {{ chave }} <button class="btn mini" type="button" data-copiar="{{ chave }}">Copiar</button></div>{% endfor %}
           {% if b.chaves_pix|length > 1 %}<div class="pequeno menos">Atenção: as negociações deste bloco têm chaves PIX diferentes. Confira com a pessoa antes de pagar.</div>{% endif %}</td>
         <td data-rotulo="Referente a"><b>{{ b.programa }}</b> · {{ b.contas|length }} contas{% if not b.oktoplus and b.negociacoes > 1 %} de {{ b.negociacoes }} negociações{% endif %}
+          {% set extras = b.contas|selectattr("excedente")|list %}{% if extras %}<div class="pequeno"><span class="etiqueta revisar">{{ extras|sum(attribute="pontos")|pontos }} milhas a mais</span> que o negociado: {{ extras|sum(attribute="valor")|dinheiro }} deste total</div>{% endif %}
           <div><button class="btn mini" type="button" data-abrir-bloco aria-expanded="false">Ver as {{ b.contas|length }} contas</button></div></td>
         <td class="num" data-rotulo="Valor"><b>{{ b.total|dinheiro }}</b></td>
       </tr>

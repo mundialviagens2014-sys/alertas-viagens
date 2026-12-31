@@ -26,9 +26,15 @@ def preparar_mvo(db: Session) -> None:
     migrar_precos_antigos(db)
     # programas de pontos de banco (Livelo, Esfera) contam em pontos, não em milhas
     # negociações de milhas concluídas antes das contas a pagar: cria as que faltam
-    from .pagamentos_milhas import garantir
+    from .pagamentos_milhas import acertar_excedentes, garantir
 
     garantir(db)
+    try:   # milhas usadas a mais que o negociado, desde 01/12/2026: gera as contas proporcionais (uma vez só)
+        with db.begin_nested():
+            acertar_excedentes(db)
+    except Exception:  # noqa: BLE001  o sistema não pode deixar de subir por causa deste acerto
+        import logging
+        logging.getLogger(__name__).exception("Milhas a pagar: o acerto dos excedentes de dezembro falhou")
     for prog in db.scalars(select(ProgramaMilhas).where(ProgramaMilhas.nome.in_(PROGRAMAS_PONTOS))):
         if prog.unidade in (None, "Milhas"):
             prog.unidade = "Pontos"

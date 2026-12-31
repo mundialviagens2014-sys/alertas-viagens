@@ -1385,6 +1385,10 @@ class UsoNegociacao(Base):
     emissao_id: Mapped[int | None] = mapped_column(Integer, index=True)
     pontos: Mapped[int] = mapped_column(Integer)
     data_uso: Mapped[date] = mapped_column(Date)
+    # milhas a mais (31/12/2026): pontos deste uso além do negociado E além do saldo que a conta tinha. Não entram
+    # em `pontos`. `compra_id`: a entrada que o MVO lançou sozinho para a conta não ficar negativa.
+    excedente: Mapped[int] = mapped_column(Integer, default=0)
+    compra_id: Mapped[int | None] = mapped_column(Integer)
 
 
 class ComprovanteMilhas(Base):
@@ -1423,6 +1427,8 @@ class PagamentoMilhas(Base):
     status: Mapped[str] = mapped_column(String(10), default="pendente", index=True)  # ver STATUS_PAGAMENTO_MILHAS
     lancamento_id: Mapped[int | None] = mapped_column(Integer, index=True)  # o uso que gerou (após utilização)
     emissao_id: Mapped[int | None] = mapped_column(Integer, index=True)
+    # conta das milhas usadas A MAIS que o negociado, pelo mesmo milheiro (não conta nos pontos da negociação)
+    excedente: Mapped[bool] = mapped_column(Boolean, default=False)
     comprovante_id: Mapped[int | None] = mapped_column(ForeignKey("comprovantes_milhas.id", ondelete="SET NULL"), index=True)
     pago_em: Mapped[date | None] = mapped_column(Date)
     pago_por: Mapped[str | None] = mapped_column(String(120))

@@ -39,6 +39,9 @@ from .dias_uteis import proximo_dia_util, somar_dias_corridos, somar_dias_uteis
 # ou serviço. Expiração não é uso: é prejuízo (no após utilização, só a comissão e a consulta).
 USOS = ("emissao", "transferencia_saida", "resgate")
 COBRE = ("pendente", "conferir", "pago")               # contas que não foram canceladas
+# Milhas usadas a mais que o negociado geram conta a pagar proporcional para os usos a partir desta data (decisão do
+# dono em 31/12/2026: "vamos acertar os casos deste mês"). Antes disso, o que passava do negociado não era cobrado.
+EXCEDENTE_DESDE = date(2026, 12, 1)
 DIAS_ALERTA_VALIDADE = 60
 
 
@@ -101,6 +104,27 @@ def garantir(db: Session) -> None:
                 lote.registrado_em = n.concluida_em.date()
 
 
+def acertar_excedentes(db: Session) -> int:
+    """Uma vez só, ao subir esta versão: refaz as contas que tiveram uso desde EXCEDENTE_DESDE, para as milhas usadas
+    a mais que o negociado ganharem a conta a pagar proporcional. Devolve quantas contas a pagar novas surgiram."""
+    from ..servicos import gravar_estado, ler_estado
+
+    chave = f"milhas:excedente-desde-{EXCEDENTE_DESDE.isoformat()}"
+    if ler_estado(db, chave):
+        return 0
+    antes = db.scalar(select(func.count(PagamentoMilhas.id)).where(PagamentoMilhas.excedente.is_(True))) or 0
+    ids = set(db.scalars(select(Lancamento.conta_id).where(Lancamento.status == "ativo", Lancamento.tipo.in_(USOS),
+                                                           Lancamento.data_efetivacao >= EXCEDENTE_DESDE).distinct()))
+    com_negociacao = set(db.scalars(select(NegociacaoMilhas.conta_id).where(NegociacaoMilhas.status == "concluida",
+                                                                            NegociacaoMilhas.conta_id.is_not(None))))
+    for conta_id in sorted(ids & com_negociacao):
+        if (conta := db.get(ContaPrograma, conta_id)) is not None:
+            sincronizar_conta(db, conta)
+    gravar_estado(db, chave, "feito")
+    db.flush()
+    return (db.scalar(select(func.count(PagamentoMilhas.id)).where(PagamentoMilhas.excedente.is_(True))) or 0) - antes
+
+
 # ---------------------------------------------------------------- usos: a emissão abate da negociação mais antiga
 
 
@@ -117,6 +141,8 @@ def sincronizar_conta(db: Session, conta: ContaPrograma) -> None:
                        .order_by(Lancamento.data_efetivacao, Lancamento.id)).all()
     restante = {n.id: n.capacidade for n in negs}
     desejado: dict[tuple[int, int], tuple[int, Lancamento]] = {}
+    a_mais = _usado_alem_do_saldo(db, conta)
+    extras: dict[tuple[int, int], int] = {}
     for l in lancs:
         falta = -l.pontos
         for n in negs:
@@ -128,25 +154,140 @@ def sincronizar_conta(db: Session, conta: ContaPrograma) -> None:
             desejado[(n.id, l.id)] = (usa, l)
             restante[n.id] -= usa
             falta -= usa
+        # milhas a mais: o que passou do negociado E do saldo da conta entra na negociação mais recente, pelo
+        # milheiro dela (o que saiu de pontos que a conta já tinha por outro caminho não é devido a ninguém)
+        extra = min(falta, a_mais.get(l.id, 0))
+        if extra > 0:
+            valem = [n for n in negs if n.concluida_em and n.concluida_em.date() <= l.data_efetivacao]
+            if valem:
+                chave = (valem[-1].id, l.id)
+                extras[chave] = extra
+                desejado.setdefault(chave, (0, l))
     ids = [n.id for n in negs]
     atuais = {(u.negociacao_id, u.lancamento_id): u
               for u in db.scalars(select(UsoNegociacao).where(UsoNegociacao.negociacao_id.in_(ids)))}
+    sobrando: list[int] = []          # entradas automáticas de milhas a mais que perderam o motivo
     for chave, uso in atuais.items():
         if chave not in desejado:
+            if uso.compra_id:
+                sobrando.append(uso.compra_id)
             db.delete(uso)
     for chave, (pontos, l) in desejado.items():
-        uso = atuais.get(chave)
+        uso, extra = atuais.get(chave), extras.get(chave, 0)
         if uso is None:
             db.add(UsoNegociacao(negociacao_id=chave[0], lancamento_id=l.id, emissao_id=l.emissao_id, pontos=pontos,
-                                 data_uso=l.data_efetivacao))
-        elif uso.pontos != pontos or uso.data_uso != l.data_efetivacao:
+                                 data_uso=l.data_efetivacao, excedente=extra))
+            continue
+        if uso.pontos != pontos or uso.data_uso != l.data_efetivacao:
             uso.pontos, uso.data_uso, uso.emissao_id = pontos, l.data_efetivacao, l.emissao_id
+        if (uso.excedente or 0) != extra:
+            if uso.compra_id and extra < (uso.excedente or 0):     # diminuiu: a entrada automática é refeita
+                sobrando.append(uso.compra_id)
+                uso.compra_id = None
+            uso.excedente = extra
     db.flush()
     for n in negs:
         if n.apos_uso:
             _acertar_pagamentos(db, n)
         else:
             _vencimento_do_antecipado(db, n)
+        _acertar_excedente(db, n)
+    _acertar_saldo_das_milhas_a_mais(db, conta, sobrando)
+
+
+def _usado_alem_do_saldo(db: Session, conta: ContaPrograma) -> dict[int, int]:
+    """Para cada uso desde EXCEDENTE_DESDE: quantos pontos ele tirou ALÉM do saldo que a conta tinha naquele momento
+    (a parte que deixou a conta negativa). {id do lançamento: pontos}. A entrada lançada depois para acertar o saldo
+    (à mão ou pelo MVO) não desfaz isso: o uso continua tendo sido maior do que havia."""
+    saldo, saida = 0, {}
+    for l in db.scalars(select(Lancamento).where(Lancamento.conta_id == conta.id, Lancamento.status == "ativo")
+                        .order_by(Lancamento.data_efetivacao, Lancamento.id)):
+        antes = saldo
+        saldo += l.pontos or 0
+        if l.tipo in USOS and l.data_efetivacao >= EXCEDENTE_DESDE and saldo < 0:
+            passou = min(max(-saldo - max(-antes, 0), 0), -(l.pontos or 0))   # só o que ESTE uso deixou negativo
+            if passou > 0:
+                saida[l.id] = passou
+    return saida
+
+
+def _acertar_excedente(db: Session, n: NegociacaoMilhas) -> None:
+    """Milhas usadas a mais que o negociado: cada uso com excedente tem uma conta a pagar própria, proporcional
+    (pontos × o R$ por ponto da negociação). Vale para antecipado e para após utilização. Uso desfeito ou menor:
+    a conta ainda não paga é cancelada ou reduzida; a paga fica."""
+    usos = db.scalars(select(UsoNegociacao).where(UsoNegociacao.negociacao_id == n.id)).all()
+    querido = {u.lancamento_id: u for u in usos if (u.excedente or 0) > 0}
+    pags = db.scalars(select(PagamentoMilhas).where(
+        PagamentoMilhas.negociacao_id == n.id, PagamentoMilhas.tipo == "vendedor",
+        PagamentoMilhas.excedente.is_(True), PagamentoMilhas.status.in_(COBRE))
+        .order_by(PagamentoMilhas.id)).all()
+    por_lanc: dict[int, list[PagamentoMilhas]] = {}
+    for p in pags:
+        por_lanc.setdefault(p.lancamento_id, []).append(p)
+    for lanc_id in set(por_lanc) | set(querido):
+        u = querido.get(lanc_id)
+        devido, feitos = (u.excedente if u else 0), por_lanc.get(lanc_id, [])
+        coberto = sum(p.pontos for p in feitos)
+        if devido > coberto:
+            pontos = devido - coberto
+            db.add(PagamentoMilhas(negociacao_id=n.id, tipo="vendedor", excedente=True, pontos=pontos,
+                                   valor=round(pontos * n.por_ponto, 2), vencimento=somar_dias_uteis(u.data_uso, 1),
+                                   lancamento_id=lanc_id, emissao_id=u.emissao_id))
+        elif coberto > devido:
+            sobra = coberto - devido
+            for p in reversed([p for p in feitos if p.status == "pendente"]):
+                if sobra <= 0:
+                    break
+                if p.pontos <= sobra:
+                    sobra -= p.pontos
+                    p.status = "cancelado"
+                else:
+                    p.pontos -= sobra
+                    p.valor = round(p.pontos * n.por_ponto, 2)
+                    sobra = 0
+    db.flush()
+
+
+_ACERTANDO_SALDO: set[int] = set()      # contas com a entrada automática em andamento (o recálculo chama de volta)
+
+
+def _acertar_saldo_das_milhas_a_mais(db: Session, conta: ContaPrograma, sobrando: list[int]) -> None:
+    """A conta que ficou negativa por milhas usadas a mais recebe sozinha a entrada dessas milhas, pelo milheiro da
+    negociação (antes alguém lançava uma compra à mão). Se o saldo já foi acertado, nada é lançado. A entrada
+    automática de um uso desfeito é cancelada."""
+    from .contas import cancelar_lancamento, lancar
+
+    if conta.id in _ACERTANDO_SALDO:
+        return
+    _ACERTANDO_SALDO.add(conta.id)
+    try:
+        for compra_id in sobrando:
+            compra = db.get(Lancamento, compra_id)
+            if compra is not None and compra.status == "ativo":
+                cancelar_lancamento(db, compra)
+                recalcular = True
+            else:
+                recalcular = False
+            if recalcular:
+                from .contas import recalcular_conta
+                recalcular_conta(db, conta)
+        usos = db.scalars(select(UsoNegociacao).join(NegociacaoMilhas, NegociacaoMilhas.id == UsoNegociacao.negociacao_id)
+                          .where(NegociacaoMilhas.conta_id == conta.id, UsoNegociacao.excedente > 0,
+                                 UsoNegociacao.compra_id.is_(None))
+                          .order_by(UsoNegociacao.data_uso, UsoNegociacao.id)).all()
+        for u in usos:
+            falta = -(conta.saldo or 0)
+            if falta <= 0:
+                break
+            n = db.get(NegociacaoMilhas, u.negociacao_id)
+            pontos = min(u.excedente, falta)
+            compra = lancar(db, conta, "compra", pontos, valor=round(pontos * n.por_ponto, 2), data_efetivacao=u.data_uso,
+                            observacao=f"Milhas usadas a mais que o negociado (negociação nº {n.id}): entrada automática",
+                            usuario="MVO")
+            u.compra_id = compra.id
+        db.flush()
+    finally:
+        _ACERTANDO_SALDO.discard(conta.id)
 
 
 def _vencimento_do_antecipado(db: Session, n: NegociacaoMilhas) -> None:
@@ -157,7 +298,8 @@ def _vencimento_do_antecipado(db: Session, n: NegociacaoMilhas) -> None:
     devido = min(prazo, primeiro) if primeiro else prazo
     for p in db.scalars(select(PagamentoMilhas).where(
             PagamentoMilhas.negociacao_id == n.id, PagamentoMilhas.tipo == "vendedor",
-            PagamentoMilhas.status == "pendente", PagamentoMilhas.lancamento_id.is_(None))):
+            PagamentoMilhas.status == "pendente", PagamentoMilhas.lancamento_id.is_(None),
+            PagamentoMilhas.excedente.is_not(True))):
         if p.vencimento != devido:
             p.vencimento = devido
     db.flush()
@@ -183,6 +325,7 @@ def _acertar_pagamentos(db: Session, n: NegociacaoMilhas) -> None:
                       .order_by(UsoNegociacao.data_uso, UsoNegociacao.id)).all()
     pags = db.scalars(select(PagamentoMilhas).where(PagamentoMilhas.negociacao_id == n.id,
                                                     PagamentoMilhas.tipo == "vendedor",
+                                                    PagamentoMilhas.excedente.is_not(True),
                                                     PagamentoMilhas.status.in_(COBRE))).all()
     usados = max(sum(u.pontos for u in usos) + (n.uso_ajuste or 0), 0)
     cobertos = sum(p.pontos for p in pags)
@@ -246,6 +389,7 @@ class Situacao:
     usos: list = field(default_factory=list)
     retiravel: int = 0           # o que dá para retirar por ajuste (não usado)
     retiravel_sem_devolucao: int = 0
+    a_mais: int = 0              # milhas usadas além do negociado (pagas à parte, pelo mesmo milheiro)
 
 
 def situacao(db: Session, n: NegociacaoMilhas) -> Situacao:
@@ -255,7 +399,8 @@ def situacao(db: Session, n: NegociacaoMilhas) -> Situacao:
     s.pagamentos = db.scalars(select(PagamentoMilhas).where(PagamentoMilhas.negociacao_id == n.id)
                               .order_by(PagamentoMilhas.vencimento, PagamentoMilhas.id)).all()
     s.usados = max(sum(u.pontos for u in s.usos) + (n.uso_ajuste or 0), 0)
-    vendedor = [p for p in s.pagamentos if p.tipo == "vendedor"]
+    vendedor = [p for p in s.pagamentos if p.tipo == "vendedor" and not p.excedente]   # as do negociado
+    s.a_mais = sum(u.excedente or 0 for u in s.usos)
     s.pago = round(sum(p.valor for p in s.pagamentos if p.status == "pago"), 2)
     s.a_pagar = round(sum(p.valor for p in s.pagamentos if p.status == "pendente"), 2)
     s.em_conferencia = round(sum(p.valor for p in s.pagamentos if p.status == "conferir"), 2)
@@ -516,6 +661,7 @@ def _aplicar_ajuste(db: Session, n: NegociacaoMilhas, aj: AjusteNegociacao, usua
     elif not n.apos_uso:   # antecipado ainda não pago: a conta diminui junto
         for p in db.scalars(select(PagamentoMilhas).where(PagamentoMilhas.negociacao_id == n.id,
                                                           PagamentoMilhas.tipo == "vendedor",
+                                                          PagamentoMilhas.excedente.is_not(True),
                                                           PagamentoMilhas.status == "pendente")):
             p.pontos, p.valor = n.capacidade, round(n.capacidade * n.por_ponto, 2)
             if p.pontos <= 0:

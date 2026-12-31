@@ -56,6 +56,7 @@
     {% if sit.em_conferencia %}<div><span>aguardando o Administrador</span><b>{{ sit.em_conferencia|dinheiro }}</b></div>{% endif %}
     {% if n.apos_uso %}<div><span>pode virar conta, se usar tudo</span><b>{{ sit.futuro|dinheiro }}</b></div>{% endif %}
   </div>
+  {% if sit.a_mais %}<p class="pequeno"><b>{{ sit.a_mais|pontos }} milhas usadas a mais que o negociado:</b> cada uso a mais gera uma conta à parte, proporcional ({{ (n.por_ponto * 1000)|dinheiro }} o milheiro).</p>{% endif %}
   {% if sit.credito_pontos %}<p class="pequeno"><b>Crédito de {{ sit.credito_pontos|pontos }} milhas:</b> já foram pagas e voltaram para a conta (emissão cancelada). O próximo uso consome esse crédito antes de gerar conta nova.</p>{% endif %}
   {% if sit.pagamentos %}
   <div class="rolagem">
@@ -65,7 +66,7 @@
     {% for p in sit.pagamentos %}
       <tr style="{{ 'opacity:.55' if p.status == 'cancelado' }}">
         <td class="pequeno">{{ p.vencimento|data }}</td>
-        <td class="pequeno">{% if p.tipo == "comissao" %}Comissão da Oktoplus{% elif p.valor < 0 %}Devolução do vendedor (ajuste){% elif p.lancamento_id %}Uso{% if p.emissao_id %} · <a href="/emissoes/{{ p.emissao_id }}">emissão</a>{% endif %}{% else %}Antecipado{% endif %}</td>
+        <td class="pequeno">{% if p.tipo == "comissao" %}Comissão da Oktoplus{% elif p.valor < 0 %}Devolução do vendedor (ajuste){% elif p.excedente %}<b>Milhas a mais que o negociado</b>{% if p.emissao_id %} · <a href="/emissoes/{{ p.emissao_id }}">emissão</a>{% endif %}{% elif p.lancamento_id %}Uso{% if p.emissao_id %} · <a href="/emissoes/{{ p.emissao_id }}">emissão</a>{% endif %}{% else %}Antecipado{% endif %}</td>
         <td class="num">{{ p.pontos|pontos if p.pontos else "—" }}</td>
         <td class="num">{{ p.valor|dinheiro }}</td>
         <td><span class="etiqueta {{ {'pendente': 'revisar', 'conferir': 'revisar', 'pago': 'ok', 'cancelado': 'off'}[p.status] }}">{{ {'pendente': 'a pagar', 'conferir': 'aguardando o Administrador', 'pago': 'pago', 'cancelado': 'cancelada'}[p.status] }}</span>

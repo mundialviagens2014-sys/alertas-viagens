@@ -519,3 +519,74 @@ def test_blocos_por_pessoa_e_programa(db, monkeypatch):
         assert 'data-bloco="oktoplus"' in tela and "data-marcar-bloco" in tela and "Ver as 2 contas" in tela and "R$ 47,50" in tela
         assert tela.count('class="pm-bloco pm-varias"') == 1 and tela.count('class="pm-bloco "') == 1      # Oktoplus e a da Smiles
         assert "um PIX e um comprovante por bloco" in tela and 'id="pm-baixa"' in tela and "pm-presa" in tela
+
+
+def _saldo(db, n):
+    db.flush()
+    db.refresh(n.conta)
+    return n.conta.saldo
+
+
+def test_milhas_usadas_a_mais_que_o_negociado(db):
+    """31/12/2026: usar mais que o negociado gera conta proporcional (mesmo milheiro), marcada como milhas a mais,
+    e a conta não fica negativa: o MVO lança a entrada das milhas a mais. O caso do dono: 37.000 por R$ 828,80."""
+    n = _neg(db, "uso_curto", pontos=37_000, valor=828.80)
+    lancar(db, n.conta, "emissao", 11_742)
+    segundo = lancar(db, n.conta, "emissao", 25_780)                   # 522 a mais
+    db.flush()
+    normais = [p for p in _contas(db, n) if not p.excedente]
+    (extra,) = [p for p in _contas(db, n) if p.excedente]
+    assert [(p.pontos, p.valor) for p in normais] == [(11_742, 263.02), (25_258, 565.78)]
+    assert (extra.pontos, extra.valor, extra.lancamento_id, extra.vencimento) == (522, 11.69, segundo.id, somar_dias_uteis(HOJE, 1))
+    s = pm.situacao(db, n)
+    assert (s.usados, s.a_mais, s.a_pagar, s.a_usar, s.futuro) == (37_000, 522, 840.49, 0, 0.0)
+    # o saldo não fica negativo: entrou sozinha a compra das 522, pelo milheiro da negociação
+    assert _saldo(db, n) == 0
+    (uso,) = [u for u in s.usos if u.excedente]
+    entrada = db.get(type(segundo), uso.compra_id)
+    assert (entrada.tipo, entrada.pontos, entrada.valor, entrada.usuario) == ("compra", 522, 11.69, "MVO")
+    lancar(db, n.conta, "bonus", 10)                                    # recalcular de novo não repete nada
+    assert len(_contas(db, n)) == 3 and _saldo(db, n) == 10
+    # um bloco só em Milhas a pagar, com as milhas a mais indicadas
+    (bloco,) = pm.blocos(_contas(db, n))
+    assert bloco.total == 840.49 and sum(p.pontos for p in bloco.contas if p.excedente) == 522
+    # o uso a mais foi desfeito: a conta do excedente e a entrada automática saem
+    cancelar_lancamento(db, segundo)
+    db.flush()
+    assert [p.excedente for p in _contas(db, n)] == [False] and db.get(type(segundo), entrada.id).status == "cancelado"
+    assert _saldo(db, n) == 37_000 - 11_742 + 10
+    # paga, e o uso encolhe: a conta paga fica como está
+    terceiro = lancar(db, n.conta, "emissao", 25_300)                   # sobravam 25.268: 32 a mais
+    db.flush()
+    (extra,) = [p for p in _contas(db, n) if p.excedente]
+    assert (extra.pontos, extra.valor) == (32, 0.72) and _saldo(db, n) == 0 and terceiro.id == extra.lancamento_id
+
+
+def test_milhas_a_mais_casos_que_nao_geram_conta(db):
+    # a conta já tinha pontos de outro caminho: usar além do negociado sem ficar negativa não é devido a ninguém
+    n = _neg(db, "uso_curto", pontos=10_000, valor=200.0)
+    lancar(db, n.conta, "bonus", 5_000)
+    lancar(db, n.conta, "emissao", 12_000)
+    db.flush()
+    assert [(p.pontos, p.excedente) for p in _contas(db, n)] == [(10_000, False)] and pm.situacao(db, n).a_mais == 0
+    lancar(db, n.conta, "emissao", 4_000)                               # agora passou do saldo em 1.000
+    db.flush()
+    assert [(p.pontos, p.valor) for p in _contas(db, n) if p.excedente] == [(1_000, 20.0)] and _saldo(db, n) == 0
+    # uso antigo (antes de 01/12/2026) continua como era: não gera conta do excedente
+    velho = _neg(db, "uso_curto", pontos=10_000, valor=200.0, cpf="11144477735")
+    velho.concluida_em = velho.concluida_em - timedelta(days=90)
+    lancar(db, velho.conta, "emissao", 10_500, data_efetivacao=date(2026, 11, 20))
+    db.flush()
+    assert [(p.pontos, p.excedente) for p in _contas(db, velho)] == [(10_000, False)] and _saldo(db, velho) == -500
+    # quem já acertou o saldo à mão (o caso do dono): a conta nasce, a entrada automática não
+    manual = _neg(db, "antecipado", pontos=10_000, valor=200.0, cpf="39053344705")
+    assert pm.EXCEDENTE_DESDE <= HOJE
+    saida = lancar(db, manual.conta, "emissao", 10_300, recalcular=False)
+    lancar(db, manual.conta, "compra", 300, valor=7.0)                  # lançado pela pessoa, depois do uso
+    db.flush()
+    (antecipado, extra) = sorted(_contas(db, manual), key=lambda p: p.excedente)
+    assert (antecipado.pontos, antecipado.valor, extra.pontos, extra.valor) == (10_000, 200.0, 300, 6.0)
+    assert extra.lancamento_id == saida.id and _saldo(db, manual) == 0
+    assert db.query(type(saida)).filter_by(conta_id=manual.conta_id, tipo="compra", usuario="MVO").count() == 0
+    # o acerto de dezembro roda uma vez só
+    assert pm.acertar_excedentes(db) == 0 and pm.acertar_excedentes(db) == 0
