@@ -265,15 +265,12 @@ async def salvar(nid: int, request: Request, db: Session = Depends(get_db), usua
 
 @rotas.post("/negociacoes/{nid:int}/excluir")
 def excluir(nid: int, request: Request, db: Session = Depends(get_db), usuario: Usuario = Depends(pode)):
+    """Negociação não se apaga mais (31/12/2026), nem a que não foi concluída. A rota só explica."""
+    from ..mvo.exclusoes import NAO_EXCLUI
+
     n = _negociacao(db, nid)
-    if n.status == "concluida":
-        avisar(request, "Negociação concluída não se exclui: as milhas já entraram no estoque.", "erro")
-        return voltar(f"/negociacoes/{n.id}")
-    registrar(db, usuario, "negociacao", f"negociacao:{n.id}", f"Excluiu a negociação nº {n.id}", ip_de(request))
-    db.delete(n)
-    db.commit()
-    avisar(request, "Negociação excluída.")
-    return voltar("/negociacoes")
+    avisar(request, NAO_EXCLUI["negociacao"], "erro")
+    return voltar(f"/negociacoes/{n.id}")
 
 
 # ---------------------------------------------------------------- print da Oktoplus

@@ -234,11 +234,7 @@
   </aside>
   </div>
 </form>
-{% if n.id and not fechada %}
-<form method="post" action="/negociacoes/{{ n.id }}/excluir" onsubmit="return confirm('Excluir esta negociação? Para manter o registro da conversão, prefira marcar como não fechada.')" style="margin-top:1rem">
-  <button class="btn mini perigo">Excluir (registrada por engano)</button>
-</form>
-{% endif %}
+
 {% if not fechada %}
 <script>
 // print da negociação: a IA devolve os campos e a ficha é preenchida; a pessoa confere e salva

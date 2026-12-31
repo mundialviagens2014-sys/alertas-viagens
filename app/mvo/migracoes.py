@@ -29,10 +29,12 @@ def preparar_mvo(db: Session) -> None:
     from .pagamentos_milhas import acertar_excedentes, garantir
 
     garantir(db)
+    db.commit()
     try:   # milhas usadas a mais que o negociado, desde 01/12/2026: gera as contas proporcionais (uma vez só)
-        with db.begin_nested():
-            acertar_excedentes(db)
+        acertar_excedentes(db)   # (sem ponto de retorno aqui: os lançamentos gravam no meio do caminho)
+        db.commit()
     except Exception:  # noqa: BLE001  o sistema não pode deixar de subir por causa deste acerto
+        db.rollback()
         import logging
         logging.getLogger(__name__).exception("Milhas a pagar: o acerto dos excedentes de dezembro falhou")
     for prog in db.scalars(select(ProgramaMilhas).where(ProgramaMilhas.nome.in_(PROGRAMAS_PONTOS))):

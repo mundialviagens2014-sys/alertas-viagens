@@ -43,7 +43,7 @@ from ..mvo.contas import (
     transferir,
 )
 from ..mvo import transferencias as transf
-from ..mvo.exclusoes import excluir_colaborador, excluir_conta, excluir_fornecedor
+from ..mvo.exclusoes import NAO_EXCLUI
 from ..permissoes import pode
 from ..programas import parece_programa
 from ..servicos import formatar_telefone, normalizar_telefone
@@ -342,20 +342,11 @@ async def editar_colaborador(col_id: int, request: Request, db: Session = Depend
 @rotas.post("/colaboradores/{col_id}/excluir")
 def apagar_colaborador(col_id: int, request: Request, db: Session = Depends(get_db),
                        usuario: Usuario = Depends(pode_operar)):
-    col = db.get(Colaborador, col_id)
-    if not col:
+    """Colaborador não se apaga mais (31/12/2026). A rota só explica."""
+    if not db.get(Colaborador, col_id):
         raise HTTPException(404)
-    nome, contas = col.nome, len(col.contas)
-    try:
-        excluir_colaborador(db, col)
-    except ErroMVO as erro:
-        db.rollback()
-        avisar(request, str(erro), "erro")
-        return voltar(f"/colaboradores/{col_id}")
-    registrar(db, usuario, "exclusao", f"colaborador:{col_id}", f"Colaborador {nome} ({contas} conta(s))", ip_de(request))
-    db.commit()
-    avisar(request, f"Colaborador {nome} excluído" + (f", com {contas} conta(s)." if contas else "."))
-    return voltar("/colaboradores")
+    avisar(request, NAO_EXCLUI["colaborador"], "erro")
+    return voltar(f"/colaboradores/{col_id}")
 
 
 # ---------------------------------------------------------------- contas
@@ -490,18 +481,10 @@ async def editar_conta(conta_id: int, request: Request, db: Session = Depends(ge
 
 @rotas.post("/contas/{conta_id}/excluir")
 def apagar_conta(conta_id: int, request: Request, db: Session = Depends(get_db), usuario: Usuario = Depends(pode_operar)):
-    conta = _conta_ou_404(db, conta_id)
-    descricao, col_id = _descricao(conta), conta.colaborador_id
-    try:
-        excluir_conta(db, conta)
-    except ErroMVO as erro:
-        db.rollback()
-        avisar(request, str(erro), "erro")
-        return voltar(f"/contas/{conta_id}")
-    registrar(db, usuario, "exclusao", f"conta:{conta_id}", f"Conta {descricao}", ip_de(request))
-    db.commit()
-    avisar(request, f"Conta {descricao} excluída.")
-    return voltar(f"/colaboradores/{col_id}")
+    """Conta de programa não se apaga mais (31/12/2026), nem vazia. A rota só explica."""
+    _conta_ou_404(db, conta_id)
+    avisar(request, NAO_EXCLUI["conta"], "erro")
+    return voltar(f"/contas/{conta_id}")
 
 
 @rotas.post("/contas/{conta_id}/credenciais")
@@ -853,20 +836,11 @@ def ver_fornecedor(forn_id: int, request: Request, db: Session = Depends(get_db)
 @rotas.post("/fornecedores/{forn_id}/excluir")
 def apagar_fornecedor(forn_id: int, request: Request, db: Session = Depends(get_db),
                       usuario: Usuario = Depends(pode_operar)):
-    f = db.get(Fornecedor, forn_id)
-    if not f:
+    """Fornecedor não se apaga mais (31/12/2026). A rota só explica."""
+    if not db.get(Fornecedor, forn_id):
         raise HTTPException(404)
-    nome = f.nome
-    try:
-        excluir_fornecedor(db, f)
-    except ErroMVO as erro:
-        db.rollback()
-        avisar(request, str(erro), "erro")
-        return voltar(f"/fornecedores/{forn_id}")
-    registrar(db, usuario, "exclusao", f"fornecedor:{forn_id}", f"Fornecedor {nome}", ip_de(request))
-    db.commit()
-    avisar(request, f"Fornecedor {nome} excluído.")
-    return voltar("/fornecedores")
+    avisar(request, NAO_EXCLUI["fornecedor"], "erro")
+    return voltar(f"/fornecedores/{forn_id}")
 
 
 @rotas.post("/fornecedores/{forn_id}")

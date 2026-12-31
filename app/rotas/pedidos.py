@@ -246,13 +246,12 @@ async def mudar_status_pedido(pedido_id: int, request: Request, db: Session = De
 @rotas.post("/pedidos/{pedido_id}/excluir")
 def excluir_pedido(pedido_id: int, request: Request, db: Session = Depends(get_db),
                    usuario: Usuario = Depends(pode_operar)):
+    """Pedido de emissão não se apaga mais (31/12/2026): cancela-se. A rota só explica."""
+    from ..mvo.exclusoes import NAO_EXCLUI
+
     pedido = _pedido_ou_404(db, pedido_id)
-    descricao = f"Pedido nº {pedido.id} ({pedido.nome_requisitante})"
-    db.delete(pedido)
-    registrar(db, usuario, "exclusao", f"pedido:{pedido_id}", descricao, ip_de(request))
-    db.commit()
-    avisar(request, f"{descricao} excluído.")
-    return voltar("/pedidos")
+    avisar(request, NAO_EXCLUI["pedido"], "erro")
+    return voltar(f"/pedidos/{pedido.id}")
 
 
 def marcar_emitido(db: Session, pedido_id: int | None, emissao_id: int, usuario: Usuario) -> PedidoEmissao | None:

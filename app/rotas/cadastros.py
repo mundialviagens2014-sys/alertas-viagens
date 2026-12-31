@@ -620,13 +620,15 @@ async def mudar_status_compra(compra_id: int, request: Request, db: Session = De
 @rotas.post("/compras-externas/{compra_id}/excluir")
 def excluir_compra(compra_id: int, request: Request, db: Session = Depends(get_db),
                    usuario: Usuario = Depends(pode_comprar)):
+    """Compra externa não se apaga mais (31/12/2026): o pedido de excluir CANCELA a compra (o lançamento dos pontos
+    é cancelado junto) e ela continua na lista, como cancelada."""
     compra = _compra_ou_404(db, compra_id)
-    compra.status = "cancelada"
-    sincronizar_lancamento_da_compra(db, compra, usuario)  # cancela o lançamento, se houver
-    db.delete(compra)
-    registrar(db, usuario, "compra_externa", f"compra:{compra_id}", "Excluiu compra externa", ip_de(request))
-    db.commit()
-    avisar(request, "Compra excluída.")
+    if compra.status != "cancelada":
+        compra.status = "cancelada"
+        sincronizar_lancamento_da_compra(db, compra, usuario)  # cancela o lançamento, se houver
+        registrar(db, usuario, "compra_externa", f"compra:{compra_id}", "Cancelou a compra externa", ip_de(request))
+        db.commit()
+    avisar(request, "Compra cancelada. Ela continua na lista, como cancelada: compra externa não se exclui.")
     return voltar("/compras-externas")
 
 

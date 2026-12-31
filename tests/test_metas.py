@@ -219,7 +219,9 @@ def test_emissoes_mostra_so_as_da_pessoa_para_quem_nao_ve_as_dos_colegas(db, ges
     db.commit()
     sem_nada = _site("felype")
     try:
-        tela = sem_nada.get("/emissoes").text
+        tela = sem_nada.get("/emissoes?ver=ativas").text
         assert "Nenhuma emissão sua nesse período" in tela and "Ver as de todos" not in tela
+        todas = sem_nada.get("/emissoes").text               # as canceladas dela continuam na lista, marcadas
+        assert "FEL001" in todas and "em-cancelada" in todas
     finally:
         sem_nada.__exit__(None, None, None)

@@ -165,7 +165,11 @@ def test_nao_fechada_pede_motivo_e_entra_na_conversao(db, admin):
     admin.post(f"/negociacoes/{b.id}", data={**BASE, "numero_op": "2", "pontos": "40", "acao": "reabrir"})
     db.expire_all()
     assert b.status == "andamento" and b.motivo is None
-    assert "Negociação excluída" in admin.post(f"/negociacoes/{b.id}/excluir").text
+    # negociação não se apaga mais (31/12/2026), nem a que não foi concluída
+    assert "Negociação não se exclui" in admin.post(f"/negociacoes/{b.id}/excluir").text
+    db.expire_all()
+    assert db.get(type(b), b.id) is not None
+    assert f"/negociacoes/{b.id}/excluir" not in admin.get(f"/negociacoes/{b.id}").text
 
 
 def test_print_da_oktoplus_vira_lista_de_contatos(db, admin, monkeypatch):

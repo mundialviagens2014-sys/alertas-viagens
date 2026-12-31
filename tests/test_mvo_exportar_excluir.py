@@ -210,54 +210,35 @@ def test_toda_lista_com_botao_exporta(db, equipe):
     assert e.id
 
 
-def test_excluir_colaborador_conta_e_o_que_depende(db, equipe):
+def test_conta_e_colaborador_nao_se_excluem(db, equipe):
+    """31/12/2026: conta de programa e colaborador não são apagados por ninguém, nem vazios nem com tudo cancelado."""
     adm = equipe["admin"]
-    # cadastrado por engano: sai com contas, lançamentos e contratos
-    teste = _conta(db, "Teste Errado", "39053344705", pontos=5_000, valor=90)
-    db.add(Contrato(colaborador_id=teste.colaborador_id, tipo="OURO"))
-    db.commit()
-    col_id = teste.colaborador_id
-    r = adm.post(f"/colaboradores/{col_id}/excluir")
-    assert "Colaborador Teste Errado excluído, com 1 conta(s)" in r.text
-    db.expunge_all()  # o site apagou em outra sessão
-    assert db.query(Colaborador).filter_by(id=col_id).count() == 0
-    assert db.query(Lancamento).count() == 0 and db.query(Contrato).count() == 0
-
-    # com emissão ativa não exclui; cancelada a emissão, exclui (a emissão fica, sem a conta)
+    vazia = _conta(db, "Teste Errado", "39053344705")                       # cadastrada por engano, sem nada
     conta = _conta(db, pontos=50_000, valor=850)
+    db.add(Contrato(colaborador_id=conta.colaborador_id, tipo="OURO"))
     e = criar_emissao(db, conta=conta, pontos=10_000, preco_venda=500)
     db.commit()
-    r = adm.post(f"/colaboradores/{conta.colaborador_id}/excluir")
-    assert "1 emissão(ões) ativa(s)" in r.text and db.get(Colaborador, conta.colaborador_id)
     cancelar_emissao(db, e)
     db.commit()
-    emissao_id = e.id
-    assert "excluída" in adm.post(f"/contas/{conta.id}/excluir").text
+    lancamentos = db.query(Lancamento).count()
+    for cliente in (adm, equipe["gestora"]):
+        assert "Conta de programa não se exclui, nem vazia" in cliente.post(f"/contas/{vazia.id}/excluir").text
+        assert "Conta de programa não se exclui" in cliente.post(f"/contas/{conta.id}/excluir").text
+        assert "Colaborador não se exclui" in cliente.post(f"/colaboradores/{vazia.colaborador_id}/excluir").text
+        assert "Colaborador não se exclui" in cliente.post(f"/colaboradores/{conta.colaborador_id}/excluir").text
     db.expunge_all()
-    assert db.get(Emissao, emissao_id).conta_id is None and db.get(Emissao, emissao_id).status == "cancelada"
-
-    # transferência com outra conta: cancela antes
-    livelo = _conta(db, "Bia Lima", "11144477735", "Livelo", pontos=20_000, valor=700)
-    smiles = _conta(db, "Bia Lima", "11144477735", "Smiles")
-    outro = _conta(db, "Caio Melo", "15350946056", "Smiles")
-    _, entrada = transferir(db, livelo, outro, 10_000)
-    db.commit()
-    r = adm.post(f"/contas/{livelo.id}/excluir")
-    assert "transferência(s) de pontos com outras contas" in r.text
-    assert "excluída" in adm.post(f"/contas/{smiles.id}/excluir").text  # a outra conta dela não tem nada
-    compra = CompraExterna(programa="Livelo", pontos=1000, valor=30, status="recebida", conta_id=livelo.id)
-    db.add(compra)
-    db.commit()
-    lanc = db.query(Lancamento).filter_by(id=entrada.par_id).one()
-    adm.post(f"/lancamentos/{lanc.id}/cancelar")
-    assert "Colaborador Bia Lima excluído" in adm.post(f"/colaboradores/{livelo.colaborador_id}/excluir").text
-    db.expire_all()
-    compra = db.get(CompraExterna, compra.id)
-    assert (compra.conta_id, compra.lancamento_id, compra.status) == (None, None, "paga")
-    assert db.get(ContaPrograma, outro.id).saldo == 0  # a transferência cancelada devolveu os pontos
+    assert db.query(ContaPrograma).count() == 2 and db.query(Colaborador).count() == 2 and db.query(Contrato).count() == 1
+    assert db.query(Lancamento).count() == lancamentos and db.get(Emissao, e.id).conta_id == conta.id
+    # os botões saíram das telas; desativar continua lá
+    tela = adm.get(f"/contas/{conta.id}").text
+    assert f"/contas/{conta.id}/excluir" not in tela and "Excluir conta" not in tela and "Conta ativa" in tela
+    tela = adm.get(f"/colaboradores/{conta.colaborador_id}").text
+    assert "Excluir colaborador" not in tela and "Colaborador ativo" in tela
+    assert adm.post("/contas/99999/excluir").status_code == 404
 
 
-def test_excluir_fornecedor_cliente_pedido_emissao_e_acesso(db, equipe):
+def test_emissao_fornecedor_pedido_e_compra_nao_se_excluem(db, equipe):
+    """31/12/2026: emissão (mesmo cancelada), fornecedor, pedido e compra externa ficam sempre no histórico."""
     adm = equipe["admin"]
     forn = Fornecedor(nome="Balcão Usado")
     vazio = Fornecedor(nome="Balcão Novo")
@@ -266,8 +247,9 @@ def test_excluir_fornecedor_cliente_pedido_emissao_e_acesso(db, equipe):
     conta = _conta(db)
     lancar(db, conta, "compra", 10_000, valor=170, fornecedor_id=forn.id)
     db.commit()
-    assert "aparece em 1 lançamento(s) de compra" in adm.post(f"/fornecedores/{forn.id}/excluir").text
-    assert "Fornecedor Balcão Novo excluído" in adm.post(f"/fornecedores/{vazio.id}/excluir").text
+    for f in (forn, vazio):
+        assert "Fornecedor não se exclui" in adm.post(f"/fornecedores/{f.id}/excluir").text
+    assert db.query(Fornecedor).count() == 2 and "Excluir fornecedor" not in adm.get(f"/fornecedores/{vazio.id}").text
 
     cliente = Cliente(nome="Maria Cliente", telefone="5585999990000")
     db.add(cliente)
@@ -276,7 +258,7 @@ def test_excluir_fornecedor_cliente_pedido_emissao_e_acesso(db, equipe):
     db.add(pedido)
     db.flush()
     e = criar_emissao(db, conta=conta, pontos=5_000, preco_venda=300, cliente_id=cliente.id, cliente_nome=cliente.nome,
-                      pedido_id=pedido.id)
+                      pedido_id=pedido.id, localizador="CANC01")
     pedido.emissao_id, pedido.status = e.id, "emitido"
     db.commit()
     r = adm.post(f"/manager/clientes/{cliente.id}/excluir")
@@ -285,16 +267,29 @@ def test_excluir_fornecedor_cliente_pedido_emissao_e_acesso(db, equipe):
     assert (db.get(Emissao, e.id).cliente_id, db.get(Emissao, e.id).cliente_nome) == (None, "Maria Cliente")
 
     emissao_id, pedido_id = e.id, pedido.id
-    assert "Cancele a emissão antes" in adm.post(f"/emissoes/{emissao_id}/excluir").text
     adm.post(f"/emissoes/{emissao_id}/cancelar")
-    assert "excluída" in adm.post(f"/emissoes/{emissao_id}/excluir").text
+    for cliente_http in (adm, equipe["gestora"]):
+        assert "Emissão não se exclui" in cliente_http.post(f"/emissoes/{emissao_id}/excluir").text
+    assert "Pedido de emissão não se exclui" in adm.post(f"/pedidos/{pedido_id}/excluir").text
     db.expunge_all()
-    assert db.get(Emissao, emissao_id) is None and db.get(PedidoEmissao, pedido_id).emissao_id is None
-    assert db.query(Lancamento).filter_by(tipo="emissao").count() == 0
+    assert db.get(Emissao, emissao_id).status == "cancelada" and db.get(PedidoEmissao, pedido_id).emissao_id == emissao_id
+    assert db.query(Lancamento).filter_by(tipo="emissao", status="cancelado").count() == 1   # o lançamento também fica
     assert db.query(ContaPrograma).one().saldo == 10_000  # os pontos da emissão voltaram
-    assert "excluído" in adm.post(f"/pedidos/{pedido_id}/excluir").text
-    db.expunge_all()
-    assert db.get(PedidoEmissao, pedido_id) is None
+    # a cancelada aparece na lista de emissões sem trocar filtro, para todos os cargos, com o marcador
+    for cliente_http in (adm, equipe["gestora"], equipe["emissor"]):
+        lista = cliente_http.get("/emissoes").text
+        if cliente_http is not equipe["emissor"]:                           # o emissor só vê as que ele emitiu
+            assert "CANC01" in lista and "em-cancelada" in lista and ">Cancelada<" in lista
+        assert 'value="todas" selected' in lista
+    assert "Excluir emissão" not in adm.get(f"/emissoes/{emissao_id}").text
+    assert "CANC01" not in adm.get("/emissoes?ver=ativas").text and "CANC01" in adm.get("/emissoes?ver=canceladas").text
+    # compra externa: "excluir" cancela e ela continua na lista
+    compra = CompraExterna(programa="Livelo", pontos=1000, valor=30, status="paga")
+    db.add(compra)
+    db.commit()
+    assert "Compra cancelada. Ela continua na lista" in adm.post(f"/compras-externas/{compra.id}/excluir").text
+    db.expire_all()
+    assert db.get(CompraExterna, compra.id).status == "cancelada"
 
     # acessos: não exclui a si mesmo nem o último administrador; os outros sim
     admin = db.query(Usuario).filter_by(login="admin").one()

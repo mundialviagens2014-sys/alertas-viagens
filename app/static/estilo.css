@@ -513,6 +513,11 @@ details summary { cursor: pointer; font-size: .82rem; color: var(--tinta-2); }
 .menos { color: var(--erro); font-weight: 600; }
 .tabela tr.cancelado td { opacity: .5; }
 .tabela tr.cancelado td.num { text-decoration: line-through; }
+/* emissão cancelada: nunca sai da lista; o marcador fica nítido mesmo com a linha esmaecida */
+.tabela tr.em-cancelada td { opacity: 1; color: var(--tinta-2); background: rgba(190, 40, 40, .05); }
+.tabela tr.em-cancelada td:first-child { box-shadow: inset 4px 0 0 var(--erro); }
+.tabela tr.em-cancelada .codigo { text-decoration: line-through; }
+.etiqueta.em-marca { text-transform: uppercase; letter-spacing: .04em; font-weight: 700; }
 .tabela td.acoes-linha { white-space: nowrap; text-align: right; }
 .etiqueta.entrada { background: var(--ok-fundo); color: var(--zap-escuro); }
 .etiqueta.saida { background: var(--laranja-claro); color: var(--laranja-texto); }

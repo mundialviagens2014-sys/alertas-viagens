@@ -70,7 +70,7 @@ from ..mvo.emissoes import (
     opcoes_contas_recebedoras,
     programa_da_companhia,
 )
-from ..mvo.exclusoes import excluir_emissao
+from ..mvo.exclusoes import NAO_EXCLUI
 from ..mvo.precos import sugerir_preco
 from ..permissoes import pode
 from ..servicos import preco_reais
@@ -351,7 +351,7 @@ def _emissao_no_lugar(termo: str):
 
 @rotas.get("/emissoes", response_class=HTMLResponse)
 def lista_emissoes(request: Request, de: str = "", ate: str = "", q: str = "", programa: str = "", forma: str = "",
-                   ver: str = "ativas", mes: str = "", emissor: str = "", vendedor: str = "", agencia: Inteiro = 0,
+                   ver: str = "todas", mes: str = "", emissor: str = "", vendedor: str = "", agencia: Inteiro = 0,
                    formato: str = "", de_quem: str = "", venda: str = "",
                    db: Session = Depends(get_db), usuario: Usuario = Depends(pode_ver)):
     hoje = date.today()
@@ -850,7 +850,7 @@ def ver_emissao(emissao_id: int, request: Request, db: Session = Depends(get_db)
                   na_fatura=regras_parceiros.por_extenso(e) if fatura else "",
                   agencias=agencias, pedido=pedido, link_bilhete=link_da_emissao(e),
                   cobranca=cobranca_da_emissao(db, e.id),
-                  pode_alterar=pode(usuario, "emitir"), pode_excluir=pode(usuario, "milhas_operar"),
+                  pode_alterar=pode(usuario, "emitir"), pode_excluir=False,
                   companhias=opcoes_companhias(db), contas_recebedoras=opcoes_contas_recebedoras(db))
 
 
@@ -960,20 +960,10 @@ def cancelar(emissao_id: int, request: Request, db: Session = Depends(get_db), u
 @rotas.post("/emissoes/{emissao_id}/excluir")
 def apagar_emissao(emissao_id: int, request: Request, db: Session = Depends(get_db),
                    usuario: Usuario = Depends(pode_operar)):
-    e = db.get(Emissao, emissao_id)
-    if not e:
+    """Emissão não se apaga mais (31/12/2026), nem cancelada, por nenhum cargo. A rota só explica."""
+    if not db.get(Emissao, emissao_id):
         raise HTTPException(404)
-    if not pode_abrir(usuario, e):
-        raise SemPermissao(("emissoes_todas",))
-    descricao = f"Emissão {e.localizador or e.id} {e.rota}".strip()
-    try:
-        excluir_emissao(db, e)
-    except ErroMVO as erro:
-        db.rollback()
-        avisar(request, str(erro), "erro")
-        return voltar(f"/emissoes/{emissao_id}")
-    registrar(db, usuario, "exclusao", f"emissao:{emissao_id}", descricao, ip_de(request))
-    db.commit()
-    avisar(request, f"{descricao} excluída.")
-    return voltar("/emissoes?ver=canceladas")
+    avisar(request, NAO_EXCLUI["emissao"], "erro")
+    return voltar(f"/emissoes/{emissao_id}")
+
 

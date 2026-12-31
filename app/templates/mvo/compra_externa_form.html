@@ -44,8 +44,8 @@
     Cancelar a compra também cancela os pontos lançados.</p>
   <div class="acoes" style="margin-top:1rem">
     <button class="btn primario">{{ "Salvar" if compra else "Registrar compra" }}</button>
-    {% if compra %}
-    <button class="btn perigo" formaction="/compras-externas/{{ compra.id }}/excluir" formnovalidate onclick="return confirm('Excluir esta compra? Se os pontos já entraram, o lançamento é cancelado.')">Excluir</button>
+    {% if compra and compra.status != "cancelada" %}
+    <button class="btn perigo" formaction="/compras-externas/{{ compra.id }}/excluir" formnovalidate onclick="return confirm('Cancelar esta compra? Ela continua na lista, como cancelada. Se os pontos já entraram, o lançamento é cancelado.')">Cancelar a compra</button>
     {% endif %}
   </div>
 </form>

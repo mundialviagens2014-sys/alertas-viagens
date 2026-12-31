@@ -92,8 +92,10 @@ def test_comissao_do_mes_sem_vendedor_marcado_vale_quem_emitiu(db):
         resumo = pacote.read("comissoes.csv").decode("utf-8-sig")
         assert "120,00" in resumo  # vírgula nos decimais
         # lista de emissões filtrada pelo mês e pelo emissor, e pelo vendedor (sem vendedor marcado = quem emitiu)
-        lista = adm.get(f"/emissoes?mes=2026-10&emissor={julia.id}")
+        lista = adm.get(f"/emissoes?mes=2026-10&emissor={julia.id}&ver=ativas")
         assert "Julia Vendas" in lista.text and lista.text.count('class="codigo"') == 1
+        com_cancelada = adm.get(f"/emissoes?mes=2026-10&emissor={julia.id}").text    # a cancelada não sai da lista
+        assert com_cancelada.count('class="codigo"') == 2 and com_cancelada.count("em-cancelada") == 1
         assert "Comissões por vendedor" in tela.text and f"vendedor={rafa.id}" in tela.text
         lista = adm.get(f"/emissoes?mes=2026-10&vendedor={rafa.id}")
         assert lista.text.count('class="codigo"') == 2

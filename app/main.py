@@ -1355,9 +1355,11 @@ def editar_cliente(
 def excluir_cliente(cliente_id: int, request: Request, db: Session = Depends(get_db), usuario: Usuario = Depends(pode_alertas)):
     cliente = db.get(Cliente, cliente_id)
     if cliente:
+        nome = cliente.nome
         db.delete(cliente)
+        registrar(db, usuario, "exclusao", f"cliente:{cliente_id}", f"Cliente {nome}", ip_de(request))
         db.commit()
-        avisar(request, f"Cliente {cliente.nome} excluído.")
+        avisar(request, f"Cliente {nome} excluído.")
     return voltar("/clientes")
 
 
