@@ -137,7 +137,7 @@ def test_comprovante_que_bate_paga_e_o_que_nao_bate_vai_para_o_administrador(db,
         assert "Anexe o print do comprovante" in gestora.post("/negociacoes/pagamentos/pagar", data={"ids": str(conta.id)}).text
         r = gestora.post("/negociacoes/pagamentos/pagar", data={"ids": [str(conta.id), str(do_outro.id)]},
                          files={"comprovante": ("c.png", _imagem(), "image/png")})
-        assert "comprovante próprio" in r.text
+        assert "marque contas de um bloco só" in r.text
         # bate com o devido: baixa na hora
         r = gestora.post("/negociacoes/pagamentos/pagar", data={"ids": str(conta.id)},
                          files={"comprovante": ("c.png", _imagem(), "image/png")})
@@ -472,3 +472,50 @@ def test_aguardando_uso_aparece_e_filtros_de_milhas_a_pagar(db):
         assert 'href="/negociacoes/pagamentos?situacao=aguardando#aguardando"' in tela and 'href="/negociacoes/pagamentos?situacao=vencidas"' in tela
         assert "data-sem-filtro-auto" in tela   # esta tela tem filtros próprios
     assert antecipado.id
+
+
+def test_blocos_por_pessoa_e_programa(db, monkeypatch):
+    """31/12/2026: as contas da mesma pessoa no mesmo programa ficam juntas e são pagas num comprovante só.
+    Programas diferentes, pagamentos diferentes. As comissões da Oktoplus formam um bloco."""
+    a1 = _neg(db, "antecipado", pontos=50_000, valor=500.0, comissao=25.0, origem="oktoplus")
+    a2 = _neg(db, "antecipado", pontos=30_000, valor=450.0, comissao=22.5, origem="oktoplus", chave_pix="ana@exemplo.com")
+    smiles = _neg(db, "antecipado", pontos=10_000, valor=150.0)
+    smiles.programa = "Smiles"
+    sem_cpf_1 = _neg(db, "antecipado", pontos=10_000, valor=100.0, cpf="11144477735", vendedor_nome="Bruno  Lima", chave_pix="111.222.333-44")
+    sem_cpf_2 = _neg(db, "antecipado", pontos=10_000, valor=110.0, cpf="39053344705", vendedor_nome="BRUNO LIMA", chave_pix="11122233344")
+    outro_pix = _neg(db, "antecipado", pontos=10_000, valor=120.0, cpf="11144477735", vendedor_nome="bruno lima", chave_pix="bruno@exemplo.com")
+    for n in (sem_cpf_1, sem_cpf_2, outro_pix):       # negociação antiga, sem CPF: junta pelo nome
+        n.vendedor_cpf = None
+    db.commit()
+    pendentes = db.query(PagamentoMilhas).filter_by(status="pendente").all()
+    blocos = {b.chave: b for b in pm.blocos(pendentes)}
+    assert set(blocos) == {"cpf:52998224725|latam pass", "cpf:52998224725|smiles", "nome:bruno lima|latam pass", "oktoplus"}
+    ana = blocos["cpf:52998224725|latam pass"]
+    assert (ana.nome, ana.programa, ana.total, len(ana.contas), ana.negociacoes) == ("Ana Souza", "LATAM Pass", 950.0, 2, 2)
+    assert ana.chaves_pix == ["ana@exemplo.com"] and blocos["oktoplus"].total == 47.5 and blocos["oktoplus"].nome == "Oktoplus"
+    bruno = blocos["nome:bruno lima|latam pass"]
+    assert bruno.total == 330.0 and bruno.chaves_pix == ["111.222.333-44", "bruno@exemplo.com"]     # a mesma chave escrita de 2 jeitos conta 1
+    assert [b.mais_antiga for b in pm.blocos(pendentes)] == sorted(b.mais_antiga for b in blocos.values())
+    # um comprovante para o bloco inteiro; misturar programas (ou pessoas) não pode
+    with pytest.raises(ErroMVO, match="um bloco só"):
+        pm.pagar(db, ana.contas + blocos["cpf:52998224725|smiles"].contas, _imagem("red"), "image/png", "gabi", 1100.0, HOJE)
+    comp = pm.pagar(db, ana.contas, _imagem("blue"), "image/png", "gabi", 950.0, HOJE)
+    assert comp.status == "bateu" and all(p.status == "pago" for p in ana.contas) and _contas(db, smiles)[0].status == "pendente"
+    # não bateu: o Administrador diz em qual conta (de qual negociação) a diferença entra
+    comp = pm.pagar(db, bruno.contas, _imagem("green"), "image/png", "gabi", 320.0, HOJE)
+    assert comp.status == "conferir"
+    with pytest.raises(ErroMVO, match="escolha em qual conta"):
+        pm.decidir_comprovante(db, comp, True, "admin", "pagou 10 a menos na segunda", valor_pago=320.0)
+    (c2,) = _contas(db, sem_cpf_2, status=("conferir",))
+    pm.decidir_comprovante(db, comp, True, "admin", "pagou 10 a menos na segunda", valor_pago=320.0, conta_id=c2.id)
+    db.flush()
+    assert c2.valor == 100.0 and c2.status == "pago" and _contas(db, sem_cpf_1, status=("pago",))[0].valor == 100.0
+    assert _contas(db, outro_pix, status=("pago",))[0].valor == 120.0
+    # a tela: o bloco com o total, a caixinha do bloco e as contas dentro; quem tem uma conta só segue em linha simples
+    db.commit()
+    with TestClient(app) as admin:
+        admin.post("/login", data={"login": "admin", "senha": "admin123"})
+        tela = admin.get("/negociacoes/pagamentos").text
+        assert 'data-bloco="oktoplus"' in tela and "data-marcar-bloco" in tela and "Ver as 2 contas" in tela and "R$ 47,50" in tela
+        assert tela.count('class="pm-bloco pm-varias"') == 1 and tela.count('class="pm-bloco "') == 1      # Oktoplus e a da Smiles
+        assert "um PIX e um comprovante por bloco" in tela and 'id="pm-baixa"' in tela and "pm-presa" in tela

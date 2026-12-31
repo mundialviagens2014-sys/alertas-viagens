@@ -12,8 +12,9 @@ Regras do dono:
   15 dias depois (dia 15 do mês seguinte, ou o próximo dia útil).
 - Marcar como pago exige o comprovante do PIX: a IA lê o valor; se bate com o devido, baixa sozinho; se não bate,
   fica para o Administrador, que libera fazendo o ajuste da quantidade (usou menos ou mais milhas do que o
-  registrado). O mesmo comprovante não vale duas vezes. Cada negociação de um vendedor é paga em um comprovante
-  próprio; só a Oktoplus recebe várias comissões num comprovante só.
+  registrado). O mesmo comprovante não vale duas vezes. Desde 31/12/2026, um comprovante paga as contas de uma
+  pessoa em um programa (de uma ou várias negociações): programas diferentes, pagamentos diferentes. A Oktoplus
+  recebe todas as comissões num comprovante só.
 - Ajuste de saldo (o vendedor retirou milhas): só de pontos não usados; se já foram pagos, só com a devolução
   do proporcional, comprovante anexado e conferência do Administrador. Tudo fica registrado e em destaque.
 """
@@ -28,6 +29,7 @@ from datetime import date, datetime, timedelta
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
+from ..busca import sem_acento
 from ..models_mvo import (AjusteNegociacao, ComprovanteMilhas, ContaPrograma, Lancamento, NegociacaoMilhas,
                           PagamentoMilhas, UsoNegociacao)
 from .contas import ErroMVO, lancar
@@ -315,12 +317,72 @@ def _guardar_comprovante(db: Session, dados: bytes, mime: str, esperado: float, 
     return comp
 
 
+def _simples(texto: str | None) -> str:
+    return " ".join(sem_acento(texto or "").lower().split())
+
+
 def destinatario(p: PagamentoMilhas) -> str:
-    """O que cabe num comprovante só: todas as comissões da Oktoplus, ou as contas de UMA negociação (o mesmo
-    vendedor com duas negociações, ex.: LATAM e Smiles, recebe em comprovantes separados)."""
+    """O que cabe num comprovante só (31/12/2026): todas as comissões da Oktoplus, ou as contas da MESMA PESSOA no
+    MESMO PROGRAMA, de uma ou de várias negociações. A pessoa é o CPF do vendedor; sem CPF, o nome. Programas
+    diferentes da mesma pessoa são pagamentos diferentes (facilita conferir depois)."""
     if p.tipo == "comissao":
         return "oktoplus"
-    return f"n{p.negociacao_id}"
+    n = p.negociacao
+    cpf = "".join(c for c in (n.vendedor_cpf or "") if c.isdigit())
+    pessoa = f"cpf:{cpf}" if cpf else f"nome:{_simples(n.vendedor_nome)}" if _simples(n.vendedor_nome) else f"n:{n.id}"
+    return f"{pessoa}|{_simples(n.programa)}"
+
+
+@dataclass
+class Bloco:
+    """As contas a pagar de uma pessoa num programa (ou as comissões da Oktoplus): um PIX, um comprovante."""
+    chave: str
+    contas: list
+
+    @property
+    def oktoplus(self) -> bool:
+        return self.chave == "oktoplus"
+
+    @property
+    def nome(self) -> str:
+        return "Oktoplus" if self.oktoplus else (self.contas[0].negociacao.vendedor_nome or "Vendedor")
+
+    @property
+    def programa(self) -> str:
+        return "comissões" if self.oktoplus else (self.contas[0].negociacao.programa or "programa não informado")
+
+    @property
+    def total(self) -> float:
+        return round(sum(p.valor for p in self.contas), 2)
+
+    @property
+    def mais_antiga(self) -> date:
+        return min(p.vencimento for p in self.contas)
+
+    @property
+    def chaves_pix(self) -> list[str]:
+        """As chaves PIX das negociações do bloco, sem repetir (escritas de outro jeito contam como a mesma)."""
+        vistas, saida = set(), []
+        for p in self.contas:
+            chave = (p.negociacao.chave_pix or "").strip()
+            marca = "".join(c for c in chave.lower() if c.isalnum())
+            if chave and not self.oktoplus and marca not in vistas:
+                vistas.add(marca)
+                saida.append(chave)
+        return saida
+
+    @property
+    def negociacoes(self) -> int:
+        return len({p.negociacao_id for p in self.contas})
+
+
+def blocos(pendentes: list[PagamentoMilhas]) -> list[Bloco]:
+    """As contas pendentes juntas por destinatário, a mais atrasada primeiro (dentro do bloco, por vencimento)."""
+    juntas: dict[str, list] = {}
+    for p in pendentes:
+        juntas.setdefault(destinatario(p), []).append(p)
+    saida = [Bloco(chave, sorted(contas, key=lambda p: (p.vencimento, p.id))) for chave, contas in juntas.items()]
+    return sorted(saida, key=lambda b: (b.mais_antiga, b.nome.lower(), b.chave))
 
 
 def pagar(db: Session, pagamentos: list[PagamentoMilhas], dados: bytes, mime: str, usuario: str | None,
@@ -331,8 +393,8 @@ def pagar(db: Session, pagamentos: list[PagamentoMilhas], dados: bytes, mime: st
     if not pagamentos:
         raise ErroMVO("Marque as contas que este comprovante paga.")
     if len({destinatario(p) for p in pagamentos}) > 1:
-        raise ErroMVO("Cada negociação é paga em um comprovante próprio: marque contas de uma negociação só "
-                      "(só a Oktoplus recebe várias comissões num comprovante).")
+        raise ErroMVO("Cada comprovante paga uma pessoa em um programa: marque contas de um bloco só "
+                      "(as comissões da Oktoplus vão juntas, num bloco próprio).")
     total = round(sum(p.valor for p in pagamentos), 2)
     comp = _guardar_comprovante(db, dados, mime, total, valor_lido, data_lida, usuario)
     bateu = valor_lido is not None and abs(valor_lido - total) < 0.01
@@ -349,7 +411,8 @@ def pagar(db: Session, pagamentos: list[PagamentoMilhas], dados: bytes, mime: st
 
 
 def decidir_comprovante(db: Session, comp: ComprovanteMilhas, aprovar: bool, usuario: str | None,
-                        observacao: str | None = None, hoje: date | None = None, valor_pago: float | None = None) -> None:
+                        observacao: str | None = None, hoje: date | None = None, valor_pago: float | None = None,
+                        conta_id: int | None = None) -> None:
     """O Administrador libera (ou recusa) o pagamento cujo comprovante não bateu com o valor devido. Ao liberar,
     informa o valor realmente pago: a diferença vira o ajuste da quantidade (usou menos ou mais milhas do que o
     registrado) e fica na lista de ajustes, com o motivo."""
@@ -370,7 +433,13 @@ def decidir_comprovante(db: Session, comp: ComprovanteMilhas, aprovar: bool, usu
         if abs(diferenca) >= 0.01 and pags:
             if len(observacao) < 5:
                 raise ErroMVO("O valor pago é diferente do devido: escreva o motivo do ajuste (usou menos ou mais milhas?).")
-            n, ultimo = pags[-1].negociacao, pags[-1]
+            # com várias negociações no comprovante (bloco da pessoa), o Administrador diz em qual conta a diferença
+            # entra; numa negociação só (ou na Oktoplus), vai na última, como sempre
+            escolhida = next((p for p in pags if p.id == conta_id), None)
+            if escolhida is None and len({p.negociacao_id for p in pags}) > 1 and pags[-1].tipo == "vendedor":
+                raise ErroMVO("O comprovante paga contas de mais de uma negociação: escolha em qual conta a diferença entra.")
+            ultimo = escolhida or pags[-1]
+            n = ultimo.negociacao
             pontos = 0
             if ultimo.tipo == "vendedor" and n.apos_uso and n.por_ponto:
                 pontos = round(diferenca / n.por_ponto)   # a quantidade que o pagamento mostra a mais ou a menos

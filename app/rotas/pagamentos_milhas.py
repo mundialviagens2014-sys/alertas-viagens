@@ -17,7 +17,7 @@ from ..models_mvo import (ORIGENS_NEGOCIACAO, AjusteNegociacao, ComprovanteMilha
 from ..mvo import pagamentos_milhas as pm
 from ..mvo.contas import ErroMVO, registrar
 from ..mvo.mil import ler_mil
-from ..web import avisar, exigir, ip_de, ler_numero, pode as tem_permissao, render, voltar
+from ..web import avisar, exigir, ip_de, ler_inteiro, ler_numero, pode as tem_permissao, render, voltar
 from .negociacoes import _imagem_para_leitura
 
 rotas = APIRouter()
@@ -162,7 +162,7 @@ def pendencias(request: Request, ver: str = "lista", mes: str = "", tipo: str = 
                   mes=f"{ano:04d}-{numero_mes:02d}", mes_anterior=f"{anterior[0]:04d}-{anterior[1]:02d}",
                   mes_seguinte=f"{seguinte[0]:04d}-{seguinte[1]:02d}", fila=fila, por_comprovante=por_comprovante,
                   ajustes=[a for a in ajustes], pagos=pagos, aprova=tem_permissao(usuario, "pagamentos_aprovar"),
-                  destinatario=pm.destinatario, meses=MESES, aguardando=aguardando, filtros=filtros, filtrando=filtrando,
+                  destinatario=pm.destinatario, blocos=pm.blocos(list(pendentes)), meses=MESES, aguardando=aguardando, filtros=filtros, filtrando=filtrando,
                   programas=programas, origens=ORIGENS_NEGOCIACAO, situacoes=SITUACOES,
                   valores={"q": filtros["q"], "venc_de": venc_de[:10], "venc_ate": venc_ate[:10],
                            "valor_de": valor_de[:20], "valor_ate": valor_ate[:20]},
@@ -218,7 +218,7 @@ async def decidir(comp_id: int, request: Request, db: Session = Depends(get_db),
     aprovar = form.get("acao") == "aprovar"
     try:
         pm.decidir_comprovante(db, comp, aprovar, usuario.nome, form.get("observacao"),
-                               valor_pago=ler_numero(form.get("valor_pago")))
+                               valor_pago=ler_numero(form.get("valor_pago")), conta_id=ler_inteiro(form.get("conta_id")))
     except ErroMVO as erro:
         db.rollback()
         avisar(request, str(erro), "erro")

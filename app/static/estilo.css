@@ -2633,6 +2633,21 @@ p.aviso-contrato { padding: .55rem .75rem; border-radius: 8px; background: var(-
 .pm-decidir input { max-width: 220px; }
 .pm-baixa { display: flex; gap: 1rem 1.5rem; align-items: center; justify-content: space-between; flex-wrap: wrap; margin-top: 1rem; }
 .pm-baixa h2 { margin: 0 0 .25rem; }
+.pm-baixa.pm-presa { position: sticky; bottom: .6rem; z-index: 20; border-color: var(--azul); box-shadow: 0 8px 28px rgba(0, 0, 0, .22); }
+.pm-baixa.pm-presa .pm-baixa-ajuda { display: none; }
+.pm-baixa.pm-presa { padding: .8rem 1rem; gap: .6rem 1rem; }
+.pm-baixa.pm-presa h2 { font-size: .95rem; }
+.pm-baixa.pm-presa .area-arquivo { display: flex; align-items: center; gap: .5rem; padding: .45rem .8rem; min-height: 0; text-align: left; }
+.pm-baixa.pm-presa .area-arquivo svg, .pm-baixa.pm-presa .area-arquivo .area-tipos { display: none; }
+.pm-baixa.pm-presa .area-arquivo .area-texto { font-size: .85rem; }
+.pm-baixa.pm-presa .pm-total { margin-top: .15rem !important; }
+.pm-blocos tbody.pm-varias .pm-bloco-cab td { background: rgba(127, 127, 127, .06); }
+.pm-blocos tbody.pm-marcado .pm-bloco-cab td { background: var(--azul-claro); }
+.pm-blocos tr.pm-conta td:first-child { padding-left: 1.6rem; }
+.pm-blocos tr.pm-conta td { font-size: .92em; }
+.pm-blocos tbody.pm-varias + tbody .pm-bloco-cab td, .pm-blocos tbody + tbody.pm-varias tr:first-child td { border-top: 2px solid var(--linha); }
+@media (max-width: 700px) { .pm-baixa.pm-presa { bottom: calc(4.6rem + env(safe-area-inset-bottom, 0px)); padding: .7rem .8rem; } .pm-baixa.pm-presa h2 { display: none; } }
+
 .pm-baixa p { margin: 0; max-width: 64ch; }
 .pm-total { margin-top: .5rem !important; font-weight: 600; }
 .pm-ajustes { border-left: 3px solid var(--alerta); }

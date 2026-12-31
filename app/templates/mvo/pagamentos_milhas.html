@@ -32,12 +32,18 @@
   <div class="pm-fila-item">
     <div>
       <b>Pagamento: comprovante de {{ (c.valor_lido|dinheiro) if c.valor_lido is not none else 'valor não lido' }} para {{ c.valor_esperado|dinheiro }} devidos</b>
-      <div class="muted pequeno">{{ contas|length }} conta(s) de {{ 'Oktoplus (comissão)' if contas[0].tipo == 'comissao' else contas[0].negociacao.vendedor_nome }} · enviado por {{ c.enviado_por }} em {{ c.enviado_em|datahora_ano }}
+      <div class="muted pequeno">{{ contas|length }} conta(s) de {{ 'Oktoplus (comissão)' if contas[0].tipo == 'comissao' else contas[0].negociacao.vendedor_nome ~ ' · ' ~ (contas[0].negociacao.programa or '') }} · enviado por {{ c.enviado_por }} em {{ c.enviado_em|datahora_ano }}
         · <a href="/negociacoes/comprovantes/{{ c.id }}" target="_blank" rel="noopener">ver o comprovante</a></div>
     </div>
     {% if aprova %}
     <form method="post" action="/negociacoes/comprovantes/{{ c.id }}/decidir" class="pm-decidir">
       <label class="pequeno">Valor pago (R$)<input name="valor_pago" inputmode="decimal" value="{{ c.valor_lido|campo if c.valor_lido is not none else '' }}" placeholder="o do comprovante" style="max-width:130px"></label>
+      {% if contas[0].tipo != "comissao" and contas|map(attribute="negociacao_id")|unique|list|length > 1 %}
+      <label class="pequeno">A diferença entra em<select name="conta_id" style="max-width:260px">
+        <option value="">Escolha a conta…</option>
+        {% for p in contas %}<option value="{{ p.id }}">nº {{ p.negociacao_id }} · {{ p.vencimento|data }} · {{ p.valor|dinheiro }}</option>{% endfor %}
+      </select></label>
+      {% endif %}
       <label class="pequeno" style="flex:1 1 220px">Motivo da diferença<input name="observacao" placeholder="ex.: usamos 80 mil das 90 mil registradas" maxlength="300" style="max-width:none"></label>
       <button class="btn primario" name="acao" value="aprovar">Liberar e ajustar a quantidade</button>
       <button class="btn perigo" name="acao" value="recusar" formnovalidate>Recusar</button>
@@ -121,30 +127,45 @@
 {% if pendentes or filtrando %}<p class="contagem-lista pequeno muted"><b>{{ pendentes|length }}</b> conta{{ 's' if pendentes|length != 1 }} a pagar{% if pendentes %} · <b>{{ total_filtrado|dinheiro }}</b>{% endif %}{% if aguardando %} · <b>{{ aguardando|length }}</b> negociaç{{ 'ões' if aguardando|length != 1 else 'ão' }} aguardando uso (até {{ total_aguardando|dinheiro }}){% endif %}</p>{% endif %}
 {% if pendentes %}
 <form method="post" action="/negociacoes/pagamentos/pagar" enctype="multipart/form-data" id="form-pagar">
+  <p class="muted pequeno" style="margin:0 0 .6rem">As contas da mesma pessoa no mesmo programa ficam juntas: um PIX e um comprovante por bloco. <b>{{ blocos|length }}</b> pagamento{{ 's' if blocos|length != 1 }} para fazer.</p>
   <div class="rolagem">
-  <table class="tabela">
+  <table class="tabela pm-blocos">
     <thead><tr><th><span class="so-leitor">Marcar</span></th><th>Vence</th><th>Para quem</th><th>Referente a</th><th class="num">Valor</th></tr></thead>
-    <tbody>
-    {% for p in pendentes %}{% set atraso = (hoje_ - p.vencimento).days %}
-      <tr>
-        <td><input type="checkbox" name="ids" value="{{ p.id }}" data-valor="{{ p.valor }}" data-quem="{{ destinatario(p) }}" aria-label="Pagar esta conta de {{ p.valor|dinheiro }}" style="width:auto"></td>
-        <td>{{ p.vencimento|data }}<div class="pequeno {{ 'menos' if atraso > 0 else 'muted' }}">{{ ('vencida há ' ~ atraso ~ ' dia' ~ ('s' if atraso != 1)) if atraso > 0 else ('hoje' if atraso == 0 else 'em ' ~ (-atraso) ~ ' dia' ~ ('s' if atraso != -1)) }}</div></td>
-        <td>{{ para_quem(p) }}</td>
-        <td class="pequeno">{{ referente(p) }}</td>
-        <td class="num"><b>{{ p.valor|dinheiro }}</b></td>
+    {% for b in blocos %}{% set varias = b.contas|length > 1 %}
+    <tbody class="pm-bloco {{ 'pm-varias' if varias }}" data-bloco="{{ b.chave }}">
+    {% if varias %}{% set atraso = (hoje_ - b.mais_antiga).days %}
+      <tr class="pm-bloco-cab">
+        <td><input type="checkbox" data-marcar-bloco aria-label="Marcar as {{ b.contas|length }} contas de {{ b.nome }} ({{ b.programa }})" style="width:auto"></td>
+        <td data-rotulo="Vence">{{ b.mais_antiga|data }}<div class="pequeno {{ 'menos' if atraso > 0 else 'muted' }}">{{ ('a mais antiga venceu há ' ~ atraso ~ ' dia' ~ ('s' if atraso != 1)) if atraso > 0 else ('a primeira vence hoje' if atraso == 0 else 'a primeira vence em ' ~ (-atraso) ~ ' dia' ~ ('s' if atraso != -1)) }}</div></td>
+        <td data-rotulo="Para quem"><b>{{ b.nome }}</b>
+          {% for chave in b.chaves_pix %}<div class="muted pequeno">PIX: {{ chave }} <button class="btn mini" type="button" data-copiar="{{ chave }}">Copiar</button></div>{% endfor %}
+          {% if b.chaves_pix|length > 1 %}<div class="pequeno menos">Atenção: as negociações deste bloco têm chaves PIX diferentes. Confira com a pessoa antes de pagar.</div>{% endif %}</td>
+        <td data-rotulo="Referente a"><b>{{ b.programa }}</b> · {{ b.contas|length }} contas{% if not b.oktoplus and b.negociacoes > 1 %} de {{ b.negociacoes }} negociações{% endif %}
+          <div><button class="btn mini" type="button" data-abrir-bloco aria-expanded="false">Ver as {{ b.contas|length }} contas</button></div></td>
+        <td class="num" data-rotulo="Valor"><b>{{ b.total|dinheiro }}</b></td>
+      </tr>
+    {% endif %}
+    {% for p in b.contas %}{% set atraso = (hoje_ - p.vencimento).days %}
+      <tr class="{{ 'pm-conta' if varias }}"{% if varias %} hidden{% endif %}>
+        <td><input type="checkbox" name="ids" value="{{ p.id }}" data-valor="{{ p.valor }}" data-quem="{{ b.chave }}" data-nome="{{ b.nome }}" aria-label="Pagar esta conta de {{ p.valor|dinheiro }}" style="width:auto"></td>
+        <td data-rotulo="Vence">{{ p.vencimento|data }}<div class="pequeno {{ 'menos' if atraso > 0 else 'muted' }}">{{ ('vencida há ' ~ atraso ~ ' dia' ~ ('s' if atraso != 1)) if atraso > 0 else ('hoje' if atraso == 0 else 'em ' ~ (-atraso) ~ ' dia' ~ ('s' if atraso != -1)) }}</div></td>
+        <td data-rotulo="Para quem">{% if varias %}<a href="/negociacoes/{{ p.negociacao_id }}" class="pequeno">negociação nº {{ p.negociacao_id }}</a>{% else %}{{ para_quem(p) }}{% endif %}</td>
+        <td class="pequeno" data-rotulo="Referente a">{{ referente(p) }}</td>
+        <td class="num" data-rotulo="Valor"><b>{{ p.valor|dinheiro }}</b></td>
       </tr>
     {% endfor %}
     </tbody>
+    {% endfor %}
   </table>
   </div>
-  <div class="cartao pm-baixa">
+  <div class="cartao pm-baixa" id="pm-baixa">
     <div>
       <h2>Dar baixa com o comprovante</h2>
-      <p class="muted pequeno">Marque as contas que o PIX pagou e anexe o print do comprovante. Cada negociação é paga em um comprovante próprio; só as comissões da Oktoplus vão juntas num comprovante só. O MVO lê o valor: se bater com o total marcado, baixa na hora; se não bater, fica para o Administrador liberar e ajustar a quantidade.</p>
+      <p class="muted pequeno pm-baixa-ajuda">Marque o bloco que o PIX pagou e anexe o print do comprovante. Um comprovante paga uma pessoa em um programa; as comissões da Oktoplus vão juntas. O MVO lê o valor: se bater com o total marcado, baixa na hora; se não bater, fica para o Administrador liberar e ajustar a quantidade.</p>
       <p class="pm-total" id="pm-total" role="status">Nenhuma conta marcada.</p>
     </div>
     <div class="neg-print-acoes">
-      <input type="file" name="comprovante" accept="image/*" required aria-label="Comprovante do PIX">
+      <input type="file" name="comprovante" accept="image/*" required data-colar aria-label="Comprovante do PIX">
       <button class="btn primario" id="pm-botao">Anexar e dar baixa</button>
     </div>
   </div>
@@ -250,17 +271,38 @@
   var form = document.getElementById('form-pagar'); if (!form) return;
   var total = document.getElementById('pm-total'), botao = document.getElementById('pm-botao');
   function reais(v) { return 'R$ ' + v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+  var barra = document.getElementById('pm-baixa');
+  function caixas(bloco) { return [].slice.call(bloco.querySelectorAll('input[name=ids]')); }
   function ver() {
     var marcadas = [].filter.call(form.querySelectorAll('input[name=ids]'), function (c) { return c.checked; });
     var soma = marcadas.reduce(function (s, c) { return s + Number(c.dataset.valor); }, 0);
     var quem = {}; marcadas.forEach(function (c) { quem[c.dataset.quem] = 1; });
     var varios = Object.keys(quem).length > 1;
     total.textContent = !marcadas.length ? 'Nenhuma conta marcada.'
-      : varios ? 'Marque contas de uma negociação só: cada negociação tem o seu comprovante (só a Oktoplus recebe várias juntas).'
-      : marcadas.length + ' conta' + (marcadas.length > 1 ? 's' : '') + ' marcada' + (marcadas.length > 1 ? 's' : '') + ': o comprovante precisa ser de ' + reais(soma) + '.';
+      : varios ? 'Marque contas de um bloco só: cada comprovante paga uma pessoa em um programa.'
+      : marcadas.length + ' conta' + (marcadas.length > 1 ? 's' : '') + ' de ' + marcadas[0].dataset.nome + ': o comprovante precisa ser de ' + reais(soma) + '.';
     total.classList.toggle('menos', varios);
     botao.disabled = !marcadas.length || varios;
+    barra.classList.toggle('pm-presa', marcadas.length > 0);   // com conta marcada, o quadro fica preso no rodapé
+    [].forEach.call(form.querySelectorAll('tbody.pm-varias'), function (bloco) {
+      var todas = caixas(bloco), n = todas.filter(function (c) { return c.checked; }).length;
+      var mestre = bloco.querySelector('[data-marcar-bloco]');
+      mestre.checked = n === todas.length; mestre.indeterminate = n > 0 && n < todas.length;
+      bloco.classList.toggle('pm-marcado', n > 0);
+    });
   }
+  form.addEventListener('change', function (e) {
+    if (e.target.matches('[data-marcar-bloco]')) {
+      caixas(e.target.closest('tbody')).forEach(function (c) { c.checked = e.target.checked; });
+    }
+  });
+  form.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-abrir-bloco]'); if (!b) return;
+    var bloco = b.closest('tbody'), aberto = b.getAttribute('aria-expanded') === 'true';
+    [].forEach.call(bloco.querySelectorAll('tr.pm-conta'), function (tr) { tr.hidden = aberto; });
+    b.setAttribute('aria-expanded', aberto ? 'false' : 'true');
+    b.textContent = aberto ? 'Ver as ' + caixas(bloco).length + ' contas' : 'Esconder as contas';
+  });
   form.addEventListener('change', ver); ver();
   form.addEventListener('submit', function () { botao.textContent = 'Lendo o comprovante…'; });
 })();
